@@ -15,7 +15,7 @@ public class ImportCopyTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 
-		IReadOnlySet<string> written = Import.TablesOf(db, [typeof(User), typeof(Match), typeof(MatchPlayer), typeof(MatchPublication), typeof(LeaderboardEntry)]);
+		IReadOnlySet<string> written = Import.TablesOf(db, [typeof(User), typeof(Match), typeof(MatchPlayer), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)]);
 		Dictionary<string, TableHash> baseline = await Import.CheckTarget(db, written, new ImportReport());
 
 		DateTime now = new(2026, 12, 5, 1, 2, 3, DateTimeKind.Utc);
@@ -46,6 +46,9 @@ public class ImportCopyTests
 		writer.Add(new Match { Id = 12, Name = "Unfinished", RosterType = "", MapName = "Lone Eagle", StartedAt = now });
 		writer.Add(new MatchPublication { MatchId = 11, PublishedAt = now, Attempts = 1, LastError = "none" });
 		writer.Add(new LeaderboardEntry { UserId = 7, PeriodStart = new DateOnly(2026, 12, 1), Points = 1500, Wins = 3, Losses = 1 });
+		writer.Add(new PlayerRating { UserID = 7, Kind = RatingKinds.AllTime, Rating = 1600, MatchesPlayed = 8, UpdatedAt = now });
+		writer.Add(new PlayerGeneralStat { UserId = 7, General = 3, Games = 8, Wins = 5 });
+		writer.Add(new PlayerGameStat { UserId = 7, GamesAsRandom = 2, BuiltNuke = 1 });
 		await writer.FlushAll();
 
 		Assert.True(await Import.Verify(db, writer, new ImportReport(), baseline));

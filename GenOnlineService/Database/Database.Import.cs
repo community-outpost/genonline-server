@@ -636,7 +636,7 @@ namespace Database
 
 			public async Task ConvertAll()
 			{
-				ConvertUsers();
+				await ConvertUsers();
 				await ConvertStats();
 				await ConvertDevices();
 				await ConvertSocial("friends", "user_id_1", "user_id_2", "friendships", (a, b) =>
@@ -652,15 +652,13 @@ namespace Database
 				await ConvertPublications();
 				await ConvertLeaderboards();
 				await ConvertAnticheat();
-
-				_writer?.Flush();
 				if (_writer != null)
 				{
 					await _writer.FlushAll();
 				}
 			}
 
-			private void ConvertUsers()
+			private async Task ConvertUsers()
 			{
 				var users = Line("users (Steam, Discord, unknown)", "users");
 				var steam = Line("users.steam_id", "identities (steam)");
@@ -811,7 +809,7 @@ namespace Database
 						Write(network, new PlayerNetwork { UserID = old.Id, RelayRegion = relay, PortMapping = portMapping, UpdatedAt = _now });
 					}
 
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -855,7 +853,7 @@ namespace Database
 					{
 						_writer?.Add(game);
 					}
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -923,7 +921,7 @@ namespace Database
 				foreach (Device device in seen.Values)
 				{
 					Write(line, device);
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 				if (_writer == null)
 				{
@@ -955,7 +953,7 @@ namespace Database
 				foreach (Machine machine in machines.Values)
 				{
 					Write(machineLine, machine);
-					_writer.MaybeFlush();
+					await _writer.MaybeFlushAsync();
 				}
 				await _writer.FlushAll();
 
@@ -975,7 +973,7 @@ namespace Database
 					}
 					Machine machine = machines[(userId, key)];
 					Write(addressLine, new MachineAddress { MachineID = machine.ID, Ip = ip, FirstSeenAt = machine.FirstSeenAt, LastSeenAt = machine.LastSeenAt, SignIns = 1 });
-					_writer.MaybeFlush();
+					await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1007,7 +1005,7 @@ namespace Database
 					}
 
 					Write(line, row);
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1132,7 +1130,7 @@ namespace Database
 					MatchHistory.FillFinish(match);
 					_importedMatches.Add(id);
 					Write(matches, match);
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1163,7 +1161,7 @@ namespace Database
 						Attempts = (int)r.Long("attempts"),
 						LastError = ClampOptional(r.String("last_error"), 512, "match_publications", "last_error")
 					});
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1208,7 +1206,7 @@ namespace Database
 						Wins = (int?)r.NullableLong("wins") ?? 0,
 						Losses = (int?)r.NullableLong("losses") ?? 0
 					});
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1230,7 +1228,7 @@ namespace Database
 						ModulePath = Clamp(r.String("module_path"), AntiCheat.ModulePathMaxLength, "anticheat_module_reports", "module_path"),
 						ModuleSize = r.Long("module_size")
 					});
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 
 				var probes = Line("ac_reviews_probes", "anticheat_probe_reports");
@@ -1241,7 +1239,7 @@ namespace Database
 						continue;
 
 					Write(probes, new AnticheatProbeReport { ReportId = id, UserId = userId, MatchId = matchId, Reason = Clamp(r.String("reason"), 256, "anticheat_probe_reports", "reason") });
-					_writer?.MaybeFlush();
+					if (_writer != null) await _writer.MaybeFlushAsync();
 				}
 			}
 
@@ -1929,38 +1927,40 @@ namespace Database
 			_pending.Add(entity);
 		}
 
-		public void MaybeFlush()
+		public async Task MaybeFlushAsync()
 		{
 			if (_pending.Count >= 2000)
 			{
-				Flush();
+				await FlushAsync();
 			}
 		}
 
-		// Queues the pending rows; writes stay in order because each flush waits for the previous one
-		public void Flush()
+		// Wait for the previous write before handing off another batch.
+		private async Task FlushAsync()
 		{
 			if (_pending.Count == 0)
 				return;
 
+			await _flushing;
 			var batch = _pending.ToList();
 			_pending.Clear();
-			Task previous = _flushing;
-			_flushing = WriteBatch(previous, batch);
+			_flushing = WriteBatch(batch);
 		}
 
 		public async Task FlushAll()
 		{
-			Flush();
+			await FlushAsync();
 			await _flushing;
 		}
 
-		private async Task WriteBatch(Task previous, List<object> batch)
+		private async Task WriteBatch(List<object> batch)
 		{
-			await previous;
-
 			if (IsPostgres && UseCopy)
 			{
+				// Group independent stat rows after their users to avoid a COPY command per player.
+				if (batch.Any(row => StatWriteOrder(row) != 0))
+					batch = batch.OrderBy(StatWriteOrder).ToList();
+
 				await _db.Database.OpenConnectionAsync();
 				try
 				{
@@ -2014,7 +2014,15 @@ namespace Database
 		}
 
 		// The bulk history tables, whose keys the importer always sets, so binary COPY can skip the change tracker
-		private static readonly HashSet<Type> CopyTypes = [typeof(Match), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(AnticheatModuleReport), typeof(AnticheatProbeReport)];
+		private static readonly HashSet<Type> CopyTypes = [typeof(Match), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(AnticheatModuleReport), typeof(AnticheatProbeReport), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)];
+
+		private static int StatWriteOrder(object row) => row switch
+		{
+			PlayerRating => 1,
+			PlayerGeneralStat => 2,
+			PlayerGameStat => 3,
+			_ => 0
+		};
 
 		public bool UseCopy { get; init; } = true;
 
