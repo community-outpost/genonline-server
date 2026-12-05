@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using MySqlConnector;
+using Npgsql;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -219,7 +220,7 @@ namespace Database
 			return 0;
 		}
 
-		private static string QuoteTable(AppDbContext db, string table)
+		internal static string QuoteTable(AppDbContext db, string table)
 		{
 			return db.Database.IsNpgsql() ? "\"" + table.Replace("\"", "\"\"") + "\"" : "`" + table.Replace("`", "``") + "`";
 		}
@@ -1958,8 +1959,44 @@ namespace Database
 		{
 			await previous;
 
-			_db.AddRange(batch);
-			await _db.SaveChangesAsync();
+			if (IsPostgres && UseCopy)
+			{
+				await _db.Database.OpenConnectionAsync();
+				try
+				{
+					// Runs keep the batch order so a row always follows the rows its foreign keys point at
+					for (int start = 0; start < batch.Count;)
+					{
+						int end = start + 1;
+						while (end < batch.Count && batch[end].GetType() == batch[start].GetType())
+							end++;
+
+						List<object> run = batch.GetRange(start, end - start);
+						if (CopyTypes.Contains(run[0].GetType()))
+						{
+							await Copy(run);
+							if (run[0] is Match)
+								await Copy(run.Cast<Match>().SelectMany(m => m.Players).Cast<object>().ToList());
+						}
+						else
+						{
+							_db.AddRange(run);
+							await _db.SaveChangesAsync();
+						}
+
+						start = end;
+					}
+				}
+				finally
+				{
+					await _db.Database.CloseConnectionAsync();
+				}
+			}
+			else
+			{
+				_db.AddRange(batch);
+				await _db.SaveChangesAsync();
+			}
 
 			foreach (object entity in batch)
 			{
@@ -1974,6 +2011,46 @@ namespace Database
 			}
 
 			_db.ChangeTracker.Clear();
+		}
+
+		// The bulk history tables, whose keys the importer always sets, so binary COPY can skip the change tracker
+		private static readonly HashSet<Type> CopyTypes = [typeof(Match), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(AnticheatModuleReport), typeof(AnticheatProbeReport)];
+
+		public bool UseCopy { get; init; } = true;
+
+		private async Task Copy(List<object> rows)
+		{
+			if (rows.Count == 0)
+				return;
+
+			IEntityType entityType = _db.Model.FindEntityType(rows[0].GetType())!;
+			StoreObjectIdentifier table = StoreObjectIdentifier.Table(entityType.GetTableName()!, entityType.GetSchema());
+			var columns = entityType.GetProperties()
+				.Where(p => p.GetComputedColumnSql() == null)
+				.Select(p => (Property: p, Name: p.GetColumnName(table)!, Type: p.GetColumnType().Split('(')[0], Converter: p.GetTypeMapping().Converter))
+				.ToList();
+
+			var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
+			string sql = $"COPY {Import.QuoteTable(_db, entityType.GetTableName()!)} ({string.Join(", ", columns.Select(c => $"\"{c.Name}\""))}) FROM STDIN (FORMAT BINARY)";
+			await using NpgsqlBinaryImporter importer = await connection.BeginBinaryImportAsync(sql);
+
+			foreach (object row in rows)
+			{
+				await importer.StartRowAsync();
+				foreach (var column in columns)
+				{
+					object? value = column.Property.PropertyInfo!.GetValue(row);
+					if (value != null && column.Converter != null)
+						value = column.Converter.ConvertToProvider(value);
+
+					if (value == null)
+						await importer.WriteNullAsync();
+					else
+						await importer.WriteAsync(value, column.Type);
+				}
+			}
+
+			await importer.CompleteAsync();
 		}
 
 		private void Hash(object entity)
