@@ -45,6 +45,15 @@ namespace GenOnlineService.Names
 			return result;
 		}
 
+		internal async Task<Result<Empty>> KeepImportedNameAsync(long userId)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			if (!await Database.DisplayNames.KeepImportedName(db, userId))
+				return Result.Fail(ErrorCodes.NameReserved);
+			await AccessControl.NameChosen(userId);
+			return Result.Success();
+		}
+
 		public async Task<Result<Empty>> ChooseAsync(Int64 me, string? requested)
 		{
 			string name = (requested ?? String.Empty).Trim();

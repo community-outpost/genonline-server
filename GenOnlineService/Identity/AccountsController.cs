@@ -697,6 +697,14 @@ namespace GenOnlineService.Identity
 			int nameTag = user.NameTag;
 			string? tag = nameTag > 0 ? "#" + Database.DisplayNames.FormatTag(nameTag) : null;
 			var body = new System.Text.StringBuilder(Message(await NameResetNotice(user.ID))).Append(Message(message));
+			if (Database.DisplayNames.CanKeepImportedName(user))
+			{
+				body.Append(FormStart(NameSuggestion.PagePath, target));
+				string fullName = Database.DisplayNames.Format(user.Username, user.NameTag);
+				body.Append("<p>").Append(WebUtility.HtmlEncode(T("Welcome.ImportedName", fullName))).Append("</p>");
+				body.Append("<input type=\"hidden\" name=\"keep_imported_name\" value=\"true\">");
+				body.Append(PortalLook.Actions(null, PortalLook.Submit(T("Welcome.KeepImportedName"), large: true))).Append("</form>");
+			}
 			body.Append(FormStart(NameSuggestion.PagePath, target));
 			body.Append(CultureInfo.InvariantCulture, $"<div class=\"gp-pane\">{PortalLook.Field("display_name", T("Field.PlayerName"), $"type=\"text\" name=\"display_name\" autocomplete=\"nickname\" minlength=\"{Realtime.RealtimeHub.NameMinLength}\" maxlength=\"{Realtime.RealtimeHub.NameMaxLength}\" required", displayName, suffix: tag, suffixLabel: tag == null ? null : T("Name.TagLabel", tag), hint: WebUtility.HtmlEncode((String.IsNullOrEmpty(displayName) || tag == null ? String.Empty : T("Name.Seen", displayName + tag) + " ") + T("Name.Range", Realtime.RealtimeHub.NameMinLength, Realtime.RealtimeHub.NameMaxLength)), large: true)}</div>");
 			body.Append(PortalLook.Actions(null, PortalLook.Submit(T("Continue"), large: true))).Append("</form>");
@@ -716,7 +724,7 @@ namespace GenOnlineService.Identity
 		}
 
 		[HttpPost("~/users/sign_up/welcome")]
-		public async Task<IActionResult> Welcome([FromForm(Name = "display_name")] string? displayName, [FromForm(Name = ReturnUrlField)] string? returnUrl)
+		public async Task<IActionResult> Welcome([FromForm(Name = "display_name")] string? displayName, [FromForm(Name = ReturnUrlField)] string? returnUrl, [FromForm(Name = "keep_imported_name")] bool keepImportedName = false)
 		{
 			if (!await ValidForm())
 			{
@@ -734,7 +742,9 @@ namespace GenOnlineService.Identity
 				return LocalRedirect(target);
 			}
 
-			Realtime.Result<Realtime.Empty> chosen = await m_names.ChooseAsync(user.ID, displayName);
+			Realtime.Result<Realtime.Empty> chosen = keepImportedName
+				? await m_names.KeepImportedNameAsync(user.ID)
+				: await m_names.ChooseAsync(user.ID, displayName);
 			if (!chosen.Ok)
 			{
 				return await WelcomeForm(400, target, displayName, NameMessage(chosen.Code), user);

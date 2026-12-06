@@ -242,6 +242,15 @@ namespace Database
 		}
 
 		// neutral name of an account that still owes a chosen one, "Player" and six digits, so pending accounts spread over many names
+		// The importer uses a reserved timestamp to distinguish a confirmation from an enforced rename.
+		internal static readonly DateTime ImportedNameConfirmation = DateTime.UnixEpoch;
+
+		internal static bool CanKeepImportedName(User user) => user.NameRequiredAt == ImportedNameConfirmation;
+
+		internal static async Task<bool> KeepImportedName(AppDbContext db, long userId) =>
+			await db.Users.Where(user => user.ID == userId && user.NameRequiredAt == ImportedNameConfirmation)
+				.ExecuteUpdateAsync(update => update.SetProperty(user => user.NameRequiredAt, (DateTime?)null)) == 1;
+
 		public static string Placeholder() => "Player" + Random.Shared.Next(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
 
 		public static bool IsPlaceholderShaped(string name)

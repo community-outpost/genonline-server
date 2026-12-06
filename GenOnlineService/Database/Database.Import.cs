@@ -689,6 +689,7 @@ namespace Database
 						UsernameNormalized = NameNormalizer.Normalize(kept.Username),
 						// AssignUsernames gives each name and look-alike its own tag, so name#tag stays unique
 						NameTag = kept.NameTag,
+						NameRequiredAt = DisplayNames.ImportedNameConfirmation,
 						Email = kept.Email,
 						EmailNormalized = kept.Email == null ? null : NameNormalizer.Normalize(kept.Email),
 						State = UserStates.Active,

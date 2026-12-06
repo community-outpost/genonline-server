@@ -219,6 +219,12 @@
   <data name="Name.Taken" xml:space="preserve">
     <value>This name is taken. Please choose another.</value>
   </data>
+  <data name="Welcome.ImportedName" xml:space="preserve">
+    <value>Your imported name is {0}. Keep it or choose a new name below.</value>
+  </data>
+  <data name="Welcome.KeepImportedName" xml:space="preserve">
+    <value>Keep my imported name</value>
+  </data>
   <data name="Welcome.Title" xml:space="preserve">
     <value>Choose your player name</value>
   </data>
