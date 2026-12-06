@@ -1,5 +1,6 @@
 using Database;
 using GenOnlineService.Names;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -15,12 +16,17 @@ public class ImportCopyTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 
-		IReadOnlySet<string> written = Import.TablesOf(db, [typeof(User), typeof(Match), typeof(MatchPlayer), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)]);
+		IReadOnlySet<string> written = Import.TablesOf(db, [typeof(User), typeof(UserIdentity), typeof(Match), typeof(MatchPlayer), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)]);
 		Dictionary<string, TableHash> baseline = await Import.CheckTarget(db, written, new ImportReport());
 
 		DateTime now = new(2026, 12, 5, 1, 2, 3, DateTimeKind.Utc);
 		var writer = new TargetWriter(db);
 		writer.Add(new User { ID = 7, Username = "Copier", UsernameNormalized = NameNormalizer.Normalize("Copier"), NameTag = 1234, CreatedAt = now, UpdatedAt = now });
+		var first = new UserIdentity { UserID = 7, Provider = IdentityProviders.Steam, ExternUid = "legacy-one", CreatedAt = now };
+		writer.Add(first);
+		writer.Add(new User { ID = 5007, Username = "Second", UsernameNormalized = NameNormalizer.Normalize("Second"), NameTag = 1234, CreatedAt = now, UpdatedAt = now });
+		var second = new UserIdentity { UserID = 5007, Provider = IdentityProviders.Steam, ExternUid = "legacy-two", CreatedAt = now };
+		writer.Add(second);
 		writer.Add(new Match
 		{
 			Id = 11,
@@ -51,6 +57,9 @@ public class ImportCopyTests
 		writer.Add(new PlayerGameStat { UserId = 7, GamesAsRandom = 2, BuiltNuke = 1 });
 		await writer.FlushAll();
 
+		Assert.Equal(new long[] { 7, 5007 }, await db.Users.OrderBy(u => u.ID).Select(u => u.ID).ToArrayAsync());
+		Assert.True(first.ID > 0);
+		Assert.True(second.ID > first.ID);
 		Assert.True(await Import.Verify(db, writer, new ImportReport(), baseline));
 	}
 }

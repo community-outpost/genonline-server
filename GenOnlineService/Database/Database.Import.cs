@@ -1958,9 +1958,9 @@ namespace Database
 		{
 			if (IsPostgres && UseCopy)
 			{
-				// Group independent stat rows after their users to avoid a COPY command per player.
-				if (batch.Any(row => StatWriteOrder(row) != 0))
-					batch = batch.OrderBy(StatWriteOrder).ToList();
+				// Group users and identities before their dependent rows to avoid a write command per player.
+				if (batch.Any(row => CopyWriteOrder(row) != 0))
+					batch = batch.OrderBy(CopyWriteOrder).ToList();
 
 				await _db.Database.OpenConnectionAsync();
 				try
@@ -1975,6 +1975,11 @@ namespace Database
 						List<object> run = batch.GetRange(start, end - start);
 						if (CopyTypes.Contains(run[0].GetType()))
 						{
+							if (run[0] is User)
+								foreach (User user in run.Cast<User>())
+									user.NameKey = GenOnlineService.Names.NameKey.Of(user.Username);
+							else if (run[0] is UserIdentity)
+								await AllocateIdentityIds(run);
 							await Copy(run);
 							if (run[0] is Match)
 								await Copy(run.Cast<Match>().SelectMany(m => m.Players).Cast<object>().ToList());
@@ -2014,11 +2019,13 @@ namespace Database
 			_db.ChangeTracker.Clear();
 		}
 
-		// The bulk history tables, whose keys the importer always sets, so binary COPY can skip the change tracker
-		private static readonly HashSet<Type> CopyTypes = [typeof(Match), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(AnticheatModuleReport), typeof(AnticheatProbeReport), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)];
+		// Identity IDs are allocated before COPY so readback still verifies the actual persisted IDs.
+		private static readonly HashSet<Type> CopyTypes = [typeof(User), typeof(UserIdentity), typeof(Match), typeof(MatchPublication), typeof(LeaderboardEntry), typeof(AnticheatModuleReport), typeof(AnticheatProbeReport), typeof(PlayerRating), typeof(PlayerGeneralStat), typeof(PlayerGameStat)];
 
-		private static int StatWriteOrder(object row) => row switch
+		private static int CopyWriteOrder(object row) => row switch
 		{
+			User => -2,
+			UserIdentity => -1,
 			PlayerRating => 1,
 			PlayerGeneralStat => 2,
 			PlayerGameStat => 3,
@@ -2026,6 +2033,15 @@ namespace Database
 		};
 
 		public bool UseCopy { get; init; } = true;
+
+		private async Task AllocateIdentityIds(List<object> rows)
+		{
+			var ids = await _db.Database.SqlQueryRaw<long>(
+				"SELECT nextval(pg_get_serial_sequence('public.identities', 'id')) AS \"Value\" FROM generate_series(1, {0})",
+				rows.Count).ToListAsync();
+			for (int index = 0; index < rows.Count; index++)
+				((UserIdentity)rows[index]).ID = ids[index];
+		}
 
 		private async Task Copy(List<object> rows)
 		{
