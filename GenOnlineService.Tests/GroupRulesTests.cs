@@ -14,7 +14,9 @@ public class GroupRulesTests
 	[InlineData("abcde")]
 	[InlineData("Ab3dE")]
 	[InlineData("\u00C4BC")]
-	public void ATagOfTwoToFiveLettersAndDigitsPasses(string tag) => Assert.Null(TagCode(tag));
+	[InlineData("AB-C")]
+	[InlineData("AB@C")]
+	public void ATagOfTwoToFiveCharactersWithAlphanumericEdgesPasses(string tag) => Assert.Null(TagCode(tag));
 
 	[Theory]
 	[InlineData(null)]
@@ -22,7 +24,8 @@ public class GroupRulesTests
 	[InlineData("A")]
 	[InlineData("ABCDEF")]
 	[InlineData("AB CD")]
-	[InlineData("AB-C")]
+	[InlineData("-ABC")]
+	[InlineData("ABC-")]
 	[InlineData("AB\u200B")]
 	public void AnyOtherShapeIsInvalid(string? tag) => Assert.Equal("clan.tag_invalid", TagCode(tag));
 
