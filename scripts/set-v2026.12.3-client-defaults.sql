@@ -55,9 +55,9 @@ BEGIN
 
         active_document := jsonb_set(active_document, ARRAY['flags', change.flag_key, 'variants', variant], change.new_value, false);
         UPDATE public.flags
-        SET definition = jsonb_set(draft_document, '{value}', change.new_value, false)::text,
+        SET definition = jsonb_set(draft_document, '{value}', change.new_value, false),
             version = version + 1,
-            updated_at = timezone('UTC', now()),
+            updated_at = now(),
             updated_by = 'system'
         WHERE key = change.flag_key AND archived_at IS NULL;
         changes := changes + 1;
@@ -65,7 +65,7 @@ BEGIN
 
     IF changes > 0 THEN
         INSERT INTO public.flag_revisions (number, created_at, created_by, comment, document)
-        VALUES (active_revision + 1, timezone('UTC', now()), 'system', 'v2026.12.3 client defaults', active_document::text);
+        VALUES (active_revision + 1, now(), 'system', 'v2026.12.3 client defaults', active_document);
     END IF;
     RAISE NOTICE 'v2026.12.3 defaults: % flag(s) changed', changes;
 END
