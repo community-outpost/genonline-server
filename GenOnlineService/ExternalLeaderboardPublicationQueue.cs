@@ -212,18 +212,18 @@ namespace GenOnlineService
 				return;
 			}
 
-			EloRefreshResponse? refreshResponse;
+			Dictionary<long, EloRefreshEntry>? ratings;
 			try
 			{
-				refreshResponse = JsonSerializer.Deserialize<EloRefreshResponse>(responseBody);
+				ratings = ExternalLeaderboardsClient.ReadRatings(responseBody);
 			}
 			catch (JsonException ex)
 			{
-				_logger.LogError(ex, "External Match Ingest response for match {MatchId} could not be deserialized", matchId);
+				_logger.LogError(ex, "External Match Ingest response for match {MatchId} could not be deserialized: {Excerpt}", matchId, ExternalLeaderboardsClient.ExcerptOf(responseBody));
 				return;
 			}
 
-			if (refreshResponse?.data == null)
+			if (ratings == null)
 			{
 				_logger.LogWarning("External Match Ingest response for match {MatchId} contained no ratings data", matchId);
 				return;
@@ -235,7 +235,7 @@ namespace GenOnlineService
 				.ToHashSet();
 			List<(long UserId, EloData Data)> pendingUpdates = new();
 
-			foreach ((long userId, EloRefreshEntry updatedPlayer) in refreshResponse.data)
+			foreach ((long userId, EloRefreshEntry updatedPlayer) in ratings)
 			{
 				if (!expectedPlayerIds.Contains(userId))
 				{

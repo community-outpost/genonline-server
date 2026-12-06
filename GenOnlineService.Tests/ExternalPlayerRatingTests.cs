@@ -34,4 +34,39 @@ public class ExternalPlayerRatingTests
 		Assert.NotNull(elo);
 		Assert.Equal(1000, elo.Rating);
 	}
+
+	// Strata writes an empty data object as an empty array
+	[Fact]
+	public void AnEmptyDataArrayMeansNoRatings()
+	{
+		Dictionary<long, EloRefreshEntry>? ratings = ExternalLeaderboardsClient.ReadRatings("""{"data":[]}""");
+		Assert.NotNull(ratings);
+		Assert.Empty(ratings);
+		Assert.Null(ExternalLeaderboardsClient.ReadPlayerRating("""{"data":[]}""", 90));
+	}
+
+	[Fact]
+	public void AnAnswerWithoutDataHasNoRatings()
+	{
+		Assert.Null(ExternalLeaderboardsClient.ReadRatings("""{"message":"ok"}"""));
+		Assert.Null(ExternalLeaderboardsClient.ReadRatings("""{"data":null}"""));
+	}
+
+	[Fact]
+	public void ReadsTheRatingsOfEveryPlayerInAnIngestAnswer()
+	{
+		Dictionary<long, EloRefreshEntry>? ratings = ExternalLeaderboardsClient.ReadRatings("""{"data":{"90":{"overall":{"rating":1010,"matches":3},"season":{"rating":1005,"matches":1}},"91":{"overall":{"rating":990,"matches":3},"season":{"rating":995,"matches":1}}}}""");
+		Assert.NotNull(ratings);
+		Assert.Equal(1010, ratings[90].overall.rating);
+		Assert.Equal(995, ratings[91].season.rating);
+	}
+
+	[Fact]
+	public void AnUnreadableAnswerThrowsAndIsLoggedByItsStart()
+	{
+		Assert.ThrowsAny<System.Text.Json.JsonException>(() => ExternalLeaderboardsClient.ReadRatings("<html>Bad gateway</html>"));
+		Assert.ThrowsAny<System.Text.Json.JsonException>(() => ExternalLeaderboardsClient.ReadRatings("""{"data":[{"overall":{}}]}"""));
+		Assert.Equal(200, ExternalLeaderboardsClient.ExcerptOf(new string('x', 500)).Length);
+		Assert.Equal("short", ExternalLeaderboardsClient.ExcerptOf("short"));
+	}
 }

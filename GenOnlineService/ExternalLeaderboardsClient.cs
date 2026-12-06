@@ -188,12 +188,31 @@ namespace GenOnlineService
         internal static string PayloadOf(MatchHistory_Entry matchEntry, IReadOnlyDictionary<long, int> tags) =>
             JsonSerializer.Serialize(Rest.MatchResponse.Of(matchEntry, tags), Api.ApiResults.Json);
 
+        // Strata writes an empty data object as [], which means no ratings, and a body without data has none either
+        internal static Dictionary<long, EloRefreshEntry>? ReadRatings(string responseBody)
+        {
+            using JsonDocument document = JsonDocument.Parse(responseBody);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("data", out JsonElement data) || data.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+            if (data.ValueKind == JsonValueKind.Array && data.GetArrayLength() == 0)
+            {
+                return new Dictionary<long, EloRefreshEntry>();
+            }
+            return data.Deserialize<Dictionary<long, EloRefreshEntry>>();
+        }
+
+        // A body that cannot be read is logged by its start, which is enough to tell an error page from a changed format
+        internal static string ExcerptOf(string responseBody) =>
+            responseBody.Length <= 200 ? responseBody : responseBody.Substring(0, 200);
+
         // The player endpoint, /api/players/{playerId}?league_id=<league>, answers {"data": {"<id>": {"overall", "season", "stats"}}}.
         // Without a league it leaves out overall and season, which then count as no rating.
         internal static EloData? ReadPlayerRating(string responseBody, long playerId)
         {
-            EloRefreshResponse? result = JsonSerializer.Deserialize<EloRefreshResponse>(responseBody);
-            if (result?.data == null || !result.data.TryGetValue(playerId, out EloRefreshEntry? entry) || entry?.overall == null || entry.season == null)
+            Dictionary<long, EloRefreshEntry>? ratings = ReadRatings(responseBody);
+            if (ratings == null || !ratings.TryGetValue(playerId, out EloRefreshEntry? entry) || entry?.overall == null || entry.season == null)
             {
                 return null;
             }
