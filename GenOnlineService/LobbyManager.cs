@@ -2175,9 +2175,9 @@ public async Task FinalizeACChecks()
 		public bool InStartedMatchWith(Int64 a, Int64 b) =>
 			State == ELobbyState.INGAME && GetMemberFromUserID(a) != null && GetMemberFromUserID(b) != null;
 
-		// a group line from a running match is refused when it would reach someone else in that match
-		public bool InStartedMatchWithAny(Int64 author, IEnumerable<Int64> others) =>
-			others.Any(other => other != author && InStartedMatchWith(author, other));
+		// a group line from a running match reaches everyone except the others in that match, who read it in the history later
+		public IEnumerable<Int64> OutsideStartedMatchOf(Int64 author, IEnumerable<Int64> others) =>
+			others.Where(other => other == author || !InStartedMatchWith(author, other));
 
 		public LobbyMember? GetMemberFromUserID(Int64 user_id)
 		{

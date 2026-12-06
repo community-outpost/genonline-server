@@ -52,17 +52,15 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void GroupWithAnotherMemberInTheMatchIsRefused()
+		public void GroupLineSkipsTheOthersInTheRunningMatch()
 		{
-			Assert.True(NewLobby(ELobbyState.INGAME).InStartedMatchWithAny(Host, [Host, Outsider, Observer]));
+			Assert.Equal([Host, Outsider], NewLobby(ELobbyState.INGAME).OutsideStartedMatchOf(Host, [Host, Outsider, Observer]));
 		}
 
 		[Fact]
-		public void GroupWithNobodyElseInTheMatchStillWorks()
+		public void GroupLineReachesEveryoneOutsideARunningMatch()
 		{
-			Lobby lobby = NewLobby(ELobbyState.INGAME);
-			Assert.False(lobby.InStartedMatchWithAny(Host, [Host, Outsider]));
-			Assert.False(NewLobby(ELobbyState.GAME_SETUP).InStartedMatchWithAny(Host, [Host, Observer]));
+			Assert.Equal([Host, Outsider, Observer], NewLobby(ELobbyState.GAME_SETUP).OutsideStartedMatchOf(Host, [Host, Outsider, Observer]));
 		}
 
 		[Fact]

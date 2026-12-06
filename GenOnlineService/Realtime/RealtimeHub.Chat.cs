@@ -218,12 +218,9 @@ namespace GenOnlineService.Realtime
 
 						// a staff group reaches the holders of its linked roles as well
 						IReadOnlyList<long> audience = GroupAudience.Of(group);
-						if (CurrentLobby()?.InStartedMatchWithAny(author, audience) == true)
-						{
-							return Result.Fail(ErrorCodes.ChatSameMatch);
-						}
 						HashSet<long> blocked = await BlockedEitherWayAsync(db, author);
-						recipients = audience.Where(id => id == author || !blocked.Contains(id)).ToArray();
+						IEnumerable<long> reachable = CurrentLobby()?.OutsideStartedMatchOf(author, audience) ?? audience;
+						recipients = reachable.Where(id => id == author || !blocked.Contains(id)).ToArray();
 						groupMembers = audience.ToArray();
 					}
 
