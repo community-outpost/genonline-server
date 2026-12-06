@@ -109,7 +109,7 @@ namespace GenOnlineService.Service
 
 		public async Task MakePublicAsync(string key, CancellationToken cancellationToken = default)
 		{
-			await m_client.PutACLAsync(new PutACLRequest { BucketName = m_bucket, Key = key, CannedACL = S3CannedACL.PublicRead }, cancellationToken);
+			await m_client.PutObjectAclAsync(new PutObjectAclRequest { BucketName = m_bucket, Key = key, ACL = S3CannedACL.PublicRead }, cancellationToken);
 		}
 	}
 }
