@@ -136,12 +136,12 @@ namespace GenOnlineService
             return handler;
         }
 
-        public static Task<string> PostMatchResultAsync(MatchHistory_Entry matchEntry, CancellationToken cancellationToken = default)
+        public static Task<string> PostMatchResultAsync(MatchHistory_Entry matchEntry, IReadOnlyDictionary<long, int> tags, CancellationToken cancellationToken = default)
         {
-            return PostMatchResultAsync(g_LeaderboardsClient.Value, Program.g_Config, matchEntry, cancellationToken);
+            return PostMatchResultAsync(g_LeaderboardsClient.Value, Program.g_Config, matchEntry, tags, cancellationToken);
         }
 
-        internal static async Task<string> PostMatchResultAsync(HttpClient client, IConfiguration? config, MatchHistory_Entry matchEntry, CancellationToken cancellationToken = default)
+        internal static async Task<string> PostMatchResultAsync(HttpClient client, IConfiguration? config, MatchHistory_Entry matchEntry, IReadOnlyDictionary<long, int> tags, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(matchEntry);
 
@@ -151,8 +151,8 @@ namespace GenOnlineService
 
             GetExternalLeaderboardsPostConfig(config, out string postUrl, out string postToken);
 
-            // The external ingest endpoint must deduplicate repeated submissions by match_id.
-            string payloadJson = PayloadOf(matchEntry);
+            // The external ingest endpoint must deduplicate repeated submissions by the match id.
+            string payloadJson = PayloadOf(matchEntry, tags);
 
             string responseBody = string.Empty;
 
@@ -184,7 +184,9 @@ namespace GenOnlineService
             return responseBody;
         }
 
-        internal static string PayloadOf(MatchHistory_Entry matchEntry) => JsonSerializer.Serialize(matchEntry);
+        // The body is the match as GET /api/v1/matches/{matchID} answers it to a caller without players.inspect
+        internal static string PayloadOf(MatchHistory_Entry matchEntry, IReadOnlyDictionary<long, int> tags) =>
+            JsonSerializer.Serialize(Rest.MatchResponse.Of(matchEntry, tags), Api.ApiResults.Json);
 
         // The player endpoint, /api/players/{playerId}?league_id=<league>, answers {"data": {"<id>": {"overall", "season", "stats"}}}.
         // Without a league it leaves out overall and season, which then count as no rating.

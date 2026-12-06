@@ -45,11 +45,18 @@ public class MatchGameTests
 	}
 
 	[Fact]
-	public void TheExternalLeaderboardPayloadCarriesTheGame()
+	public void TheExternalLeaderboardPayloadIsTheMatchOfTheMatchesApi()
 	{
-		string payload = ExternalLeaderboardsClient.PayloadOf(Entry(ClientGames.ZeroHour));
+		MatchHistory_Entry entry = Entry(ClientGames.ZeroHour);
+		entry.members.Add(new MatchdataMemberModel { user_id = 7, display_name = "Ace", slot_state = EPlayerType.SLOT_PLAYER, won = true });
+		Dictionary<long, int> tags = new() { [7] = 1234 };
+		string payload = ExternalLeaderboardsClient.PayloadOf(entry, tags);
+		Assert.Equal(JsonSerializer.Serialize(MatchResponse.Of(entry, tags), RealtimeJson.Create()), payload);
+		Assert.Contains("\"tag\":", payload);
+		Assert.StartsWith("{\"id\":1,", payload);
 		Assert.Contains("\"game\":\"zerohour\"", payload);
-		Assert.Contains("\"match_id\":1", payload);
+		Assert.Contains("\"user_id\":7", payload);
+		Assert.DoesNotContain("\"match_id\"", payload);
 	}
 
 	[Theory]

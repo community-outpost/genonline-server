@@ -141,12 +141,18 @@ namespace GenOnlineService
 			try
 			{
 				MatchHistory_Entry? matchEntry;
+				IReadOnlyDictionary<long, int> tags = new Dictionary<long, int>();
 				await using (AppDbContext loadDb = await _dbFactory.CreateDbContextAsync(stoppingToken))
 				{
 					matchEntry = await Database.MatchHistory.LoadMatchHistoryEntryAsync(
 						loadDb,
 						item.MatchId,
 						stoppingToken);
+					if (matchEntry != null)
+					{
+						tags = (await Database.DisplayNames.GetBulk(loadDb, Rest.MatchResponse.UserIdsOf(matchEntry).ToHashSet()))
+							.ToDictionary(pair => pair.Key, pair => pair.Value.Tag);
+					}
 				}
 
 				if (matchEntry == null)
@@ -161,7 +167,7 @@ namespace GenOnlineService
 					return;
 				}
 
-				string responseBody = await ExternalLeaderboardsClient.PostMatchResultAsync(matchEntry, stoppingToken);
+				string responseBody = await ExternalLeaderboardsClient.PostMatchResultAsync(matchEntry, tags, stoppingToken);
 				try
 				{
 					await ApplyRatingsResponse(matchEntry, responseBody, stoppingToken);

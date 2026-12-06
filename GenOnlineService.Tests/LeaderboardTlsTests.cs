@@ -248,7 +248,7 @@ namespace GenOnlineService.Tests
 			var capture = new CaptureHandler();
 			using HttpClient client = new(capture);
 
-			await ExternalLeaderboardsClient.PostMatchResultAsync(client, config, Match());
+			await ExternalLeaderboardsClient.PostMatchResultAsync(client, config, Match(), new Dictionary<long, int>());
 
 			Assert.Equal(new AuthenticationHeaderValue("Bearer", "post-token"), Assert.Single(capture.Requests).Headers.Authorization);
 		}
