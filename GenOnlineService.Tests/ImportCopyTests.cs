@@ -10,6 +10,31 @@ public class ImportCopyTests
 {
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task FastVerificationChecksCountsAndExactLegacyUserIds(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+
+		IReadOnlySet<string> written = Import.TablesOf(db, [typeof(User)]);
+		Dictionary<string, TableHash> baseline = await Import.CheckTarget(db, written, new ImportReport(), countsOnly: true);
+		var writer = new TargetWriter(db) { CountsOnly = true };
+		DateTime now = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
+		writer.Add(new User { ID = 5007, Username = "Second", UsernameNormalized = NameNormalizer.Normalize("Second"), NameTag = 1234, CreatedAt = now, UpdatedAt = now });
+		writer.Add(new User { ID = 7, Username = "Copier", UsernameNormalized = NameNormalizer.Normalize("Copier"), NameTag = 1234, CreatedAt = now, UpdatedAt = now });
+		await writer.FlushAll();
+
+		Assert.True(await Import.VerifyFast(db, writer, new ImportReport(), baseline, [5007L, 7L]));
+		Assert.False(await Import.VerifyFast(db, writer, new ImportReport(), baseline, [7L, 5008L]));
+
+		db.Users.Add(new User { ID = 5010, Username = "Unplanned", UsernameNormalized = NameNormalizer.Normalize("Unplanned"), NameTag = 1234, CreatedAt = now, UpdatedAt = now });
+		await db.SaveChangesAsync();
+		Assert.False(await Import.VerifyFast(db, writer, new ImportReport(), baseline, [7L, 5007L, 5010L]));
+	}
+
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheBulkTablesReadBackWithTheChecksumsTheWriterExpects(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

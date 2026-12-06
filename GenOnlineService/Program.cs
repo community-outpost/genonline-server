@@ -701,11 +701,11 @@ namespace GenOnlineService
 		private static async Task<int> RunImportCommand(string[] args)
 		{
 			var flags = args.Skip(1).Select(a => a.ToLowerInvariant()).ToList();
-			string? unknown = flags.FirstOrDefault(f => f != "--dry-run" && f != "--yes");
+			string? unknown = flags.FirstOrDefault(f => f != "--dry-run" && f != "--yes" && f != "--fast");
 
 			if (unknown != null)
 			{
-				Console.Error.WriteLine($"Unknown option \"{unknown}\". Usage: GenOnlineService import [--dry-run] [--yes]");
+				Console.Error.WriteLine($"Unknown option \"{unknown}\". Usage: GenOnlineService import [--dry-run] [--yes] [--fast]");
 				return 1;
 			}
 
@@ -730,6 +730,7 @@ namespace GenOnlineService
 				var options = new Database.ImportOptions
 				{
 					DryRun = flags.Contains("--dry-run"),
+					FastVerification = flags.Contains("--fast"),
 					Confirm = (prompt, hint) => Confirm(assumeYes, prompt, hint)
 				};
 

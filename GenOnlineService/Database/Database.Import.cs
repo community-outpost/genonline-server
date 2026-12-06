@@ -55,6 +55,8 @@ namespace Database
 	{
 		public bool DryRun { get; init; }
 
+		public bool FastVerification { get; init; }
+
 		public Func<string, string, bool> Confirm { get; init; } = (_, _) => false;
 	}
 
@@ -174,7 +176,7 @@ namespace Database
 				return 2;
 			}
 
-			Dictionary<string, TableHash> baseline = await CheckTarget(target, TablesOf(target, validation.WrittenTypes), report);
+			Dictionary<string, TableHash> baseline = await CheckTarget(target, TablesOf(target, validation.WrittenTypes), report, options.FastVerification);
 
 			if (!options.DryRun && !options.Confirm($"Convert {plan.KeptUsers.Count} users into the target database?", "Input is not interactive. Pass --yes to import in an unattended run."))
 			{
@@ -184,14 +186,16 @@ namespace Database
 			// One transaction, so a failed import leaves the target empty.
 			await using var transaction = await target.Database.BeginTransactionAsync();
 
-			var writer = new TargetWriter(target);
+			var writer = new TargetWriter(target) { CountsOnly = options.FastVerification };
 			var conversion = new Run(source, schema, plan, settings, report, now, writer);
 			await conversion.ConvertAll();
 			await writer.FlushAll();
 			conversion.PrintMapping();
 
 			await ResetSequences(target);
-			bool verified = await Verify(target, writer, report, baseline);
+			bool verified = options.FastVerification
+				? await VerifyFast(target, writer, report, baseline, plan.KeptUsers.Keys)
+				: await Verify(target, writer, report, baseline);
 			verified &= await VerifySequences(target, report);
 
 			report.Line();
@@ -241,7 +245,7 @@ namespace Database
 		}
 
 		// Every table the import writes must be empty, other tables keep the rows the migrations seed and Verify counts them
-		internal static async Task<Dictionary<string, TableHash>> CheckTarget(AppDbContext target, IReadOnlySet<string> written, ImportReport report)
+		internal static async Task<Dictionary<string, TableHash>> CheckTarget(AppDbContext target, IReadOnlySet<string> written, ImportReport report, bool countsOnly = false)
 		{
 			await CheckMigrated(target);
 
@@ -252,7 +256,9 @@ namespace Database
 			foreach (IEntityType entityType in TableEntities(target).OrderBy(e => e.GetTableName(), StringComparer.Ordinal))
 			{
 				string table = entityType.GetTableName()!;
-				TableHash rows = await (Task<TableHash>)hashMethod.MakeGenericMethod(entityType.ClrType).Invoke(null, new object[] { target, entityType })!;
+				TableHash rows = countsOnly
+					? new TableHash { Count = await CountTable(target, table) }
+					: await (Task<TableHash>)hashMethod.MakeGenericMethod(entityType.ClrType).Invoke(null, new object[] { target, entityType })!;
 				if (rows.Count == 0)
 				{
 					continue;
@@ -379,6 +385,34 @@ namespace Database
 			}
 
 			return ok;
+		}
+
+		internal static async Task<bool> VerifyFast(AppDbContext db, TargetWriter writer, ImportReport report, IReadOnlyDictionary<string, TableHash> baseline, IEnumerable<long> legacyUserIds)
+		{
+			report.Line();
+			report.Line("Fast verification (row counts and exact legacy user IDs; full row checksums skipped):");
+			bool ok = true;
+
+			foreach (string table in db.Model.GetEntityTypes().Select(e => e.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal))
+			{
+				long expected = writer.Expected(table).Count + (baseline.TryGetValue(table, out TableHash? seeded) ? seeded.Count : 0);
+				long actual = await CountTable(db, table);
+				bool countOk = expected == actual;
+				ok &= countOk;
+				report.Line($"  {table,-30} expected {expected,10}  read {actual,10}{(countOk ? "" : "  FAIL")}");
+			}
+
+			long[] expectedIds = legacyUserIds.Order().ToArray();
+			long[] actualIds = await db.Users.AsNoTracking().OrderBy(user => user.ID).Select(user => user.ID).ToArrayAsync();
+			bool idsOk = expectedIds.AsSpan().SequenceEqual(actualIds);
+			report.Line($"  Legacy user IDs: expected {expectedIds.Length}, read {actualIds.Length}, {(idsOk ? "exact match" : "MISMATCH")}");
+			return ok && idsOk;
+		}
+
+		private static async Task<long> CountTable(AppDbContext db, string table)
+		{
+			string sql = $"SELECT COUNT(*) AS {QuoteTable(db, "Value")} FROM {QuoteTable(db, table)}";
+			return (await db.Database.SqlQueryRaw<long>(sql).ToListAsync()).Single();
 		}
 
 		private static async Task<TableHash> HashTable<T>(AppDbContext db, IEntityType entityType) where T : class
@@ -2034,6 +2068,8 @@ namespace Database
 
 		public bool UseCopy { get; init; } = true;
 
+		public bool CountsOnly { get; init; }
+
 		private async Task AllocateIdentityIds(List<object> rows)
 		{
 			var ids = await _db.Database.SqlQueryRaw<long>(
@@ -2089,7 +2125,10 @@ namespace Database
 				_expected[table] = hash;
 			}
 
-			hash.Add(RowHash.Of(entityType, entity));
+			if (CountsOnly)
+				hash.Count++;
+			else
+				hash.Add(RowHash.Of(entityType, entity));
 		}
 
 		public TableHash Expected(string table) => _expected.TryGetValue(table, out TableHash? hash) ? hash : new TableHash();
