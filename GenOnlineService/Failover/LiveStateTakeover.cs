@@ -24,7 +24,7 @@ namespace GenOnlineService.Failover
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(LiveStateTakeover));
 
-		// Every entity another copy owned is claimed at its owner epoch plus one, and what was not restored is deleted.
+		// Every stored entity is claimed at its owner epoch plus one, also one this copy released when it was fenced, and what was not restored is deleted.
 		public static void OnActivating(FailoverActivation activation, long epoch, LobbyManager lobbies, LiveStateWriter writer, IReadOnlyDictionary<string, string>? takenBack, string? target)
 		{
 			(IReadOnlyDictionary<string, string> mirror, bool fresh) = RealtimeLiveState.DetachMirror();
@@ -56,7 +56,7 @@ namespace GenOnlineService.Failover
 			MatchmakingManager.HoldFormation = false;
 			Task<IReadOnlyDictionary<string, long>> claim = activation == FailoverActivation.TakenBack
 				? writer.ClaimAsync(LiveClaim.OwnedBy, target, new[] { LiveKeys.Queue })
-				: writer.ClaimAsync(LiveClaim.NotMine, null, new[] { LiveKeys.Queue });
+				: writer.ClaimAsync(LiveClaim.All, null, new[] { LiveKeys.Queue });
 			_ = claim.ContinueWith(done =>
 			{
 				if (!done.IsCompletedSuccessfully)

@@ -27,7 +27,8 @@ namespace GenOnlineService.Failover
 
 	public enum LiveClaim
 	{
-		NotMine,
+		// Every live entity, including the ones the store still lists under this copy after it was fenced and released them
+		All,
 		OwnedBy
 	}
 
@@ -84,7 +85,7 @@ redis.call('XADD', KEYS[3], 'MAXLEN', '~', ARGV[8], '*', 'op', ARGV[1], 'key', A
 return {1, ne}
 ";
 
-		// KEYS epochs. ARGV copy, mode (others or owner), owner, then the keys to own even when absent.
+		// KEYS epochs. ARGV copy, mode (all or owner), owner, then the keys to own even when absent.
 		// The matching entities get the epoch plus one with the caller as owner, deleted ones keep their marker and are not returned.
 		public const string ClaimScript = @"
 local out = {}
@@ -104,7 +105,7 @@ for i = 1, #all, 2 do
     co = string.sub(rest, 1, t - 1)
     mark = string.sub(rest, t)
   end
-  local take = (ARGV[2] == 'others' and co ~= ARGV[1]) or (ARGV[2] == 'owner' and co == ARGV[3])
+  local take = (ARGV[2] == 'all') or (ARGV[2] == 'owner' and co == ARGV[3])
   if take then
     redis.call('HSET', KEYS[1], f, (ce + 1) .. '|' .. ARGV[1] .. mark)
     if mark == '' then
@@ -197,7 +198,7 @@ return removed
 		public async Task<IReadOnlyDictionary<string, long>> ClaimAsync(string copy, LiveClaim mode, string? owner, IReadOnlyList<string> ensure)
 		{
 			IDatabase db = await Database();
-			List<RedisValue> args = new() { copy, mode == LiveClaim.NotMine ? "others" : "owner", owner ?? String.Empty };
+			List<RedisValue> args = new() { copy, mode == LiveClaim.All ? "all" : "owner", owner ?? String.Empty };
 			args.AddRange(ensure.Select(key => (RedisValue)key));
 			RedisResult[] values = (RedisResult[])(await db.ScriptEvaluateAsync(ClaimScript, new RedisKey[] { m_epochs }, args.ToArray()))!;
 			Dictionary<string, long> claimed = new(StringComparer.Ordinal);
