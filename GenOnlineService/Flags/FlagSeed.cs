@@ -73,14 +73,14 @@ namespace GenOnlineService.Flags
 				"remove_after_ms": 60000
 			},
 			"lobby": {
-				"host_migration": false
+				"host_migration": true
 			},
 			"telemetry": {
 				"screenshot_probes": true,
 				"replay_upload": true,
 				"stats_upload": true,
-				"screenshot_width": 1440,
-				"screenshot_height": 700,
+				"screenshot_width": 960,
+				"screenshot_height": 540,
 				"screenshot_upload_bytes_per_sec": 131072,
 				"screenshot_slot_offset_ms": 2000
 			}
