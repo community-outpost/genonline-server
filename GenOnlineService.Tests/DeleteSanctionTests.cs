@@ -100,6 +100,8 @@ public class DeleteRecordProbeTests
 			Deleted.Add(key);
 			return Task.CompletedTask;
 		}
+
+		public Task MakePublicAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
 
 	private static Func<string, Task<Failure?>> Granting(params string[] permissions) =>

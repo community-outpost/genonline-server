@@ -993,6 +993,12 @@ namespace GenOnlineService
 				return;
 			}
 
+			if (args.Length > 0 && args[0].Equals("match-files", StringComparison.OrdinalIgnoreCase))
+			{
+				Environment.ExitCode = await MatchFilesCli.Run(args);
+				return;
+			}
+
 			if (args.Length > 0 && args[0].Equals("mail", StringComparison.OrdinalIgnoreCase))
 			{
 				Environment.ExitCode = await GenOnlineService.Mail.MailCli.Run(args);

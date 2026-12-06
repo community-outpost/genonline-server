@@ -180,6 +180,44 @@ namespace GenOnlineService.Service
 			return trimmed;
 		}
 
+		// A presigned PUT carries no ACL, so the file becomes public once the storage confirms it, and a failure leaves it for the publish command
+		internal static async Task PublishIfVerifiedAsync(IMatchDataStore store, string key, EMetadataFileStatus? before, EMetadataFileStatus? after)
+		{
+			if (before == EMetadataFileStatus.FILE_STATUS_UPLOADED || after != EMetadataFileStatus.FILE_STATUS_UPLOADED)
+			{
+				return;
+			}
+			try
+			{
+				await store.MakePublicAsync(key);
+			}
+			catch (Exception)
+			{
+			}
+		}
+
+		public sealed record PublishResult(int Published, IReadOnlyList<string> Failed);
+
+		// Every file under the prefix becomes public, including files uploaded before the service set the ACL itself
+		public static async Task<PublishResult> PublishAllAsync(IMatchDataStore store, string prefix, CancellationToken cancellationToken = default)
+		{
+			int published = 0;
+			var failed = new List<string>();
+			foreach (string key in await store.ListAsync(prefix, cancellationToken))
+			{
+				try
+				{
+					await store.MakePublicAsync(key, cancellationToken);
+					published++;
+				}
+				catch (Exception) when (!cancellationToken.IsCancellationRequested)
+				{
+					failed.Add(key);
+				}
+			}
+			return new PublishResult(published, failed);
+		}
+
 		private static long MaxBytes()
 		{
 			return Program.g_Config?.GetSection("MatchData").GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
@@ -217,6 +255,10 @@ namespace GenOnlineService.Service
 			if (!updated.Equals(file.Value))
 			{
 				await Database.MatchHistory.SetFile(db, matchID, seat.Value.Slot, updated);
+				if (store != null)
+				{
+					await PublishIfVerifiedAsync(store, key, file.Value.file_status, updated.file_status);
+				}
 			}
 			return Result.Success(new MatchFileReportResponse { Status = StatusOf(updated.file_status) });
 		}
@@ -239,7 +281,9 @@ namespace GenOnlineService.Service
 					if (file != null && NeedsExpiryCheck(file.Value.file_status))
 					{
 						StoredObjectInfo? head = await store.HeadAsync(item.Key.Key);
-						await Database.MatchHistory.SetFile(db, item.Key.MatchID, item.Key.Slot, ApplyExpiry(file.Value, head, MaxBytes(), now));
+						MemberMetadataModel updated = ApplyExpiry(file.Value, head, MaxBytes(), now);
+						await Database.MatchHistory.SetFile(db, item.Key.MatchID, item.Key.Slot, updated);
+						await PublishIfVerifiedAsync(store, item.Key.Key, file.Value.file_status, updated.file_status);
 						settled++;
 					}
 					s_pending.TryRemove(item.Key, out _);

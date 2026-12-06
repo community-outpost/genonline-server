@@ -36,6 +36,9 @@ namespace GenOnlineService.Service
 
 		// Deleting a key that does not exist succeeds
 		Task DeleteAsync(string key, CancellationToken cancellationToken = default);
+
+		// The public match links need every uploaded file readable without a signature, and OVH Object Storage has no bucket policy to grant that
+		Task MakePublicAsync(string key, CancellationToken cancellationToken = default);
 	}
 
 	public sealed class S3MatchDataStore : IMatchDataStore
@@ -102,6 +105,11 @@ namespace GenOnlineService.Service
 		public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
 		{
 			await m_client.DeleteObjectAsync(m_bucket, key, cancellationToken);
+		}
+
+		public async Task MakePublicAsync(string key, CancellationToken cancellationToken = default)
+		{
+			await m_client.PutACLAsync(new PutACLRequest { BucketName = m_bucket, Key = key, CannedACL = S3CannedACL.PublicRead }, cancellationToken);
 		}
 	}
 }
