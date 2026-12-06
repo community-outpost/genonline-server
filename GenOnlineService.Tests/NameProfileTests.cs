@@ -41,6 +41,13 @@ public class NameProfileTests
 	}
 
 	[Fact]
+	public void ClanTagsWithAtSignsUseTheExistingCaseInsensitiveKey()
+	{
+		Assert.True(GroupRules.IsTagFormat("A@b"));
+		Assert.Equal(GroupRules.TagKeyOf("A@b"), GroupRules.TagKeyOf("a@B"));
+	}
+
+	[Fact]
 	public void TheEmbeddedUnicodeDataIsTheSixteenZeroFilesAndLoads()
 	{
 		Assert.True(NameProfile.IsAllowedLetterOrDigit('A'));

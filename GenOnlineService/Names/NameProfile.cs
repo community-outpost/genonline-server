@@ -24,7 +24,7 @@ namespace GenOnlineService.Names
 {
 	// The character profile that player names and clan tags share. Every character is a letter or digit that UTS #39 marks Allowed in identifiers, in the
 	// Basic Multilingual Plane, in NFC and no combining mark, because the game draws one UTF-16 unit per glyph cell. A name or tag has one script, and Latin
-	// may mix with one other allowed script. Names also take inner single spaces and - _ . ' [ ] ( ) { }, and never @ : #.
+	// may mix with one other allowed script.
 	public static class NameProfile
 	{
 		// Unicode 16.0.0: https://www.unicode.org/Public/security/16.0.0/IdentifierStatus.txt and https://www.unicode.org/Public/16.0.0/ucd/Scripts.txt,
@@ -37,8 +37,10 @@ namespace GenOnlineService.Names
 
 		public const string Latin = "Latin";
 
-		// The punctuation of a name, the tag has none
+		// Previously valid username punctuation stays valid.
 		private const string NamePunctuation = "-_.'[](){}";
+
+		private const string InnerPunctuation = "-_.@|$%!&+";
 
 		private static readonly Lazy<RangeTable> s_status = new(() => RangeTable.Load(IdentifierStatusResource));
 		private static readonly Lazy<RangeTable> s_scripts = new(() => RangeTable.Load(ScriptsResource));
@@ -55,8 +57,11 @@ namespace GenOnlineService.Names
 			return letterOrDigit && s_status.Value.Find(c) == "Allowed";
 		}
 
-		// A clan tag: letters and digits of one script, or Latin with one other
-		public static bool IsValidTag(string? tag) => tag != null && tag.Length > 0 && tag.IsNormalized(NormalizationForm.FormC) && tag.All(IsAllowedLetterOrDigit) && ScriptsAreAllowed(tag);
+		public static bool IsValidTag(string? tag) =>
+			tag != null && tag.Length > 0 && tag.IsNormalized(NormalizationForm.FormC)
+			&& IsAllowedLetterOrDigit(tag[0]) && IsAllowedLetterOrDigit(tag[^1])
+			&& tag.All(c => IsAllowedLetterOrDigit(c) || InnerPunctuation.Contains(c))
+			&& ScriptsAreAllowed(tag);
 
 		// A display name: letters and digits, the punctuation, and inner single spaces
 		public static bool IsValidName(string? name)
@@ -77,7 +82,8 @@ namespace GenOnlineService.Names
 						return false;
 					}
 				}
-				else if (!IsAllowedLetterOrDigit(c) && NamePunctuation.IndexOf(c) < 0)
+				else if (!IsAllowedLetterOrDigit(c) && !NamePunctuation.Contains(c)
+					&& (i == 0 || i == name.Length - 1 || !InnerPunctuation.Contains(c)))
 				{
 					return false;
 				}

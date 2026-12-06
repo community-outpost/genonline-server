@@ -7,7 +7,7 @@
 005B 0047 004F 005D 0020 0042 006F 0062	name	ok	square brackets and a space
 0078 002D 0053 006E 0069 0070 0065 0072 005F 0031 002E 0030 0027	name	ok	hyphen underscore dot and apostrophe
 007B 0061 007D 0028 0062 0029	name	ok	curly and round brackets
-0042 006F 0062 0040 0068 006F 006D 0065	name	refused	at sign
+0042 006F 0062 0040 0068 006F 006D 0065	name	ok	at sign
 0042 006F 0062 003A 0031 0032 0033	name	refused	colon
 0042 006F 0062 0023 0031 0032 0033	name	refused	hash
 0042 006F 0200B 0062	name	refused	U+200B zero width space
@@ -45,3 +45,26 @@ D55C ADF8 B9AC	name	refused	Hangul until a client render test
 0041 0042 005B	tag	refused	bracket
 0410 0391	tag	refused	Cyrillic and Greek tag
 0042 006F 0062 0531 0580 0561 0574	name	ok	Latin and Armenian
+
+0041 0040 0042	tag	ok	at sign inside clan tag
+0040 0041 0042	name	refused	leading at sign
+0041 0042 0040	tag	refused	trailing at sign
+0041 0023 0042	tag	refused	reserved hash
+0041 0062 005F 0042	name	ok	inner _
+0041 005F 0042	tag	ok	inner _
+0041 0062 002D 0042	name	ok	inner -
+0041 002D 0042	tag	ok	inner -
+0041 0062 002E 0042	name	ok	inner .
+0041 002E 0042	tag	ok	inner .
+0041 0062 007C 0042	name	ok	inner |
+0041 007C 0042	tag	ok	inner |
+0041 0062 0024 0042	name	ok	inner $
+0041 0024 0042	tag	ok	inner $
+0041 0062 0025 0042	name	ok	inner %
+0041 0025 0042	tag	ok	inner %
+0041 0062 0021 0042	name	ok	inner !
+0041 0021 0042	tag	ok	inner !
+0041 0062 0026 0042	name	ok	inner &
+0041 0026 0042	tag	ok	inner &
+0041 0062 002B 0042	name	ok	inner +
+0041 002B 0042	tag	ok	inner +
