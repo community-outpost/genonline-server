@@ -290,6 +290,13 @@ namespace GenOnlineService.Identity
 
 				options.DisableAccessTokenEncryption();
 
+				// a native client names the service on the page its loopback callback shows, so it reads the name here before sign-in
+				options.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler.UseInlineHandler(context =>
+				{
+					context.Metadata[ServiceNameMetadata] = AccountsText.Get("Brand", System.Globalization.CultureInfo.InvariantCulture);
+					return default;
+				}));
+
 				AddKeys(keys, options.AddEphemeralSigningKey, options.AddEphemeralEncryptionKey, c => options.AddSigningCertificate(c), c => options.AddEncryptionCertificate(c));
 
 				var aspNetCore = options.UseAspNetCore()
@@ -436,6 +443,8 @@ namespace GenOnlineService.Identity
 			registration.Scopes.Add(GameReplaysScope);
 			return registration;
 		}
+
+		public const string ServiceNameMetadata = "service_name";
 
 		public static void AddSteamProviders(AuthenticationBuilder authentication, IEnumerable<UpstreamProviderSettings> providers)
 		{
