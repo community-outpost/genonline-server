@@ -127,10 +127,10 @@ namespace GenOnlineService.Realtime
 				return;
 			}
 
-			// both groups are joined right before Ready, so no event reaches the client ahead of it
+			// Ready is written before the groups are joined: a join can take seconds on the backplane, and a group event sent in between would reach the client first
+			await Clients.Caller.Ready(BuildReady(session));
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.UserSession(userID, sessionType));
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userID));
-			await Clients.Caller.Ready(BuildReady(session));
 			await SendFriendsSnapshotAsync(session);
 			await SendConversationsSnapshotAsync(session);
 			await SendUnacknowledgedWarningsAsync(userID);

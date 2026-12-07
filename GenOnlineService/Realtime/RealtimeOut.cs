@@ -59,7 +59,7 @@ namespace GenOnlineService.Realtime
 		// The excluded connection ids come from this copy's sessions, so chat uses it only with backplane none and RealtimeFanout otherwise
 		public static IRealtimeClient GroupExcept(string group, IReadOnlyList<string> excludedConnectionIDs) => s_hub?.Clients.GroupExcept(group, excludedConnectionIDs) ?? s_nullClient;
 
-		// Every connection of the user on any copy through the user group, which a connection joins just before Ready so Ready stays the first event
+		// Every connection of the user on any copy through the user group, which a connection joins right after Ready so Ready stays the first event
 		public static IRealtimeClient User(Int64 userID) => Group(RealtimeGroups.User(userID));
 		public static IRealtimeClient Users(IEnumerable<Int64> userIDs) => Groups(userIDs.Distinct().Select(RealtimeGroups.User).ToArray());
 		public static IRealtimeClient UserGame(Int64 userID) => Group(RealtimeGroups.UserGame(userID));
