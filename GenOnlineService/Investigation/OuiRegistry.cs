@@ -57,6 +57,11 @@ namespace GenOnlineService.Investigation
 
 		// The U/L bit of the first octet: virtual adapters and randomized addresses set it, vendors never assign it
 		public static bool IsLocallyAdministered(string digits) => (Int32.Parse(digits.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) & 0x02) != 0;
+
+		// Vendor-assigned blocks hypervisors hand out to virtual adapters (Hyper-V, VMware, VirtualBox, Parallels, Xen); many machines share them
+		private static readonly HashSet<string> s_hypervisorOuis = new(StringComparer.OrdinalIgnoreCase) { "00155D", "005056", "000C29", "000569", "001C14", "080027", "001C42", "00163E" };
+
+		public static bool IsHypervisor(string digits) => digits.Length >= 6 && s_hypervisorOuis.Contains(digits.Substring(0, 6));
 	}
 
 	public sealed class OuiRegistry
