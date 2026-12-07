@@ -107,4 +107,25 @@ public class SteamBackchannelTests
 
 		Assert.IsType<AccountsSetup.SteamClientHeaderHandler>(options.BackchannelHttpHandler);
 	}
+
+	// a reply without its correlation cookie used to surface as an unhandled 500
+	[Fact]
+	public async Task ARefusedSteamReplyEndsOnTheCallbackFailurePage()
+	{
+		ServiceCollection services = new();
+		services.AddLogging();
+		UpstreamProviderSettings steam = new() { Name = "steam", Kind = ProviderKind.Steam, DisplayName = "Steam" };
+		AccountsSetup.AddSteamProviders(services.AddAuthentication(), [steam]);
+		using ServiceProvider provider = services.BuildServiceProvider();
+		SteamAuthenticationOptions options = provider.GetRequiredService<IOptionsMonitor<SteamAuthenticationOptions>>().Get("steam");
+
+		Microsoft.AspNetCore.Http.DefaultHttpContext http = new() { RequestServices = provider };
+		RemoteFailureContext context = new(http, new AuthenticationScheme("steam", "Steam", typeof(SteamAuthenticationHandler)), options,
+			new AuthenticationFailureException("The anti-forgery token was invalid."));
+		await options.Events.RemoteFailure(context);
+
+		Assert.True(context.Result?.Handled);
+		Assert.Equal(302, http.Response.StatusCode);
+		Assert.Equal("/users/auth/steam/callback", http.Response.Headers.Location.ToString());
+	}
 }

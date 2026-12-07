@@ -449,8 +449,19 @@ namespace GenOnlineService.Identity
 					// no attribute exchange: the SteamID64 is all we keep, and email or real names must not arrive
 					options.Attributes.Clear();
 					options.BackchannelHttpHandler = new SteamClientHeaderHandler(new HttpClientHandler(), provider.Headers);
+					options.Events.OnRemoteFailure = context => SteamRemoteFailure(context, provider);
 				});
 			}
+		}
+
+		// A reply Steam sends without its correlation cookie (a stale tab, the back button) ends on the sign-in failed page, not a 500
+		internal static Task SteamRemoteFailure(RemoteFailureContext context, UpstreamProviderSettings provider)
+		{
+			context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("GenOnlineService.Identity.Steam")
+				.LogInformation("Steam reply for {Provider} refused: {Error}", provider.Name, context.Failure?.Message);
+			context.Response.Redirect("/" + provider.CallbackPath);
+			context.HandleResponse();
+			return Task.CompletedTask;
 		}
 
 		// The OpenID check and the Web API persona call both go through the backchannel, so every Steam request carries the headers
