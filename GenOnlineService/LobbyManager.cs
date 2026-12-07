@@ -1182,6 +1182,7 @@ namespace GenOnlineService
 			// Reported outcomes are per-match, not per-lobby. Nothing guards a lobby from entering INGAME
 			// more than once, so drop anything carried over from a previous match on this lobby.
 			ReportedOutcomes.Clear();
+			m_SavedOutcomes.Clear();
 
 			// store on each player
 			foreach (LobbyMember member in Members)
@@ -1413,6 +1414,37 @@ namespace GenOnlineService
 			{
 				s_log.LogInformation("Lobby {LobbyId}: recorded reported outcome for user {UserId}, won={Won}", LobbyID, userId, bWon);
 			}
+		}
+
+		// Players whose report of the current match is saved, so the published entry holds their result and stats
+		[JsonIgnore]
+		private readonly ConcurrentDictionary<Int64, byte> m_SavedOutcomes = new();
+
+		public void MarkOutcomeSaved(Int64 userId) => m_SavedOutcomes.TryAdd(userId, 0);
+
+		// Every player still seated has a saved report; observers and AI never report
+		public bool HasEveryPlayerReported()
+		{
+			List<LobbyMember> players = Members.Where(m => m != null && m.IsHuman() && m.Side != Constants.OBSERVER_SIDE_VALUE).ToList();
+			return players.Count > 0 && players.All(m => m_SavedOutcomes.ContainsKey(m.UserID));
+		}
+
+		[JsonIgnore]
+		private long m_earlyPublishedMatchID;
+
+		// The early finalize and the lobby's deletion would both insert the publication row; one at a time
+		[JsonIgnore]
+		internal SemaphoreSlim FinalizeGate { get; } = new(1, 1);
+
+		// True once per match, for the report that completes it; the lobby's deletion still finalizes it as before
+		public bool TryTakeEarlyPublication(UInt64 matchID)
+		{
+			if (matchID == 0 || MatchID != matchID)
+			{
+				return false;
+			}
+			long previous = Interlocked.Read(ref m_earlyPublishedMatchID);
+			return previous != (long)matchID && Interlocked.CompareExchange(ref m_earlyPublishedMatchID, (long)matchID, previous) == previous;
 		}
 
 		private int m_lobbyUpdatePending = 0;
@@ -2942,7 +2974,15 @@ public async Task FinalizeACChecks()
 				{
 					await lobby.UpdateState(ELobbyState.COMPLETE);
 				}
-				await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+				await lobby.FinalizeGate.WaitAsync();
+				try
+				{
+					await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+				}
+				finally
+				{
+					lobby.FinalizeGate.Release();
+				}
 
 				// delete
 				bool bRemoved = m_dictLobbies.Remove(lobby.LobbyID, out _);
@@ -2962,6 +3002,43 @@ public async Task FinalizeACChecks()
 			{
 				_logger.LogError(ex, "DeleteLobby failed");
 				return false;
+			}
+		}
+
+		// Finishes, rates and queues the match for the external leaderboards once every player reported, instead of waiting for the
+		// last human to leave the lobby; the deletion finalizes it again, which changes nothing the first call did
+		public async Task FinalizeIfEveryPlayerReported(Lobby lobby, UInt64 matchID)
+		{
+			if (!lobby.HasEveryPlayerReported() || !lobby.TryTakeEarlyPublication(matchID))
+			{
+				return;
+			}
+
+			try
+			{
+				using var scope = _services.CreateScope();
+				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+				await using var db = await factory.CreateDbContextAsync();
+
+				await lobby.FinalizeGate.WaitAsync();
+				try
+				{
+					// the lobby may have started another match while this report waited, and reports that leave the winner open are
+					// settled by who left first, which only the lobby's deletion knows
+					if (lobby.MatchID == matchID && await Database.MatchHistory.IsDecidedByReports(db, (long)matchID))
+					{
+						await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+					}
+				}
+				finally
+				{
+					lobby.FinalizeGate.Release();
+				}
+			}
+			catch (Exception ex)
+			{
+				// the lobby's deletion finalizes the match as before
+				_logger.LogError(ex, "Early finalize of match {MatchId} in lobby {LobbyId} failed", matchID, lobby.LobbyID);
 			}
 		}
 

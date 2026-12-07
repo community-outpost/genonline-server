@@ -107,6 +107,13 @@ namespace GenOnlineService.Realtime
 					stats.BuildingsBuilt, stats.BuildingsKilled, stats.BuildingsLost, stats.UnitsBuilt, stats.UnitsKilled, stats.UnitsLost,
 					(int)Math.Clamp(stats.TotalMoney, Int32.MinValue, Int32.MaxValue), request.Won, request.Desynced, (UInt32)request.DurationS);
 			}
+			// After the commit, so the published entry already holds this player's result and stats
+			if (outcomeLobby != null)
+			{
+				outcomeLobby.MarkOutcomeSaved(me);
+				await lobbyManager.FinalizeIfEveryPlayerReported(outcomeLobby, matchID);
+			}
+
 			// A resend of the same outcome is not counted again
 			if (outcomeChanged)
 			{

@@ -855,6 +855,44 @@ namespace Database
 			return everyHumanLost && aiSides.Count == 1 ? aiSides[0].Select(m => m.Key).ToHashSet() : new HashSet<int>();
 		}
 
+		// A unique largest group of reported winners wins; ties or no winner groups fall back to abandon timestamps. (null, -1) when inconclusive
+		internal static (int? Team, int Slot) ConclusiveWinner(IReadOnlyDictionary<int, MatchdataMemberModel> members)
+		{
+			Dictionary<int, List<int>> winGroups = new();
+			foreach (var kv in members)
+			{
+				var model = kv.Value;
+				if (model.side == Constants.OBSERVER_SIDE_VALUE || !model.won)
+					continue;
+
+				int groupKey = model.team != -1 ? model.team : -1000 - kv.Key;
+				if (!winGroups.TryGetValue(groupKey, out var slotList))
+				{
+					slotList = new List<int>();
+					winGroups[groupKey] = slotList;
+				}
+				slotList.Add(kv.Key);
+			}
+
+			if (winGroups.Count == 0)
+				return (null, -1);
+
+			int maxCount = winGroups.Values.Max(g => g.Count);
+			var topGroups = winGroups.Where(g => g.Value.Count == maxCount).ToList();
+			if (topGroups.Count != 1)
+				return (null, -1);
+
+			var winningGroup = topGroups[0];
+			return winningGroup.Key > -1000 ? (winningGroup.Key, -1) : (null, winningGroup.Value[0]);
+		}
+
+		// The saved reports alone decide the winner, so who leaves the lobby later cannot change it
+		internal static bool IsDecidedByReports(IReadOnlyDictionary<int, MatchdataMemberModel> members) =>
+			members.Count > 0 && (IsConfirmedDesync(members) || ConclusiveWinner(members) is not (null, -1));
+
+		public static async Task<bool> IsDecidedByReports(AppDbContext db, long matchId, CancellationToken cancellationToken = default) =>
+			IsDecidedByReports(await LoadMembersBySlot(db, matchId, cancellationToken));
+
 		private static async Task<Dictionary<int, MatchdataMemberModel>> LoadMembersBySlot(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
 		{
 			var players = await db.MatchPlayers.AsNoTracking()
@@ -895,43 +933,7 @@ namespace Database
 					s_log.LogWarning("Match {MatchId}: unconfirmed desync report from slot={Slot} user={UserId}, deciding the winner normally",
 						lobby.MatchID, kv.Key, kv.Value.user_id);
 
-				Dictionary<int, List<int>> winGroups = new();
-				foreach (var kv in members)
-				{
-					var model = kv.Value;
-					if (model.side == Constants.OBSERVER_SIDE_VALUE || !model.won)
-						continue;
-
-					int groupKey = model.team != -1 ? model.team : -1000 - kv.Key;
-					if (!winGroups.TryGetValue(groupKey, out var slotList))
-					{
-						slotList = new List<int>();
-						winGroups[groupKey] = slotList;
-					}
-					slotList.Add(kv.Key);
-				}
-
-				// A unique largest winner group wins; ties or no winner groups fall back to abandon timestamps
-				int? conclusiveWinningTeam = null;
-				int conclusiveWinningSlot = -1;
-				if (winGroups.Count > 0)
-				{
-					int maxCount = winGroups.Values.Max(g => g.Count);
-					var topGroups = winGroups.Where(g => g.Value.Count == maxCount).ToList();
-					if (topGroups.Count == 1)
-					{
-						var winningGroup = topGroups[0];
-						int teamKey = winningGroup.Key;
-						if (teamKey > -1000)
-						{
-							conclusiveWinningTeam = teamKey;
-						}
-						else
-						{
-							conclusiveWinningSlot = winningGroup.Value[0];
-						}
-					}
-				}
+				(int? conclusiveWinningTeam, int conclusiveWinningSlot) = ConclusiveWinner(members);
 
 				// 6. If conclusively determined, propagate the win to the team 
 				//    and explicitly award a loss to everyone else.
