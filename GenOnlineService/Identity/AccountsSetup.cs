@@ -293,7 +293,7 @@ namespace GenOnlineService.Identity
 				// a native client names the service on the page its loopback callback shows, so it reads the name here before sign-in
 				options.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler.UseInlineHandler(context =>
 				{
-					context.Metadata[ServiceNameMetadata] = AccountsText.Get("Brand", System.Globalization.CultureInfo.InvariantCulture);
+					context.Metadata[ServiceNameMetadata] = settings.ServiceName;
 					return default;
 				}));
 

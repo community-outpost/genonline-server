@@ -217,6 +217,27 @@ namespace GenOnlineService.Identity
 		public AgreementsSettings Agreements { get; init; } = new();
 		public HostSettings Hosts { get; init; } = HostSettings.Single;
 
+		// What this environment calls itself to native clients, such as on the page the game shows after sign-in
+		public string ServiceName { get; init; } = DefaultServiceName;
+
+		public const string DefaultServiceName = "Generals Online";
+		// the game drops a longer name, so a longer one is refused here
+		public const int ServiceNameMaxBytes = 64;
+
+		internal static string ReadServiceName(string? configured)
+		{
+			string name = (configured ?? String.Empty).Trim();
+			if (name.Length == 0)
+			{
+				return DefaultServiceName;
+			}
+			if (name.Any(Char.IsControl) || System.Text.Encoding.UTF8.GetByteCount(name) > ServiceNameMaxBytes)
+			{
+				throw new InvalidOperationException($"Accounts:service_name must be at most {ServiceNameMaxBytes} bytes of UTF-8 without control characters.");
+			}
+			return name;
+		}
+
 		public static readonly IReadOnlyList<string> DefaultCoverImages = ["/portal/faction-usa.webp", "/portal/faction-china.webp", "/portal/faction-gla.webp"];
 
 		// Missing means the faction art; a configured list replaces it, an empty one leaves the plain dark ground.
@@ -318,7 +339,8 @@ namespace GenOnlineService.Identity
 				Captcha = CaptchaSettings.Read(section.GetSection("captcha")),
 				Passkeys = PasskeySettings.Read(section.GetSection("passkeys")),
 				Agreements = AgreementsSettings.Read(config.GetSection("Agreements")),
-				CoverImages = ReadCoverImages(section.GetSection("cover_images"))
+				CoverImages = ReadCoverImages(section.GetSection("cover_images")),
+				ServiceName = ReadServiceName(section.GetValue<string>("service_name"))
 			};
 		}
 	}
