@@ -37,11 +37,14 @@ namespace GenOnlineService
 			m_SessionType = sessionType;
 			m_UserID = userID;
 			OwnerSession = ownerSession;
+			JoinsSnapshotParts = SnapshotChunks.Wanted(context.GetHttpContext()?.Request.Headers[SnapshotChunks.Header]);
 		}
 
 		public EUserSessionType m_SessionType { get; }
 		public Int64 m_UserID { get; }
 		internal UserSession OwnerSession { get; }
+		// The client joins the parts of a snapshot, see SnapshotChunks.
+		internal bool JoinsSnapshotParts { get; }
 		public string ConnectionId => m_context.ConnectionId;
 		internal bool IsOpen => Volatile.Read(ref m_closed) == 0 && !m_context.ConnectionAborted.IsCancellationRequested;
 

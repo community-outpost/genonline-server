@@ -729,6 +729,12 @@ namespace GenOnlineService.Realtime
 	{
 		public long ChannelId { get; init; }
 		public IReadOnlyList<Member> Members { get; init; } = [];
+
+		// A snapshot in parts numbers them from 0, and More is set on every part except the last.
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int Part { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool More { get; init; }
 	}
 
 	public sealed record MemberAddEvent
@@ -796,6 +802,12 @@ namespace GenOnlineService.Realtime
 
 		// Open clan invites of the player
 		public IReadOnlyList<GroupInvite> Invites { get; init; } = [];
+
+		// A snapshot in parts numbers them from 0, and More is set on every part except the last.
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int Part { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool More { get; init; }
 	}
 
 	public sealed record GroupEvent
@@ -915,6 +927,12 @@ namespace GenOnlineService.Realtime
 		public IReadOnlyList<Member> Incoming { get; init; } = [];
 		public IReadOnlyList<Member> Outgoing { get; init; } = [];
 		public IReadOnlyList<Member> Blocked { get; init; } = [];
+
+		// A snapshot in parts numbers them from 0, and More is set on every part except the last.
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int Part { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool More { get; init; }
 	}
 
 	public sealed record FriendRequestReceivedEvent

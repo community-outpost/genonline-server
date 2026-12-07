@@ -89,7 +89,7 @@ namespace GenOnlineService.Realtime
 			{
 				await AnnounceChannelJoinAsync(session, newChannel);
 				await RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Channel(newChannel));
-				RealtimeOut.Fire(RealtimeOut.Session(session).ChannelMembers(BuildChannelMembers(newChannel, session.m_UserID)));
+				RealtimeOut.Fire(SendChannelMembersAsync(RealtimeOut.Session(session), session, newChannel));
 			}
 			PublishPresence(session.m_UserID);
 		}

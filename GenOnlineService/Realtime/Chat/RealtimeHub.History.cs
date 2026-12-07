@@ -245,12 +245,16 @@ namespace GenOnlineService.Realtime
 			}
 
 			ConversationInfo[] list = entries.OrderByDescending(e => e.Activity).Select(e => e.Info).ToArray();
-			await Clients.Caller.Conversations(new ConversationsEvent
+			ConversationsEvent snapshot = new ConversationsEvent
 			{
 				Conversations = list,
 				Groups = groups.Select(g => ToWireGroup(g, names)).ToArray(),
 				Invites = invites.Select(i => ClanActions.ToWireInvite(i.Invite, i.Group, names)).ToArray()
-			});
+			};
+			foreach (ConversationsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
+			{
+				await Clients.Caller.Conversations(part);
+			}
 		}
 
 		// A friend without a listed conversation gets an empty one dated by the start of the friendship, so every friend appears in Conversations

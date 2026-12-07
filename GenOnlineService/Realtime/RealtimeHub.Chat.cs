@@ -327,7 +327,7 @@ namespace GenOnlineService.Realtime
 			string channel = RealtimeGroups.Channel(channelID);
 			await AnnounceChannelJoinAsync(session, channelID);
 			await Groups.AddToGroupAsync(Context.ConnectionId, channel);
-			await Clients.Caller.ChannelMembers(BuildChannelMembers(channelID, session.m_UserID));
+			await SendChannelMembersAsync(Clients.Caller, session, channelID);
 			await SendChannelHistoryAsync(channelID);
 		}
 
@@ -368,7 +368,7 @@ namespace GenOnlineService.Realtime
 
 			if (newChannel >= 0)
 			{
-				await Clients.Caller.ChannelMembers(BuildChannelMembers(newChannel, session.m_UserID));
+				await SendChannelMembersAsync(Clients.Caller, session, newChannel);
 				await SendChannelHistoryAsync(newChannel);
 			}
 		}
@@ -450,6 +450,14 @@ namespace GenOnlineService.Realtime
 				{
 					await audience.MemberRemove(new MemberRemoveEvent { ChannelId = channel, UserId = userID });
 				}
+			}
+		}
+
+		private static async Task SendChannelMembersAsync(IRealtimeClient client, UserSession session, Int16 channelID)
+		{
+			foreach (ChannelMembersEvent part in SnapshotChunks.Split(BuildChannelMembers(channelID, session.m_UserID), SnapshotChunks.Wanted(session)))
+			{
+				await client.ChannelMembers(part);
 			}
 		}
 

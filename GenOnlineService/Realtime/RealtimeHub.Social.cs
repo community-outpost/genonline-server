@@ -29,7 +29,11 @@ namespace GenOnlineService.Realtime
 				lists = await SocialActions.ListsAsync(db, session.m_UserID);
 			}
 
-			await Clients.Caller.Friends(new FriendsEvent { Friends = lists.Friends, Incoming = lists.Incoming, Outgoing = lists.Outgoing, Blocked = lists.Blocked });
+			FriendsEvent snapshot = new FriendsEvent { Friends = lists.Friends, Incoming = lists.Incoming, Outgoing = lists.Outgoing, Blocked = lists.Blocked };
+			foreach (FriendsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
+			{
+				await Clients.Caller.Friends(part);
+			}
 		}
 
 		private partial Task OnConnectionOpenedAsync(UserSession session)
