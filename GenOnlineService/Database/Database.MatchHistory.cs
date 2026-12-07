@@ -1461,7 +1461,8 @@ namespace Database
 			return await (
 				from publication in db.MatchPublications.AsNoTracking()
 				join match in db.Matches.AsNoTracking() on publication.MatchId equals match.Id
-				where publication.PublishedAt == null && match.FinishedAt != null
+				// a match whose retries gave up has no next attempt and is no longer waiting
+				where publication.PublishedAt == null && publication.NextAttemptAt != null && match.FinishedAt != null
 				select match.FinishedAt)
 				.MinAsync(cancellationToken);
 		}

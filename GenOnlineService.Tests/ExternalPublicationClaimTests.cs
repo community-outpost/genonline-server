@@ -42,4 +42,30 @@ public class ExternalPublicationClaimTests
 			Assert.True(await Database.MatchHistory.ClaimExternalPublication(db, retry, Now + lease, lease, CancellationToken.None));
 		}
 	}
+
+	// The backlog age counts only matches still waiting to be sent: a published one or one whose retries gave up is not waiting
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheBacklogAgeSkipsMatchesThatGaveUp(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using (AppDbContext db = probe.Open())
+		{
+			db.Matches.Add(new Match { Id = 81, Name = "gave up", MapName = "map", FinishedAt = Now.AddDays(-90) });
+			db.Matches.Add(new Match { Id = 82, Name = "sent", MapName = "map", FinishedAt = Now.AddDays(-30) });
+			db.Matches.Add(new Match { Id = 83, Name = "waiting", MapName = "map", FinishedAt = Now.AddMinutes(-3) });
+			db.Matches.Add(new Match { Id = 84, Name = "claimed", MapName = "map", FinishedAt = Now.AddMinutes(-1) });
+			db.MatchPublications.Add(new MatchPublication { MatchId = 81, NextAttemptAt = null, Attempts = 8, LastError = "gone" });
+			db.MatchPublications.Add(new MatchPublication { MatchId = 82, NextAttemptAt = null, PublishedAt = Now.AddDays(-30), Attempts = 1 });
+			db.MatchPublications.Add(new MatchPublication { MatchId = 83, NextAttemptAt = Now.AddSeconds(15), Attempts = 2 });
+			db.MatchPublications.Add(new MatchPublication { MatchId = 84, NextAttemptAt = Now.AddMinutes(5), Attempts = 1 });
+			await db.SaveChangesAsync();
+		}
+
+		await using (AppDbContext db = probe.Open())
+		{
+			Assert.Equal(Now.AddMinutes(-3), await Database.MatchHistory.GetOldestUnpublishedMatchTime(db, CancellationToken.None));
+		}
+	}
 }
