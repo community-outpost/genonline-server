@@ -233,6 +233,50 @@ public class EvasionCheckProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AHypervisorMacScoresNothing(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		long alt = await AddUser(db, "HyperV", 2002);
+		await AddBan(db, original, null);
+		await AddDevice(db, original, DeviceKinds.Mac, 7, "00:15:5D:01:02:03");
+		await AddDevice(db, alt, DeviceKinds.Mac, 7, "00:15:5D:01:02:03");
+
+		Assert.Null(await Run(probe, alt, null, new EvasionSettings { ReviewThreshold = 15 }));
+		Assert.Empty(await Reviews(db, alt));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AMachineAndVolumeManyAccountsShareAreGenericAndDoNotBan(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		long alt = await AddUser(db, "Fresh", 2002);
+		await AddBan(db, original, null);
+		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
+		// the same cloned Windows image on other players' machines
+		for (int i = 0; i < 3; i++)
+		{
+			long other = await AddUser(db, $"Shop{i}", 2010 + i);
+			await AddDevice(db, other, DeviceKinds.MachineGuid, 1);
+			await AddDevice(db, other, DeviceKinds.VolumeSerial, 2);
+		}
+		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, alt, DeviceKinds.VolumeSerial, 2);
+
+		Assert.Null(await Run(probe, alt));
+		Assert.Empty(await Bans(db, alt));
+		Assert.Empty(await Reviews(db, alt));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task BrowserEmailAndIpTogetherOnlyOpenAReviewCase(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

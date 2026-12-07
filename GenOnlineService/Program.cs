@@ -1512,7 +1512,8 @@ namespace GenOnlineService
 				MacWeight = evasion.GetValue("mac_weight", 15),
 				BrowserFingerprintWeight = evasion.GetValue("browser_fingerprint_weight", 15),
 				EmailWeight = evasion.GetValue("email_weight", 20),
-				IpWeight = evasion.GetValue("ip_weight", 10)
+				IpWeight = evasion.GetValue("ip_weight", 10),
+				MaxSharedOwners = evasion.GetValue("max_shared_owners", 3)
 			};
 			EvasionCheck.Configure(evasionSettings, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 

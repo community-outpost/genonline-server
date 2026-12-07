@@ -53,6 +53,8 @@ namespace GenOnlineService
 		public int BrowserFingerprintWeight { get; set; } = 15;
 		public int EmailWeight { get; set; } = 20;
 		public int IpWeight { get; set; } = 10;
+		// A value more accounts than this already share is generic (a cloned Windows image, a hypervisor's default), not one machine
+		public int MaxSharedOwners { get; set; } = 3;
 
 		public int WeightOf(string kind) => kind switch
 		{
@@ -178,6 +180,13 @@ namespace GenOnlineService
 				{
 					continue;
 				}
+				List<byte[]> generic = await db.Devices.Where(d => d.Kind == kind && d.UserID != userID && hashes.Contains(d.ValueHmac))
+					.GroupBy(d => d.ValueHmac).Where(g => g.Count() > settings.MaxSharedOwners).Select(g => g.Key).ToListAsync();
+				hashes.RemoveAll(h => generic.Any(g => g.AsSpan().SequenceEqual(h)));
+				if (hashes.Count == 0)
+				{
+					continue;
+				}
 				List<Int64> owners = await db.Devices.Where(d => d.Kind == kind && bannedIDs.Contains(d.UserID) && hashes.Contains(d.ValueHmac)).Select(d => d.UserID).Distinct().ToListAsync();
 				foreach (Int64 owner in owners)
 				{
@@ -238,7 +247,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private static bool IsHardwareMac(string? raw) => MacAddresses.DigitsOf(raw) is string digits && !MacAddresses.IsLocallyAdministered(digits);
+		private static bool IsHardwareMac(string? raw) => MacAddresses.DigitsOf(raw) is string digits && !MacAddresses.IsLocallyAdministered(digits) && !MacAddresses.IsHypervisor(digits);
 
 		// SanctionActions refuses a duration that is not a whole number of minutes, so the remaining time rounds up to one.
 		internal static long WholeMinutes(double seconds) => ((long)Math.Ceiling(seconds) + 59) / 60 * 60;
