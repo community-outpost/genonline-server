@@ -180,8 +180,14 @@ namespace GenOnlineService
 				{
 					continue;
 				}
-				List<byte[]> generic = await db.Devices.Where(d => d.Kind == kind && d.UserID != userID && hashes.Contains(d.ValueHmac))
+				// only accounts in good standing count: banned ones are the evader's own earlier accounts, which would otherwise
+				// make a repeat evader's machine generic after a few bans
+				List<byte[]> generic = await db.Devices.Where(d => d.Kind == kind && d.UserID != userID && !bannedIDs.Contains(d.UserID) && hashes.Contains(d.ValueHmac))
 					.GroupBy(d => d.ValueHmac).Where(g => g.Count() > settings.MaxSharedOwners).Select(g => g.Key).ToListAsync();
+				if (generic.Count > 0)
+				{
+					s_log.LogInformation("User {UserId} has {Count} {Kind} value(s) more than {Max} other accounts share, which do not score", userID, generic.Count, kind, settings.MaxSharedOwners);
+				}
 				hashes.RemoveAll(h => generic.Any(g => g.AsSpan().SequenceEqual(h)));
 				if (hashes.Count == 0)
 				{

@@ -260,8 +260,8 @@ public class EvasionCheckProbeTests
 		await AddBan(db, original, null);
 		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
 		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
-		// the same cloned Windows image on other players' machines
-		for (int i = 0; i < 3; i++)
+		// the same cloned Windows image on the machines of four players in good standing, one more than max_shared_owners
+		for (int i = 0; i < 4; i++)
 		{
 			long other = await AddUser(db, $"Shop{i}", 2010 + i);
 			await AddDevice(db, other, DeviceKinds.MachineGuid, 1);
@@ -273,6 +273,33 @@ public class EvasionCheckProbeTests
 		Assert.Null(await Run(probe, alt));
 		Assert.Empty(await Bans(db, alt));
 		Assert.Empty(await Reviews(db, alt));
+	}
+
+	// the banned accounts are the evader's own: however many there are, the machine stays one machine
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ARepeatEvaderStaysBannedAfterManyBannedAlts(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		await AddBan(db, original, null);
+		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
+		for (int i = 0; i < 4; i++)
+		{
+			long earlier = await AddUser(db, $"Alt{i}", 2010 + i);
+			await AddBan(db, earlier, null);
+			await AddDevice(db, earlier, DeviceKinds.MachineGuid, 1);
+			await AddDevice(db, earlier, DeviceKinds.VolumeSerial, 2);
+		}
+		long alt = await AddUser(db, "Fresh", 2002);
+		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, alt, DeviceKinds.VolumeSerial, 2);
+
+		Assert.NotNull(await Run(probe, alt));
+		Assert.Single(await Bans(db, alt));
 	}
 
 	[ProbeTheory]
