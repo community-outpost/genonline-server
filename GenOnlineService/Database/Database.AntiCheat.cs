@@ -125,6 +125,12 @@ internal static class AntiCheatModuleAllowList
 	private static string DirectoryOf(string path)
 	{
 		string clean = path.Replace('\\', '/').ToLowerInvariant().TrimEnd('/');
+		// Windows can name a module through the \\?\ or \\.\ device prefix, which points at the same file
+		string device = clean.TrimStart('/');
+		if (device.StartsWith("?/", StringComparison.Ordinal) || device.StartsWith("./", StringComparison.Ordinal))
+		{
+			clean = device.Substring(2);
+		}
 		return clean.Length >= 2 && clean[1] == ':' ? clean.Substring(2) : clean;
 	}
 

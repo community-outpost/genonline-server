@@ -13,6 +13,9 @@ public class ModuleAllowListTests
 	[InlineData("discordhook.dll", "c:/users/player/appdata/local/discord/app-1.0.9200/modules/discord_hook-1/discord_hook")]
 	[InlineData("rtsshooks.dll", "c:/program files (x86)/rivatuner statistics server")]
 	[InlineData("graphics-hook32.dll", "c:/program files/obs-studio/data/obs-plugins/win-capture")]
+	[InlineData("mpehttpext.dll", "//?/c:/windows/system32")]
+	[InlineData("mpehttpext.dll", "/?/c:/windows/system32")]
+	[InlineData("kernel32.dll", @"\\.\c:\windows\system32")]
 	public void ADefaultModuleIsAllowed(string module, string directory)
 	{
 		Assert.True(AntiCheatModuleAllowList.IsAllowedByDefault(module, directory));
@@ -26,6 +29,8 @@ public class ModuleAllowListTests
 	[InlineData("rtsshooks.dll", "c:/temp")]
 	[InlineData("kernel32.dll", "c:/windows/system32/../../users/player/desktop")]
 	[InlineData("injector.dll", "c:/program files (x86)/steam")]
+	[InlineData("cheat.dll", "//?/c:/users/player/desktop")]
+	[InlineData("cheat.dll", "//?/unc/server/share/windows/system32")]
 	public void AnythingElseIsNotAllowedByDefault(string module, string directory)
 	{
 		Assert.False(AntiCheatModuleAllowList.IsAllowedByDefault(module, directory));
