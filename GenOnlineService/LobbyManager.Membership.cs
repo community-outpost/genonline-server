@@ -170,7 +170,7 @@ public partial class LobbyManager
 	}
 
 	// Caller holds the user's membership gate through removal and session cleanup.
-	private async Task<LobbyMember?> RemoveMembershipAsync(Lobby lobby, long userID, LobbyMember? expectedMember = null)
+	private async Task<LobbyMember?> RemoveMembershipAsync(Lobby lobby, long userID, LobbyMember? expectedMember = null, bool graceEnded = false)
 	{
 		// a lobby handed to another copy stays frozen here, the leave reaches the new copy as a note
 		if (lobby.IsMovingAway)
@@ -182,7 +182,7 @@ public partial class LobbyManager
 			return null;
 		}
 
-		var removed = await lobby.RemoveMemberAsync(userID, expectedMember);
+		var removed = await lobby.RemoveMemberAsync(userID, expectedMember, graceEnded);
 		if (removed != null && removed.GetSession().TryGetTarget(out var session)
 			&& IsCurrentSession(session) && !session.IsRetired && session.currentLobbyID == lobby.LobbyID)
 			await ClearSessionMembershipStateAsync(userID, session.GetSessionType());
@@ -205,10 +205,10 @@ public partial class LobbyManager
 		await LeaveMembershipsAsync(userID);
 	}
 
-	private async Task LeaveMembershipsAsync(long userID)
+	private async Task LeaveMembershipsAsync(long userID, bool graceEnded = false)
 	{
 		foreach (Lobby lobby in m_dictLobbies.Values)
-			await RemoveMembershipAsync(lobby, userID);
+			await RemoveMembershipAsync(lobby, userID, graceEnded: graceEnded);
 	}
 	internal async Task<(string Username, string Token)> CreateLobbyRelayCredentialsAsync(UserSession session, long lobbyID)
 	{

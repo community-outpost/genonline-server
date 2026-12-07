@@ -451,7 +451,7 @@ namespace GenOnlineService
 			});
 			if (removed != null)
 			{
-				PublishMemberRemoval(removed);
+				PublishMemberRemoval(removed, graceEnded: true);
 			}
 			return removed != null;
 		}

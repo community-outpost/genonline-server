@@ -70,7 +70,7 @@ public partial class LobbyManager
 		using var membership = await AcquireMembershipGateAsync(session.m_UserID);
 		if (!IsCurrentSession(session)) return false;
 		if (expiredOnly && !WebSocketManager.ShouldStillClearAbandonedSession(session, session)) return false;
-		await DestroySessionAsync(session);
+		await DestroySessionAsync(session, graceEnded: expiredOnly);
 		return true;
 	}
 
@@ -98,17 +98,20 @@ public partial class LobbyManager
 	private bool IsCurrentSession(UserSession session) =>
 		ReferenceEquals(membershipConnections.GetSession(session.m_UserID, session.GetSessionType()), session);
 
-	private async Task DestroySessionAsync(UserSession session)
+	// graceEnded: an abandoned session ran out its reconnect grace, its player may still be in a running match
+	private async Task DestroySessionAsync(UserSession session, bool graceEnded = false)
 	{
 		session.Retire();
 		bool gameplay = SessionHelpers.SessionTypeHasAccessTo(session.GetSessionType(), ESessionAccessType.Gameplay);
+		// the match goes on peer to peer, so its relay stays usable
+		bool inMatch = graceEnded && GetLobby(session.currentLobbyID)?.State == ELobbyState.INGAME;
 		try
 		{
 			if (gameplay)
 			{
 				await InvalidateSessionMeshAsync(session);
 				await MatchmakingManager.DetachSessionAsync(session);
-				await LeaveMembershipsAsync(session.m_UserID);
+				await LeaveMembershipsAsync(session.m_UserID, graceEnded);
 				await CleanupUserLobbiesNotStartedAsync(session.m_UserID);
 			}
 		}
@@ -122,7 +125,7 @@ public partial class LobbyManager
 			try
 			{
 				// a player switching to another copy keeps its relay credentials, a running match goes on there, and a fenced copy leaves them to the copy that serves now
-				if (gameplay && !session.KeepRelayCredentials && !GenOnlineService.Failover.RealtimeFailover.Fenced) await membershipConnections.DeleteRelayCredentialsAsync(session.m_UserID);
+				if (gameplay && !inMatch && !session.KeepRelayCredentials && !GenOnlineService.Failover.RealtimeFailover.Fenced) await membershipConnections.DeleteRelayCredentialsAsync(session.m_UserID);
 			}
 			finally
 			{

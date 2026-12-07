@@ -1976,7 +1976,8 @@ public async Task FinalizeACChecks()
 			}
 		}
 
-		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null)
+		// graceEnded: the member's realtime connection ran out its grace, which in a match does not mean it left the game
+		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null, bool graceEnded = false)
 		{
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
@@ -1984,7 +1985,7 @@ public async Task FinalizeACChecks()
 				return Task.FromResult(member != null && (expectedMember == null || ReferenceEquals(member, expectedMember))
 					&& RemoveMemberLocked(member) ? member : null);
 			});
-			if (removed != null) PublishMemberRemoval(removed);
+			if (removed != null) PublishMemberRemoval(removed, graceEnded: graceEnded);
 			return removed;
 		}
 
@@ -2102,21 +2103,26 @@ public async Task FinalizeACChecks()
 			return true;
 		}
 
-		private void PublishMemberRemoval(LobbyMember member, LobbyLeftReason reason = LobbyLeftReason.Left)
+		private void PublishMemberRemoval(LobbyMember member, LobbyLeftReason reason = LobbyLeftReason.Left, bool graceEnded = false)
 		{
+			// a player that only lost the service may still be in the match, so the others keep it as an anti-cheat peer
+			bool deregister = !(graceEnded && State == ELobbyState.INGAME);
 			s_log.LogInformation("User {UserId} left lobby {LobbyId}", member.UserID, LobbyID);
 
-			AnticheatPeerEvent deregister = AnticheatPeerFor(member);
+			AnticheatPeerEvent anticheatPeer = AnticheatPeerFor(member);
 			DisconnectPeerEvent disconnect = new DisconnectPeerEvent { LobbyId = LobbyID, UserId = member.UserID };
 			foreach (LobbyMember remoteMember in Members)
 			{
-				if (!remoteMember.GetSession().TryGetTarget(out UserSession? remoteSession) || remoteSession == null)
+				if (remoteMember.UserID == member.UserID)
 				{
 					continue;
 				}
 
-				IRealtimeClient remote = RealtimeOut.Session(remoteSession);
-				RealtimeOut.Fire(remote.AnticheatDeregister(deregister));
+				IRealtimeClient remote = GameClientOf(remoteMember);
+				if (deregister)
+				{
+					RealtimeOut.Fire(remote.AnticheatDeregister(anticheatPeer));
+				}
 
 				// in game the clients keep their peers, so a service disconnect never ends the match
 				if (State != ELobbyState.INGAME)
