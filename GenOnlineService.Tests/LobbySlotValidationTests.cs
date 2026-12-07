@@ -35,7 +35,7 @@ namespace GenOnlineService.Tests
 
 		[Theory]
 		[InlineData(-2)]
-		[InlineData(8)]
+		[InlineData(12)]
 		[InlineData(int.MaxValue)]
 		public void ColorOutsideTheGameRangeIsRefused(int color)
 		{

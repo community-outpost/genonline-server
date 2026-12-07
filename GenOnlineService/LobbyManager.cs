@@ -1325,15 +1325,15 @@ namespace GenOnlineService
 
         public const int DefaultSlotCount = 8;
 		public const int ExtendedSlotCount = 12;
-		public static int SlotCountFor(int maxPlayers) => maxPlayers > DefaultSlotCount ? ExtendedSlotCount : DefaultSlotCount;
 
 		// The slot ranges the game itself accepts (GameInfo.cpp ParseAsciiStringToGameInfo), the client indexes arrays with these
-		public const int MultiplayerColorCount = 8; // Zero Hour multiplayer.ini
+		public const int MultiplayerColorCount = 12; // the retail eight of multiplayer.ini and the four of ZZ_GenOnline_Colors12.INI in both games
 		public static bool IsValidColor(int color) => color >= -1 && color < MultiplayerColorCount;
 		// random never conflicts, a real colour belongs to one occupied slot at a time
 		public static bool IsColorTaken(int color, IEnumerable<int> otherColors) => color >= 0 && otherColors.Contains(color);
 		// a favourite that is invalid or already used by another player or AI starts the joiner on random
-		public static int ColorForJoiner(int favorite, IEnumerable<int> otherColors) => IsValidColor(favorite) && !IsColorTaken(favorite, otherColors) ? favorite : -1;
+		// a joiner starts on one of the retail eight colors, which every lobby shows
+		public static int ColorForJoiner(int favorite, IEnumerable<int> otherColors) => IsValidColor(favorite) && favorite < DefaultSlotCount && !IsColorTaken(favorite, otherColors) ? favorite : -1;
 		public static bool IsValidStartPosition(int startPosition, int slotCount = DefaultSlotCount) => startPosition >= -1 && startPosition < slotCount;
 		public static bool IsValidTeam(int team, int slotCount = DefaultSlotCount) => team >= -1 && team < slotCount / 2;
 		// random, the observer seat or one of the twelve playable factions (the Boss General is not offered)
@@ -1500,7 +1500,8 @@ namespace GenOnlineService
 			RNGSeed = rng_seed;
 			MaximumCameraHeight = max_cam_height;
 			LobbyType = lobbyType;
-			Members = new LobbyMember[SlotCountFor(max_players)];
+			// every lobby has twelve slots and the game always runs the twelve slot format, the four above eight need the lobby.twelve_slots permission to open
+			Members = new LobbyMember[ExtendedSlotCount];
 			AnticheatID = LobbyAnticheat.RequirementOf(requireEasyAnticheat);
 
 			// create default slots

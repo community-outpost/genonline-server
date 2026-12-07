@@ -158,7 +158,7 @@ namespace GenOnlineService.Realtime
 			if (request.Map == null) return Result.Invalid("map");
 			if (!IsValidText(request.Map.Name, MapNameMaxLength)) return Result.Invalid("map.name");
 			if (!IsValidText(request.Map.Path, MapPathMaxLength)) return Result.Invalid("map.path");
-			if (CreateSlotFailure(request.MaxPlayers, StaffRoles.PermissionsOf(UserID)) is Failure badSlots) return badSlots;
+			if (request.MaxPlayers < 1 || request.MaxPlayers > Lobby.ExtendedSlotCount) return Result.Invalid("max_players");
 			if (!Enum.IsDefined(request.Visibility)) return Result.Invalid("visibility");
 			if (request.Password != null && !IsValidText(request.Password, LobbyPasswordMaxLength)) return Result.Invalid("password");
 			if (request.PreferredPort < 0 || request.PreferredPort > UInt16.MaxValue) return Result.Invalid("preferred_port");
@@ -182,7 +182,7 @@ namespace GenOnlineService.Realtime
 			{
 				(string Name, int Tag) owner = await global::Database.DisplayNames.Get(db, UserID) ?? (String.Empty, 0);
 				LobbySettings settings = request.Settings;
-				lobbyID = await m_lobbyManager.CreateLobby(db, session, owner.Name, lobbyName, request.Map.Name, request.Map.Path, request.Map.Official, request.MaxPlayers,
+				lobbyID = await m_lobbyManager.CreateLobby(db, session, owner.Name, lobbyName, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.MaxPlayers, StaffRoles.PermissionsOf(UserID)),
 					(UInt16)request.PreferredPort, settings.VanillaTeams, settings.TrackStats, (UInt32)settings.StartingCash, settings.LimitSuperweapons,
 					request.Password != null, request.Password ?? String.Empty, session.networkRoomID, settings.AllowObservers, (UInt16)settings.MaxCameraHeight,
 					GameBuild.Of(build), ELobbyType.CustomGame,
@@ -313,13 +313,12 @@ namespace GenOnlineService.Realtime
 					await ReportIllegalRequestAsync(lobby, nameof(UpdateLobby), detail);
 					return locked;
 				}
-				if (request.Map != null && MapSlotFailure(request.Map.MaxPlayers, lobby.SlotCount) is Failure bigMap) return bigMap;
 				if (request.Map != null || request.Settings?.StartingCash != null || request.Settings?.LimitSuperweapons != null)
 				{
 					await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 					if (request.Map != null)
 					{
-						await lobby.UpdateMap(db, request.Map.Name, request.Map.Path, request.Map.Official, request.Map.MaxPlayers);
+						await lobby.UpdateMap(db, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.Map.MaxPlayers, StaffRoles.PermissionsOf(UserID)));
 					}
 					if (request.Settings?.StartingCash is int cash)
 					{
@@ -543,6 +542,10 @@ namespace GenOnlineService.Realtime
 				if (target == null || target.IsHuman())
 				{
 					return Task.FromResult<Failure?>(Result.Fail(ErrorCodes.LobbySlotOccupied, new { Index = request.Index }));
+				}
+				if (ExtraSlotFailure(request.Index, request.State, StaffRoles.PermissionsOf(UserID)) is Failure extraSlot)
+				{
+					return Task.FromResult<Failure?>(extraSlot);
 				}
 				target.SetPlayerSlotState(RealtimeLobbies.PlayerTypeOf(request.State));
 				return Task.FromResult<Failure?>(null);
@@ -1068,12 +1071,13 @@ namespace GenOnlineService.Realtime
 			return UInt64.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out id) && id > 0;
 		}
 
-		// the client sends the map's player count as max_players, so a map with more than eight players needs the lobby.twelve_slots permission
-		internal static Failure? CreateSlotFailure(int maxPlayers, IReadOnlyCollection<string> permissions) =>
-			maxPlayers < 1 || maxPlayers > (permissions.Contains(Permissions.LobbyTwelveSlots) ? Lobby.ExtendedSlotCount : Lobby.DefaultSlotCount) ? Result.Invalid("max_players") : null;
+		// the client sends the map's player count as max_players, any map is allowed but only the lobby.twelve_slots permission opens slots above eight
+		internal static int OpenSlotsFor(int mapMaxPlayers, IReadOnlyCollection<string> permissions) =>
+			permissions.Contains(Permissions.LobbyTwelveSlots) ? mapMaxPlayers : Math.Min(mapMaxPlayers, Lobby.DefaultSlotCount);
 
-		// a map with more start positions than the lobby has slots is never offered in that lobby
-		internal static Failure? MapSlotFailure(int mapMaxPlayers, int slotCount) => mapMaxPlayers > slotCount ? Result.Invalid("map.max_players") : null;
+		// only a host with the lobby.twelve_slots permission opens the slots above the first eight
+		internal static Failure? ExtraSlotFailure(int index, SlotState state, IReadOnlyCollection<string> permissions) =>
+			index >= Lobby.DefaultSlotCount && state != SlotState.Closed && !permissions.Contains(Permissions.LobbyTwelveSlots) ? Result.Invalid("index") : null;
 
 		// slot fields are checked against the lobby the caller sits in, a caller outside any lobby is refused later
 		private int SlotCountNow() => CurrentLobby()?.SlotCount ?? Lobby.DefaultSlotCount;

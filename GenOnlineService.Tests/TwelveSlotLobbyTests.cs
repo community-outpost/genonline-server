@@ -29,13 +29,25 @@ namespace GenOnlineService.Tests
 		};
 
 		[Fact]
-		public void EightSlotLobbyKeepsEightSlotsWithTheRestClosed()
+		public void EveryLobbyHasTwelveSlotsWithTheRestClosed()
 		{
 			Lobby lobby = Created(5);
-			Assert.Equal(8, lobby.Members.Length);
-			Assert.Equal(8, lobby.Members.Select(RealtimeLobbies.SlotOf).Count());
+			Assert.Equal(12, lobby.Members.Length);
+			Assert.Equal(12, lobby.Members.Select(RealtimeLobbies.SlotOf).Count());
 			Assert.Equal(5, lobby.Members.Count(m => m.SlotState == EPlayerType.SLOT_OPEN));
 			Assert.All(lobby.Members.Skip(5), m => Assert.Equal(EPlayerType.SLOT_CLOSED, m.SlotState));
+		}
+
+		[Theory]
+		[InlineData(SlotState.Open)]
+		[InlineData(SlotState.AiEasy)]
+		public void OpeningASlotAboveEightNeedsThePermission(SlotState state)
+		{
+			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.ExtraSlotFailure(8, state, s_player)?.Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.ExtraSlotFailure(11, state, s_player)?.Code);
+			Assert.Null(RealtimeHub.ExtraSlotFailure(11, state, s_holder));
+			Assert.Null(RealtimeHub.ExtraSlotFailure(7, state, s_player));
+			Assert.Null(RealtimeHub.ExtraSlotFailure(11, SlotState.Closed, s_player));
 		}
 
 		[Fact]
@@ -54,23 +66,15 @@ namespace GenOnlineService.Tests
 		private static readonly IReadOnlyCollection<string> s_holder = s_catalog.PermissionsFor(["host"]);
 		private static readonly IReadOnlyCollection<string> s_player = s_catalog.EveryoneRole.Permissions;
 
-		[Fact]
-		public void TwelvePlayersAreRefusedWithoutThePermissionAndAcceptedWithIt()
-		{
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.CreateSlotFailure(12, s_player)?.Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.CreateSlotFailure(9, s_player)?.Code);
-			Assert.Null(RealtimeHub.CreateSlotFailure(12, s_holder));
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.CreateSlotFailure(13, s_holder)?.Code);
-		}
-
 		[Theory]
-		[InlineData(1)]
-		[InlineData(8)]
-		public void EightSlotCreationNeedsNoPermission(int maxPlayers)
+		[InlineData(12, 8, 12)]
+		[InlineData(9, 8, 9)]
+		[InlineData(8, 8, 8)]
+		[InlineData(2, 2, 2)]
+		public void AnyMapIsAllowedButOnlyThePermissionOpensSlotsAboveEight(int mapPlayers, int playerOpens, int holderOpens)
 		{
-			Assert.Null(RealtimeHub.CreateSlotFailure(maxPlayers, s_player));
-			Assert.Null(RealtimeHub.CreateSlotFailure(maxPlayers, s_holder));
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.CreateSlotFailure(0, s_player)?.Code);
+			Assert.Equal(playerOpens, RealtimeHub.OpenSlotsFor(mapPlayers, s_player));
+			Assert.Equal(holderOpens, RealtimeHub.OpenSlotsFor(mapPlayers, s_holder));
 		}
 
 		[Fact]
@@ -99,15 +103,6 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void MapWithMoreSlotsThanTheLobbyIsRefusedOnCreateAndOnMapChange()
-		{
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.CreateSlotFailure(12, s_player)?.Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.MapSlotFailure(12, Created(8).SlotCount)?.Code);
-			Assert.Null(RealtimeHub.CreateSlotFailure(12, s_holder));
-			Assert.Null(RealtimeHub.MapSlotFailure(12, Created(12).SlotCount));
-		}
-
-		[Fact]
 		public void PlaylistsStayAtEightPlayers()
 		{
 			PlaylistDraft playlist = new(5, "Duel", true, 2, 2, 1, false, -1, false, 0, [new MapDraft("Map", "Map", false, 2)]);
@@ -128,6 +123,13 @@ namespace GenOnlineService.Tests
 		public void LiveRecordWithOtherSlotCountsIsRejected()
 		{
 			Assert.Throws<FormatException>(() => Lobby.FromLive(LiveOf(9)));
+		}
+
+		[Fact]
+		public void TheTwelveGenOnlineColorsAreAccepted()
+		{
+			Assert.Null(RealtimeHub.SlotFieldFailure(null, 11, default, null, "", 12));
+			Assert.Equal(ErrorCodes.InvalidArgument, RealtimeHub.SlotFieldFailure(null, 12, default, null, "", 12)?.Code);
 		}
 
 		[Fact]
