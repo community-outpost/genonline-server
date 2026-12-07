@@ -3868,6 +3868,12 @@ namespace GenOnlineService.Migrations.MySql
                         .IsUnique()
                         .HasDatabaseName("ux_users_email_normalized");
 
+                    b.HasIndex("NameRequiredAt")
+                        .HasDatabaseName("ix_users_name_required");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_users_inactive");
+
                     b.HasIndex("CreatedAt", "ID")
                         .HasDatabaseName("ix_users_created_at");
 
@@ -3926,6 +3932,9 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnName("created_at");
 
                     b.HasKey("UserId", "BlockedUserId");
+
+                    b.HasIndex("BlockedUserId", "UserId")
+                        .HasDatabaseName("ix_blocks_blocked_user_id");
 
                     b.ToTable("blocks", (string)null);
                 });

@@ -79,6 +79,8 @@ public class UserBlockConfiguration : IEntityTypeConfiguration<UserBlock>
 		builder.ToTable("blocks");
 
 		builder.HasKey(f => new { f.UserId, f.BlockedUserId });
+		// "who blocked me" lookups (chat, history, groups) filter on the second key column
+		builder.HasIndex(f => new { f.BlockedUserId, f.UserId }).HasDatabaseName("ix_blocks_blocked_user_id");
 
 		builder.Property(f => f.UserId).HasColumnName("user_id");
 		builder.Property(f => f.BlockedUserId).HasColumnName("blocked_user_id");

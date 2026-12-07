@@ -122,6 +122,14 @@ public sealed class UserBanStatus
 
 public class UserConfiguration : IEntityTypeConfiguration<User>
 {
+	private readonly bool m_partialIndexes;
+
+	// PostgreSQL keeps the access indexes partial (its btree cannot serve <>), MySQL has no partial indexes
+	public UserConfiguration(bool partialIndexes = false)
+	{
+		m_partialIndexes = partialIndexes;
+	}
+
 	public void Configure(EntityTypeBuilder<User> builder)
 	{
 		builder.ToTable("users");
@@ -136,6 +144,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 		builder.HasIndex(e => e.EmailNormalized).IsUnique().HasDatabaseName("ux_users_email_normalized");
 		builder.HasIndex(e => new { e.LastSignInAt, e.ID }).IsDescending(true, true).HasDatabaseName("ix_users_last_sign_in_at");
 		builder.HasIndex(e => new { e.CreatedAt, e.ID }).HasDatabaseName("ix_users_created_at");
+		// the access control reload reads these two sets every few seconds on each copy
+		IndexBuilder<User> inactive = builder.HasIndex(e => e.State).HasDatabaseName("ix_users_inactive");
+		IndexBuilder<User> nameRequired = builder.HasIndex(e => e.NameRequiredAt).HasDatabaseName("ix_users_name_required");
+		if (m_partialIndexes)
+		{
+			inactive.HasFilter("state <> 'active'");
+			nameRequired.HasFilter("name_required_at IS NOT NULL");
+		}
 
 		builder.Property(e => e.ID).HasColumnName("id").ValueGeneratedOnAdd();
 		builder.Property(e => e.Username).HasColumnName("username").HasMaxLength(User.UsernameMaxLength);

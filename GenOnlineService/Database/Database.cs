@@ -237,7 +237,7 @@ public abstract partial class AppDbContext : DbContext
 		// Fluent configuration here
 		base.OnModelCreating(modelBuilder);
 
-		modelBuilder.ApplyConfiguration(new UserConfiguration());
+		modelBuilder.ApplyConfiguration(new UserConfiguration(this is PostgresAppDbContext));
 		if (this is MySqlAppDbContext)
 		{
 			// the look-alike key compares exactly, as on PostgreSQL, where the default MySQL collations ignore case and accents
