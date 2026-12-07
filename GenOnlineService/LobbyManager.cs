@@ -1651,12 +1651,13 @@ public async Task FinalizeACChecks()
 #endif
 		}
 
-		// Old clients and crashed clients never report the load, so the schedule starts at this point anyway
+		// Old clients never report the load, so the schedule starts at this point anyway
 		internal const Int64 MatchLoadWaitMs = 180000;
 
-		internal static bool ProbeScheduleStarts(IEnumerable<Int64> humans, Func<Int64, bool> loaded, Int64 now, Int64 deadline)
+		// A crashed client drops its connection and never reports the load, so the schedule does not wait for it
+		internal static bool ProbeScheduleStarts(IEnumerable<Int64> humans, Func<Int64, bool> connected, Func<Int64, bool> loaded, Int64 now, Int64 deadline)
 		{
-			return now >= deadline || humans.All(loaded);
+			return now >= deadline || humans.Where(connected).All(loaded);
 		}
 
 		// A restored lobby starts at once because its members reported the load to the earlier copy
@@ -1678,10 +1679,17 @@ public async Task FinalizeACChecks()
 			}
 		}
 
+		private bool IsMemberConnected(Int64 userID)
+		{
+			LobbyMember? member = GetMemberFromUserID(userID);
+			return member != null && member.GetSession().TryGetTarget(out UserSession? session) && session != null
+				&& WebSocketManager.GetWebSocketForSession(session) != null;
+		}
+
 		private bool ProbeScheduleRuns(Int64 now)
 		{
 			if (m_ProbeScheduleDeadline != 0
-				&& ProbeScheduleStarts(Members.Where(member => member.IsHuman()).Select(member => member.UserID), m_LoadedMembers.ContainsKey, now, m_ProbeScheduleDeadline))
+				&& ProbeScheduleStarts(Members.Where(member => member.IsHuman()).Select(member => member.UserID), IsMemberConnected, m_LoadedMembers.ContainsKey, now, m_ProbeScheduleDeadline))
 			{
 				m_ProbeScheduleDeadline = 0;
 			}
