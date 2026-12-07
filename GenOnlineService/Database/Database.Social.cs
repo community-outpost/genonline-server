@@ -264,6 +264,10 @@ namespace Database
 			}
 			catch (Exception ex)
 			{
+				// a repeated block request finds the row already there
+				if (DbHelpers.IsUniqueViolation(ex))
+					return;
+
 				s_log.LogError(ex, "AddBlock failed");
 			}
 		}

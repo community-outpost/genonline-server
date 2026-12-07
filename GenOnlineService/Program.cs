@@ -552,7 +552,9 @@ namespace GenOnlineService
 				RelationalEventId.CommandExecuting,
 				RelationalEventId.CommandExecuted,
 				RelationalEventId.CommandError,
-				RelationalEventId.CommandCanceled));
+				RelationalEventId.CommandCanceled,
+				// the caller owns a failed save: most expect a unique violation from a repeated request, and the rest log or rethrow it
+				CoreEventId.SaveChangesFailed));
 
 			if (slowCommandInterceptor != null)
 			{
