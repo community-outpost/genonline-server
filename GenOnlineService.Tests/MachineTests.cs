@@ -81,6 +81,36 @@ public class MachineTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task DuplicatesCarryTheirActiveBansAndMutesBansFirst(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long id = await AddUser(db, "Hunter");
+		long evader = await AddUser(db, "Evader");
+		long clean = await AddUser(db, "Clean");
+		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await UserDevices.RegisterUserDevice(db, evader, Guid, Mac, Volume, "192.0.2.2");
+		await UserDevices.RegisterUserDevice(db, clean, Guid, OtherMac, Volume, "192.0.2.3");
+
+		DateTime until = DateTime.UtcNow.AddDays(3);
+		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Mute, "spam", until, Operator);
+		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Ban, "cheating", null, Operator);
+		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Mute, "old", DateTime.UtcNow.AddDays(-1), Operator);
+		await Database.Moderation.AddKick(db, evader, "afk", Operator);
+		await Database.Moderation.AddSanction(db, clean, SanctionTypes.Ban, "lifted", null, Operator);
+		await Database.Moderation.LiftActiveSanctions(db, clean, SanctionTypes.Ban, "appeal", Operator);
+
+		List<DuplicateAccount> duplicates = await StaffInspection.GetDuplicates(db, id);
+		DuplicateAccount found = duplicates.Single(d => d.UserID == evader);
+		Assert.Equal(new[] { SanctionTypes.Ban, SanctionTypes.Mute }, found.Sanctions.Select(s => s.Type));
+		Assert.Null(found.Sanctions[0].ExpiresAt);
+		Assert.Equal(until, found.Sanctions[1].ExpiresAt!.Value, TimeSpan.FromSeconds(1));
+		Assert.Empty(duplicates.Single(d => d.UserID == clean).Sanctions);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task ErasureRemovesTheAddressesOfTheMachines(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

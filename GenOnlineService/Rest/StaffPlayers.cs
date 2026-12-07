@@ -528,7 +528,8 @@ namespace GenOnlineService.Rest
 					Match = d.Match,
 					Shared = d.Shared,
 					Kinds = d.Kinds,
-					LastSeenAt = d.LastSeenAt
+					LastSeenAt = d.LastSeenAt,
+					Sanctions = d.Sanctions.Select(s => new PortalDuplicateSanction { Type = s.Type, ExpiresAt = s.ExpiresAt }).ToList()
 				}).ToList()
 			});
 		}

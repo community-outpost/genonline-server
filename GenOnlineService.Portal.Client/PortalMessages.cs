@@ -876,9 +876,17 @@ namespace GenOnlineService.Portal.Client
 		// The device kinds that matched, empty for an address match
 		public IReadOnlyList<string> Kinds { get; init; } = [];
 		public DateTime LastSeenAt { get; init; }
+		public IReadOnlyList<PortalDuplicateSanction> Sanctions { get; init; } = [];
 
 		[JsonIgnore]
 		public string FullName => Tag == null ? Name : Name + "#" + Tag;
+	}
+
+	// An active ban or mute of a duplicate account, no ExpiresAt for one with no end
+	public sealed record PortalDuplicateSanction
+	{
+		public string Type { get; init; } = "";
+		public DateTime? ExpiresAt { get; init; }
 	}
 
 	public sealed record PortalInspection

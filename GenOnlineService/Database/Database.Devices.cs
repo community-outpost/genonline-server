@@ -524,7 +524,10 @@ namespace Database
 
 	// Another account seen on the same device or only on the same address, Shared counts the devices or addresses in common
 	// and Kinds names the device kinds that matched, empty for an address match
-	public sealed record DuplicateAccount(long UserID, string Name, int NameTag, string State, string Match, int Shared, DateTime LastSeenAt, IReadOnlyList<string> Kinds);
+	public sealed record DuplicateAccount(long UserID, string Name, int NameTag, string State, string Match, int Shared, DateTime LastSeenAt, IReadOnlyList<string> Kinds, IReadOnlyList<DuplicateSanction> Sanctions);
+
+	// An active ban or mute of a duplicate account, no ExpiresAt for one with no end
+	public sealed record DuplicateSanction(string Type, DateTime? ExpiresAt);
 
 	public static class DuplicateMatches
 	{
@@ -682,14 +685,26 @@ namespace Database
 				.ToList();
 
 			List<long> ids = matched.Select(m => m.UserID).ToList();
+			DateTime now = DateTime.UtcNow;
 			var users = await db.Users.AsNoTracking()
 				.Where(u => ids.Contains(u.ID))
-				.Select(u => new { u.ID, u.Username, u.NameTag, u.State })
+				.Select(u => new
+				{
+					u.ID,
+					u.Username,
+					u.NameTag,
+					u.State,
+					Sanctions = db.Sanctions.Where(s => s.UserID == u.ID && s.Type != SanctionTypes.Kick && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now))
+						.Select(s => new { s.Type, s.ExpiresAt }).ToList()
+				})
 				.ToDictionaryAsync(u => u.ID, cancellationToken);
 
 			// a row of a removed account names nobody
 			return matched.Where(m => users.ContainsKey(m.UserID))
-				.Select(m => new DuplicateAccount(m.UserID, users[m.UserID].Username, users[m.UserID].NameTag, users[m.UserID].State, m.Match, m.Shared, m.Last, kinds[m.UserID].ToList()))
+				.Select(m => new DuplicateAccount(m.UserID, users[m.UserID].Username, users[m.UserID].NameTag, users[m.UserID].State, m.Match, m.Shared, m.Last, kinds[m.UserID].ToList(),
+					// bans first, then the longest
+					users[m.UserID].Sanctions.OrderByDescending(s => s.Type == SanctionTypes.Ban).ThenByDescending(s => s.ExpiresAt ?? DateTime.MaxValue)
+						.Select(s => new DuplicateSanction(s.Type, s.ExpiresAt)).ToList()))
 				.ToList();
 		}
 	}

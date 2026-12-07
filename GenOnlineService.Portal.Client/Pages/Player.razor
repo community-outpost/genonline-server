@@ -1135,6 +1135,26 @@ else
                                         <BbBadge Variant="@PortalBadges.OfPlayerState(duplicate.State)">@PortalWords.PlayerState(duplicate.State)</BbBadge>
                                     </CellTemplate>
                                 </BbDataTableColumn>
+                                <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => string.Join(", ", d.Sanctions.Select(x => x.Type)))" Header="Sanctions">
+                                    <CellTemplate Context="duplicate">
+                                        @if (duplicate.Sanctions.Count == 0)
+                                        {
+                                            <span class="bb:text-muted-foreground">none</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="bb:flex bb:flex-wrap bb:gap-1">
+                                                @foreach (PortalDuplicateSanction sanction in duplicate.Sanctions)
+                                                {
+                                                    <BbBadge Variant="@PortalBadges.OfSanction(true)" data-testid="duplicate-sanction">
+                                                        <LucideIcon Name="@PortalBadges.IconOfSanction(sanction.Type)" Class="bb:h-3 bb:w-3" />
+                                                        @PortalWords.SanctionType(sanction.Type) @(sanction.ExpiresAt == null ? "with no end" : "until " + PortalText.Date(sanction.ExpiresAt) + " UTC")
+                                                    </BbBadge>
+                                                }
+                                            </div>
+                                        }
+                                    </CellTemplate>
+                                </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.Match == "device" ? String.Join(", ", d.Kinds.Select(PortalInvestigation.LabelOf)) : $"{d.Shared} shared address(es)")" Header="Match" />
                                 <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.Match)" Header="Confidence">
                                     <CellTemplate Context="duplicate">
