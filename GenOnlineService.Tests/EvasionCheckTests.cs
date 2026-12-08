@@ -120,14 +120,25 @@ public class EvasionCheckProbeTests
 		return user.ID;
 	}
 
-	private static async Task<Sanction> AddBan(AppDbContext db, long user, DateTime? expires, DateTime? lifted = null)
+	// the machine guid and volume serial most tests give a player
+	private static readonly (string Kind, byte Seed)[] s_machine = [(DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 2)];
+
+	// only a device the ban targets bans a new account on its own
+	private static async Task<Sanction> AddBan(AppDbContext db, long user, DateTime? expires, DateTime? lifted = null, (string Kind, byte Seed)[]? targets = null)
 	{
 		var ban = new Sanction { UserID = user, Type = SanctionTypes.Ban, Reason = "cheating", CreatedByKind = AuditActorKinds.Cli, CreatedAt = DateTime.UtcNow.AddDays(-3), ExpiresAt = expires, LiftedAt = lifted };
 		db.Sanctions.Add(ban);
 		await db.SaveChangesAsync();
+		foreach ((string kind, byte seed) in targets ?? [])
+		{
+			db.SanctionTargets.Add(new SanctionTarget { SanctionID = ban.ID, Kind = kind, ValueHmac = Hash(seed), CreatedAt = ban.CreatedAt });
+		}
+		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 		return ban;
 	}
+
+	private static Task<List<SanctionTarget>> TargetsOf(AppDbContext db, long sanctionID) => db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanctionID).ToListAsync();
 
 	private static async Task AddDevice(AppDbContext db, long user, string kind, byte seed, string? raw = null)
 	{
@@ -157,7 +168,7 @@ public class EvasionCheckProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task SharedMachineAndVolumeBanTheNewAccountWithTheExpiryOfTheOriginalBan(string provider)
+	public async Task ATargetedMachineBansTheNewAccountWithTheExpiryOfTheOriginalBan(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
@@ -165,7 +176,7 @@ public class EvasionCheckProbeTests
 		long original = await AddUser(db, "Cheater", 2001);
 		long alt = await AddUser(db, "Fresh", 2002);
 		DateTime until = DateTime.UtcNow.AddDays(10).AddSeconds(17);
-		await AddBan(db, original, until);
+		await AddBan(db, original, until, targets: s_machine);
 		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
 		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
 		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
@@ -177,11 +188,12 @@ public class EvasionCheckProbeTests
 		Assert.Equal($"ban evasion of #{original}", placed!.Reason);
 		Sanction ban = Assert.Single(await Bans(db, alt));
 		Assert.Equal(placed.Reason, ban.Reason);
+		// carried forward, so the next account on that machine is banned as well
+		Assert.Equal([DeviceKinds.MachineGuid, DeviceKinds.VolumeSerial], (await TargetsOf(db, ban.ID)).Select(t => t.Kind).Order(StringComparer.Ordinal));
 		Assert.InRange((ban.ExpiresAt!.Value - until).TotalSeconds, -5, 65);
 		ModerationCase linked = Assert.Single(await Cases(db, alt));
 		Assert.Equal(ban.ID, linked.SanctionID);
-		Assert.Contains("machine_guid", linked.Note);
-		Assert.Contains("score 65", linked.Note);
+		Assert.Contains("hardware ban: machine_guid, volume_serial", linked.Note);
 	}
 
 	[ProbeTheory]
@@ -193,7 +205,7 @@ public class EvasionCheckProbeTests
 		await using AppDbContext db = probe.Open();
 		long original = await AddUser(db, "Cheater", 2001);
 		long alt = await AddUser(db, "Fresh", 2002);
-		await AddBan(db, original, null);
+		await AddBan(db, original, null, targets: s_machine);
 		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
 		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
 		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
@@ -284,7 +296,7 @@ public class EvasionCheckProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		long original = await AddUser(db, "Cheater", 2001);
-		await AddBan(db, original, null);
+		await AddBan(db, original, null, targets: s_machine);
 		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
 		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
 		for (int i = 0; i < 4; i++)
@@ -300,6 +312,141 @@ public class EvasionCheckProbeTests
 
 		Assert.NotNull(await Run(probe, alt));
 		Assert.Single(await Bans(db, alt));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ABanWithoutTargetsOnlyQueuesANewAccountOnItsMachineForReview(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Toxic", 2001);
+		long alt = await AddUser(db, "Fresh", 2002);
+		await AddBan(db, original, null);
+		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
+		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, alt, DeviceKinds.VolumeSerial, 2);
+
+		Assert.Null(await Run(probe, alt));
+
+		Assert.Empty(await Bans(db, alt));
+		Assert.Contains($"possible alt of #{original}, score 65", Assert.Single(await Reviews(db, alt)).Facts);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ATargetedDeviceWinsOverACloserMatchToABanWithoutTargets(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long cheater = await AddUser(db, "Cheater", 2001);
+		long sibling = await AddUser(db, "Sibling", 2003, "same@example.com");
+		long alt = await AddUser(db, "Fresh", 2002, "same@example.com");
+		await AddBan(db, cheater, null, targets: s_machine);
+		await AddBan(db, sibling, null);
+		foreach (long user in new[] { cheater, sibling, alt })
+		{
+			await AddDevice(db, user, DeviceKinds.MachineGuid, 1);
+			await AddDevice(db, user, DeviceKinds.VolumeSerial, 2);
+		}
+
+		Identity.PlayBan? placed = await Run(probe, alt);
+
+		Assert.Equal($"ban evasion of #{cheater}", placed?.Reason);
+	}
+
+	// staff left the machine guid out, say a shared family PC, so it only scores
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ADeviceLeftOutOfTheTargetsDoesNotBan(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		long alt = await AddUser(db, "Sibling", 2002);
+		await AddBan(db, original, null, targets: [(DeviceKinds.VolumeSerial, 2)]);
+		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
+		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
+
+		Assert.Null(await Run(probe, alt));
+
+		Assert.Empty(await Bans(db, alt));
+		Assert.Contains("score 40: machine_guid", Assert.Single(await Reviews(db, alt)).Facts);
+	}
+
+	// a value of a cloned Windows image would ban everyone on it once carried
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnEvasionBanDoesNotCarryAGenericValue(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		long alt = await AddUser(db, "Fresh", 2002);
+		await AddBan(db, original, null, targets: [(DeviceKinds.MachineGuid, 1)]);
+		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);
+		await AddDevice(db, alt, DeviceKinds.VolumeSerial, 3);
+		for (int i = 0; i < 4; i++)
+		{
+			await AddDevice(db, await AddUser(db, $"Shop{i}", 2010 + i), DeviceKinds.VolumeSerial, 3);
+		}
+
+		Assert.NotNull(await Run(probe, alt));
+
+		Sanction ban = Assert.Single(await Bans(db, alt));
+		Assert.Equal(DeviceKinds.MachineGuid, Assert.Single(await TargetsOf(db, ban.ID)).Kind);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAddressBlockHoldsBackOnlyAccountsMadeSinceItBegan(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long original = await AddUser(db, "Cheater", 2001);
+		long older = await AddUser(db, "Neighbour", 2002);
+		await db.Users.Where(u => u.ID == older).ExecuteUpdateAsync(set => set.SetProperty(u => u.CreatedAt, DateTime.UtcNow.AddDays(-30)));
+		Sanction ban = await AddBan(db, original, null);
+		DateTime until = DateTime.UtcNow.AddDays(1);
+		db.SanctionTargets.Add(new SanctionTarget { SanctionID = ban.ID, Kind = SanctionTargetKinds.Ip, Ip = "203.0.113.9", ExpiresAt = until, CreatedAt = DateTime.UtcNow.AddMinutes(-1) });
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+		long fresh = await AddUser(db, "Fresh", 2003);
+
+		Assert.Null(await Run(probe, older, "203.0.113.9"));
+		Assert.Null(await Run(probe, fresh, "198.51.100.1"));
+		Identity.PlayBan? refused = await Run(probe, fresh, "203.0.113.9");
+
+		Assert.Equal(EvasionCheck.AddressBlockReason, refused?.Reason);
+		Assert.InRange((refused!.ExpiresAt!.Value - until).TotalSeconds, -1, 1);
+		// a block, not a ban: the account is free once it ends or elsewhere
+		Assert.Empty(await Bans(db, fresh));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ThePurgeKeepsOnlyTargetsOfActiveBansAndRunningAddressBlocks(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		Sanction active = await AddBan(db, await AddUser(db, "Active", 2001), null, targets: s_machine);
+		Sanction lifted = await AddBan(db, await AddUser(db, "Lifted", 2002), null, DateTime.UtcNow.AddDays(-1), s_machine);
+		db.SanctionTargets.Add(new SanctionTarget { SanctionID = active.ID, Kind = SanctionTargetKinds.Ip, Ip = "203.0.113.9", ExpiresAt = DateTime.UtcNow.AddHours(-1), CreatedAt = DateTime.UtcNow.AddDays(-2) });
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+
+		Assert.Equal(3, await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow));
+
+		Assert.Equal(2, (await TargetsOf(db, active.ID)).Count);
+		Assert.Empty(await TargetsOf(db, lifted.ID));
 	}
 
 	[ProbeTheory]
@@ -389,8 +536,8 @@ public class EvasionCheckProbeTests
 		long lifted = await AddUser(db, "Lifted", 2001);
 		long expired = await AddUser(db, "Expired", 2002);
 		long alt = await AddUser(db, "Fresh", 2003);
-		await AddBan(db, lifted, null, DateTime.UtcNow.AddDays(-1));
-		await AddBan(db, expired, DateTime.UtcNow.AddDays(-1));
+		await AddBan(db, lifted, null, DateTime.UtcNow.AddDays(-1), s_machine);
+		await AddBan(db, expired, DateTime.UtcNow.AddDays(-1), targets: s_machine);
 		foreach (long user in new[] { lifted, expired, alt })
 		{
 			await AddDevice(db, user, DeviceKinds.MachineGuid, 1);
@@ -412,7 +559,7 @@ public class EvasionCheckProbeTests
 		await using AppDbContext db = probe.Open();
 		long original = await AddUser(db, "Cheater", 2001);
 		long alt = await AddUser(db, "Fresh", 2002);
-		await AddBan(db, original, null);
+		await AddBan(db, original, null, targets: s_machine);
 		await AddDevice(db, original, DeviceKinds.MachineGuid, 1);
 		await AddDevice(db, original, DeviceKinds.VolumeSerial, 2);
 		await AddDevice(db, alt, DeviceKinds.MachineGuid, 1);

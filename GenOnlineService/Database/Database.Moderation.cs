@@ -223,6 +223,28 @@ public class Sanction
 	public Guid? GroupID { get; set; }
 }
 
+// What a ban covers besides its account: a hardware device (the hash of the device row) or an address, which has its own short end.
+// No foreign key, like every row that carries a sanction id; DeleteSanctionRecord and PurgeEndedTargets remove them.
+public class SanctionTarget
+{
+	public const int IpMaxLength = 45;
+
+	public Int64 ID { get; set; }
+	public Int64 SanctionID { get; set; }
+	public string Kind { get; set; } = String.Empty;
+	public byte[]? ValueHmac { get; set; }
+	public string? Ip { get; set; }
+	public DateTime? ExpiresAt { get; set; }
+	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
+}
+
+public static class SanctionTargetKinds
+{
+	public const string Ip = "ip";
+
+	public static bool IsDevice(string kind) => kind is DeviceKinds.MachineGuid or DeviceKinds.VolumeSerial or DeviceKinds.Mac;
+}
+
 // Append only, every row is an action that already happened; the retention purge removes rows after two years
 public class AuditLogEntry
 {
@@ -289,6 +311,27 @@ public class SanctionConfiguration : IEntityTypeConfiguration<Sanction>
 		builder.Property(e => e.AcknowledgedAt).HasColumnName("acknowledged_at");
 		builder.Property(e => e.GroupID).HasColumnName("group_id");
 		builder.HasIndex(e => e.GroupID).HasDatabaseName("ix_sanctions_group");
+	}
+}
+
+public class SanctionTargetConfiguration : IEntityTypeConfiguration<SanctionTarget>
+{
+	public void Configure(EntityTypeBuilder<SanctionTarget> builder)
+	{
+		builder.ToTable("sanction_targets");
+
+		builder.HasKey(e => e.ID);
+		builder.HasIndex(e => e.SanctionID).HasDatabaseName("ix_sanction_targets_sanction");
+		builder.HasIndex(e => new { e.Kind, e.ValueHmac }).HasDatabaseName("ix_sanction_targets_kind_value");
+		builder.HasIndex(e => new { e.Ip, e.ExpiresAt }).HasDatabaseName("ix_sanction_targets_ip");
+
+		builder.Property(e => e.ID).HasColumnName("id").ValueGeneratedOnAdd();
+		builder.Property(e => e.SanctionID).HasColumnName("sanction_id");
+		builder.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(32);
+		builder.Property(e => e.ValueHmac).HasColumnName("value_hmac").HasMaxLength(Device.ValueHmacLength).IsFixedLength();
+		builder.Property(e => e.Ip).HasColumnName("ip").HasMaxLength(SanctionTarget.IpMaxLength);
+		builder.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
 	}
 }
 
@@ -577,16 +620,40 @@ namespace Database
 			return true;
 		}
 
-		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null)
+		// Targets are unsaved rows without their sanction id, a ban's only
+		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null, IReadOnlyList<SanctionTarget>? targets = null)
 		{
 			DateTime now = DateTime.UtcNow;
 			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID, RoomID = roomID, GroupID = actor.Group?.ID };
+			targets ??= [];
 
 			db.Sanctions.Add(sanction);
-			db.AuditLog.Add(UserEntry(actor, type, userID, reason, roomID == null ? (object)new { type, expires_at = expiresAt } : new { type, expires_at = expiresAt, room_id = roomID }, now));
+			db.AuditLog.Add(UserEntry(actor, type, userID, reason, targets.Count > 0 ? new
+			{
+				type,
+				expires_at = expiresAt,
+				devices = targets.Where(t => t.ValueHmac != null).Select(t => new { kind = t.Kind, key = StaffInspection.KeyOf(t.ValueHmac!) }).ToList(),
+				addresses = targets.Where(t => t.Ip != null).Select(t => new { ip = t.Ip, expires_at = t.ExpiresAt }).ToList()
+			} : roomID == null ? (object)new { type, expires_at = expiresAt } : new { type, expires_at = expiresAt, room_id = roomID }, now));
+			// the targets need the sanction id, so both saves are one change unless the caller already holds a transaction
+			await using var transaction = targets.Count > 0 && db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
 			try
 			{
 				await db.SaveChangesAsync();
+				if (targets.Count > 0)
+				{
+					foreach (SanctionTarget target in targets)
+					{
+						target.SanctionID = sanction.ID;
+						target.CreatedAt = now;
+					}
+					db.SanctionTargets.AddRange(targets);
+					await db.SaveChangesAsync();
+				}
+				if (transaction != null)
+				{
+					await transaction.CommitAsync();
+				}
 			}
 			finally
 			{
@@ -594,6 +661,15 @@ namespace Database
 			}
 			return sanction;
 		}
+
+		// The device targets of the ban of every account banned now
+		public static IQueryable<SanctionTarget> ActiveDeviceTargets(AppDbContext db, DateTime now) =>
+			db.SanctionTargets.AsNoTracking().Where(t => t.ValueHmac != null && ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID));
+
+		// Targets of a ban that ended, and address targets past their own end
+		public static Task<int> PurgeEndedTargets(AppDbContext db, DateTime now, CancellationToken cancellationToken = default) =>
+			db.SanctionTargets.Where(t => (t.ExpiresAt != null && t.ExpiresAt <= now) || !ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID))
+				.ExecuteDeleteAsync(cancellationToken);
 
 		// Lifted sanctions stay in the table as history, the count is how many were active
 		public static async Task<int> LiftActiveSanctions(AppDbContext db, Int64 userID, string type, string reason, ModerationActor actor)
@@ -746,7 +822,7 @@ namespace Database
 			return active;
 		}
 
-		// Removes one sanction with its appeal, evidence rows and copies and held identifier hashes, unlinks the cases that decided it
+		// Removes one sanction with its appeal, evidence rows and copies, held identifier hashes and targets, unlinks the cases that decided it
 		// and keeps what the row held in one audit row, or removes nothing and returns false when evidence needs a store that is not there
 		public static async Task<bool> DeleteSanctionRecord(AppDbContext db, GenOnlineService.Service.IMatchDataStore? store, Int64 sanctionID, string reason, ModerationActor actor)
 		{
@@ -764,6 +840,7 @@ namespace Database
 			bool appeal = await db.Appeals.Where(a => a.SanctionID == sanctionID).ExecuteDeleteAsync() > 0;
 			(int evidence, IReadOnlyList<string> released) = await SanctionEvidenceStore.ReleaseAsync(db, sanctionID);
 			int hashes = await db.IdentifierHashes.Where(h => h.SanctionID == sanctionID).ExecuteDeleteAsync();
+			int targets = await db.SanctionTargets.Where(t => t.SanctionID == sanctionID).ExecuteDeleteAsync();
 			int cases = await db.ModerationCases.Where(c => c.SanctionID == sanctionID).ExecuteUpdateAsync(set => set.SetProperty(c => c.SanctionID, (Int64?)null));
 			await db.Sanctions.Where(s => s.ID == sanctionID).ExecuteDeleteAsync();
 
@@ -778,6 +855,7 @@ namespace Database
 				appeal,
 				evidence,
 				identifier_hashes = hashes,
+				targets,
 				cases_unlinked = cases
 			}, DateTime.UtcNow));
 			await db.SaveChangesAsync();

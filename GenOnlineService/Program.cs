@@ -1797,10 +1797,15 @@ namespace GenOnlineService
 							{
 								app.Logger.LogInformation("Retention purge removed {HoldCount} identifier hashes of erased accounts whose ban ended", holds);
 							}
+							int targets = await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow);
+							if (targets > 0)
+							{
+								app.Logger.LogInformation("Retention purge removed {TargetCount} ban targets whose ban or address block ended", targets);
+							}
 						}
 						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
 						{
-							app.Logger.LogError(ex, "Ban hold identifier hash purge failed");
+							app.Logger.LogError(ex, "Ban hold and ban target purge failed");
 						}
 
 						try

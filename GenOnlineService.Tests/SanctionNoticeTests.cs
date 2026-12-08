@@ -214,6 +214,51 @@ namespace GenOnlineService.Tests
 			Assert.False(JsonDocument.Parse(ban.Details!).RootElement.TryGetProperty("context", out _));
 		}
 
+		[ProbeTheory]
+		[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+		public async Task OnlyABanTakesTargetsAndTheyAreKeptAndAudited(string provider)
+		{
+			await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+			if (probe == null) return;
+			await using AppDbContext db = probe.Open();
+			long admin = await AddUser(db, "Chief", 1001);
+			long player = await AddUser(db, "Player", 1002);
+			db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+			await StaffRoles.Reload(db);
+
+			byte[] guid = Enumerable.Repeat((byte)7, Device.ValueHmacLength).ToArray();
+			db.Devices.Add(new Device { UserID = player, Kind = DeviceKinds.MachineGuid, ValueHmac = guid, FirstSeenAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow });
+			db.Devices.Add(new Device { UserID = player, Kind = DeviceKinds.BrowserFingerprint, ValueHmac = Enumerable.Repeat((byte)8, Device.ValueHmacLength).ToArray(), FirstSeenAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+			db.ChangeTracker.Clear();
+			string key = Convert.ToHexString(guid).ToLowerInvariant();
+			string browser = Convert.ToHexString(Enumerable.Repeat((byte)8, Device.ValueHmacLength).ToArray());
+
+			async Task<string?> Refused(CreateSanctionRequest request) =>
+				(await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player, request, _ => Task.FromResult<Failure?>(null))).Code;
+			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 3600, Reason = "toxic", Devices = [key] }));
+			// a browser is no hardware, an unknown key no device, and an address block needs its own short end
+			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", Devices = [browser] }));
+			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", Devices = [new string('a', 64)] }));
+			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", BlockedAddresses = ["203.0.113.9"] }));
+			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", BlockedAddresses = ["203.0.113.9"], AddressBlockS = 8 * 86400 }));
+			Assert.Empty(await db.Sanctions.AsNoTracking().ToListAsync());
+
+			Result<CreateSanctionResponse> ban = await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player,
+				new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "cheat maker", Devices = [key.ToUpperInvariant()], BlockedAddresses = ["203.0.113.9"], AddressBlockS = 86400 }, _ => Task.FromResult<Failure?>(null));
+			Assert.True(ban.Ok, ban.Code);
+
+			List<SanctionTarget> targets = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.Data!.SanctionId).OrderBy(t => t.Kind).ToListAsync();
+			Assert.Equal([SanctionTargetKinds.Ip, DeviceKinds.MachineGuid], targets.Select(t => t.Kind));
+			Assert.InRange((targets[0].ExpiresAt!.Value - DateTime.UtcNow).TotalHours, 23.9, 24);
+			AuditLogEntry entry = await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == SanctionTypes.Ban);
+			JsonElement details = JsonDocument.Parse(entry.Details!).RootElement;
+			Assert.Equal(key, details.GetProperty("devices")[0].GetProperty("key").GetString());
+			Assert.Equal("203.0.113.9", details.GetProperty("addresses")[0].GetProperty("ip").GetString());
+			Assert.True(Assert.Single((await SanctionActions.ListAsync(new OneContextFactory(probe), player, activeOnly: true)).Data!.Sanctions).Hardware);
+		}
+
 		[Fact]
 		public async Task AMatchLineGoesToTheLobbyOfThatMatchUnderTheMatchConversation()
 		{

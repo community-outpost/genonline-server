@@ -147,6 +147,14 @@ namespace GenOnlineService.Api
 		public long? DurationS { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Reason { get; init; }
+		// A ban only. Device keys as the staff inspection shows them, of this player or another: a new account with one of them is banned at sign-in
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string[]? Devices { get; init; }
+		// A ban only: these addresses refuse the game sign-in of an account made after the block started, for AddressBlockS (at most 7 days)
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string[]? BlockedAddresses { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? AddressBlockS { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public SanctionContext? Context { get; init; }
 
@@ -211,6 +219,9 @@ namespace GenOnlineService.Api
 		// A warning only, when the player closed it in the game
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? AcknowledgedAt { get; init; }
+		// A ban with device targets
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool Hardware { get; init; }
 	}
 
 	[ApiFixture("get-players-sanctions.response")]

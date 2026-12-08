@@ -144,6 +144,8 @@ namespace GenOnlineService
 
 		private sealed record BannedAccount(Int64 UserID, Int64 SanctionID, DateTime? ExpiresAt);
 
+		public const string AddressBlockReason = "new accounts from this address are blocked for now";
+
 		public static async Task<PlayBan?> RunAsync(IDbContextFactory<AppDbContext> factory, EvasionSettings settings, Int64 userID, string? ip, DateTime now)
 		{
 			if (!settings.Enabled)
@@ -157,6 +159,60 @@ namespace GenOnlineService
 				return null;
 			}
 
+			// a locally administered MAC is a virtual adapter or a randomized address, which says nothing about the machine
+			var mine = (await db.Devices.Where(d => d.UserID == userID).Select(d => new { d.Kind, d.ValueHmac, d.ValueRaw }).ToListAsync())
+				.Where(d => d.Kind != EvasionSignalKinds.Mac || IsHardwareMac(d.ValueRaw)).ToList();
+
+			// a device a ban targets: staff chose it, so it bans without a score
+			List<byte[]> hardware = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind)).Select(d => d.ValueHmac).ToList();
+			if (hardware.Count > 0)
+			{
+				var targeted = await (from t in Database.Moderation.ActiveDeviceTargets(db, now)
+					join s in db.Sanctions on t.SanctionID equals s.ID
+					where s.UserID != userID && hardware.Contains(t.ValueHmac!)
+					select new { t.Kind, t.ValueHmac, s.UserID, s.ID, s.ExpiresAt }).ToListAsync();
+				// the same hash under another kind is another identifier
+				targeted.RemoveAll(t => !mine.Any(d => d.Kind == t.Kind && d.ValueHmac.AsSpan().SequenceEqual(t.ValueHmac)));
+				var longest = targeted.OrderByDescending(t => t.ExpiresAt == null).ThenByDescending(t => t.ExpiresAt).ThenBy(t => t.ID).FirstOrDefault();
+				if (longest != null)
+				{
+					string matched = String.Join(", ", targeted.Where(t => t.ID == longest.ID).Select(t => t.Kind).Distinct().OrderBy(k => k, StringComparer.Ordinal));
+					// a value many accounts in good standing share is generic, and carried on it would ban them on their next sign-in
+					IQueryable<Int64> bannedNow = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
+					var generic = await db.Devices.Where(d => d.UserID != userID && hardware.Contains(d.ValueHmac) && !bannedNow.Contains(d.UserID))
+						.GroupBy(d => new { d.Kind, d.ValueHmac }).Where(g => g.Count() > settings.MaxSharedOwners).Select(g => g.Key).ToListAsync();
+					List<SanctionTarget> carried = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind) && !generic.Any(g => g.Kind == d.Kind && g.ValueHmac.AsSpan().SequenceEqual(d.ValueHmac)))
+						.Select(d => new SanctionTarget { Kind = d.Kind, ValueHmac = d.ValueHmac }).ToList();
+					PlayBan? placed = await BanAsync(factory, userID, new BannedAccount(longest.UserID, longest.ID, longest.ExpiresAt), $"hardware ban: {matched}", carried);
+					if (placed != null)
+					{
+						return placed;
+					}
+				}
+			}
+
+			await ScoreAsync(db, settings, userID, ip, now, mine.Select(d => (d.Kind, d.ValueHmac)).ToList());
+
+			// an address block holds back accounts made since it began, never older ones that share the address
+			if (!String.IsNullOrEmpty(ip))
+			{
+				DateTime created = await db.Users.Where(u => u.ID == userID).Select(u => u.CreatedAt).FirstOrDefaultAsync();
+				DateTime? until = await db.SanctionTargets.AsNoTracking()
+					.Where(t => t.Kind == SanctionTargetKinds.Ip && t.Ip == ip && t.ExpiresAt > now && t.CreatedAt <= created
+						&& Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID && s.UserID != userID))
+					.MaxAsync(t => t.ExpiresAt);
+				if (until != null)
+				{
+					s_log.LogInformation("Refused user {UserId}: their address is blocked for new accounts until {Until}", userID, until);
+					return new PlayBan(AddressBlockReason, until);
+				}
+			}
+			return null;
+		}
+
+		// Shared signals with a banned account put the account in the staff queue, they never ban it
+		private static async Task ScoreAsync(AppDbContext db, EvasionSettings settings, Int64 userID, string? ip, DateTime now, List<(string Kind, byte[] ValueHmac)> mine)
+		{
 			// the longest ban of an account stands for it
 			List<BannedAccount> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => s.UserID != userID).ToListAsync())
 				.GroupBy(s => s.UserID)
@@ -165,17 +221,15 @@ namespace GenOnlineService
 				.ToList();
 			if (banned.Count == 0)
 			{
-				return null;
+				return;
 			}
 
 			Dictionary<Int64, HashSet<string>> shared = banned.ToDictionary(b => b.UserID, _ => new HashSet<string>());
 			List<Int64> bannedIDs = shared.Keys.ToList();
 
-			var mine = await db.Devices.Where(d => d.UserID == userID).Select(d => new { d.Kind, d.ValueHmac, d.ValueRaw }).ToListAsync();
 			foreach (string kind in new[] { EvasionSignalKinds.MachineGuid, EvasionSignalKinds.VolumeSerial, EvasionSignalKinds.Mac, EvasionSignalKinds.BrowserFingerprint })
 			{
-				// a locally administered MAC is a virtual adapter or a randomized address, which says nothing about the machine
-				List<byte[]> hashes = mine.Where(d => d.Kind == kind && (kind != EvasionSignalKinds.Mac || IsHardwareMac(d.ValueRaw))).Select(d => d.ValueHmac).ToList();
+				List<byte[]> hashes = mine.Where(d => d.Kind == kind).Select(d => d.ValueHmac).ToList();
 				if (hashes.Count == 0)
 				{
 					continue;
@@ -225,31 +279,24 @@ namespace GenOnlineService
 				}
 			}
 
-			BannedAccount? best = banned.Where(b => shared[b.UserID].Count > 0).OrderByDescending(b => Score(shared[b.UserID], settings)).ThenBy(b => b.UserID).FirstOrDefault();
+			BannedAccount? best = banned.Where(b => shared[b.UserID].Count > 0)
+				.OrderByDescending(b => Score(shared[b.UserID], settings)).ThenBy(b => b.UserID).FirstOrDefault();
 			if (best == null)
 			{
-				return null;
+				return;
 			}
 
 			List<string> kinds = shared[best.UserID].OrderBy(k => k, StringComparer.Ordinal).ToList();
 			int score = Score(kinds, settings);
 			string evidence = $"score {score}: {String.Join(", ", kinds)}";
-			switch (Decide(kinds, settings))
+			// only a device a ban targets follows the player to a new account on its own, so a score that would ban goes to staff
+			if (Decide(kinds, settings) is Verdict.Ban or Verdict.Review)
 			{
-				case Verdict.Ban:
-					PlayBan? placed = await BanAsync(factory, userID, best, evidence);
-					if (placed != null)
-					{
-						return placed;
-					}
-					await OpenReviewAsync(db, userID, best, evidence, now);
-					return null;
-				case Verdict.Review:
-					await OpenReviewAsync(db, userID, best, evidence, now);
-					return null;
-				default:
-					s_log.LogInformation("User {UserId} shares {Evidence} with banned user {BannedUserId}", userID, evidence, best.UserID);
-					return null;
+				await OpenReviewAsync(db, userID, best, evidence, now);
+			}
+			else
+			{
+				s_log.LogInformation("User {UserId} shares {Evidence} with banned user {BannedUserId}", userID, evidence, best.UserID);
 			}
 		}
 
@@ -258,14 +305,15 @@ namespace GenOnlineService
 		// SanctionActions refuses a duration that is not a whole number of minutes, so the remaining time rounds up to one.
 		internal static long WholeMinutes(double seconds) => ((long)Math.Ceiling(seconds) + 59) / 60 * 60;
 
-		private static async Task<PlayBan?> BanAsync(IDbContextFactory<AppDbContext> factory, Int64 userID, BannedAccount original, string evidence)
+		private static async Task<PlayBan?> BanAsync(IDbContextFactory<AppDbContext> factory, Int64 userID, BannedAccount original, string evidence, List<SanctionTarget> targets)
 		{
 			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Automation, Name = "evasion", Source = ModerationSources.AutomatedRules };
 			string reason = $"ban evasion of #{original.UserID}";
 			long? durationS = original.ExpiresAt == null ? null
 				: Math.Clamp(WholeMinutes((original.ExpiresAt.Value - DateTime.UtcNow).TotalSeconds), SanctionActions.MinimumDurationS, SanctionActions.MaximumDurationS);
 
-			Result<CreateSanctionResponse> applied = await SanctionActions.ApplyAsync(factory, actor, userID, SanctionType.Ban, durationS, reason);
+			// targets this account's devices in turn, so the next account on one of them is banned as well
+			Result<CreateSanctionResponse> applied = await SanctionActions.ApplyAsync(factory, actor, userID, SanctionType.Ban, durationS, reason, targets);
 			if (!applied.Ok)
 			{
 				s_log.LogWarning("Evasion ban of user {UserId} was not placed: {Code}", userID, applied.Code);

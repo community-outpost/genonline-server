@@ -97,13 +97,19 @@ namespace GenOnlineService.Realtime
 				request = request with { Reason = String.IsNullOrWhiteSpace(request.Reason) ? offence.PlayerText : request.Reason };
 			}
 
+			(List<SanctionTarget> targets, Failure? invalidTarget) = await TargetsOfAsync(dbFactory, type, request);
+			if (invalidTarget != null)
+			{
+				return invalidTarget.Value;
+			}
+
 			Result<CreateSanctionResponse> created = type switch
 			{
 				SanctionType.Kick => await KickAsync(dbFactory, actor, target, request.Reason),
 				SanctionType.Warn => await WarnAsync(dbFactory, actor, target, request.DurationS, request.Reason),
 				SanctionType.Mute => await MuteAsync(dbFactory, actor, target, request.DurationS, request.Reason),
 				SanctionType.RoomMute => await RoomMuteAsync(dbFactory, actor, target, request.RoomId, request.DurationS, request.Reason),
-				_ => await BanAsync(dbFactory, actor, target, request.DurationS, request.Reason)
+				_ => await BanAsync(dbFactory, actor, target, request.DurationS, request.Reason, targets)
 			};
 			if (created.Ok && place is SanctionPlace at)
 			{
@@ -226,9 +232,93 @@ namespace GenOnlineService.Realtime
 		private static object Outcome(SanctionType type, long? durationS) =>
 			new { type = TypeName(type), duration_s = durationS, permanent = type == SanctionType.Ban && durationS == null };
 
+		public const int MaximumTargetDevices = 50;
+		public const int MaximumBlockedAddresses = 10;
+		public const long MaximumAddressBlockS = 7 * 86400;
+
+		// Devices are keys the staff portal shows (the hex of a device hash), of any account, and only hardware kinds; an address block
+		// needs its own end of at most seven days, since an address is soon someone else's
+		private static async Task<(List<SanctionTarget> Targets, Failure? Failure)> TargetsOfAsync(IDbContextFactory<AppDbContext> dbFactory, SanctionType type, CreateSanctionRequest request)
+		{
+			IReadOnlyList<string> keys = request.Devices ?? [];
+			IReadOnlyList<string> addresses = request.BlockedAddresses ?? [];
+			if (keys.Count == 0 && addresses.Count == 0)
+			{
+				return request.AddressBlockS == null ? ([], null) : ([], Result.Invalid("address_block_s"));
+			}
+			if (type != SanctionType.Ban)
+			{
+				return ([], Result.Invalid(keys.Count > 0 ? "devices" : "blocked_addresses"));
+			}
+
+			var targets = new List<SanctionTarget>();
+			if (keys.Count > 0)
+			{
+				List<byte[]> hashes = new();
+				foreach (string key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
+				{
+					byte[] hash;
+					try
+					{
+						hash = Convert.FromHexString(key);
+					}
+					catch (FormatException)
+					{
+						return ([], Result.Invalid("devices"));
+					}
+					if (hash.Length != Device.ValueHmacLength)
+					{
+						return ([], Result.Invalid("devices"));
+					}
+					hashes.Add(hash);
+				}
+				if (hashes.Count > MaximumTargetDevices)
+				{
+					return ([], Result.Invalid("devices"));
+				}
+
+				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+				var known = await db.Devices.AsNoTracking().Where(d => hashes.Contains(d.ValueHmac)).Select(d => new { d.Kind, d.ValueHmac }).Distinct().ToListAsync();
+				known.RemoveAll(d => !SanctionTargetKinds.IsDevice(d.Kind));
+				if (hashes.Any(h => !known.Any(d => d.ValueHmac.AsSpan().SequenceEqual(h))))
+				{
+					return ([], Result.Invalid("devices"));
+				}
+				targets.AddRange(known.Select(d => new SanctionTarget { Kind = d.Kind, ValueHmac = d.ValueHmac }));
+			}
+
+			if (addresses.Count > 0)
+			{
+				if (request.AddressBlockS is not long seconds || seconds < MinimumDurationS || seconds > MaximumAddressBlockS)
+				{
+					return ([], Result.Invalid("address_block_s"));
+				}
+				List<string> ips = new();
+				foreach (string address in addresses)
+				{
+					if (!System.Net.IPAddress.TryParse(address?.Trim(), out _))
+					{
+						return ([], Result.Invalid("blocked_addresses"));
+					}
+					ips.Add(IPHelpers.NormalizeIP(address.Trim()));
+				}
+				if (ips.Distinct().Count() > MaximumBlockedAddresses)
+				{
+					return ([], Result.Invalid("blocked_addresses"));
+				}
+				DateTime until = DateTime.UtcNow.AddSeconds(seconds);
+				targets.AddRange(ips.Distinct().Select(ip => new SanctionTarget { Kind = SanctionTargetKinds.Ip, Ip = ip, ExpiresAt = until }));
+			}
+			else if (request.AddressBlockS != null)
+			{
+				return ([], Result.Invalid("address_block_s"));
+			}
+			return (targets, null);
+		}
+
 		// By any actor, such as an automated rule: staff are never sanctioned this way, a ban disconnects the player on every copy through the access reload,
 		// and a ban or mute is refused with conflict while one of its type is active.
-		public static async Task<Result<CreateSanctionResponse>> ApplyAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, SanctionType type, long? durationS, string? reason)
+		public static async Task<Result<CreateSanctionResponse>> ApplyAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, SanctionType type, long? durationS, string? reason, IReadOnlyList<SanctionTarget>? targets = null)
 		{
 			if (target <= 0)
 			{
@@ -271,7 +361,7 @@ namespace GenOnlineService.Realtime
 				SanctionType.Kick => await KickAsActorAsync(dbFactory, actor, target, reason),
 				SanctionType.Warn => await WarnAsActorAsync(dbFactory, actor, target, reason),
 				SanctionType.Mute => await MuteAsActorAsync(dbFactory, actor, target, DateTime.UtcNow.AddSeconds(durationS!.Value), reason, unlessActive: true),
-				_ => await BanAsActorAsync(dbFactory, actor, target, durationS == null ? null : DateTime.UtcNow.AddSeconds(durationS.Value), reason, unlessActive: true)
+				_ => await BanAsActorAsync(dbFactory, actor, target, durationS == null ? null : DateTime.UtcNow.AddSeconds(durationS.Value), reason, targets, unlessActive: true)
 			};
 		}
 
@@ -279,7 +369,7 @@ namespace GenOnlineService.Realtime
 
 		// Adds the sanction only while none of its type is active, null when one is. The row lock on the player makes
 		// every other such add for this player wait for the commit, on every copy, so two never both see none.
-		private static async Task<Sanction?> AddUnlessActiveAsync(AppDbContext db, Int64 target, string type, string? reason, DateTime? expiresAt, Database.ModerationActor actor)
+		private static async Task<Sanction?> AddUnlessActiveAsync(AppDbContext db, Int64 target, string type, string? reason, DateTime? expiresAt, Database.ModerationActor actor, IReadOnlyList<SanctionTarget>? targets = null)
 		{
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {target} FOR UPDATE");
@@ -287,7 +377,7 @@ namespace GenOnlineService.Realtime
 			{
 				return null;
 			}
-			Sanction sanction = await Database.Moderation.AddSanction(db, target, type, reason, expiresAt, actor);
+			Sanction sanction = await Database.Moderation.AddSanction(db, target, type, reason, expiresAt, actor, targets: targets);
 			await transaction.CommitAsync();
 			return sanction;
 		}
@@ -462,7 +552,7 @@ namespace GenOnlineService.Realtime
 			return Result.Success(new CreateSanctionResponse { SanctionId = mute.ID });
 		}
 
-		private static async Task<Result<CreateSanctionResponse>> BanAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, long? durationS, string? reason)
+		private static async Task<Result<CreateSanctionResponse>> BanAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, long? durationS, string? reason, IReadOnlyList<SanctionTarget> targets)
 		{
 			Failure? failure = CheckModeration(actor.UserID!.Value, target, reason, reasonRequired: true) ?? CheckDuration(durationS, required: false);
 			if (failure != null)
@@ -470,10 +560,10 @@ namespace GenOnlineService.Realtime
 				return failure.Value;
 			}
 
-			return await BanAsActorAsync(dbFactory, actor, target, durationS == null ? null : DateTime.UtcNow.AddSeconds(durationS.Value), reason);
+			return await BanAsActorAsync(dbFactory, actor, target, durationS == null ? null : DateTime.UtcNow.AddSeconds(durationS.Value), reason, targets);
 		}
 
-		private static async Task<Result<CreateSanctionResponse>> BanAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, DateTime? expiresAt, string? reason, bool unlessActive = false)
+		private static async Task<Result<CreateSanctionResponse>> BanAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, DateTime? expiresAt, string? reason, IReadOnlyList<SanctionTarget>? targets = null, bool unlessActive = false)
 		{
 			Sanction ban;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
@@ -483,8 +573,8 @@ namespace GenOnlineService.Realtime
 					return Result.NotFound("user");
 				}
 				Sanction? added = unlessActive
-					? await AddUnlessActiveAsync(db, target, SanctionTypes.Ban, reason, expiresAt, actor)
-					: await Database.Moderation.AddSanction(db, target, SanctionTypes.Ban, reason, expiresAt, actor);
+					? await AddUnlessActiveAsync(db, target, SanctionTypes.Ban, reason, expiresAt, actor, targets)
+					: await Database.Moderation.AddSanction(db, target, SanctionTypes.Ban, reason, expiresAt, actor, targets: targets);
 				if (added == null)
 				{
 					return AlreadyActive();
@@ -508,6 +598,8 @@ namespace GenOnlineService.Realtime
 
 			List<Sanction> rows = await Database.Moderation.GetSanctions(db, target, activeOnly);
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Where(r => r.CreatedByID != null).Select(r => r.CreatedByID!.Value));
+			List<long> ids = rows.Select(r => r.ID).ToList();
+			HashSet<long> hardware = (await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.ValueHmac != null).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
 
 			SanctionInfo[] sanctions = rows.Select(row => new SanctionInfo
 			{
@@ -517,6 +609,7 @@ namespace GenOnlineService.Realtime
 				CreatedAt = row.CreatedAt,
 				ExpiresAt = row.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : row.ExpiresAt,
 				LiftedAt = row.LiftedAt,
+				Hardware = hardware.Contains(row.ID),
 				AcknowledgedAt = row.AcknowledgedAt,
 				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
 				ReplacesId = row.ReplacesID,

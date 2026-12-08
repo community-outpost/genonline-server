@@ -108,6 +108,7 @@ public abstract partial class AppDbContext : DbContext
 	public DbSet<StoredRolePermission> StoredRolePermissions => Set<StoredRolePermission>();
 	public DbSet<Sanction> Sanctions => Set<Sanction>();
 	public DbSet<SanctionOffence> SanctionOffences => Set<SanctionOffence>();
+	public DbSet<SanctionTarget> SanctionTargets => Set<SanctionTarget>();
 	public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
 	public DbSet<SanctionEvidence> SanctionEvidence => Set<SanctionEvidence>();
 	public DbSet<Appeal> Appeals => Set<Appeal>();
@@ -267,6 +268,7 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new StoredRolePermissionConfiguration());
 		modelBuilder.ApplyConfiguration(new SanctionConfiguration());
 		modelBuilder.ApplyConfiguration(new SanctionOffenceConfiguration());
+		modelBuilder.ApplyConfiguration(new SanctionTargetConfiguration());
 		modelBuilder.ApplyConfiguration(new DiscordBotLinkConfiguration());
 		modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
 		modelBuilder.ApplyConfiguration(new SanctionEvidenceConfiguration());

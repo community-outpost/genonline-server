@@ -3730,6 +3730,58 @@ namespace GenOnlineService.Migrations.Postgres
                     b.ToTable("sanction_offences", (string)null);
                 });
 
+            modelBuilder.Entity("SanctionTarget", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ID"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("ip");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("SanctionID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sanction_id");
+
+                    b.Property<byte[]>("ValueHmac")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("value_hmac")
+                        .IsFixedLength();
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("SanctionID")
+                        .HasDatabaseName("ix_sanction_targets_sanction");
+
+                    b.HasIndex("Ip", "ExpiresAt")
+                        .HasDatabaseName("ix_sanction_targets_ip");
+
+                    b.HasIndex("Kind", "ValueHmac")
+                        .HasDatabaseName("ix_sanction_targets_kind_value");
+
+                    b.ToTable("sanction_targets", (string)null);
+                });
+
             modelBuilder.Entity("ServiceAccount", b =>
                 {
                     b.Property<long>("ID")

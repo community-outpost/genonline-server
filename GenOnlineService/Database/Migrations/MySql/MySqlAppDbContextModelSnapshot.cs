@@ -3733,6 +3733,58 @@ namespace GenOnlineService.Migrations.MySql
                     b.ToTable("sanction_offences", (string)null);
                 });
 
+            modelBuilder.Entity("SanctionTarget", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("varchar(45)")
+                        .HasColumnName("ip");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("SanctionID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sanction_id");
+
+                    b.Property<byte[]>("ValueHmac")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .HasColumnName("value_hmac")
+                        .IsFixedLength();
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("SanctionID")
+                        .HasDatabaseName("ix_sanction_targets_sanction");
+
+                    b.HasIndex("Ip", "ExpiresAt")
+                        .HasDatabaseName("ix_sanction_targets_ip");
+
+                    b.HasIndex("Kind", "ValueHmac")
+                        .HasDatabaseName("ix_sanction_targets_kind_value");
+
+                    b.ToTable("sanction_targets", (string)null);
+                });
+
             modelBuilder.Entity("ServiceAccount", b =>
                 {
                     b.Property<long>("ID")
