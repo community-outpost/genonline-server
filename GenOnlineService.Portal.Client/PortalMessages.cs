@@ -565,8 +565,11 @@ namespace GenOnlineService.Portal.Client
 		// The title of the offence staff picked, null for free text
 		public string? OffenceTitle { get; init; }
 
-		// The other accounts sanctioned in the same step as linked accounts
+		// The other accounts sanctioned in the same step as linked accounts, empty for staff who may not read the duplicates tab
 		public IReadOnlyList<PortalMember> Together { get; init; } = [];
+
+		// How many other accounts were sanctioned in the same step, which every staff member may see
+		public int TogetherCount { get; init; }
 
 		[JsonIgnore]
 		public string? LifterName => LiftedBy?.FullName ?? (LiftedByKind == null ? null : PortalText.ActorKind(LiftedByKind));

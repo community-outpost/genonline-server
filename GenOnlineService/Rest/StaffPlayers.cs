@@ -357,6 +357,7 @@ namespace GenOnlineService.Rest
 					ReplacesId = sanction.ReplacesId,
 					OffenceTitle = sanction.OffenceId is long offence ? offences.GetValueOrDefault(offence) : null,
 					Together = together.GetValueOrDefault(sanction.Id) ?? [],
+					TogetherCount = together.GetValueOrDefault(sanction.Id)?.Count ?? 0,
 					AcknowledgedAt = sanction.AcknowledgedAt,
 					RoomId = sanction.RoomId,
 					Active = sanction.Type is not (SanctionType.Kick or SanctionType.Warn) && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
@@ -366,6 +367,10 @@ namespace GenOnlineService.Rest
 				CanRename = true
 			});
 		}
+
+		// The accounts sanctioned together are what the duplicates tab shows, so staff without players.inspect learn only how many
+		internal static PortalPlayer ForCaller(PortalPlayer player, bool canInspect) =>
+			canInspect ? player : player with { Sanctions = player.Sanctions.Select(s => s with { Together = [] }).ToList() };
 
 		// The other accounts of each sanction given to linked accounts in one step, by sanction id. A sibling whose account or row
 		// is gone drops out, so the count is what is left.
@@ -600,6 +605,8 @@ namespace GenOnlineService.Rest
 				Database.StaffPlayerFacts facts = await Database.StaffPlayerLists.FactsOfAsync(db, userID, antiCheat, DateTime.UtcNow, HttpContext.RequestAborted);
 				int waiting = facts.Flagged ? await Database.StaffPlayerLists.WaitingSignalsAsync(db, userID, antiCheat, HttpContext.RequestAborted) : 0;
 				player = Result.Success(player.Data! with { Flagged = facts.Flagged, WaitingSignals = waiting, Matches = facts.Matches });
+				bool inspect = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.PlayersInspect))).Succeeded;
+				player = Result.Success(StaffPlayerActions.ForCaller(player.Data!, inspect));
 			}
 			if (player.Ok && (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.RolesManage))).Succeeded)
 			{

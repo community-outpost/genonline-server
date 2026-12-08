@@ -479,9 +479,9 @@ else
                                     {
                                         <div class="bb:text-xs" data-testid="sanction-replaces"><BbLink Href="@SanctionAnchor(replaced)">replaces a mute</BbLink></div>
                                     }
-                                    @if (sanction.Together.Count > 0)
+                                    @if (sanction.TogetherCount > 0)
                                     {
-                                        <div class="bb:text-xs" data-testid="sanction-together">given together with @sanction.Together.Count @(sanction.Together.Count == 1 ? "account" : "accounts"):
+                                        <div class="bb:text-xs" data-testid="sanction-together">given together with @sanction.TogetherCount @(sanction.TogetherCount == 1 ? "account" : "accounts")@(sanction.Together.Count > 0 ? ":" : "")
                                             @foreach ((PortalMember other, int index) in sanction.Together.Select((m, i) => (m, i)))
                                             {
                                                 @(index > 0 ? ", " : " ")<BbLink Href="@PortalRoutes.PlayerPage(other.Id)">@other.FullName</BbLink>

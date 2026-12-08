@@ -156,6 +156,28 @@ public class LinkedSanctionProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyStaffWhoMayInspectPlayersReadWhoWasSanctionedTogether(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		Accounts seeded = await Seed(db);
+		var request = new CreateLinkedSanctionsRequest { UserIds = [seeded.Player, seeded.DeviceAlt, seeded.AddressAlt], Type = SanctionType.Ban, DurationS = 7 * 86400, Reason = "alt accounts" };
+		Assert.True((await SanctionActions.CreateLinkedAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all))).Ok);
+		Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(new OneContextFactory(probe), seeded.DeviceAlt);
+		Assert.True(read.Ok);
+
+		PortalSanction inspected = Assert.Single(GenOnlineService.Rest.StaffPlayerActions.ForCaller(read.Data!, canInspect: true).Sanctions);
+		Assert.Equal(new[] { seeded.Player, seeded.AddressAlt }.Order(), inspected.Together.Select(m => m.Id));
+		Assert.Equal(2, inspected.TogetherCount);
+
+		PortalSanction counted = Assert.Single(GenOnlineService.Rest.StaffPlayerActions.ForCaller(read.Data!, canInspect: false).Sanctions);
+		Assert.Empty(counted.Together);
+		Assert.Equal(2, counted.TogetherCount);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AWarningGroupLeavesOutThePlayerWhenStaffDoNotPickThem(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
