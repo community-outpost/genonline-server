@@ -188,6 +188,7 @@ namespace GenOnlineService.Realtime
 				AllowTeams = playlist.AllowTeams,
 				TeamSize = playlist.TeamSize < 0 ? null : playlist.TeamSize,
 				AllowArmySelection = playlist.AllowArmySelection,
+				RequireEasyAnticheat = playlist.RequireEasyAnticheat,
 				GracePeriodS = (playlist.GracePeriodAtMinPlayersMSec + 999) / 1000,
 				Maps = playlist.Maps.Select((map, index) => new PlaylistMap
 				{

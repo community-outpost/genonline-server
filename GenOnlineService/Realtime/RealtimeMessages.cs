@@ -258,6 +258,8 @@ namespace GenOnlineService.Realtime
 		public bool AllowTeams { get; init; }
 		public int? TeamSize { get; init; }
 		public bool AllowArmySelection { get; init; }
+		// Only Easy Anti-Cheat builds may queue
+		public bool RequireEasyAnticheat { get; init; }
 		public long GracePeriodS { get; init; }
 		public IReadOnlyList<PlaylistMap> Maps { get; init; } = [];
 	}

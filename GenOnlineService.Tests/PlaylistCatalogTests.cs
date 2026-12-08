@@ -229,9 +229,11 @@ public class PlaylistSnapshotTests : IDisposable
 		JsonElement ffa = body.GetProperty("playlists")[1];
 
 		Assert.Equal(2, body.GetProperty("playlists").GetArrayLength());
-		Assert.Equal(["id", "name", "min_players", "desired_players", "min_selected_maps", "allow_teams", "team_size", "allow_army_selection", "grace_period_s", "maps"],
+		Assert.Equal(["id", "name", "min_players", "desired_players", "min_selected_maps", "allow_teams", "team_size", "allow_army_selection", "require_easy_anticheat", "grace_period_s", "maps"],
 			ffa.EnumerateObject().Select(p => p.Name).ToArray());
 		Assert.Equal(30, ffa.GetProperty("grace_period_s").GetInt32());
+		Assert.False(ffa.GetProperty("require_easy_anticheat").GetBoolean());
+		Assert.True(body.GetProperty("playlists")[0].GetProperty("require_easy_anticheat").GetBoolean());
 		Assert.Equal(["index", "name", "path", "custom", "max_players"], ffa.GetProperty("maps")[0].EnumerateObject().Select(p => p.Name).ToArray());
 		Assert.False(ffa.GetProperty("maps")[1].GetProperty("custom").GetBoolean());
 		Assert.Equal(41, body.GetProperty("playlists")[0].GetProperty("maps").GetArrayLength());
