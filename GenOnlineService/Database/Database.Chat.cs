@@ -87,6 +87,9 @@ public class ChatMessage
 
 	// user ids in order, comma separated (EncodeMentions); null for none
 	public string? Mentions { get; set; }
+
+	// The English text of a public line written in another language, null until ChatTranslator fills it or when there is none
+	public string? Translation { get; set; }
 }
 
 public class ChatGroup
@@ -215,6 +218,7 @@ public class ChatMessageConfiguration : IEntityTypeConfiguration<ChatMessage>
 		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
 		builder.Property(e => e.DeletedAt).HasColumnName("deleted_at");
 		builder.Property(e => e.Mentions).HasColumnName("mentions").HasMaxLength(Database.Chat.MaximumMentionsLength);
+		builder.Property(e => e.Translation).HasColumnName("translation").HasMaxLength(Database.Chat.MaximumTranslationLength);
 	}
 }
 
@@ -350,6 +354,9 @@ namespace Database
 	public static class Chat
 	{
 		public const int MaximumContentLength = 512;
+
+		// A translation can run longer than the line it translates
+		public const int MaximumTranslationLength = 1024;
 		public const int MaximumReasonLength = 512;
 		public const int MaximumConversationLength = 64;
 		public const int SnapshotContextMessages = 10;
@@ -412,6 +419,11 @@ namespace Database
 				return [];
 			}
 			return mentions.Split(',').Select(id => Int64.Parse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+		}
+
+		public static Task<int> SetTranslation(AppDbContext db, long messageId, string translation, CancellationToken cancellationToken = default)
+		{
+			return db.ChatMessages.Where(m => m.ID == messageId).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, translation), cancellationToken);
 		}
 
 		// Failures throw so the caller can answer the sender.

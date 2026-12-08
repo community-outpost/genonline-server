@@ -123,6 +123,7 @@ namespace GenOnlineService.Rest
 				Sender = new PortalChatLogSender { Id = row.SenderID, Name = name, Tag = PlayerTags.Of(tag) },
 				Scope = row.Kind == ChatMessageKinds.Match ? row.Scope : null,
 				Text = row.Content,
+				Translation = row.Translation,
 				CreatedAt = DateTime.SpecifyKind(row.CreatedAt, DateTimeKind.Utc),
 				Deleted = row.DeletedAt != null
 			};

@@ -801,6 +801,18 @@ namespace GenOnlineService.Realtime
 		public Message Message { get; init; } = new Message();
 	}
 
+	// MessageTranslation: the English text of a public line, sent only to staff who may read the chat logs. A match line has no id the
+	// game knows, so the author and the original content identify it there.
+	public sealed record MessageTranslationEvent
+	{
+		public string ChannelId { get; init; } = "";
+		public string MessageId { get; init; } = "";
+		public long AuthorId { get; init; }
+		public string Content { get; init; } = "";
+		public string Language { get; init; } = "";
+		public string Translation { get; init; } = "";
+	}
+
 	public sealed record MessageRefEvent
 	{
 		public string ChannelId { get; init; } = "";

@@ -1,0 +1,176 @@
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using GenOnlineService.Portal.Client;
+using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace GenOnlineService.Tests;
+
+public class ChatTranslationTests
+{
+	private sealed class FakeLibreTranslate(Func<string, string> answer) : HttpMessageHandler
+	{
+		public List<(string Path, JsonElement Body)> Requests { get; } = [];
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			string path = request.RequestUri!.AbsolutePath.TrimStart('/');
+			Requests.Add((path, JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement.Clone()));
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer(path), Encoding.UTF8, "application/json") };
+		}
+	}
+
+	public class Recorder : DispatchProxy
+	{
+		public IReadOnlyList<long> To = [];
+		public List<(IReadOnlyList<long> To, string Method, object? Event)> Sent = null!;
+
+		protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+		{
+			Sent.Add((To, targetMethod!.Name, args?.FirstOrDefault()));
+			return Task.CompletedTask;
+		}
+	}
+
+	private static string French(string path) => path == "detect" ? "[{\"confidence\":92.0,\"language\":\"fr\"}]" : "{\"translatedText\":\"Good game everyone\"}";
+
+	private static ChatTranslator Translator(FakeLibreTranslate handler, List<(IReadOnlyList<long>, string, object?)>? sent = null, long[]? staff = null, TimeProvider? time = null) =>
+		new(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), "key"), new HttpClient(handler), null, ids =>
+		{
+			IRealtimeClient client = DispatchProxy.Create<IRealtimeClient, Recorder>();
+			((Recorder)(object)client).To = ids;
+			((Recorder)(object)client).Sent = sent ?? [];
+			return client;
+		}, () => staff ?? [], time ?? TimeProvider.System);
+
+	private static ChatMessage Line(string kind, string content = "Bien joué tout le monde") => new()
+	{
+		ID = 41,
+		Kind = kind,
+		ChannelID = kind == ChatMessageKinds.Channel ? 5 : null,
+		LobbyID = kind == ChatMessageKinds.Lobby ? 12 : null,
+		MatchID = kind == ChatMessageKinds.Match ? 9 : null,
+		SenderID = 300,
+		Type = ChatMessageTypes.Chat,
+		Content = content
+	};
+
+	[Fact]
+	public async Task EnglishIsDetectedAndNeverTranslated()
+	{
+		FakeLibreTranslate handler = new(_ => "[{\"confidence\":88.0,\"language\":\"en\"}]");
+		Assert.Null(await Translator(handler).TranslateAsync("gg everyone"));
+		Assert.Equal(["detect"], handler.Requests.Select(r => r.Path));
+	}
+
+	[Fact]
+	public async Task AnotherLanguageIsTranslatedToEnglishFromTheDetectedLanguage()
+	{
+		FakeLibreTranslate handler = new(French);
+		ChatTranslator.TranslatedText? translated = await Translator(handler).TranslateAsync("Bien joué tout le monde");
+
+		Assert.Equal(new ChatTranslator.TranslatedText("fr", "Good game everyone"), translated);
+		JsonElement body = handler.Requests[1].Body;
+		Assert.Equal("translate", handler.Requests[1].Path);
+		Assert.Equal("fr", body.GetProperty("source").GetString());
+		Assert.Equal("en", body.GetProperty("target").GetString());
+		Assert.Equal("key", body.GetProperty("api_key").GetString());
+	}
+
+	[Fact]
+	public async Task ATranslationEqualToTheOriginalIsDropped()
+	{
+		FakeLibreTranslate handler = new(path => path == "detect" ? "[{\"confidence\":20.0,\"language\":\"de\"}]" : "{\"translatedText\":\"GG \"}");
+		Assert.Null(await Translator(handler).TranslateAsync("gg"));
+	}
+
+	[Fact]
+	public async Task AFailedCallPausesTranslation()
+	{
+		int calls = 0;
+		FakeLibreTranslate handler = new(_ => { calls++; throw new HttpRequestException("down"); });
+		ChatTranslator translator = Translator(handler);
+
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		Assert.Equal(1, calls);
+	}
+
+	[Fact]
+	public void OnlyStaffInTheAudienceReceiveTheTranslation()
+	{
+		Assert.Equal([2L], ChatTranslator.Recipients([1, 2], [2, 3, 4]));
+		Assert.Equal([1L, 2L], ChatTranslator.Recipients([1, 2], null));
+		Assert.Empty(ChatTranslator.Recipients([], [2, 3]));
+	}
+
+	[Fact]
+	public async Task ALobbyTranslationReachesTheStaffMembersAndNoPlayer()
+	{
+		List<(IReadOnlyList<long> To, string Method, object? Event)> sent = [];
+		await Translator(new FakeLibreTranslate(French), sent, staff: [7, 8]).ProcessAsync(Line(ChatMessageKinds.Lobby), [7, 300, 301]);
+
+		(IReadOnlyList<long> to, string method, object? e) = Assert.Single(sent);
+		Assert.Equal([7L], to);
+		Assert.Equal(nameof(IRealtimeClient.MessageTranslation), method);
+		MessageTranslationEvent translation = Assert.IsType<MessageTranslationEvent>(e);
+		Assert.Equal("lobby:12", translation.ChannelId);
+		Assert.Equal("41", translation.MessageId);
+		Assert.Equal(300, translation.AuthorId);
+		Assert.Equal("Good game everyone", translation.Translation);
+	}
+
+	[Fact]
+	public async Task NothingIsSentWithoutStaffInTheAudience()
+	{
+		List<(IReadOnlyList<long>, string, object?)> sent = [];
+		await Translator(new FakeLibreTranslate(French), sent, staff: [7]).ProcessAsync(Line(ChatMessageKinds.Match), [300, 301]);
+		Assert.Empty(sent);
+	}
+
+	[Fact]
+	public async Task AMatchLineCarriesItsAuthorAndOriginalText()
+	{
+		List<(IReadOnlyList<long> To, string Method, object? Event)> sent = [];
+		await Translator(new FakeLibreTranslate(French), sent, staff: [7]).ProcessAsync(Line(ChatMessageKinds.Match), [7]);
+
+		MessageTranslationEvent translation = Assert.IsType<MessageTranslationEvent>(Assert.Single(sent).Event);
+		Assert.Equal("match:9", translation.ChannelId);
+		Assert.Equal("Bien joué tout le monde", translation.Content);
+		Assert.Equal(300, translation.AuthorId);
+	}
+
+	[Fact]
+	public void TheEventIsSnakeCaseOnTheWire()
+	{
+		string json = JsonSerializer.Serialize(new MessageTranslationEvent { ChannelId = "channel:5", MessageId = "41", AuthorId = 300, Content = "Hola", Language = "es", Translation = "Hello" }, RealtimeJson.Create());
+		Assert.Equal("{\"channel_id\":\"channel:5\",\"message_id\":\"41\",\"author_id\":300,\"content\":\"Hola\",\"language\":\"es\",\"translation\":\"Hello\"}", json);
+	}
+
+	[Fact]
+	public void TranslationIsOffWithoutAUrlAndRefusesARelativeOne()
+	{
+		Assert.Null(ChatTranslator.Load(new ConfigurationBuilder().Build()));
+		IConfiguration relative = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Translation:url"] = "libretranslate" }).Build();
+		Assert.Throws<InvalidOperationException>(() => ChatTranslator.Load(relative));
+
+		IConfiguration set = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Translation:url"] = "http://libretranslate:5000" }).Build();
+		Assert.Equal(new Uri("http://libretranslate:5000/"), ChatTranslator.Load(set)!.Url);
+	}
+
+	[Fact]
+	public void TheChatLogLineCarriesTheTranslation()
+	{
+		ChatMessage row = Line(ChatMessageKinds.Channel);
+		row.Translation = "Good game everyone";
+		PortalChatLogLine line = StaffChatLogs.LineOf(row, new Dictionary<long, (string, int)>());
+		Assert.Equal("Bien joué tout le monde", line.Text);
+		Assert.Equal("Good game everyone", line.Translation);
+
+		Assert.Null(StaffChatLogs.LineOf(Line(ChatMessageKinds.Channel), new Dictionary<long, (string, int)>()).Translation);
+	}
+}

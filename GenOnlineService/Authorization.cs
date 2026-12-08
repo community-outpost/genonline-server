@@ -199,6 +199,9 @@ namespace GenOnlineService
 				: s_catalog.EveryoneRole.Permissions.Contains(permission);
 		}
 
+		// Only users with a role row, so a permission of the everyone role lists nobody
+		public static IEnumerable<Int64> HoldersOf(string permission) => s_permissionsByUser.Where(p => p.Value.Contains(permission)).Select(p => p.Key);
+
 		public static IReadOnlyCollection<string> PermissionsOf(Int64 userID)
 		{
 			return s_permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions) ? permissions : s_catalog.EveryoneRole.Permissions;

@@ -159,6 +159,10 @@ else
                                 {
                                     <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
                                 }
+                                @if (line.Translation != null)
+                                {
+                                    <div class="bb:text-sm bb:text-muted-foreground" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="chat-translation">English: @line.Translation</div>
+                                }
                             </CellTemplate>
                         </BbDataTableColumn>
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => "")" Header="Actions">

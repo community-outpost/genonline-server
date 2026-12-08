@@ -110,6 +110,7 @@ namespace GenOnlineService.Realtime
 				Int64 lobbyID = lobbyManager.GetLobbies().FirstOrDefault(lobby => lobby.MatchID == (UInt64)matchID)?.LobbyID ?? -1;
 				stored = await Database.Chat.InsertMatchMessage(db, matchID, lobbyID > 0 ? lobbyID : null, me, text, scope, recipients);
 			}
+			ChatTranslator.Fire(stored, recipients);
 
 			return Result.Success(new SendMatchChatResponse { MessageId = stored.ID.ToString(CultureInfo.InvariantCulture) });
 		}

@@ -1249,6 +1249,10 @@ namespace GenOnlineService.Portal.Client
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Scope { get; init; }
 		public string Text { get; init; } = "";
+
+		// The English text of a line written in another language
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Translation { get; init; }
 		public DateTime CreatedAt { get; init; }
 		public bool Deleted { get; init; }
 	}

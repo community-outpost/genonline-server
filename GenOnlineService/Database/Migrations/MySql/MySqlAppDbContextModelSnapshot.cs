@@ -826,6 +826,11 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("bigint")
                         .HasColumnName("sender_id");
 
+                    b.Property<string>("Translation")
+                        .HasMaxLength(1024)
+                        .HasColumnType("varchar(1024)")
+                        .HasColumnName("translation");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(16)

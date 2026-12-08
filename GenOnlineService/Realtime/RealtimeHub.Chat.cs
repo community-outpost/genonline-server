@@ -87,6 +87,8 @@ namespace GenOnlineService.Realtime
 			Func<IEnumerable<Int64>> mentionable;
 			long[] mentions = [];
 			Int64? staffRecipient = null;
+			// channel lines reach every staff reader, lobby lines only the staff among the members
+			IEnumerable<long>? translationAudience = null;
 			switch (kind)
 			{
 				case "channel":
@@ -146,6 +148,7 @@ namespace GenOnlineService.Realtime
 					Int64? matchID = lobby.MatchID == 0 ? null : (Int64)lobby.MatchID;
 					store = db => Database.Chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions);
 					mentionable = () => memberIDs;
+					translationAudience = memberIDs;
 					Func<Message, Task> send;
 					if (RealtimeFanout.IsShared)
 					{
@@ -286,6 +289,11 @@ namespace GenOnlineService.Realtime
 				CreatedAt = stored.CreatedAt
 			};
 			await deliver(message);
+
+			if (kind == "channel" || kind == "lobby")
+			{
+				ChatTranslator.Fire(stored, translationAudience);
+			}
 
 			if (kind == "channel" && mentions.Length > 0)
 			{
