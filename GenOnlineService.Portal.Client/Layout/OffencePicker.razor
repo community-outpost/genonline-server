@@ -1,0 +1,83 @@
+@* The offence of a kick, mute or ban, picked before the outcome: it fills the type, the duration and the reason from the suggestion *@
+@inject PortalApi Api
+
+<div class="bb:space-y-2">
+    <BbLabel For="@(IdPrefix + "-offence")">Offence</BbLabel>
+    <BbNativeSelect TValue="string" Id="@(IdPrefix + "-offence")" Value="@(OffenceId?.ToString() ?? "")" ValueChanged="PickAsync" Class="bb:w-full" Disabled="@(m_offences == null || m_loading)" data-testid="offence">
+        <option value="">Other (free text)</option>
+        @foreach (PortalOffence offence in m_offences ?? [])
+        {
+            <option value="@offence.Id">@offence.Title</option>
+        }
+    </BbNativeSelect>
+    @if (m_line != null)
+    {
+        <p class="bb:text-xs bb:text-muted-foreground" data-testid="offence-suggestion">@m_line</p>
+    }
+    else if (m_error != null)
+    {
+        <p class="bb:text-xs bb:text-destructive">@PortalText.Error(m_error)</p>
+    }
+</div>
+
+@code {
+    // What picking an offence fills in; a null offence is free text and changes nothing else
+    public sealed record Pick(long? OffenceId, int? Step, PortalOffenceStep? Suggested, string? Reason);
+
+    [Parameter]
+    public long PlayerId { get; set; }
+
+    [Parameter]
+    public long? OffenceId { get; set; }
+
+    [Parameter]
+    public EventCallback<Pick> OnPicked { get; set; }
+
+    [Parameter]
+    public string IdPrefix { get; set; } = "decision";
+
+    private List<PortalOffence>? m_offences;
+    private string? m_line;
+    private string? m_error;
+    private bool m_loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        PortalAnswer<PortalOffenceList> answer = await Api.ListOffencesAsync();
+        m_offences = answer.Value?.Offences.Where(o => o.Enabled).ToList() ?? [];
+        m_error = answer.Ok ? null : answer.Error;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (OffenceId == null)
+        {
+            m_line = null;
+        }
+    }
+
+    private async Task PickAsync(string? value)
+    {
+        PortalOffence? offence = long.TryParse(value, out long id) ? m_offences?.FirstOrDefault(o => o.Id == id) : null;
+        m_line = null;
+        m_error = null;
+        if (offence == null)
+        {
+            await OnPicked.InvokeAsync(new Pick(null, null, null, null));
+            return;
+        }
+
+        m_loading = true;
+        PortalAnswer<PortalOffenceSuggestion> answer = await Api.SuggestOffenceAsync(PlayerId, offence.Id);
+        m_loading = false;
+        if (answer.Value is not PortalOffenceSuggestion suggestion)
+        {
+            m_error = answer.Error;
+            await OnPicked.InvokeAsync(new Pick(null, null, null, null));
+            return;
+        }
+
+        m_line = PortalOffences.SuggestionLine(offence.Title, suggestion);
+        await OnPicked.InvokeAsync(new Pick(offence.Id, suggestion.Step, suggestion.Suggested, offence.PlayerText));
+    }
+}

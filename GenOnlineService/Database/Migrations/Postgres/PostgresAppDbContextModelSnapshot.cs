@@ -3414,6 +3414,10 @@ namespace GenOnlineService.Migrations.Postgres
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ID"));
 
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -3450,10 +3454,18 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("character varying(16)")
                         .HasColumnName("lifted_by_kind");
 
+                    b.Property<long?>("OffenceID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("offence_id");
+
                     b.Property<string>("Reason")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
                         .HasColumnName("reason");
+
+                    b.Property<long?>("ReplacesID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("replaces_id");
 
                     b.Property<long?>("ReportID")
                         .HasColumnType("bigint")
@@ -3476,6 +3488,11 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnName("user_id");
 
                     b.HasKey("ID");
+
+                    b.HasIndex("OffenceID")
+                        .HasDatabaseName("ix_sanctions_offence");
+
+                    b.HasIndex("ReplacesID");
 
                     b.HasIndex("UserID", "Type", "LiftedAt", "ExpiresAt")
                         .HasDatabaseName("ix_sanctions_user_type_lifted_expires");
@@ -3528,6 +3545,59 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasDatabaseName("ux_sanction_evidence_sanction_key");
 
                     b.ToTable("sanction_evidence", (string)null);
+                });
+
+            modelBuilder.Entity("SanctionOffence", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ID"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Ladder")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("ladder");
+
+                    b.Property<int>("LookbackDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("lookback_days");
+
+                    b.Property<string>("PlayerText")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("player_text");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("title");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_sanction_offences_code");
+
+                    b.ToTable("sanction_offences", (string)null);
                 });
 
             modelBuilder.Entity("ServiceAccount", b =>
@@ -4324,6 +4394,20 @@ namespace GenOnlineService.Migrations.Postgres
                     b.Navigation("Application");
 
                     b.Navigation("Authorization");
+                });
+
+            modelBuilder.Entity("Sanction", b =>
+                {
+                    b.HasOne("SanctionOffence", null)
+                        .WithMany()
+                        .HasForeignKey("OffenceID")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sanctions_offence");
+
+                    b.HasOne("Sanction", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesID")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ServiceAccountPermission", b =>

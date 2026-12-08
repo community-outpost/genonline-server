@@ -36,6 +36,9 @@ public static class SanctionTypes
 	public const string Kick = "kick";
 	public const string Mute = "mute";
 	public const string Ban = "ban";
+
+	// Restricts nothing, it only reaches the player and counts in their history
+	public const string Warn = "warn";
 }
 
 public static class AuditActorKinds
@@ -72,11 +75,14 @@ public static class AuditTargetKinds
 	public const string Investigation = "investigation";
 	// a clan, a staff group or a friend group chat
 	public const string Group = "group";
+	// an entry of the sanction offence list
+	public const string Offence = "offence";
 }
 
 public static class ModerationActions
 {
 	public const string Kick = "kick";
+	public const string Warn = "warn";
 	public const string Ban = "ban";
 	public const string Unban = "unban";
 	public const string Mute = "mute";
@@ -114,6 +120,13 @@ public static class ModerationActions
 	public const string AppealDecide = "appeal_decide";
 
 	public const string SanctionDelete = "sanction_delete";
+	public const string SanctionEdit = "sanction_edit";
+	public const string SanctionEscalate = "sanction_escalate";
+
+	public const string OffenceCreate = "offence_create";
+	public const string OffenceUpdate = "offence_update";
+	public const string OffenceReorder = "offence_reorder";
+	public const string OffenceDelete = "offence_delete";
 
 	public const string PlaylistCreate = "playlist_create";
 	public const string PlaylistUpdate = "playlist_update";
@@ -156,7 +169,7 @@ public class UserRole
 	public string? Reason { get; set; }
 }
 
-// A kick, mute or ban, lifted ones stay as history until the retention purge removes them two years after they ended
+// A kick, warning, mute or ban, lifted ones stay as history until the retention purge removes them two years after they ended
 public class Sanction
 {
 	public Int64 ID { get; set; }
@@ -168,8 +181,11 @@ public class Sanction
 	public Int64? CreatedByID { get; set; }
 	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
 
-	// A kick expires as it starts, a mute always expires, a ban without one is permanent
+	// A kick or a warning expires as it starts, a mute always expires, a ban without one is permanent
 	public DateTime? ExpiresAt { get; set; }
+
+	// When the player closed the warning in the game, a warning without it is sent again at every sign-in
+	public DateTime? AcknowledgedAt { get; set; }
 
 	public DateTime? LiftedAt { get; set; }
 	public string? LiftedByKind { get; set; }
@@ -177,6 +193,12 @@ public class Sanction
 	public string? LiftReason { get; set; }
 
 	public Int64? ReportID { get; set; }
+
+	// The mute an escalation lifted to add this ban
+	public Int64? ReplacesID { get; set; }
+
+	// The offence staff picked from the managed list, null for free text and for every outside authority
+	public Int64? OffenceID { get; set; }
 }
 
 // Append only, every row is an action that already happened; the retention purge removes rows after two years
@@ -236,6 +258,12 @@ public class SanctionConfiguration : IEntityTypeConfiguration<Sanction>
 		builder.Property(e => e.LiftedByID).HasColumnName("lifted_by_id");
 		builder.Property(e => e.LiftReason).HasColumnName("lift_reason").HasMaxLength(ModerationManager.MaximumReasonLength);
 		builder.Property(e => e.ReportID).HasColumnName("report_id");
+		builder.Property(e => e.ReplacesID).HasColumnName("replaces_id");
+		builder.HasOne<Sanction>().WithMany().HasForeignKey(e => e.ReplacesID).OnDelete(DeleteBehavior.SetNull);
+		builder.Property(e => e.OffenceID).HasColumnName("offence_id");
+		builder.HasIndex(e => e.OffenceID).HasDatabaseName("ix_sanctions_offence");
+		builder.HasOne<SanctionOffence>().WithMany().HasForeignKey(e => e.OffenceID).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_sanctions_offence");
+		builder.Property(e => e.AcknowledgedAt).HasColumnName("acknowledged_at");
 	}
 }
 
@@ -274,6 +302,9 @@ namespace Database
 
 		// Where the staff member took the action, such as channel:3, kept in the details of its audit entries
 		public string? Context { get; init; }
+
+		// The offence picked for the sanction this actor creates, kept on its row and in the details of its audit entries
+		public OffenceChoice? Offence { get; init; }
 	}
 
 	public static class Moderation
@@ -304,7 +335,25 @@ namespace Database
 			return (sanctions, auditLog);
 		}
 
-		// Unlifted and unexpired, so a kick is never active
+		// Unlifted and unexpired, so a kick or a warning is never active
+		public static bool IsActive(Sanction sanction, DateTime now) =>
+			sanction.Type != SanctionTypes.Kick && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
+
+		// The one rule for a new end of a mute or ban, used by edits and appeals: the end lies in the future and at most ten years ahead,
+		// a mute always keeps one, and only a ban may become permanent. Writes the end and returns true when the rule holds.
+		public static bool TrySetExpiry(Sanction sanction, DateTime? expiresAt, DateTime now)
+		{
+			bool valid = expiresAt is DateTime end
+				? end > now && end <= now.AddSeconds(GenOnlineService.Realtime.SanctionActions.MaximumDurationS)
+				: sanction.Type == SanctionTypes.Ban;
+			if (!valid || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
+			{
+				return false;
+			}
+			sanction.ExpiresAt = expiresAt;
+			return true;
+		}
+
 		public static IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
 		{
 			return db.Sanctions.AsNoTracking().Where(s => s.Type == type && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now));
@@ -334,13 +383,20 @@ namespace Database
 
 		private static string? DetailsOf(ModerationActor actor, object? details)
 		{
-			if (actor.Context == null)
+			if (actor.Context == null && actor.Offence == null)
 			{
 				return details == null ? null : JsonSerializer.Serialize(details);
 			}
 
 			JsonObject merged = details == null ? new JsonObject() : JsonSerializer.SerializeToNode(details) as JsonObject ?? new JsonObject();
-			merged["context"] = actor.Context;
+			if (actor.Context != null)
+			{
+				merged["context"] = actor.Context;
+			}
+			if (actor.Offence != null)
+			{
+				merged["offence"] = JsonSerializer.SerializeToNode(actor.Offence.Details);
+			}
 			return merged.ToJsonString();
 		}
 
@@ -484,7 +540,7 @@ namespace Database
 		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor)
 		{
 			DateTime now = DateTime.UtcNow;
-			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt };
+			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID };
 
 			db.Sanctions.Add(sanction);
 			db.AuditLog.Add(UserEntry(actor, type, userID, reason, new { type, expires_at = expiresAt }, now));
@@ -543,16 +599,21 @@ namespace Database
 		private static string LiftAction(string type) => type == SanctionTypes.Mute ? ModerationActions.Unmute : ModerationActions.Unban;
 
 		// Stores a kick with its audit row before it is applied, a failed write throws so the kick is never applied
-		public static async Task<Sanction> AddKick(AppDbContext db, Int64 userID, string reason, ModerationActor actor)
+		public static Task<Sanction> AddKick(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => AddEnded(db, userID, SanctionTypes.Kick, ModerationActions.Kick, reason, actor);
+
+		public static Task<Sanction> AddWarning(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => AddEnded(db, userID, SanctionTypes.Warn, ModerationActions.Warn, reason, actor);
+
+		// A sanction that ends as it starts, so it never restricts the player
+		private static async Task<Sanction> AddEnded(AppDbContext db, Int64 userID, string type, string action, string reason, ModerationActor actor)
 		{
 			DateTime now = DateTime.UtcNow;
-			var kick = new Sanction { UserID = userID, Type = SanctionTypes.Kick, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = now };
+			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = now, OffenceID = actor.Offence?.OffenceID };
 			try
 			{
-				db.Sanctions.Add(kick);
-				db.AuditLog.Add(UserEntry(actor, ModerationActions.Kick, userID, reason, null, now));
+				db.Sanctions.Add(sanction);
+				db.AuditLog.Add(UserEntry(actor, action, userID, reason, null, now));
 				await db.SaveChangesAsync();
-				return kick;
+				return sanction;
 			}
 			finally
 			{
@@ -575,6 +636,41 @@ namespace Database
 				query = query.Where(s => s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now));
 			}
 			return await query.OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.ID).ToListAsync();
+		}
+
+		// The lift reason of a mute an escalation replaced, which is no overturn
+		public const string EscalatedLiftReason = "escalated";
+
+		// Lifts an active local mute and adds the ban that replaces it under one audit row, null when the mute is no longer such a mute.
+		// The row lock makes a second escalation of the same mute wait for the first and then find it lifted.
+		public static async Task<Sanction?> EscalateMute(AppDbContext db, Int64 muteID, string reason, DateTime? banExpiresAt, string changeReason, ModerationActor actor)
+		{
+			await using var transaction = await db.Database.BeginTransactionAsync();
+			await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM sanctions WHERE id = {muteID} FOR UPDATE");
+			DateTime now = DateTime.UtcNow;
+			try
+			{
+				Sanction? mute = await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == muteID);
+				if (mute == null || mute.Type != SanctionTypes.Mute || mute.Source != AuthoritySources.Local || !IsActive(mute, now))
+				{
+					return null;
+				}
+
+				Lift(mute, EscalatedLiftReason, actor, now);
+				var ban = new Sanction { UserID = mute.UserID, Type = SanctionTypes.Ban, Source = AuthoritySources.Local, Reason = reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = banExpiresAt, ReplacesID = mute.ID };
+				db.Sanctions.Add(ban);
+				await db.SaveChangesAsync();
+
+				// the audit row names the ban, whose ID exists only after the insert
+				db.AuditLog.Add(UserEntry(actor, ModerationActions.SanctionEscalate, mute.UserID, changeReason, new { mute_id = mute.ID, ban_id = ban.ID, expires_at = banExpiresAt }, now));
+				await db.SaveChangesAsync();
+				await transaction.CommitAsync();
+				return ban;
+			}
+			finally
+			{
+				db.ChangeTracker.Clear();
+			}
 		}
 
 		// Lifts one mute or ban, a sanction that already ended still gets its audit row, true when it was active

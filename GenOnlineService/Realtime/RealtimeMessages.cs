@@ -26,7 +26,7 @@ namespace GenOnlineService.Realtime
 	public enum MessageType { Chat, Action, Announcement }
 	public enum PresenceActivity { Offline, Menu, Channel, Lobby, Matchmaking, InGame }
 	public enum PresenceStatus { Online, Idle, DoNotDisturb, Invisible }
-	public enum ModerationAction { Kick, Ban, Mute, NameReset, Unmute }
+	public enum ModerationAction { Kick, Ban, Mute, NameReset, Unmute, Warn }
 	public enum SlotState { Open, Closed, Player, AiEasy, AiMedium, AiBrutal }
 	public enum LobbyType { Custom, QuickMatch }
 	public enum LobbyStage { Setup, Countdown, InGame, Complete }
@@ -350,6 +350,11 @@ namespace GenOnlineService.Realtime
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Before { get; init; }
 		public int Limit { get; init; }
+	}
+
+	public sealed record AcknowledgeWarningRequest
+	{
+		public long SanctionId { get; init; }
 	}
 
 	public sealed record MarkReadRequest
@@ -714,6 +719,9 @@ namespace GenOnlineService.Realtime
 		public string? Reason { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? ExpiresAt { get; init; }
+		// A warning only, the id the client sends back with AcknowledgeWarning
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? SanctionId { get; init; }
 	}
 
 	// Sent to the lobby group when a member of the lobby is muted (muted_until) or unmuted (absent)

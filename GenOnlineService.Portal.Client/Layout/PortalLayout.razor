@@ -82,7 +82,7 @@
                             </BbSidebarMenuItem>
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (cases || staff.Can(PortalPermissions.AppealsReview) || staff.Can(PortalPermissions.ChatLogs) || staff.Can(PortalPermissions.TextRulesManage))
+                    @if (cases || staff.Can(PortalPermissions.AppealsReview) || staff.Can(PortalPermissions.ChatLogs) || staff.Can(PortalPermissions.TextRulesManage) || staff.Can(PortalPermissions.OffencesManage))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Moderation</BbSidebarGroupLabel>
@@ -128,6 +128,15 @@
                                         <BbSidebarMenuButton Href="@PortalRoutes.TextRulesPage" Tooltip="Chat filter">
                                             <LucideIcon Name="spell-check" Class="bb:h-4 bb:w-4" />
                                             <span>Chat filter</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (staff.Can(PortalPermissions.OffencesManage))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalRoutes.OffencesPage" Tooltip="Offences">
+                                            <LucideIcon Name="list-checks" Class="bb:h-4 bb:w-4" />
+                                            <span>Offences</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }

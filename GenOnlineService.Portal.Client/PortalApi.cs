@@ -228,14 +228,41 @@ namespace GenOnlineService.Portal.Client
 			return new PortalAnswer<PortalMatchPage>(page == null ? null : page with { Total = total, HasNext = hasNext }, null);
 		}
 
-		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason)
+		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason, long? offenceID = null, int? suggested = null)
 		{
-			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason });
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested });
 		}
+
+		public Task<PortalAnswer<PortalOffenceList>> ListOffencesAsync() => GetAsync<PortalOffenceList>(PortalRoutes.Offences);
+
+		public Task<PortalAnswer<PortalOffenceSuggestion>> SuggestOffenceAsync(long userID, long offenceID) =>
+			GetAsync<PortalOffenceSuggestion>($"{PortalRoutes.Players}/{userID}/offences/{offenceID}/suggestion");
+
+		public Task<PortalAnswer<PortalOffenceList>> AddOffenceAsync(PortalOffenceRequest offence) =>
+			SendForAsync<PortalOffenceList>(HttpMethod.Post, PortalRoutes.Offences, offence);
+
+		public Task<PortalAnswer<PortalOffenceList>> UpdateOffenceAsync(long id, PortalOffenceRequest offence) =>
+			SendForAsync<PortalOffenceList>(HttpMethod.Put, $"{PortalRoutes.Offences}/{id}", offence);
+
+		public Task<PortalAnswer<PortalOffenceList>> ReorderOffencesAsync(IReadOnlyList<long> ids) =>
+			SendForAsync<PortalOffenceList>(HttpMethod.Post, $"{PortalRoutes.Offences}/reorder", new { ids });
+
+		public Task<PortalAnswer<PortalOffenceList>> DeleteOffenceAsync(long id) =>
+			SendForAsync<PortalOffenceList>(HttpMethod.Delete, $"{PortalRoutes.Offences}/{id}", new { });
 
 		public Task<PortalOutcome> LiftSanctionAsync(long sanctionID, string? reason)
 		{
 			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}", new PortalReasonRequest { Reason = reason });
+		}
+
+		public Task<PortalOutcome> EditSanctionAsync(long sanctionID, PortalSanctionEditRequest change)
+		{
+			return SendAsync(HttpMethod.Patch, $"{PortalRoutes.Sanctions}/{sanctionID}", change);
+		}
+
+		public Task<PortalOutcome> EscalateSanctionAsync(long sanctionID, PortalSanctionEscalateRequest escalation)
+		{
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Sanctions}/{sanctionID}/escalate", escalation);
 		}
 
 		// A real delete of the record, where lifting only ends it

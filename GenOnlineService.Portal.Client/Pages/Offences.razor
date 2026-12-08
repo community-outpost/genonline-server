@@ -1,0 +1,347 @@
+@page "/admin/offences"
+@using System.Globalization
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<PageTitle>Offences · Generals Online</PageTitle>
+
+<PageHeader Description="The offences staff pick when they kick, mute or ban a player. Each one fills the reason the player reads and suggests an outcome from the player's earlier sanctions for it. A disabled offence is no longer offered and still counts in the history. Every change is in the audit log.">
+    <Title>Offences</Title>
+    <Actions>
+        @if (Session.Can(PortalPermissions.OffencesManage))
+        {
+            <BbButton Size="ButtonSize.Small" OnClick="OpenAdd" Disabled="@(m_offences == null || m_busy)" data-testid="new-offence">
+                <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                Add offence
+            </BbButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (!Session.Can(PortalPermissions.OffencesManage))
+{
+    <Refusal Title="Offences" Description="Managing offences needs the moderation.offences_manage permission." Icon="lock" />
+}
+else if (m_error != null)
+{
+    <BbAlert Variant="AlertVariant.Danger">
+        <Icon>
+            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+        </Icon>
+        <ChildContent>
+            <BbAlertTitle>The offences could not load</BbAlertTitle>
+            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+        </ChildContent>
+    </BbAlert>
+}
+else if (m_offences == null)
+{
+    <FeedSkeleton />
+}
+else if (m_offences.Count == 0)
+{
+    <p class="go-muted">No offence yet. Staff give free text reasons until one is added.</p>
+}
+else
+{
+    <div class="go-table-frame">
+        <ul class="go-rooms" data-testid="offences">
+            @for (int index = 0; index < m_offences.Count; index++)
+            {
+                int at = index;
+                PortalOffence shown = m_offences[at];
+                <li class="go-room-row" data-testid="offence-row">
+                    <span class="go-room-name">
+                        <span class="@(shown.Enabled ? "" : "go-room-disabled")" title="@($"Code {shown.Code}")">@shown.Title</span>
+                        <span class="go-muted">@string.Join(", then ", shown.Ladder.Select(PortalOffences.StepText)) · @shown.LookbackDays days</span>
+                        @if (!shown.Enabled)
+                        {
+                            <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                        }
+                    </span>
+                    <span class="go-room-actions">
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, -1))" Disabled="@(m_busy || at == 0)" AriaLabel="@($"Move {shown.Title} up")">
+                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, 1))" Disabled="@(m_busy || at == m_offences.Count - 1)" AriaLabel="@($"Move {shown.Title} down")">
+                            <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEdit(shown))" Disabled="@m_busy" AriaLabel="@($"Edit {shown.Title}")">
+                            <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_deleting = shown)" Disabled="@m_busy" AriaLabel="@($"Delete {shown.Title}")">
+                            <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                        <label class="go-room-switch">
+                            <BbSwitch Id="@($"offence-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => RunAsync(Api.UpdateOffenceAsync(shown.Id, RequestOf(shown) with { Enabled = on }), on ? "Enabled" : "Disabled"))" Disabled="@m_busy" />
+                            <span>Enabled</span>
+                        </label>
+                    </span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+<BbDialog @bind-Open="m_dialogOpen">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>@(m_editing != null ? "Edit offence" : "Add offence")</BbDialogTitle>
+            <BbDialogDescription>A change applies to the next sanction for it. Sanctions already given keep their reason and outcome.</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="offence-title">Title for staff</BbLabel>
+                <BbInput Id="offence-title" @bind-Value="m_title" UpdateTiming="UpdateTiming.Immediate" MaxLength="64" autocomplete="off" data-testid="offence-title" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="offence-code">Code</BbLabel>
+                <BbInput Id="offence-code" @bind-Value="m_code" UpdateTiming="UpdateTiming.Immediate" MaxLength="32" autocomplete="off" spellcheck="false" />
+                <p class="bb:text-xs bb:text-muted-foreground">A stable name for reports: lower case letters, digits and underscores, starting with a letter.</p>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="offence-text">Reason the player reads</BbLabel>
+                <BbTextarea Id="offence-text" @bind-Value="m_playerText" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="offence-lookback">Earlier offences count for (days)</BbLabel>
+                <BbInput Id="offence-lookback" Type="InputType.Number" Class="go-number-input" @bind-Value="m_lookback" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel>Ladder</BbLabel>
+                <p class="bb:text-xs bb:text-muted-foreground">The first step is for a first offence, the next for a second, and past the last step the last one repeats.</p>
+                @for (int index = 0; index < m_steps.Count; index++)
+                {
+                    int at = index;
+                    StepRow row = m_steps[at];
+                    <div class="bb:flex bb:items-center bb:gap-2" data-testid="ladder-step">
+                        <span class="go-muted">@(at + 1).</span>
+                        <BbNativeSelect TValue="string" Value="@row.Type" ValueChanged="@((string? v) => row.SetType(v ?? "mute"))" AriaLabel="@($"Outcome of step {at + 1}")">
+                            <option value="kick">Kick</option>
+                            <option value="warn">Warn</option>
+                            <option value="mute">Mute</option>
+                            <option value="ban">Ban</option>
+                        </BbNativeSelect>
+                        @if (row.Type is not ("kick" or "warn"))
+                        {
+                            @if (row.Unit != "permanent")
+                            {
+                                <BbInput Type="InputType.Number" Class="go-number-input" @bind-Value="row.Amount" UpdateTiming="UpdateTiming.Immediate" AriaLabel="@($"Duration of step {at + 1}")" autocomplete="off" />
+                            }
+                            <BbNativeSelect TValue="string" @bind-Value="row.Unit" AriaLabel="@($"Unit of step {at + 1}")">
+                                <option value="minutes">minutes</option>
+                                <option value="hours">hours</option>
+                                <option value="days">days</option>
+                                @if (row.Type == "ban")
+                                {
+                                    <option value="permanent">permanent</option>
+                                }
+                            </BbNativeSelect>
+                        }
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_steps.RemoveAt(at))" Disabled="@(m_steps.Count == 1)" AriaLabel="@($"Remove step {at + 1}")">
+                            <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                    </div>
+                }
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_steps.Add(new StepRow()))" Disabled="@(m_steps.Count >= MaximumSteps)">
+                    <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                    Add step
+                </BbButton>
+            </div>
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
+            <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save" : "Add")</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+<BbDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Delete @(m_deleting?.Title)?</BbDialogTitle>
+            <BbDialogDescription>Only an offence no sanction carries can be deleted. Disable one that was given instead, so the history keeps it.</BbDialogDescription>
+        </BbDialogHeader>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
+            <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-offence">Delete offence</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    // Database.Offences.MaxSteps on the host
+    private const int MaximumSteps = 10;
+
+    private sealed class StepRow
+    {
+        public string Type { get; set; } = "mute";
+        public string Amount { get; set; } = "1";
+        public string Unit { get; set; } = "days";
+
+        public void SetType(string type)
+        {
+            Type = type;
+            if (Unit == "permanent" && type != "ban")
+            {
+                Unit = "days";
+            }
+        }
+
+        public static StepRow Of(PortalOffenceStep step)
+        {
+            if (step.Type is "kick" or "warn" || step.Permanent == true || step.DurationS is not long seconds)
+            {
+                return new StepRow { Type = step.Type, Unit = step.Permanent == true ? "permanent" : "days" };
+            }
+            (long amount, string unit) = seconds % 86400 == 0 ? (seconds / 86400, "days") : seconds % 3600 == 0 ? (seconds / 3600, "hours") : (seconds / 60, "minutes");
+            return new StepRow { Type = step.Type, Amount = amount.ToString(CultureInfo.InvariantCulture), Unit = unit };
+        }
+
+        // Null while the amount is not a whole positive number
+        public PortalOffenceStep? Step()
+        {
+            if (Type is "kick" or "warn")
+            {
+                return new PortalOffenceStep { Type = Type };
+            }
+            if (Unit == "permanent")
+            {
+                return new PortalOffenceStep { Type = Type, Permanent = true };
+            }
+            long size = Unit switch { "minutes" => 60, "hours" => 3600, _ => 86400 };
+            return long.TryParse(Amount, NumberStyles.None, CultureInfo.InvariantCulture, out long amount) && amount > 0 ? new PortalOffenceStep { Type = Type, DurationS = amount * size } : null;
+        }
+    }
+
+    private List<PortalOffence>? m_offences;
+    private string? m_error;
+    private bool m_busy;
+
+    private bool m_dialogOpen;
+    private PortalOffence? m_editing;
+    private string? m_title;
+    private string? m_code;
+    private string? m_playerText;
+    private string m_lookback = "180";
+    private List<StepRow> m_steps = [];
+
+    private PortalOffence? m_deleting;
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.Can(PortalPermissions.OffencesManage))
+        {
+            return;
+        }
+
+        PortalAnswer<PortalOffenceList> answer = await Api.ListOffencesAsync();
+        m_offences = answer.Value?.Offences.ToList();
+        m_error = answer.Ok ? null : answer.Error;
+    }
+
+    private static PortalOffenceRequest RequestOf(PortalOffence offence) => new()
+    {
+        Code = offence.Code,
+        Title = offence.Title,
+        PlayerText = offence.PlayerText,
+        Ladder = offence.Ladder,
+        LookbackDays = offence.LookbackDays,
+        Enabled = offence.Enabled
+    };
+
+    private void OpenAdd()
+    {
+        m_editing = null;
+        m_title = null;
+        m_code = null;
+        m_playerText = null;
+        m_lookback = "180";
+        m_steps = [new StepRow()];
+        m_dialogOpen = true;
+    }
+
+    private void OpenEdit(PortalOffence offence)
+    {
+        m_editing = offence;
+        m_title = offence.Title;
+        m_code = offence.Code;
+        m_playerText = offence.PlayerText;
+        m_lookback = offence.LookbackDays.ToString(CultureInfo.InvariantCulture);
+        m_steps = offence.Ladder.Select(StepRow.Of).ToList();
+        m_dialogOpen = true;
+    }
+
+    // The host checks every field again, this only keeps the save button off while a field is plainly missing
+    private PortalOffenceRequest? Draft()
+    {
+        List<PortalOffenceStep?> steps = m_steps.Select(s => s.Step()).ToList();
+        if (String.IsNullOrWhiteSpace(m_title) || String.IsNullOrWhiteSpace(m_code) || String.IsNullOrWhiteSpace(m_playerText)
+            || !int.TryParse(m_lookback, NumberStyles.None, CultureInfo.InvariantCulture, out int lookback) || lookback <= 0
+            || steps.Count == 0 || steps.Any(s => s == null))
+        {
+            return null;
+        }
+        return new PortalOffenceRequest
+        {
+            Code = m_code.Trim(),
+            Title = m_title.Trim(),
+            PlayerText = m_playerText.Trim(),
+            Ladder = steps!,
+            LookbackDays = lookback,
+            Enabled = m_editing?.Enabled ?? true
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        PortalOffenceRequest request = Draft()!;
+        bool saved = m_editing != null
+            ? await RunAsync(Api.UpdateOffenceAsync(m_editing.Id, request), "Saved")
+            : await RunAsync(Api.AddOffenceAsync(request), "Added");
+        if (saved)
+        {
+            m_dialogOpen = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        PortalOffence offence = m_deleting!;
+        await RunAsync(Api.DeleteOffenceAsync(offence.Id), "Deleted");
+        m_deleting = null;
+    }
+
+    private Task MoveAsync(int at, int step)
+    {
+        List<long> ids = m_offences!.Select(o => o.Id).ToList();
+        int to = at + step;
+        if (to < 0 || to >= ids.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        (ids[at], ids[to]) = (ids[to], ids[at]);
+        return RunAsync(Api.ReorderOffencesAsync(ids), "Moved");
+    }
+
+    private async Task<bool> RunAsync(Task<PortalAnswer<PortalOffenceList>> request, string done)
+    {
+        m_busy = true;
+        PortalAnswer<PortalOffenceList> answer = await request;
+        m_busy = false;
+
+        if (answer.Ok)
+        {
+            m_offences = answer.Value!.Offences.ToList();
+            Toasts.Success("Staff see the change in the next sanction they give.", done);
+        }
+        else
+        {
+            Toasts.Error(answer.Error == "conflict" ? "Another offence has this code, or a sanction carries this one." : PortalText.Error(answer.Error), "Not saved");
+        }
+        return answer.Ok;
+    }
+}

@@ -85,10 +85,10 @@ namespace GenOnlineService.Api
 		}
 
 		[AllowSignInCookie]
-		[EndpointSummary("Kicks, mutes or bans a player.")]
+		[EndpointSummary("Kicks, warns, mutes or bans a player.")]
 		[ProducesResponseType<CreateSanctionResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(CreateSanctionRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpPost("~/api/v1/players/{userID:long}/sanctions")]
 		public async Task<IActionResult> CreateSanction(long userID)
 		{
@@ -143,6 +143,44 @@ namespace GenOnlineService.Api
 		}
 
 		[AllowSignInCookie]
+		[EndpointSummary("Changes the end or the reason of an active mute or ban.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ApiRequestBody(typeof(EditSanctionRequest))]
+		[ApiPermission(Permissions.ModerationMute, Permissions.ModerationBan)]
+		[HttpPatch("~/api/v1/sanctions/{sanctionID:long}")]
+		public async Task<IActionResult> EditSanction(long sanctionID)
+		{
+			// a caller who can edit neither kind learns nothing about the sanction
+			if (await RequirePermissionAsync(Permissions.ModerationMute) != null && await RequirePermissionAsync(Permissions.ModerationBan) != null)
+			{
+				return ApiResults.Fail(Result.Forbidden(Permissions.ModerationMute));
+			}
+
+			(EditSanctionRequest? body, Failure? malformed) = await ReadBodyAsync<EditSanctionRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.NoContent(await SanctionActions.EditAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EditSanctionRequest(), RequirePermissionAsync));
+		}
+
+		[AllowSignInCookie]
+		[EndpointSummary("Lifts an active mute and adds the ban that replaces it.")]
+		[ProducesResponseType<CreateSanctionResponse>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(EscalateSanctionRequest))]
+		[ApiPermission(Permissions.ModerationBan)]
+		[HttpPost("~/api/v1/sanctions/{sanctionID:long}/escalate")]
+		public async Task<IActionResult> EscalateSanction(long sanctionID)
+		{
+			(EscalateSanctionRequest? body, Failure? malformed) = await ReadBodyAsync<EscalateSanctionRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.Answer(await SanctionActions.EscalateAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EscalateSanctionRequest(), RequirePermissionAsync));
+		}
+
+		[AllowSignInCookie]
 		[EndpointSummary("Deletes a sanction record with its appeal and evidence, after ending it when it is active.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]
@@ -183,6 +221,7 @@ namespace GenOnlineService.Api
 			{
 				SanctionTypes.Ban => Permissions.ModerationBan,
 				SanctionTypes.Mute => Permissions.ModerationMute,
+				SanctionTypes.Warn => Permissions.ModerationWarn,
 				_ => Permissions.ModerationKick,
 			};
 			// staff who may kick get the same not_found for a sanction they may not give, so a caller without the permission learns nothing

@@ -103,11 +103,11 @@ namespace GenOnlineService.Rest
 					Player = RealtimeMembers.Of(s.UserID, names),
 					Reason = String.IsNullOrEmpty(s.Reason) ? null : s.Reason,
 					CreatedAt = s.CreatedAt,
-					ExpiresAt = s.Type == SanctionTypes.Kick ? null : s.ExpiresAt,
+					ExpiresAt = s.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : s.ExpiresAt,
 					LiftedAt = s.LiftedAt,
 					CreatedBy = s.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
-					// a kick ends as it starts, so it is never active
-					Active = s.Type != SanctionTypes.Kick && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > utcNow)
+					// a kick or a warning ends as it starts, so it is never active
+					Active = s.Type is not (SanctionTypes.Kick or SanctionTypes.Warn) && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > utcNow)
 				}).ToList()
 			};
 		}

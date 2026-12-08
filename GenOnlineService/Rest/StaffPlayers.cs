@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace GenOnlineService.Rest
 {
@@ -270,6 +271,8 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> lifters;
 			Dictionary<string, UserAgreement> agreed;
 			Dictionary<long, (string Kind, string? Name)> makers;
+			Dictionary<long, List<PortalSanctionEdit>> edits;
+			Dictionary<long, string> offences;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
 				user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
@@ -288,6 +291,8 @@ namespace GenOnlineService.Rest
 				lifters = await Database.DisplayNames.GetBulk(db, lifts.Values.Where(l => l.Kind == AuditActorKinds.User && l.By != null).Select(l => l.By!.Value).ToHashSet());
 				agreed = await Agreements.LatestAsync(db, userID, cancellationToken);
 				makers = await SanctionMakersAsync(db, userID, cancellationToken);
+				edits = await SanctionEditsAsync(db, userID, cancellationToken);
+				offences = await db.SanctionOffences.AsNoTracking().ToDictionaryAsync(o => o.ID, o => o.Title, cancellationToken);
 			}
 
 			Result<SanctionsResponse> sanctions = await SanctionActions.ListAsync(dbFactory, userID, activeOnly: false);
@@ -346,12 +351,54 @@ namespace GenOnlineService.Rest
 					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && RealtimeMembers.Of(lifter, lifters) is Member liftedBy
 						? new PortalMember { Id = liftedBy.Id, Name = liftedBy.Name, Tag = liftedBy.Tag } : null,
 					LiftReason = lift.Reason,
-					Active = sanction.Type != SanctionType.Kick && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
+					Edits = edits.GetValueOrDefault(sanction.Id) ?? [],
+					ReplacesId = sanction.ReplacesId,
+					OffenceTitle = sanction.OffenceId is long offence ? offences.GetValueOrDefault(offence) : null,
+					AcknowledgedAt = sanction.AcknowledgedAt,
+					Active = sanction.Type is not (SanctionType.Kick or SanctionType.Warn) && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
 				}).ToList(),
 				RoleGrants = roleRows.Select(r => new PortalRoleGrant { Role = r.Role, Source = r.Source }).ToList(),
 				// each environment owns its names since the identity hub, so staff can always rename here
 				CanRename = true
 			});
+		}
+
+		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
+		private static async Task<Dictionary<long, List<PortalSanctionEdit>>> SanctionEditsAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
+		{
+			var rows = await db.AuditLog.AsNoTracking()
+				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.Action == ModerationActions.SanctionEdit && e.Details != null)
+				.OrderBy(e => e.CreatedAt).ThenBy(e => e.ID)
+				.Select(e => new { e.CreatedAt, e.ActorID, e.Reason, e.Details })
+				.ToListAsync(cancellationToken);
+			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Where(r => r.ActorID != null).Select(r => r.ActorID!.Value).ToHashSet());
+
+			var edits = new Dictionary<long, List<PortalSanctionEdit>>();
+			foreach (var row in rows)
+			{
+				JsonElement details = JsonDocument.Parse(row.Details!).RootElement;
+				JsonElement from = details.GetProperty("from");
+				JsonElement to = details.GetProperty("to");
+				Member? by = row.ActorID is long actor ? RealtimeMembers.Of(actor, names) : null;
+				PortalSanctionEdit edit = new PortalSanctionEdit
+				{
+					At = row.CreatedAt,
+					By = by == null ? null : new PortalMember { Id = by.Id, Name = by.Name, Tag = by.Tag },
+					Why = row.Reason,
+					FromExpiresAt = TimeOf(from.GetProperty("expires_at")),
+					ToExpiresAt = TimeOf(to.GetProperty("expires_at")),
+					FromReason = from.GetProperty("reason").GetString(),
+					ToReason = to.GetProperty("reason").GetString()
+				};
+				long sanctionID = details.GetProperty("sanction_id").GetInt64();
+				if (!edits.TryAdd(sanctionID, [edit]))
+				{
+					edits[sanctionID].Add(edit);
+				}
+			}
+			return edits;
+
+			static DateTime? TimeOf(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : DateTime.SpecifyKind(value.GetDateTime(), DateTimeKind.Utc);
 		}
 
 		// The kind of actor that made each sanction of a player, and for an automated rule its actor name rule:<id>@v<version>,

@@ -133,6 +133,7 @@ namespace GenOnlineService.Realtime
 			await Clients.Caller.Ready(BuildReady(session));
 			await SendFriendsSnapshotAsync(session);
 			await SendConversationsSnapshotAsync(session);
+			await SendUnacknowledgedWarningsAsync(userID);
 
 			// after an unplanned failover a member takes its seat in its restored lobby and a queued player gets its ticket back
 			await m_lobbyManager.AttachRestoredAsync(session);
@@ -140,6 +141,22 @@ namespace GenOnlineService.Realtime
 			await RestoreLobbyAsync(session);
 			await OnConnectionOpenedAsync(session);
 		}
+
+		// A warning shows again at every sign-in until the player closes it, whether it was given while the player was online or not
+		private async Task SendUnacknowledgedWarningsAsync(Int64 userID)
+		{
+			List<Sanction> warnings;
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
+			{
+				warnings = await SanctionActions.UnacknowledgedWarningsAsync(db, userID);
+			}
+			foreach (Sanction warning in warnings)
+			{
+				await Clients.Caller.ModerationNotice(SanctionActions.WarningNotice(warning));
+			}
+		}
+
+		public Task<Result<Empty>> AcknowledgeWarning(AcknowledgeWarningRequest request) => SanctionActions.AcknowledgeWarningAsync(m_dbFactory, UserID, request.SanctionId);
 
 		public override async Task OnDisconnectedAsync(Exception? exception)
 		{

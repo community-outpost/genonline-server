@@ -3417,6 +3417,10 @@ namespace GenOnlineService.Migrations.MySql
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
 
+                    b.Property<DateTime?>("AcknowledgedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("acknowledged_at");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
@@ -3453,10 +3457,18 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("varchar(16)")
                         .HasColumnName("lifted_by_kind");
 
+                    b.Property<long?>("OffenceID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("offence_id");
+
                     b.Property<string>("Reason")
                         .HasMaxLength(512)
                         .HasColumnType("varchar(512)")
                         .HasColumnName("reason");
+
+                    b.Property<long?>("ReplacesID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("replaces_id");
 
                     b.Property<long?>("ReportID")
                         .HasColumnType("bigint")
@@ -3479,6 +3491,11 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnName("user_id");
 
                     b.HasKey("ID");
+
+                    b.HasIndex("OffenceID")
+                        .HasDatabaseName("ix_sanctions_offence");
+
+                    b.HasIndex("ReplacesID");
 
                     b.HasIndex("UserID", "Type", "LiftedAt", "ExpiresAt")
                         .HasDatabaseName("ix_sanctions_user_type_lifted_expires");
@@ -3531,6 +3548,59 @@ namespace GenOnlineService.Migrations.MySql
                         .HasDatabaseName("ux_sanction_evidence_sanction_key");
 
                     b.ToTable("sanction_evidence", (string)null);
+                });
+
+            modelBuilder.Entity("SanctionOffence", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("enabled");
+
+                    b.Property<string>("Ladder")
+                        .IsRequired()
+                        .HasColumnType("json")
+                        .HasColumnName("ladder");
+
+                    b.Property<int>("LookbackDays")
+                        .HasColumnType("int")
+                        .HasColumnName("lookback_days");
+
+                    b.Property<string>("PlayerText")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)")
+                        .HasColumnName("player_text");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("title");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_sanction_offences_code");
+
+                    b.ToTable("sanction_offences", (string)null);
                 });
 
             modelBuilder.Entity("ServiceAccount", b =>
@@ -4330,6 +4400,20 @@ namespace GenOnlineService.Migrations.MySql
                     b.Navigation("Application");
 
                     b.Navigation("Authorization");
+                });
+
+            modelBuilder.Entity("Sanction", b =>
+                {
+                    b.HasOne("SanctionOffence", null)
+                        .WithMany()
+                        .HasForeignKey("OffenceID")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sanctions_offence");
+
+                    b.HasOne("Sanction", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesID")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ServiceAccountPermission", b =>

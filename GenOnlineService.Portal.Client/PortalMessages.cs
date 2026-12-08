@@ -45,6 +45,7 @@ namespace GenOnlineService.Portal.Client
 		public const string MatchSearch = "api/v1/matches/search";
 		public const string Settings = "api/v1/application/settings";
 		public const string Rooms = "api/v1/admin/rooms";
+		public const string Offences = "api/v1/offences";
 		public const string Announcements = "api/v1/announcements";
 		public const string Messages = "api/v1/messages";
 		public const string ChatLogs = "api/v1/admin/chat";
@@ -88,6 +89,7 @@ namespace GenOnlineService.Portal.Client
 		public const string RuleMatchesPage = "/admin/rule-hits";
 		public const string RolesPage = "/admin/roles";
 		public const string RoomsPage = "/admin/rooms";
+		public const string OffencesPage = "/admin/offences";
 
 		public static string PlayerPage(long id) => PlayersPage + "/" + id;
 
@@ -157,9 +159,11 @@ namespace GenOnlineService.Portal.Client
 	public static class PortalPermissions
 	{
 		public const string Kick = "moderation.kick";
+		public const string Warn = "moderation.warn";
 		public const string Mute = "moderation.mute";
 		public const string Ban = "moderation.ban";
 		public const string Rename = "moderation.rename";
+		public const string OffencesManage = "moderation.offences_manage";
 		public const string AnticheatReview = "anticheat.review";
 		public const string AppealsReview = "appeals.review";
 		public const string PlayersInspect = "players.inspect";
@@ -204,6 +208,7 @@ namespace GenOnlineService.Portal.Client
 			"role_delete" => "Role deleted",
 			"role_revoke" => "Role revoked",
 			"kick" => "Kick",
+			"warn" => "Warning",
 			"mute" => "Mute",
 			"unmute" => "Mute lifted",
 			"ban" => "Ban",
@@ -271,6 +276,12 @@ namespace GenOnlineService.Portal.Client
 			"rule_archive" => "Automated rule archived",
 			"rule_delete" => "Automated rule deleted",
 			"sanction_delete" => "Sanction deleted",
+			"sanction_edit" => "Sanction edited",
+			"sanction_escalate" => "Mute escalated to a ban",
+			"offence_create" => "Offence added",
+			"offence_update" => "Offence changed",
+			"offence_reorder" => "Offences reordered",
+			"offence_delete" => "Offence deleted",
 			"rule_restore" => "Automated rule restored",
 			"rule_breaker" => "Automated rule fell back to Review",
 			"rule_match_review" => "Rule hit reviewed",
@@ -293,14 +304,15 @@ namespace GenOnlineService.Portal.Client
 
 		public static readonly IReadOnlyList<string> All =
 		[
-			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "mute", "unmute", "ban", "unban", "rename", "name_reset",
+			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "ban", "unban", "rename", "name_reset",
 			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "player_inspect",
 			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "token_mint", "token_rotate",
 			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_disable", "sa_enable", "password_reset",
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",
 			"text_term_remove", "text_exception_add", "text_exception_remove", "text_rules_seed", "investigate_search", "flag_create", "flag_update", "flag_archive", "flag_restore", "flags_publish", "flags_rollback", "flags_import", "flags_reset",
 			"playlist_create", "playlist_update", "playlist_delete", "playlist_map_change",
-			"rule_create", "rule_version", "rule_update", "rule_archive", "rule_restore", "rule_breaker", "rule_match_review", "rule_preview", "rule_sweep_start", "rule_sweep_cancel", "rule_delete", "sanction_delete",
+			"rule_create", "rule_version", "rule_update", "rule_archive", "rule_restore", "rule_breaker", "rule_match_review", "rule_preview", "rule_sweep_start", "rule_sweep_cancel", "rule_delete", "sanction_delete", "sanction_edit", "sanction_escalate",
+			"offence_create", "offence_update", "offence_reorder", "offence_delete",
 			"group_create", "group_update", "group_disband", "group_member_add", "group_member_remove", "group_rank", "group_transfer", "group_invite", "group_invite_revoke", "group_invite_decline", "group_invite_expire"
 		];
 	}
@@ -481,6 +493,9 @@ namespace GenOnlineService.Portal.Client
 		public DateTime? LiftedAt { get; init; }
 		public PortalMember? CreatedBy { get; init; }
 
+		// A warning only, when the player closed it in the game
+		public DateTime? AcknowledgedAt { get; init; }
+
 		public string? CreatedByKind { get; init; }
 		public string? CreatedByName { get; init; }
 		public bool Active { get; init; }
@@ -489,8 +504,28 @@ namespace GenOnlineService.Portal.Client
 		public PortalMember? LiftedBy { get; init; }
 		public string? LiftReason { get; init; }
 
+		// The mute an escalation replaced with this ban
+		public long? ReplacesId { get; init; }
+
+		// The changes to the end or the reason, oldest first, from the sanction_edit rows of the audit log
+		public IReadOnlyList<PortalSanctionEdit> Edits { get; init; } = [];
+
+		// The title of the offence staff picked, null for free text
+		public string? OffenceTitle { get; init; }
+
 		[JsonIgnore]
 		public string? LifterName => LiftedBy?.FullName ?? (LiftedByKind == null ? null : PortalText.ActorKind(LiftedByKind));
+	}
+
+	public sealed record PortalSanctionEdit
+	{
+		public DateTime At { get; init; }
+		public PortalMember? By { get; init; }
+		public string? Why { get; init; }
+		public DateTime? FromExpiresAt { get; init; }
+		public DateTime? ToExpiresAt { get; init; }
+		public string? FromReason { get; init; }
+		public string? ToReason { get; init; }
 	}
 
 	public sealed record PortalPlayer
@@ -802,6 +837,72 @@ namespace GenOnlineService.Portal.Client
 		public string? Type { get; init; }
 		public long? DurationS { get; init; }
 		public string? Reason { get; init; }
+		public long? OffenceId { get; init; }
+		public int? Suggested { get; init; }
+	}
+
+	// One outcome of an offence ladder: kick, mute or ban with a duration, or a ban that is permanent
+	public sealed record PortalOffenceStep
+	{
+		public string Type { get; init; } = "mute";
+		public long? DurationS { get; init; }
+		public bool? Permanent { get; init; }
+	}
+
+	public sealed record PortalOffence
+	{
+		public long Id { get; init; }
+		public string Code { get; init; } = "";
+		public string Title { get; init; } = "";
+		public string PlayerText { get; init; } = "";
+		public IReadOnlyList<PortalOffenceStep> Ladder { get; init; } = [];
+		public int LookbackDays { get; init; }
+		public int Position { get; init; }
+		public bool Enabled { get; init; }
+	}
+
+	// In picker order, the disabled ones included
+	public sealed record PortalOffenceList
+	{
+		public IReadOnlyList<PortalOffence> Offences { get; init; } = [];
+	}
+
+	public sealed record PortalOffenceSuggestion
+	{
+		public long OffenceId { get; init; }
+		public int Step { get; init; }
+		public PortalOffenceStep Suggested { get; init; } = new();
+		public int Count { get; init; }
+		public int LookbackDays { get; init; }
+	}
+
+	// Every field is sent, an update replaces the whole offence
+	public sealed record PortalOffenceRequest
+	{
+		public string Code { get; init; } = "";
+		public string Title { get; init; } = "";
+		public string PlayerText { get; init; } = "";
+		public IReadOnlyList<PortalOffenceStep> Ladder { get; init; } = [];
+		public int LookbackDays { get; init; }
+		public bool Enabled { get; init; } = true;
+	}
+
+	// Leaves out expires_at and permanent to keep the end
+	public sealed record PortalSanctionEditRequest
+	{
+		public DateTime? ExpiresAt { get; init; }
+		public bool? Permanent { get; init; }
+		public string? Reason { get; init; }
+		public string? ChangeReason { get; init; }
+	}
+
+	// Permanent leaves out duration_s
+	public sealed record PortalSanctionEscalateRequest
+	{
+		public long? DurationS { get; init; }
+		public bool? Permanent { get; init; }
+		public string? Reason { get; init; }
+		public string? ChangeReason { get; init; }
 	}
 
 	public sealed record PortalReasonRequest

@@ -30,6 +30,7 @@ namespace GenOnlineService.Realtime
 		public static string PermissionFor(SanctionType type) => type switch
 		{
 			SanctionType.Kick => Permissions.ModerationKick,
+			SanctionType.Warn => Permissions.ModerationWarn,
 			SanctionType.Mute => Permissions.ModerationMute,
 			_ => Permissions.ModerationBan
 		};
@@ -79,10 +80,21 @@ namespace GenOnlineService.Realtime
 			{
 				return failure.Value;
 			}
+			if (request.OffenceId is long offenceID)
+			{
+				(SanctionOffence? offence, OffenceChoice? choice) = await ChooseOffenceAsync(dbFactory, offenceID, target, type, request);
+				if (offence == null)
+				{
+					return Result.Invalid("offence_id");
+				}
+				actor = new Database.ModerationActor { Kind = actor.Kind, UserID = actor.UserID, Name = actor.Name, Source = actor.Source, Context = actor.Context, Offence = choice };
+				request = request with { Reason = String.IsNullOrWhiteSpace(request.Reason) ? offence.PlayerText : request.Reason };
+			}
 
 			Result<CreateSanctionResponse> created = type switch
 			{
 				SanctionType.Kick => await KickAsync(dbFactory, actor, target, request.Reason),
+				SanctionType.Warn => await WarnAsync(dbFactory, actor, target, request.DurationS, request.Reason),
 				SanctionType.Mute => await MuteAsync(dbFactory, actor, target, request.DurationS, request.Reason),
 				_ => await BanAsync(dbFactory, actor, target, request.DurationS, request.Reason)
 			};
@@ -93,6 +105,37 @@ namespace GenOnlineService.Realtime
 			return created;
 		}
 
+		// Reads an enabled offence and recomputes its suggestion for the player, as the step the client sent may be stale. The audit
+		// details keep both outcomes only when the staff member departs from the suggestion.
+		private static async Task<(SanctionOffence? Offence, OffenceChoice? Choice)> ChooseOffenceAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 offenceID, Int64 target, SanctionType type, CreateSanctionRequest request)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			SanctionOffence? offence = await db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+			if (offence == null)
+			{
+				return (null, null);
+			}
+
+			OffenceSuggestion suggestion = await Database.Offences.SuggestAsync(db, offence, target, DateTime.UtcNow);
+			OffenceStep step = Database.Offences.LadderOf(offence)[suggestion.Step];
+			long? durationS = type == SanctionType.Kick ? null : request.DurationS;
+			bool departs = !step.Matches(type, durationS);
+			object details = new
+			{
+				id = offence.ID,
+				code = offence.Code,
+				step = suggestion.Step,
+				count = suggestion.Count,
+				shown_step = request.Suggested,
+				suggested = departs ? Outcome(step.Type, step.DurationS) : null,
+				chosen = departs ? Outcome(type, durationS) : null
+			};
+			return (offence, new OffenceChoice(offence.ID, details));
+		}
+
+		private static object Outcome(SanctionType type, long? durationS) =>
+			new { type = TypeName(type), duration_s = durationS, permanent = type == SanctionType.Ban && durationS == null };
+
 		// By any actor, such as an automated rule: staff are never sanctioned this way, a ban disconnects the player on every copy through the access reload,
 		// and a ban or mute is refused with conflict while one of its type is active.
 		public static async Task<Result<CreateSanctionResponse>> ApplyAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, SanctionType type, long? durationS, string? reason)
@@ -101,7 +144,7 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Invalid("id");
 			}
-			if (type == SanctionType.Ban && String.IsNullOrWhiteSpace(reason))
+			if (type is SanctionType.Ban or SanctionType.Warn && String.IsNullOrWhiteSpace(reason))
 			{
 				return Result.Invalid("reason");
 			}
@@ -131,6 +174,7 @@ namespace GenOnlineService.Realtime
 			return type switch
 			{
 				SanctionType.Kick => await KickAsActorAsync(dbFactory, actor, target, reason),
+				SanctionType.Warn => await WarnAsActorAsync(dbFactory, actor, target, reason),
 				SanctionType.Mute => await MuteAsActorAsync(dbFactory, actor, target, DateTime.UtcNow.AddSeconds(durationS!.Value), reason, unlessActive: true),
 				_ => await BanAsActorAsync(dbFactory, actor, target, durationS == null ? null : DateTime.UtcNow.AddSeconds(durationS.Value), reason, unlessActive: true)
 			};
@@ -185,6 +229,64 @@ namespace GenOnlineService.Realtime
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			return await Database.Users.Exists(db, target) ? Result.Fail(ErrorCodes.ModerationTargetOffline) : Result.NotFound("user");
+		}
+
+		private static async Task<Result<CreateSanctionResponse>> WarnAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, long? durationS, string? reason)
+		{
+			Failure? failure = CheckModeration(actor.UserID!.Value, target, reason, reasonRequired: true);
+			if (failure != null)
+			{
+				return failure.Value;
+			}
+			if (durationS != null)
+			{
+				return Result.Invalid("duration_s");
+			}
+
+			return await WarnAsActorAsync(dbFactory, actor, target, reason);
+		}
+
+		// Ends as it starts like a kick, so no check of active sanctions ever sees it. A player who is offline gets it at the next sign-in.
+		private static async Task<Result<CreateSanctionResponse>> WarnAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, string? reason)
+		{
+			Sanction warning;
+			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			{
+				if (!await Database.Users.Exists(db, target))
+				{
+					return Result.NotFound("user");
+				}
+				warning = await Database.Moderation.AddWarning(db, target, reason!, actor);
+			}
+
+			await RealtimeOut.User(target).ModerationNotice(WarningNotice(warning));
+			return Result.Success(new CreateSanctionResponse { SanctionId = warning.ID });
+		}
+
+		public static ModerationNoticeEvent WarningNotice(Sanction warning) => new ModerationNoticeEvent { Action = ModerationAction.Warn, Reason = warning.Reason, SanctionId = warning.ID };
+
+		// The player's own warnings that wait for the player to close them, oldest first
+		public static Task<List<Sanction>> UnacknowledgedWarningsAsync(AppDbContext db, Int64 userID) =>
+			db.Sanctions.AsNoTracking()
+				.Where(s => s.UserID == userID && s.Type == SanctionTypes.Warn && s.AcknowledgedAt == null)
+				.OrderBy(s => s.CreatedAt).ThenBy(s => s.ID)
+				.ToListAsync();
+
+		// The player closed the warning in the game. Only the player's own warning counts, and closing it again changes nothing.
+		public static async Task<Result<Empty>> AcknowledgeWarningAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 sanctionID)
+		{
+			if (sanctionID <= 0)
+			{
+				return Result.Invalid("sanction_id");
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			IQueryable<Sanction> own = db.Sanctions.Where(s => s.ID == sanctionID && s.UserID == me && s.Type == SanctionTypes.Warn);
+			if (await own.Where(s => s.AcknowledgedAt == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.AcknowledgedAt, DateTime.UtcNow)) > 0 || await own.AnyAsync())
+			{
+				return Result.Success();
+			}
+			// someone else's warning looks like one that does not exist
+			return Result.NotFound("sanction");
 		}
 
 		private static async Task<Result<CreateSanctionResponse>> MuteAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, long? durationS, string? reason)
@@ -279,9 +381,12 @@ namespace GenOnlineService.Realtime
 				Type = TypeOf(row.Type),
 				Reason = String.IsNullOrEmpty(row.Reason) ? null : row.Reason,
 				CreatedAt = row.CreatedAt,
-				ExpiresAt = row.Type == SanctionTypes.Kick ? null : row.ExpiresAt,
+				ExpiresAt = row.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : row.ExpiresAt,
 				LiftedAt = row.LiftedAt,
-				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null
+				AcknowledgedAt = row.AcknowledgedAt,
+				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
+				ReplacesId = row.ReplacesID,
+				OffenceId = row.OffenceID
 			}).ToArray();
 			return Result.Success(new SanctionsResponse { Sanctions = sanctions });
 		}
@@ -295,7 +400,8 @@ namespace GenOnlineService.Realtime
 			Int64 me = actor.UserID ?? throw new ArgumentException("Lifting a sanction needs the acting account", nameof(actor));
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			Sanction? sanction = sanctionID > 0 ? await Database.Moderation.GetSanction(db, sanctionID) : null;
-			if (sanction == null || sanction.Type == SanctionTypes.Kick)
+			// a kick or a warning ended as it started, so there is nothing to lift or change
+			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
 			{
 				return Result.NotFound("sanction");
 			}
@@ -315,6 +421,137 @@ namespace GenOnlineService.Realtime
 
 			await LiftAndReloadAsync(db, sanction, reason, actor);
 			return Result.Success();
+		}
+
+		// Changes the end or the reason the player reads of an active local mute or ban and keeps its ID. Any holder of the permission that
+		// creates the type may change any such sanction, including one another staff member gave.
+		public static async Task<Result<Empty>> EditAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 sanctionID, EditSanctionRequest request, Func<string, Task<Failure?>> requirePermission)
+		{
+			Int64 me = actor.UserID ?? throw new ArgumentException("Editing a sanction needs the acting account", nameof(actor));
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			Sanction? sanction = sanctionID > 0 ? await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == sanctionID) : null;
+			// a kick or a warning ended as it started, so there is nothing to lift or change
+			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
+			{
+				return Result.NotFound("sanction");
+			}
+
+			string? changeReason = request.ChangeReason?.Trim();
+			Failure? failure = await requirePermission(PermissionFor(TypeOf(sanction.Type)))
+				?? CheckModeration(me, sanction.UserID, changeReason, reasonRequired: true);
+			if (failure != null)
+			{
+				return failure.Value;
+			}
+			if (sanction.Source != AuthoritySources.Local)
+			{
+				return Result.NotFound("sanction");
+			}
+
+			DateTime now = DateTime.UtcNow;
+			if (!Database.Moderation.IsActive(sanction, now))
+			{
+				return Result.Invalid("sanction_id");
+			}
+
+			bool permanent = request.Permanent == true;
+			bool changesEnd = permanent || request.ExpiresAt != null;
+			string? reason = request.Reason == null ? sanction.Reason : request.Reason.Trim() is { Length: > 0 } trimmed ? trimmed : null;
+			if ((!changesEnd && request.Reason == null) || (permanent && request.ExpiresAt != null))
+			{
+				return Result.Invalid("expires_at");
+			}
+			if (reason != null && reason.Length > ModerationManager.MaximumReasonLength)
+			{
+				return ReasonTooLong();
+			}
+			if (sanction.Type == SanctionTypes.Ban && reason == null)
+			{
+				return Result.Invalid("reason");
+			}
+
+			DateTime? fromExpires = sanction.ExpiresAt;
+			string? fromReason = sanction.Reason;
+			if (changesEnd && !Database.Moderation.TrySetExpiry(sanction, permanent ? null : request.ExpiresAt!.Value.ToUniversalTime(), now))
+			{
+				return Result.Invalid("expires_at");
+			}
+			sanction.Reason = reason;
+
+			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
+				new
+				{
+					sanction_id = sanction.ID,
+					type = sanction.Type,
+					from = new { expires_at = fromExpires, reason = fromReason },
+					to = new { expires_at = sanction.ExpiresAt, reason = sanction.Reason }
+				}, now));
+			try
+			{
+				await db.SaveChangesAsync();
+			}
+			finally
+			{
+				db.ChangeTracker.Clear();
+			}
+
+			// a ban end reaches the connection checks at once, a mute end reaches the lobby view
+			await AccessControl.Reload(db);
+			bool mute = sanction.Type == SanctionTypes.Mute;
+			await RealtimeOut.User(sanction.UserID).ModerationNotice(new ModerationNoticeEvent { Action = mute ? ModerationAction.Mute : ModerationAction.Ban, Reason = sanction.Reason, ExpiresAt = sanction.ExpiresAt });
+			if (mute)
+			{
+				// another mute of the player may run longer
+				Sanction? longest = await Database.Moderation.GetActiveMute(db, sanction.UserID);
+				await AnnounceMuteAsync(sanction.UserID, longest == null ? null : AccessControl.MutedUntilOf(longest));
+			}
+			return Result.Success();
+		}
+
+		// Replaces an active local mute with a ban in one step. A type never changes in place because permissions, enforcement and appeals key on it.
+		public static async Task<Result<CreateSanctionResponse>> EscalateAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 sanctionID, EscalateSanctionRequest request, Func<string, Task<Failure?>> requirePermission)
+		{
+			Int64 me = actor.UserID ?? throw new ArgumentException("Escalating a sanction needs the acting account", nameof(actor));
+			if (await requirePermission(Permissions.ModerationBan) is Failure denied)
+			{
+				return denied;
+			}
+
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			Sanction? mute = sanctionID > 0 ? await Database.Moderation.GetSanction(db, sanctionID) : null;
+			if (mute == null)
+			{
+				return Result.NotFound("sanction");
+			}
+
+			string? reason = request.Reason?.Trim();
+			string? changeReason = request.ChangeReason?.Trim();
+			bool permanent = request.Permanent == true;
+			Failure? failure = CheckModeration(me, mute.UserID, reason, reasonRequired: true)
+				?? (String.IsNullOrEmpty(changeReason) ? Result.Invalid("change_reason") : changeReason.Length > ModerationManager.MaximumReasonLength ? ReasonTooLong() : (Failure?)null)
+				?? (permanent ? (request.DurationS == null ? null : Result.Invalid("duration_s")) : CheckDuration(request.DurationS, required: true));
+			if (failure != null)
+			{
+				return failure.Value;
+			}
+
+			// rows of a sign-in provider or another tool are managed there
+			if (mute.Source != AuthoritySources.Local)
+			{
+				return Result.NotFound("sanction");
+			}
+
+			Sanction? ban = mute.Type == SanctionTypes.Mute
+				? await Database.Moderation.EscalateMute(db, mute.ID, reason!, permanent ? null : DateTime.UtcNow.AddSeconds(request.DurationS!.Value), changeReason!, actor)
+				: null;
+			if (ban == null)
+			{
+				return Result.Invalid("sanction_id");
+			}
+
+			// the reload disconnects the player on every copy with the ban notice, as a new ban does
+			await AccessControl.Reload(db);
+			return Result.Success(new CreateSanctionResponse { SanctionId = ban.ID });
 		}
 
 		// Removes a mute, ban or kick record of this environment with its appeal and evidence, ending an active mute or ban first as a lift does
@@ -403,7 +640,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Whole minutes from one minute up to ten years
-		private static Failure? CheckDuration(long? durationS, bool required)
+		internal static Failure? CheckDuration(long? durationS, bool required)
 		{
 			if (durationS == null)
 			{
@@ -421,8 +658,16 @@ namespace GenOnlineService.Realtime
 		private static SanctionType TypeOf(string restriction) => restriction switch
 		{
 			SanctionTypes.Kick => SanctionType.Kick,
+			SanctionTypes.Warn => SanctionType.Warn,
 			SanctionTypes.Mute => SanctionType.Mute,
 			_ => SanctionType.Ban
+		};
+
+		public static string TypeName(SanctionType type) => type switch
+		{
+			SanctionType.Kick => SanctionTypes.Kick,
+			SanctionType.Mute => SanctionTypes.Mute,
+			_ => SanctionTypes.Ban
 		};
 	}
 }

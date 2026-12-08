@@ -49,6 +49,7 @@ namespace GenOnlineService
 		private static readonly string[] s_moderatorPermissions =
 		{
 			Permissions.ModerationKick,
+			Permissions.ModerationWarn,
 			Permissions.ModerationMute,
 			Permissions.ModerationRename,
 			Permissions.ChatDeleteAny,
@@ -85,7 +86,7 @@ namespace GenOnlineService
 		{
 			new RoleDefinition(Owner, "Owner", StaffColor, "Everything an admin may do, and the only role above admin. Granted with the roles command only.", OwnerPosition, true, new HashSet<string>(Permissions.Human, StringComparer.Ordinal), StaffTag),
 			new RoleDefinition(Admin, "Admin", StaffColor, "Every staff permission. Manages moderators, casters and custom roles below it.", AdminPosition, true, new HashSet<string>(Permissions.Human, StringComparer.Ordinal), StaffTag),
-			new RoleDefinition(Moderator, "Moderator", "#4aa3ff", "Kicks, mutes and renames players and deletes chat messages.", ModeratorPosition, true, new HashSet<string>(s_moderatorPermissions, StringComparer.Ordinal), "MOD"),
+			new RoleDefinition(Moderator, "Moderator", "#4aa3ff", "Kicks, warns, mutes and renames players and deletes chat messages.", ModeratorPosition, true, new HashSet<string>(s_moderatorPermissions, StringComparer.Ordinal), "MOD"),
 			new RoleDefinition(Caster, "Caster", null, "No rank. Chats to everyone as an observer and switches on client features through Features:roles.", CasterPosition, true, new HashSet<string>([Permissions.ChatObserverEveryone], StringComparer.Ordinal)),
 			new RoleDefinition(Everyone, "Everyone", null, "The baseline of every player. Holds no permission unless an owner adds one.", EveryonePosition, true, new HashSet<string>(StringComparer.Ordinal))
 		};

@@ -1,0 +1,93 @@
+@* Replaces one active mute with a ban, which records the mute it replaces *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Escalate the mute of @PlayerName to a ban</BbDialogTitle>
+            <BbDialogDescription>The mute is lifted as escalated and the ban starts now. The player cannot play until the ban ends or is lifted.</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4">
+            <SanctionDecision Type="ban" IdPrefix="escalate" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
+                              Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
+                              OnConfirm="ConfirmAsync" Saving="@m_saving" PlayerName="@PlayerName" />
+            <div class="bb:space-y-2">
+                <BbLabel For="escalate-why">Why the change (required)</BbLabel>
+                <BbTextarea Id="escalate-why" @bind-Value="m_why" UpdateTiming="UpdateTiming.Immediate" Placeholder="Kept in the audit log for staff…" autocomplete="off" data-testid="escalate-why" />
+            </div>
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton Variant="ButtonVariant.Destructive" OnClick="@(() => m_confirming = true)" Loading="@m_saving" Disabled="@Blocked" data-testid="confirm-escalate">Escalate to a ban</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    [Parameter]
+    public PortalSanction? Mute { get; set; }
+
+    [Parameter]
+    public string PlayerName { get; set; } = "";
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    // Runs after the service answered, whether the ban was saved or not
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private string m_duration = "";
+    private string? m_reason;
+    private string? m_why;
+    private bool m_confirming;
+    private bool m_saving;
+    private bool m_wasOpen;
+
+    private bool Blocked => Mute == null || SanctionDecision.Blocked("ban", m_reason) || String.IsNullOrWhiteSpace(m_why);
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen)
+        {
+            m_duration = SanctionDecision.DefaultDuration("ban");
+            m_reason = Mute?.Reason;
+            m_why = null;
+            m_confirming = false;
+        }
+        m_wasOpen = Open;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        // an empty duration is the permanent preset
+        long? duration = long.TryParse(m_duration, out long seconds) ? seconds : null;
+        var request = new PortalSanctionEscalateRequest
+        {
+            DurationS = duration,
+            Permanent = duration == null ? true : null,
+            Reason = m_reason?.Trim(),
+            ChangeReason = m_why?.Trim()
+        };
+
+        m_saving = true;
+        PortalOutcome outcome = await Api.EscalateSanctionAsync(Mute!.Id, request);
+        m_saving = false;
+        m_confirming = false;
+        await OpenChanged.InvokeAsync(false);
+
+        if (outcome.Ok)
+        {
+            Toasts.Success("The mute is now a ban and in the audit log.", "Done");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+        }
+        await OnDone.InvokeAsync();
+    }
+}

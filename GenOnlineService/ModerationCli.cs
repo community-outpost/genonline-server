@@ -298,10 +298,11 @@ namespace GenOnlineService
 				foreach (Sanction s in sanctions.OrderBy(s => s.CreatedAt).ThenBy(s => s.ID))
 				{
 					string state = s.Type == SanctionTypes.Kick ? "kicked"
+						: s.Type == SanctionTypes.Warn ? (s.AcknowledgedAt == null ? "not yet acknowledged" : $"acknowledged {s.AcknowledgedAt:yyyy-MM-dd HH:mm} UTC")
 						: s.LiftedAt != null ? $"lifted {s.LiftedAt:yyyy-MM-dd HH:mm} UTC by {Who(s.LiftedByKind, s.LiftedByID)} ({s.LiftReason})"
 						: s.ExpiresAt != null && s.ExpiresAt <= now ? "expired"
 						: "active";
-					string until = s.Type == SanctionTypes.Kick ? String.Empty : s.ExpiresAt == null ? "permanent  " : $"until {s.ExpiresAt:yyyy-MM-dd HH:mm} UTC  ";
+					string until = s.Type is SanctionTypes.Kick or SanctionTypes.Warn ? String.Empty : s.ExpiresAt == null ? "permanent  " : $"until {s.ExpiresAt:yyyy-MM-dd HH:mm} UTC  ";
 					string report = s.ReportID == null ? String.Empty : $"  report {s.ReportID}";
 					Console.WriteLine($"#{s.ID}  {s.Type}  {s.Source}  {s.CreatedAt:yyyy-MM-dd HH:mm} UTC by {Who(s.CreatedByKind, s.CreatedByID)}  {until}{state}  {s.Reason}{report}");
 				}

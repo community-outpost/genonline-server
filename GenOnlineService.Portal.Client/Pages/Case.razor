@@ -270,6 +270,7 @@ else
                     </BbCardHeader>
                     <BbCardContent>
                         <div class="bb:space-y-4">
+                            <OffencePicker PlayerId="@found.Player.Id" OffenceId="@m_offenceId" OnPicked="Picked" IdPrefix="case" />
                             <div class="bb:space-y-2">
                                 <BbLabel For="case-outcome">Outcome</BbLabel>
                                 <BbNativeSelect TValue="string" Id="case-outcome" Value="@m_outcome" ValueChanged="@((string? v) => ChooseOutcome(v))" Class="bb:w-full" data-testid="case-outcome">
@@ -277,6 +278,10 @@ else
                                     @if (Session.Can(PortalPermissions.Kick))
                                     {
                                         <option value="kick">Kick</option>
+                                    }
+                                    @if (Session.Can(PortalPermissions.Warn))
+                                    {
+                                        <option value="warn">Warn</option>
                                     }
                                     @if (Session.Can(PortalPermissions.Mute))
                                     {
@@ -394,6 +399,8 @@ else
     private string m_outcome = "no_action";
     private string m_duration = "";
     private string? m_reason;
+    private long? m_offenceId;
+    private int? m_suggested;
     private string? m_note;
     private bool m_saving;
     private bool m_claiming;
@@ -424,6 +431,8 @@ else
     {
         m_case = null;
         m_error = null;
+        m_offenceId = null;
+        m_suggested = null;
         PortalAnswer<PortalCase> answer = CaseId is long caseID ? await Api.GetDecidedCaseAsync(caseID) : await Api.GetWaitingCaseAsync(Id ?? 0);
         m_error = answer.Error;
         m_case = answer.Value;
@@ -454,9 +463,25 @@ else
         }
     }
 
+    // The suggestion fills the outcome only when this staff member may give it, the reason stays editable
+    private void Picked(OffencePicker.Pick pick)
+    {
+        m_offenceId = pick.OffenceId;
+        m_suggested = pick.Step;
+        if (pick.Suggested is PortalOffenceStep step && PortalOffences.CanGive(Session, step.Type))
+        {
+            m_outcome = step.Type;
+            m_duration = PortalOffences.DurationField(step);
+        }
+        if (pick.Reason != null)
+        {
+            m_reason = pick.Reason;
+        }
+    }
+
     private void ChooseOutcome(string? outcome)
     {
-        m_outcome = outcome is "kick" or "mute" or "ban" ? outcome : "no_action";
+        m_outcome = outcome is "kick" or "warn" or "mute" or "ban" ? outcome : "no_action";
         m_duration = SanctionDecision.DefaultDuration(m_outcome);
     }
 
@@ -531,8 +556,10 @@ else
             Sanction = m_outcome == "no_action" ? null : new PortalSanctionRequest
             {
                 Type = m_outcome,
-                DurationS = m_outcome != "kick" && long.TryParse(m_duration, out long seconds) ? seconds : null,
-                Reason = reason
+                DurationS = m_outcome is "mute" or "ban" && long.TryParse(m_duration, out long seconds) ? seconds : null,
+                Reason = reason,
+                OffenceId = m_offenceId,
+                Suggested = m_suggested
             },
             Note = note
         };

@@ -101,6 +101,13 @@ else
                     Mute
                 </BbButton>
             }
+            @if (Session.Can(PortalPermissions.Warn))
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("warn"))" data-testid="warn">
+                    <LucideIcon Name="triangle-alert" Class="bb:h-4 bb:w-4" />
+                    Warn
+                </BbButton>
+            }
             @if (Session.Can(PortalPermissions.Rename) || Session.Can(PortalPermissions.AccountsSupport) || Session.Can(PortalPermissions.AuditRead) || Session.Can(PortalPermissions.ChatLogs) || Session.Can(PortalPermissions.AnticheatReview) || (Session.Can(PortalPermissions.Kick) && !player.Online))
             {
                 <BbDropdownMenu>
@@ -364,7 +371,7 @@ else
                         <Columns>
                             <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => s.Type)" Header="Type">
                                 <CellTemplate Context="sanction">
-                                    <span class="bb:inline-flex bb:items-center bb:gap-2 go-capitalize">
+                                    <span id="sanction-@sanction.Id" class="bb:inline-flex bb:items-center bb:gap-2 go-capitalize">
                                         <LucideIcon Name="@PortalBadges.IconOfSanction(sanction.Type)" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
                                         @PortalWords.SanctionType(sanction.Type)
                                     </span>
@@ -377,6 +384,10 @@ else
                             </BbDataTableColumn>
                             <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => s.Reason)" Header="Reason">
                                 <CellTemplate Context="sanction">
+                                    @if (sanction.OffenceTitle != null)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.Secondary" Class="bb:mr-2" data-testid="sanction-offence">@sanction.OffenceTitle</BbBadge>
+                                    }
                                     @if (String.IsNullOrEmpty(sanction.Reason))
                                     {
                                         <span class="go-muted">No reason given</span>
@@ -420,7 +431,7 @@ else
                                     <When Value="@sanction.CreatedAt" Exact="true" />
                                 </CellTemplate>
                             </BbDataTableColumn>
-                            <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => s.Type == "kick" ? "" : s.ExpiresAt == null ? "never" : PortalText.Date(s.ExpiresAt))" Header="Ends">
+                            <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => s.Type is "kick" or "warn" ? "" : s.ExpiresAt == null ? "never" : PortalText.Date(s.ExpiresAt))" Header="Ends">
                                 <CellTemplate Context="sanction">
                                     @if (sanction.LiftedAt is DateTime lifted)
                                     {
@@ -440,9 +451,34 @@ else
                                     {
                                         <span class="go-muted">at once</span>
                                     }
+                                    else if (sanction.Type == "warn")
+                                    {
+                                        @if (sanction.AcknowledgedAt is DateTime acknowledged)
+                                        {
+                                            <span data-testid="warning-acknowledged">acknowledged <When Value="@acknowledged" Exact="true" /></span>
+                                        }
+                                        else
+                                        {
+                                            <span class="go-muted" data-testid="warning-pending">not yet acknowledged</span>
+                                        }
+                                    }
                                     else
                                     {
                                         <When Value="@sanction.ExpiresAt" Exact="true" Empty="never" />
+                                    }
+                                    @if (player.Sanctions.FirstOrDefault(s => s.ReplacesId == sanction.Id) is PortalSanction replacedBy)
+                                    {
+                                        <div class="bb:text-xs" data-testid="sanction-escalated-to"><BbLink Href="@SanctionAnchor(replacedBy.Id)">escalated to a ban</BbLink></div>
+                                    }
+                                    @if (sanction.ReplacesId is long replaced)
+                                    {
+                                        <div class="bb:text-xs" data-testid="sanction-replaces"><BbLink Href="@SanctionAnchor(replaced)">replaces a mute</BbLink></div>
+                                    }
+                                    @if (sanction.Edits.Count > 0)
+                                    {
+                                        <div>
+                                            <BbButton Variant="ButtonVariant.Link" Size="ButtonSize.Small" Class="bb:h-auto bb:p-0 bb:text-xs" OnClick="@(() => m_editsOf = sanction)" data-testid="sanction-edits">edited @sanction.Edits.Count @(sanction.Edits.Count == 1 ? "time" : "times")</BbButton>
+                                        </div>
                                     }
                                 </CellTemplate>
                             </BbDataTableColumn>
@@ -451,6 +487,14 @@ else
                                     <div class="go-row-actions">
                                         @if (sanction.Active && Session.Can(sanction.Type == "mute" ? PortalPermissions.Mute : PortalPermissions.Ban))
                                         {
+                                            @if (sanction.CreatedByKind != "upstream")
+                                            {
+                                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => { m_editing = sanction; m_editOpen = true; })" data-testid="edit-sanction">Edit</BbButton>
+                                                @if (sanction.Type == "mute" && Session.Can(PortalPermissions.Ban))
+                                                {
+                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => { m_escalating = sanction; m_escalateOpen = true; })" data-testid="escalate-sanction">Escalate</BbButton>
+                                                }
+                                            }
                                             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("lift", sanction))">Lift</BbButton>
                                         }
                                         @if (Session.Can(PortalPermissions.SanctionsDelete))
@@ -1135,6 +1179,36 @@ else
 
     <SanctionDialog PlayerId="@Id" PlayerName="@player.FullName" Action="@m_sanction" @bind-Open="m_sanctionOpen" OnDone="LoadAsync" />
 
+    <SanctionEditDialog Sanction="@m_editing" PlayerName="@player.FullName" @bind-Open="m_editOpen" OnDone="LoadAsync" />
+
+    <SanctionEscalateDialog Mute="@m_escalating" PlayerName="@player.FullName" @bind-Open="m_escalateOpen" OnDone="LoadAsync" />
+
+    <BbDialog Open="@(m_editsOf != null)" OpenChanged="@((bool open) => { if (!open) m_editsOf = null; })">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Changes to the @m_editsOf?.Type</BbDialogTitle>
+                <BbDialogDescription>The sanction_edit rows of the audit log, oldest first.</BbDialogDescription>
+            </BbDialogHeader>
+            <ol class="bb:space-y-3" data-testid="sanction-edit-list">
+                @foreach (PortalSanctionEdit edit in m_editsOf?.Edits ?? [])
+                {
+                    <li class="bb:space-y-1 bb:text-sm bb:rounded-md bb:border bb:p-3">
+                        <div class="bb:text-xs bb:text-muted-foreground"><When Value="@edit.At" Exact="true" /> by @(edit.By?.FullName ?? "a tool")</div>
+                        @if (edit.FromExpiresAt != edit.ToExpiresAt)
+                        {
+                            <div>End: @(edit.FromExpiresAt == null ? "never" : PortalText.Date(edit.FromExpiresAt) + " UTC") → @(edit.ToExpiresAt == null ? "never" : PortalText.Date(edit.ToExpiresAt) + " UTC")</div>
+                        }
+                        @if (edit.FromReason != edit.ToReason)
+                        {
+                            <div style="overflow-wrap: anywhere">Reason: @(edit.FromReason ?? "none") → @(edit.ToReason ?? "none")</div>
+                        }
+                        <div class="bb:text-muted-foreground" style="overflow-wrap: anywhere">Why: @edit.Why</div>
+                    </li>
+                }
+            </ol>
+        </BbDialogContent>
+    </BbDialog>
+
     <BbDialog Open="@(m_password != null)" OpenChanged="@((bool open) => { if (!open) m_password = null; })">
         <BbDialogContent>
             <BbDialogHeader>
@@ -1223,6 +1297,11 @@ else
     private bool m_saving;
     private string m_action = "kick";
     private PortalSanction? m_lifting;
+    private PortalSanction? m_editing;
+    private bool m_editOpen;
+    private PortalSanction? m_editsOf;
+    private PortalSanction? m_escalating;
+    private bool m_escalateOpen;
     private string? m_name;
     private string? m_reason;
     private string m_sanction = "kick";
@@ -1422,7 +1501,9 @@ else
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", tab == "activity" ? null : tab), replace: true);
     }
 
-    private static string StateOf(PortalSanction sanction) => sanction.Active ? "active" : sanction.LiftedAt != null ? "lifted" : sanction.Type == "kick" ? "done" : "expired";
+    private string SanctionAnchor(long sanctionID) => PortalRoutes.PlayerTab(Id, "sanctions") + "#sanction-" + sanctionID;
+
+    private static string StateOf(PortalSanction sanction) => sanction.Active ? "active" : sanction.LiftedAt != null ? "lifted" : sanction.Type is "kick" or "warn" ? "done" : "expired";
 
     private string TitleOf(PortalPlayer player) => m_action switch
     {
@@ -1461,7 +1542,7 @@ else
 
     private void Open(string action, PortalSanction? sanction = null)
     {
-        if (action is "kick" or "mute" or "ban")
+        if (action is "kick" or "warn" or "mute" or "ban")
         {
             m_sanction = action;
             m_sanctionOpen = true;

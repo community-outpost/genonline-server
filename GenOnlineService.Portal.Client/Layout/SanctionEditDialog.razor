@@ -1,0 +1,164 @@
+@* Changes the end or the reason the player reads of one active mute or ban, which keeps its ID *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Edit the @Sanction?.Type of @PlayerName</BbDialogTitle>
+            <BbDialogDescription>
+                Started <When Value="@(Sanction?.CreatedAt ?? DateTime.UtcNow)" Exact="true" />,
+                @if (Sanction?.ExpiresAt is DateTime ends)
+                {
+                    <span>ends <When Value="@ends" Exact="true" />.</span>
+                }
+                else
+                {
+                    <span>never ends.</span>
+                }
+                The player is told the new end and reason.
+            </BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="edit-end">New end</BbLabel>
+                <BbNativeSelect TValue="string" Id="edit-end" @bind-Value="m_end" Class="bb:w-full" data-testid="edit-end">
+                    <option value="keep">Keep the current end</option>
+                    @foreach (int days in PresetDays)
+                    {
+                        <option value="now:@days">@days @(days == 1 ? "day" : "days") from now</option>
+                    }
+                    @foreach (int days in PresetDays)
+                    {
+                        <option value="start:@days">@days @(days == 1 ? "day" : "days") from the start</option>
+                    }
+                    @if (Sanction?.Type == "ban")
+                    {
+                        <option value="permanent">Permanent</option>
+                    }
+                    <option value="exact">An exact date</option>
+                </BbNativeSelect>
+                @if (m_end == "exact")
+                {
+                    <div class="bb:flex bb:gap-2">
+                        <BbInput Type="InputType.Date" @bind-Value="m_date" AriaLabel="End date (UTC)" />
+                        <BbInput Type="InputType.Time" @bind-Value="m_time" AriaLabel="End time (UTC)" />
+                    </div>
+                    <p class="bb:text-xs bb:text-muted-foreground">In UTC.</p>
+                }
+                @if (EndProblem is string problem)
+                {
+                    <p class="bb:text-sm bb:font-medium" data-testid="edit-end-problem">@problem</p>
+                }
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="edit-reason">Reason the player reads@(Sanction?.Type == "ban" ? " (required)" : " (optional)")</BbLabel>
+                <BbTextarea Id="edit-reason" @bind-Value="m_reason" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="edit-why">Why the change (required)</BbLabel>
+                <BbTextarea Id="edit-why" @bind-Value="m_why" UpdateTiming="UpdateTiming.Immediate" Placeholder="Kept in the audit log for staff…" autocomplete="off" data-testid="edit-why" />
+            </div>
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveAsync" Loading="@m_saving" Disabled="@Blocked" data-testid="confirm-edit">Save</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    private static readonly int[] PresetDays = [1, 7, 30];
+
+    [Parameter]
+    public PortalSanction? Sanction { get; set; }
+
+    [Parameter]
+    public string PlayerName { get; set; } = "";
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    // Runs after the service answered, whether the change was saved or not
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private string m_end = "keep";
+    private string? m_date;
+    private string? m_time;
+    private string? m_reason;
+    private string? m_why;
+    private bool m_saving;
+    private bool m_wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen)
+        {
+            m_end = "keep";
+            m_date = Sanction?.ExpiresAt?.ToUniversalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            m_time = Sanction?.ExpiresAt?.ToUniversalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            m_reason = Sanction?.Reason;
+            m_why = null;
+        }
+        m_wasOpen = Open;
+    }
+
+    // The chosen end in UTC, null for permanent, with Change false when the end stays
+    private (bool Change, DateTime? End) Chosen()
+    {
+        DateTime start = Sanction?.CreatedAt.ToUniversalTime() ?? DateTime.UtcNow;
+        string[] parts = m_end.Split(':');
+        return parts[0] switch
+        {
+            "now" => (true, DateTime.UtcNow.AddDays(int.Parse(parts[1]))),
+            "start" => (true, start.AddDays(int.Parse(parts[1]))),
+            "permanent" => (true, null),
+            "exact" => (true, DateTime.TryParse($"{m_date}T{m_time}", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out DateTime exact) ? exact : DateTime.MinValue),
+            _ => (false, null)
+        };
+    }
+
+    // The service checks the same rule; this only explains it before saving
+    private string? EndProblem => Chosen() switch
+    {
+        (true, DateTime end) when end == DateTime.MinValue => "Pick a date and a time.",
+        (true, DateTime end) when end <= DateTime.UtcNow => "The new end has passed. Lift the sanction to end it now.",
+        _ => null
+    };
+
+    private bool ReasonChanged => (String.IsNullOrWhiteSpace(m_reason) ? null : m_reason.Trim()) != Sanction?.Reason;
+
+    private bool Blocked => Sanction == null || String.IsNullOrWhiteSpace(m_why) || EndProblem != null
+        || (Sanction.Type == "ban" && String.IsNullOrWhiteSpace(m_reason)) || (!Chosen().Change && !ReasonChanged);
+
+    private async Task SaveAsync()
+    {
+        (bool change, DateTime? end) = Chosen();
+        var request = new PortalSanctionEditRequest
+        {
+            ExpiresAt = change ? end : null,
+            Permanent = change && end == null ? true : null,
+            Reason = ReasonChanged ? m_reason?.Trim() ?? "" : null,
+            ChangeReason = m_why?.Trim()
+        };
+
+        m_saving = true;
+        PortalOutcome outcome = await Api.EditSanctionAsync(Sanction!.Id, request);
+        m_saving = false;
+        await OpenChanged.InvokeAsync(false);
+
+        if (outcome.Ok)
+        {
+            Toasts.Success("The change is saved and in the audit log.", "Done");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+        }
+        await OnDone.InvokeAsync();
+    }
+}

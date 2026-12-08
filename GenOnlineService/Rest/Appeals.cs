@@ -124,7 +124,7 @@ namespace GenOnlineService.Rest
 		{
 			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<Sanction> rows = (await Database.Moderation.GetSanctions(db, Me, activeOnly: false)).Where(s => s.Type != SanctionTypes.Kick).ToList();
+			List<Sanction> rows = (await Database.Moderation.GetSanctions(db, Me, activeOnly: false)).Where(s => s.Type is SanctionTypes.Mute or SanctionTypes.Ban).ToList();
 			Dictionary<long, Appeal> appeals = await Database.Appeals.ForSanctions(db, rows.Select(s => s.ID).ToArray(), HttpContext.RequestAborted);
 
 			return RestResults.Ok(new MySanctionsResponse

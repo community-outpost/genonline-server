@@ -33,7 +33,7 @@ namespace GenOnlineService.Api
 		public string Name { get; }
 	}
 
-	public enum SanctionType { Kick, Mute, Ban }
+	public enum SanctionType { Kick, Mute, Ban, Warn }
 
 	[ApiFixture("error.response")]
 	public sealed record ApiError
@@ -149,6 +149,12 @@ namespace GenOnlineService.Api
 		public string? Reason { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public SanctionContext? Context { get; init; }
+
+		// The offence picked from the list, whose text is the reason when none is given, and the step of its ladder the staff member saw
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? OffenceId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public int? Suggested { get; init; }
 	}
 
 	// Where the staff member took a kick, mute or ban, with at most one of the three set, and the public line goes there while the staff member is still there
@@ -190,12 +196,43 @@ namespace GenOnlineService.Api
 		public DateTime? ExpiresAt { get; init; }
 		public DateTime? LiftedAt { get; init; }
 		public Member? CreatedBy { get; init; }
+		// The mute this ban replaced when a mute was escalated
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? ReplacesId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? OffenceId { get; init; }
+		// A warning only, when the player closed it in the game
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? AcknowledgedAt { get; init; }
 	}
 
 	[ApiFixture("get-players-sanctions.response")]
 	public sealed record SanctionsResponse
 	{
 		public IReadOnlyList<SanctionInfo> Sanctions { get; init; } = [];
+	}
+
+	// Changes the end, the reason the player reads, or both. Permanent removes the end of a ban and excludes expires_at.
+	public sealed record EditSanctionRequest
+	{
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? ExpiresAt { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public bool? Permanent { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Reason { get; init; }
+		public string? ChangeReason { get; init; }
+	}
+
+	// Replaces an active mute with a ban. Permanent gives the ban no end and excludes duration_s.
+	public sealed record EscalateSanctionRequest
+	{
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? DurationS { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public bool? Permanent { get; init; }
+		public string? Reason { get; init; }
+		public string? ChangeReason { get; init; }
 	}
 
 	[ApiFixture("delete-sanctions.request")]

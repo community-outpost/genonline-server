@@ -102,7 +102,7 @@ namespace Database
 
 		public static bool CanAppeal(Sanction s, DateTime now)
 		{
-			if (s.Type == SanctionTypes.Kick || s.Source != AuthoritySources.Local)
+			if (s.Type is SanctionTypes.Kick or SanctionTypes.Warn || s.Source != AuthoritySources.Local)
 			{
 				return false;
 			}
@@ -189,8 +189,12 @@ namespace Database
 				return AppealOutcome.SanctionNotFound;
 			}
 
-			if (status == AppealStatuses.Shortened && (expiresAt == null || expiresAt <= now || (sanction.ExpiresAt != null && expiresAt >= sanction.ExpiresAt)))
+			// The end changes on the tracked row now and is saved only with a successful claim, an ended sanction keeps its end
+			bool active = Moderation.IsActive(sanction, now);
+			if (status == AppealStatuses.Shortened
+				&& (expiresAt == null || (sanction.ExpiresAt != null && expiresAt >= sanction.ExpiresAt) || !(active ? Moderation.TrySetExpiry(sanction, expiresAt, now) : expiresAt > now)))
 			{
+				db.ChangeTracker.Clear();
 				return AppealOutcome.InvalidExpiry;
 			}
 
@@ -207,14 +211,9 @@ namespace Database
 				return AppealOutcome.AlreadyDecided;
 			}
 
-			bool active = sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
 			if (status == AppealStatuses.Lifted && active)
 			{
 				Moderation.Lift(sanction, reason, actor, now);
-			}
-			else if (status == AppealStatuses.Shortened && active)
-			{
-				sanction.ExpiresAt = expiresAt;
 			}
 
 			db.AuditLog.Add(Moderation.Entry(actor, ModerationActions.AppealDecide, AuditTargetKinds.User, appeal.UserID, reason,

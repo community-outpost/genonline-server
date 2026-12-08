@@ -54,6 +54,7 @@ namespace GenOnlineService.Portal.Client
 			"ban" => "Ban",
 			"mute" => "Mute",
 			"kick" => "Kick",
+			"warn" => "Warn",
 			_ => type ?? ""
 		};
 

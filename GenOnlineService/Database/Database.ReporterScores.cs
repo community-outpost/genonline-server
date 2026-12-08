@@ -64,7 +64,9 @@ namespace Database
 			long[] caseIDs = reports.Select(r => r.CaseID).Concat(witnesses.Select(w => w.CaseID)).OfType<long>().Distinct().ToArray();
 			Dictionary<long, ModerationCase> cases = (await db.ModerationCases.AsNoTracking().Where(c => caseIDs.Contains(c.ID)).ToListAsync(cancellationToken)).ToDictionary(c => c.ID);
 			long[] sanctionIDs = cases.Values.Select(c => c.SanctionID).OfType<long>().ToArray();
-			HashSet<long> won = (await db.Appeals.AsNoTracking().Where(a => sanctionIDs.Contains(a.SanctionID) && a.Status == AppealStatuses.Lifted)
+			// a mute an escalation replaced with a ban was upheld, even when an appeal against it is decided as lifted afterwards
+			HashSet<long> won = (await db.Appeals.AsNoTracking().Where(a => sanctionIDs.Contains(a.SanctionID) && a.Status == AppealStatuses.Lifted
+					&& !db.Sanctions.Any(s => s.ID == a.SanctionID && s.LiftReason == Moderation.EscalatedLiftReason))
 				.Select(a => a.SanctionID).ToListAsync(cancellationToken)).ToHashSet();
 
 			bool Upheld(long caseID) => cases.TryGetValue(caseID, out ModerationCase? c)
