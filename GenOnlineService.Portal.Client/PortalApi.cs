@@ -169,6 +169,11 @@ namespace GenOnlineService.Portal.Client
 		public Task<PortalAnswer<PortalPage<PortalAppeal>>> ListAppealsAsync(string status, int start, int count, CancellationToken cancellationToken = default) =>
 			GetListAsync<PortalAppealList, PortalAppeal>($"{PortalRoutes.Appeals}?status={Uri.EscapeDataString(status)}", start, count, list => list.Appeals, cancellationToken);
 
+		public Task<PortalAnswer<PortalModeratorStats>> GetModeratorStatsAsync(string? from, string? to) =>
+			GetAsync<PortalModeratorStats>(PortalRoutes.ModeratorStats + "?" + String.Join("&", new[] { ("from", from), ("to", to) }.Where(p => !String.IsNullOrEmpty(p.Item2)).Select(p => p.Item1 + "=" + Uri.EscapeDataString(p.Item2!))));
+
+		public Task<PortalAnswer<PortalAppeal>> GetAppealAsync(long appealID) => GetAsync<PortalAppeal>($"{PortalRoutes.Appeals}/{appealID}");
+
 		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt)
 		{
 			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt });

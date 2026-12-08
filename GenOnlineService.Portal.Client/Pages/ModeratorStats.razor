@@ -1,0 +1,134 @@
+@page "/admin/moderation/stats"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Moderator stats · Generals Online</PageTitle>
+
+<PageHeader Description="What each staff member decided in a period and what happened to those decisions later. Overturned means lifted or shortened on appeal. An escalated mute is counted apart and is never an overturn. Times are UTC.">
+    <Title>Moderator stats</Title>
+</PageHeader>
+
+@if (!Session.Can(PortalPermissions.Stats))
+{
+    <Refusal Title="Moderator stats" Description="Reading the moderator stats needs the moderation.stats permission." Icon="lock" />
+}
+else
+{
+    <BbCard>
+        <BbCardContent Class="bb:pt-6 bb:space-y-4">
+            <form class="bb:flex bb:flex-wrap bb:items-end bb:gap-4" @onsubmit="Apply" data-testid="stats-period">
+                <div class="bb:space-y-2">
+                    <BbLabel For="stats-from">From (UTC)</BbLabel>
+                    <BbInput Id="stats-from" Type="InputType.Date" @bind-Value="m_from" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="stats-to">To (UTC)</BbLabel>
+                    <BbInput Id="stats-to" Type="InputType.Date" @bind-Value="m_to" />
+                </div>
+                <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
+                    <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
+                    Show
+                </BbButton>
+            </form>
+            <p class="bb:text-xs bb:text-muted-foreground">The last 30 days unless you pick dates, at most one year. The median wait counts reports still kept, which is 30 days after their decision.</p>
+
+            @if (m_error != null)
+            {
+                <BbAlert Variant="AlertVariant.Danger">
+                    <Icon>
+                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+                    </Icon>
+                    <ChildContent>
+                        <BbAlertTitle>The stats could not load</BbAlertTitle>
+                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+                    </ChildContent>
+                </BbAlert>
+            }
+            else if (m_stats == null)
+            {
+                <FeedSkeleton />
+            }
+            else if (m_stats.Staff.Count == 0)
+            {
+                <BbEmpty Size="EmptySize.Small" Title="No decisions" Description="Nobody on staff decided a case or gave a sanction in this period." />
+            }
+            else
+            {
+                <div class="go-table-frame">
+                    <table aria-label="Moderator stats" data-testid="stats-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Staff member</th>
+                                <th scope="col">Cases</th>
+                                <th scope="col">No action</th>
+                                @foreach (string type in SanctionTypes)
+                                {
+                                    <th scope="col">@PortalWords.SanctionType(type)</th>
+                                }
+                                <th scope="col">Overturned</th>
+                                <th scope="col">Edited later</th>
+                                <th scope="col">Escalated later</th>
+                                <th scope="col">Median wait (h:mm:ss)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (PortalModeratorStatsRow row in m_stats.Staff)
+                            {
+                                <tr>
+                                    <td><BbLink Href="@($"{PortalRoutes.AuditPage}?actor={row.Staff.Id}")">@row.Staff.FullName</BbLink></td>
+                                    <td>@PortalText.Count(row.CasesDecided)</td>
+                                    <td>@PortalText.Count(row.CasesNoAction)</td>
+                                    @foreach (string type in SanctionTypes)
+                                    {
+                                        <td>@PortalText.Count(row.Sanctions.GetValueOrDefault(type))</td>
+                                    }
+                                    <td>@PortalText.Count(row.Overturned)</td>
+                                    <td>@PortalText.Count(row.EditedLater)</td>
+                                    <td>@PortalText.Count(row.EscalatedLater)</td>
+                                    <td title="@($"{row.ReportsDecided} reports")">@(row.MedianReportToDecisionS == null ? "–" : PortalText.Duration(row.MedianReportToDecisionS))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </BbCardContent>
+    </BbCard>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? From { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? To { get; set; }
+
+    private static readonly string[] SanctionTypes = ["warn", "kick", "mute", "room_mute", "ban"];
+
+    private PortalModeratorStats? m_stats;
+    private string? m_error;
+    private string? m_from;
+    private string? m_to;
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        m_from = From;
+        m_to = To;
+        if (!Session.Can(PortalPermissions.Stats))
+        {
+            return;
+        }
+        m_stats = null;
+        PortalAnswer<PortalModeratorStats> answer = await Api.GetModeratorStatsAsync(From, To);
+        m_error = answer.Error;
+        m_stats = answer.Value;
+    }
+
+    private void Apply() => Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+    {
+        ["from"] = String.IsNullOrEmpty(m_from) ? null : m_from,
+        ["to"] = String.IsNullOrEmpty(m_to) ? null : m_to
+    }));
+}

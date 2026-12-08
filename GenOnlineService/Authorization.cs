@@ -32,6 +32,7 @@ namespace GenOnlineService
 		public const string ModerationMute = "moderation.mute";
 		public const string ModerationRename = "moderation.rename";
 		public const string ModerationOffencesManage = "moderation.offences_manage";
+		public const string ModerationStats = "moderation.stats";
 
 		// A senior: sees, claims and decides the cases a holder escalated, and hands them back
 		public const string ModerationEscalations = "moderation.escalations";
@@ -109,7 +110,7 @@ namespace GenOnlineService
 
 		public static readonly IReadOnlySet<string> Human = new HashSet<string>(StringComparer.Ordinal)
 		{
-			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, SanctionsDelete, RulesDelete, PartnersDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
+			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, SanctionsDelete, RulesDelete, PartnersDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
 			LocalApiMatch, LocalApiStats, LocalApiEvents, LocalApiInterest, LocalApiCameraRead, LocalApiChatRead, LocalApiChatSend, LocalApiQuery, LocalApiCameraControl, LocalApiReplayControl, LocalApiObserve, LocalApiLobbyRead, LocalApiLobbyControl
 		};
 

@@ -29,6 +29,7 @@ namespace GenOnlineService.Realtime
 		Task ChannelsUpdate(ChannelsUpdateEvent e);
 		Task Notice(NoticeEvent e);
 		Task ModerationNotice(ModerationNoticeEvent e);
+		Task ReportOutcome(ReportOutcomeEvent e);
 		Task ServerSwitching(ServerSwitchingEvent e);
 
 		Task ChannelMembers(ChannelMembersEvent e);

@@ -186,7 +186,8 @@ namespace GenOnlineService.Identity
 			[
 				(AccountPath, T("Account.Profile.Title"), "user"),
 				(FriendsPath, T("Social.Friends.Title"), "users"),
-				(BlockedPath, T("Social.Blocked.Title"), "ban")
+				(BlockedPath, T("Social.Blocked.Title"), "ban"),
+				(ReportsPath, T("Reports.Title"), "flag")
 			];
 			return new ContentResult
 			{

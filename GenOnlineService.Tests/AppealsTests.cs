@@ -259,6 +259,35 @@ public class AppealsProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAppealNamesTheCaseBehindItsSanctionOrBehindTheMuteItsBanReplaced(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		Sanction decided = await Add(db, Player, SanctionTypes.Mute, expires: DateTime.UtcNow.AddDays(5));
+		Sanction mute = await Add(db, Other, SanctionTypes.Mute, lifted: DateTime.UtcNow);
+		Sanction escalated = await Add(db, Other, SanctionTypes.Ban);
+		await db.Sanctions.Where(s => s.ID == escalated.ID).ExecuteUpdateAsync(s => s.SetProperty(x => x.ReplacesID, mute.ID));
+		Sanction direct = await Add(db, Reviewer + 1, SanctionTypes.Ban);
+		ModerationCase first = new ModerationCase { UserID = Player, Status = ModerationCaseStatuses.Closed, OpenedAt = DateTime.UtcNow, ClosedAt = DateTime.UtcNow, ClosedByID = Reviewer, Outcome = ModerationCaseOutcomes.Sanctioned, SanctionID = decided.ID };
+		ModerationCase second = new ModerationCase { UserID = Other, Status = ModerationCaseStatuses.Closed, OpenedAt = DateTime.UtcNow, ClosedAt = DateTime.UtcNow, ClosedByID = Reviewer, Outcome = ModerationCaseOutcomes.Sanctioned, SanctionID = mute.ID };
+		db.ModerationCases.AddRange(first, second);
+		await db.SaveChangesAsync();
+		foreach ((long user, long sanction) in new[] { (Player, decided.ID), (Other, escalated.ID), (Reviewer + 1, direct.ID) })
+		{
+			await Database.Appeals.Open(db, user, sanction, "please", DateTime.UtcNow);
+		}
+
+		(_, JsonElement queue) = Read(await StaffSide(probe, null, Permissions.AppealsReview).List(AppealStatuses.Open));
+		Dictionary<long, long?> caseOf = queue.GetProperty("appeals").EnumerateArray().ToDictionary(a => a.GetProperty("sanction_id").GetInt64(),
+			a => a.TryGetProperty("case_id", out JsonElement id) && id.ValueKind == JsonValueKind.Number ? id.GetInt64() : (long?)null);
+		Assert.Equal(first.ID, caseOf[decided.ID]);
+		Assert.Equal(second.ID, caseOf[escalated.ID]);
+		Assert.Null(caseOf[direct.ID]);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AnAppealIsPurgedWithItsSanction(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

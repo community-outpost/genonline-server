@@ -88,6 +88,9 @@ namespace GenOnlineService.Rest
 		public DateTime SanctionCreatedAt { get; init; }
 		public DateTime? SanctionExpiresAt { get; init; }
 		public DateTime? SanctionLiftedAt { get; init; }
+
+		// The decided case behind the sanction, or behind the mute an escalated ban replaced; null for a sanction given outside a case
+		public long? CaseId { get; init; }
 	}
 
 	public sealed record StaffAppealsResponse
@@ -328,6 +331,9 @@ namespace GenOnlineService.Rest
 		{
 			Int64[] sanctionIDs = appeals.Select(a => a.SanctionID).ToArray();
 			Dictionary<long, Sanction> sanctions = await db.Sanctions.AsNoTracking().Where(s => sanctionIDs.Contains(s.ID)).ToDictionaryAsync(s => s.ID);
+			Int64[] decidedBy = sanctions.Values.Select(s => s.ID).Concat(sanctions.Values.Select(s => s.ReplacesID).OfType<long>()).ToArray();
+			Dictionary<long, long> cases = (await db.ModerationCases.AsNoTracking().Where(c => c.Status == ModerationCaseStatuses.Closed && c.SanctionID != null && decidedBy.Contains(c.SanctionID.Value))
+				.Select(c => new { Sanction = c.SanctionID!.Value, c.ID }).ToListAsync()).GroupBy(c => c.Sanction).ToDictionary(g => g.Key, g => g.Min(c => c.ID));
 			IEnumerable<Int64> people = appeals.Select(a => a.UserID).Concat(appeals.Where(a => a.DecidedByID != null).Select(a => a.DecidedByID!.Value));
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, people);
 
@@ -349,7 +355,8 @@ namespace GenOnlineService.Rest
 					SanctionReason = String.IsNullOrEmpty(s?.Reason) ? null : s!.Reason,
 					SanctionCreatedAt = s?.CreatedAt ?? DateTime.UnixEpoch,
 					SanctionExpiresAt = s?.ExpiresAt,
-					SanctionLiftedAt = s?.LiftedAt
+					SanctionLiftedAt = s?.LiftedAt,
+					CaseId = cases.TryGetValue(a.SanctionID, out long caseID) ? caseID : s?.ReplacesID is long replaced && cases.TryGetValue(replaced, out long earlier) ? earlier : null
 				};
 			}).ToArray();
 		}

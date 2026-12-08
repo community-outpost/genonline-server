@@ -998,4 +998,49 @@
   <data name="SignUp.Passkey.Submit" xml:space="preserve">
     <value>التسجيل بمفتاح مرور</value>
   </data>
+  <data name="Reports.Title" xml:space="preserve">
+    <value>بلاغاتي</value>
+  </data>
+  <data name="Reports.Intro" xml:space="preserve">
+    <value>اللاعبون الذين أبلغت عنهم في اللعبة، وما انتهى إليه البلاغ. لحماية الجميع، لن ترى العقوبة أو أي شيء عن اللاعب الآخر.</value>
+  </data>
+  <data name="Reports.List.Title" xml:space="preserve">
+    <value>البلاغات</value>
+  </data>
+  <data name="Reports.List.Description" xml:space="preserve">
+    <value>الأحدث أولاً. يُحتفظ بالبلاغ بعد البت فيه مدة 30 يوماً.</value>
+  </data>
+  <data name="Reports.EmptyTitle" xml:space="preserve">
+    <value>لا توجد بلاغات</value>
+  </data>
+  <data name="Reports.EmptyBody" xml:space="preserve">
+    <value>يظهر هنا اللاعبون الذين تبلغ عنهم في اللعبة مع النتيجة بعد أن يبت فيها أحد المشرفين.</value>
+  </data>
+  <data name="Reports.Outcome.open" xml:space="preserve">
+    <value>بانتظار مشرف</value>
+  </data>
+  <data name="Reports.Outcome.action_taken" xml:space="preserve">
+    <value>اتُّخذ إجراء</value>
+  </data>
+  <data name="Reports.Outcome.no_action" xml:space="preserve">
+    <value>لا إجراء</value>
+  </data>
+  <data name="Reports.Category.chat" xml:space="preserve">
+    <value>الدردشة</value>
+  </data>
+  <data name="Reports.Category.cheating" xml:space="preserve">
+    <value>الغش</value>
+  </data>
+  <data name="Reports.Category.griefing" xml:space="preserve">
+    <value>التخريب</value>
+  </data>
+  <data name="Reports.Category.name" xml:space="preserve">
+    <value>الاسم</value>
+  </data>
+  <data name="Reports.Category.harassment" xml:space="preserve">
+    <value>المضايقة</value>
+  </data>
+  <data name="Reports.Category.other" xml:space="preserve">
+    <value>أخرى</value>
+  </data>
 </root>

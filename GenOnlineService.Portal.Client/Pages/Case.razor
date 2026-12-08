@@ -135,6 +135,40 @@ else
         </BbAlert>
     }
 
+    @if (!Waiting && m_appeal is PortalAppeal appeal)
+    {
+        <BbCard Class="bb:mb-4" data-testid="case-appeal">
+            <BbCardHeader>
+                <BbCardTitle As="h2">Appeal of @appeal.Player.FullName</BbCardTitle>
+                <BbCardDescription>
+                    Against the @PortalWords.SanctionType(appeal.SanctionType).ToLowerInvariant(), appealed <When Value="@appeal.CreatedAt" />. Read the case below before you decide.
+                </BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent Class="bb:space-y-3">
+                <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@appeal.Text</p>
+                @if (appeal.Status != "open")
+                {
+                    <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2 bb:text-sm">
+                        <BbBadge Variant="@PortalBadges.OfAppeal(appeal.Status)">@appeal.Status</BbBadge>
+                        @if (!String.IsNullOrEmpty(appeal.DecisionReason))
+                        {
+                            <span style="overflow-wrap: anywhere">@appeal.DecisionReason</span>
+                        }
+                    </div>
+                }
+                else if (appeal.Player.Id == Session.UserId)
+                {
+                    <span class="bb:text-xs bb:text-muted-foreground">Your own appeal</span>
+                }
+                else
+                {
+                    <BbButton Size="ButtonSize.Small" OnClick="@(() => m_appealOpen = true)" data-testid="decide-appeal">Decide the appeal</BbButton>
+                }
+            </BbCardContent>
+        </BbCard>
+        <AppealDecisionDialog Appeal="@appeal" @bind-Open="m_appealOpen" OnDone="LoadAppealAsync" />
+    }
+
     @if (!Waiting && found.Case is PortalCaseSummary decided)
     {
         <BbAlert Variant="@(decided.Outcome == "sanctioned" ? AlertVariant.Warning : AlertVariant.Default)" Class="bb:mb-4">
@@ -443,6 +477,13 @@ else
     [SupplyParameterFromQuery(Name = "claimed")]
     public string? Claimed { get; set; }
 
+    // The appeal page sends a reviewer here, so the decision sits next to the evidence of the case
+    [SupplyParameterFromQuery(Name = "appeal")]
+    public long? AppealId { get; set; }
+
+    private PortalAppeal? m_appeal;
+    private bool m_appealOpen;
+
     private PortalCase? m_case;
     private string? m_error;
     private readonly HashSet<string> m_selected = new(StringComparer.Ordinal);
@@ -502,6 +543,12 @@ else
         {
             m_selected.Add(KeyOf(signal));
         }
+        await LoadAppealAsync();
+    }
+
+    private async Task LoadAppealAsync()
+    {
+        m_appeal = !Waiting && AppealId is long appealID && Session.Can(PortalPermissions.AppealsReview) ? (await Api.GetAppealAsync(appealID)).Value : null;
     }
 
     private void Toggle(string key, bool on)

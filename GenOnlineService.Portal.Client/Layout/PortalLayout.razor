@@ -87,7 +87,7 @@
                             </BbSidebarMenuItem>
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (cases || staff.Can(PortalPermissions.AppealsReview) || staff.Can(PortalPermissions.ChatLogs) || staff.Can(PortalPermissions.TextRulesManage) || staff.Can(PortalPermissions.OffencesManage))
+                    @if (cases || staff.Can(PortalPermissions.AppealsReview) || staff.Can(PortalPermissions.ChatLogs) || staff.Can(PortalPermissions.TextRulesManage) || staff.Can(PortalPermissions.OffencesManage) || staff.Can(PortalPermissions.Stats))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Moderation</BbSidebarGroupLabel>
@@ -161,6 +161,15 @@
                                         <BbSidebarMenuButton Href="@PortalRoutes.OffencesPage" Tooltip="Offences">
                                             <LucideIcon Name="list-checks" Class="bb:h-4 bb:w-4" />
                                             <span>Offences</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (staff.Can(PortalPermissions.Stats))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalRoutes.ModeratorStatsPage" Tooltip="Moderator stats">
+                                            <LucideIcon Name="chart-column" Class="bb:h-4 bb:w-4" />
+                                            <span>Moderator stats</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }

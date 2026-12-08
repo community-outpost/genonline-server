@@ -93,6 +93,8 @@ namespace GenOnlineService.Portal.Client
 		public const string RolesPage = "/admin/roles";
 		public const string RoomsPage = "/admin/rooms";
 		public const string OffencesPage = "/admin/offences";
+		public const string ModeratorStatsPage = "/admin/moderation/stats";
+		public const string ModeratorStats = "api/v1/admin/moderation/stats";
 
 		public static string PlayerPage(long id) => PlayersPage + "/" + id;
 
@@ -168,6 +170,7 @@ namespace GenOnlineService.Portal.Client
 		public const string Rename = "moderation.rename";
 		public const string OffencesManage = "moderation.offences_manage";
 		public const string Escalations = "moderation.escalations";
+		public const string Stats = "moderation.stats";
 		public const string AnticheatReview = "anticheat.review";
 		public const string AppealsReview = "appeals.review";
 		public const string PlayersInspect = "players.inspect";
@@ -444,6 +447,27 @@ namespace GenOnlineService.Portal.Client
 		public DateTime SanctionCreatedAt { get; init; }
 		public DateTime? SanctionExpiresAt { get; init; }
 		public DateTime? SanctionLiftedAt { get; init; }
+		public long? CaseId { get; init; }
+	}
+
+	public sealed record PortalModeratorStatsRow
+	{
+		public PortalMember Staff { get; init; } = new PortalMember();
+		public int CasesDecided { get; init; }
+		public int CasesNoAction { get; init; }
+		public IReadOnlyDictionary<string, int> Sanctions { get; init; } = new Dictionary<string, int>();
+		public int Overturned { get; init; }
+		public int EditedLater { get; init; }
+		public int EscalatedLater { get; init; }
+		public int ReportsDecided { get; init; }
+		public long? MedianReportToDecisionS { get; init; }
+	}
+
+	public sealed record PortalModeratorStats
+	{
+		public DateTime From { get; init; }
+		public DateTime To { get; init; }
+		public IReadOnlyList<PortalModeratorStatsRow> Staff { get; init; } = [];
 	}
 
 	public sealed record PortalAppealList

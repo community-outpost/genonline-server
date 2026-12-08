@@ -998,4 +998,49 @@
   <data name="SignUp.Passkey.Submit" xml:space="preserve">
     <value>Mit einem Passkey registrieren</value>
   </data>
+  <data name="Reports.Title" xml:space="preserve">
+    <value>Meine Meldungen</value>
+  </data>
+  <data name="Reports.Intro" xml:space="preserve">
+    <value>Spieler, die du im Spiel gemeldet hast, und was daraus wurde. Zum Schutz aller siehst du nie die Strafe oder etwas über den anderen Spieler.</value>
+  </data>
+  <data name="Reports.List.Title" xml:space="preserve">
+    <value>Meldungen</value>
+  </data>
+  <data name="Reports.List.Description" xml:space="preserve">
+    <value>Neueste zuerst. Eine entschiedene Meldung wird 30 Tage aufbewahrt.</value>
+  </data>
+  <data name="Reports.EmptyTitle" xml:space="preserve">
+    <value>Keine Meldungen</value>
+  </data>
+  <data name="Reports.EmptyBody" xml:space="preserve">
+    <value>Spieler, die du im Spiel meldest, erscheinen hier mit dem Ergebnis, sobald ein Moderator entschieden hat.</value>
+  </data>
+  <data name="Reports.Outcome.open" xml:space="preserve">
+    <value>Wartet auf einen Moderator</value>
+  </data>
+  <data name="Reports.Outcome.action_taken" xml:space="preserve">
+    <value>Es wurde gehandelt</value>
+  </data>
+  <data name="Reports.Outcome.no_action" xml:space="preserve">
+    <value>Keine Maßnahme</value>
+  </data>
+  <data name="Reports.Category.chat" xml:space="preserve">
+    <value>Chat</value>
+  </data>
+  <data name="Reports.Category.cheating" xml:space="preserve">
+    <value>Cheaten</value>
+  </data>
+  <data name="Reports.Category.griefing" xml:space="preserve">
+    <value>Griefing</value>
+  </data>
+  <data name="Reports.Category.name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Reports.Category.harassment" xml:space="preserve">
+    <value>Belästigung</value>
+  </data>
+  <data name="Reports.Category.other" xml:space="preserve">
+    <value>Sonstiges</value>
+  </data>
 </root>

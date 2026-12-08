@@ -732,6 +732,21 @@ namespace GenOnlineService.Realtime
 		public string? ChannelId { get; init; }
 	}
 
+	// Sent to a reporter when staff decide one of their reports. It never names the sanction or the reported player
+	public sealed record ReportOutcomeEvent
+	{
+		public long ReportId { get; init; }
+		public string Category { get; init; } = "";
+		public DateTime ReportedAt { get; init; }
+		public string Outcome { get; init; } = "";
+		public DateTime DecidedAt { get; init; }
+
+		public static ReportOutcomeEvent Of(Database.ReporterReport report) => new ReportOutcomeEvent
+		{
+			ReportId = report.ID, Category = report.Category, ReportedAt = report.CreatedAt, Outcome = report.Outcome, DecidedAt = report.DecidedAt ?? report.CreatedAt
+		};
+	}
+
 	// Sent to the lobby group when a member of the lobby is muted (muted_until) or unmuted (absent)
 	public sealed record LobbyMemberMuteEvent
 	{

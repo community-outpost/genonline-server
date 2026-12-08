@@ -1,0 +1,139 @@
+@* Decides one open appeal, the reason is the answer the player reads *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Decide the appeal of @Appeal?.Player.FullName</BbDialogTitle>
+            <BbDialogDescription>
+                A @PortalWords.SanctionType(Appeal?.SanctionType)@(String.IsNullOrEmpty(Appeal?.SanctionReason) ? "." : ": " + Appeal.SanctionReason) The decision is final.
+            </BbDialogDescription>
+        </BbDialogHeader>
+        @if (Appeal != null)
+        {
+            <p class="bb:text-sm bb:text-muted-foreground">
+                Issued <When Value="@Appeal.SanctionCreatedAt" Exact="true" />,
+                @if (Appeal.SanctionExpiresAt is DateTime ends)
+                {
+                    <span>ends <When Value="@ends" Exact="true" />.</span>
+                }
+                else
+                {
+                    <span>never ends.</span>
+                }
+            </p>
+            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@Appeal.Text</p>
+            @if (Appeal.CaseId == null)
+            {
+                <p class="bb:text-xs bb:text-muted-foreground" data-testid="appeal-no-case">This sanction was given outside a case, so there are no reports or evidence to show.</p>
+            }
+        }
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="appeal-decision">Decision</BbLabel>
+                <BbNativeSelect TValue="string" Id="appeal-decision" @bind-Value="m_decision" Class="bb:w-full">
+                    <option value="uphold">Uphold: the sanction stays</option>
+                    @if (m_canChange)
+                    {
+                        <option value="lift">Lift: end the sanction now</option>
+                        @if (m_shortenDays.Count > 0)
+                        {
+                            <option value="shorten">Shorten: end it sooner</option>
+                        }
+                    }
+                </BbNativeSelect>
+                @if (!m_canChange)
+                {
+                    <p class="bb:text-xs bb:text-muted-foreground">Lifting or shortening a @(PortalWords.SanctionType(Appeal?.SanctionType).ToLowerInvariant()) needs the permission to set one.</p>
+                }
+            </div>
+            @if (m_decision == "shorten")
+            {
+                <div class="bb:space-y-2">
+                    <BbLabel For="appeal-days">Ends in</BbLabel>
+                    <BbNativeSelect TValue="string" Id="appeal-days" @bind-Value="m_days" Class="bb:w-full">
+                        @foreach (int days in m_shortenDays)
+                        {
+                            <option value="@days">@days @(days == 1 ? "day" : "days")</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+            }
+            <div class="bb:space-y-2">
+                <BbLabel For="appeal-reason">Answer to the player</BbLabel>
+                <BbTextarea Id="appeal-reason" @bind-Value="m_reason" Placeholder="The player reads this…" autocomplete="off" />
+            </div>
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="DecideAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_reason)" data-testid="confirm-appeal">Confirm</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    [Parameter]
+    public PortalAppeal? Appeal { get; set; }
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    // Runs after the service answered, whether the decision was saved or not
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private static readonly int[] ShortenDays = [1, 3, 7, 14, 30];
+
+    private bool m_saving;
+    private bool m_canChange;
+    private List<int> m_shortenDays = [];
+    private string m_decision = "uphold";
+    private string m_days = "7";
+    private string? m_reason;
+    private bool m_wasOpen;
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen && Appeal != null)
+        {
+            DateTime now = DateTime.UtcNow;
+            m_canChange = Session.Can(String.Equals(Appeal.SanctionType, "mute", StringComparison.OrdinalIgnoreCase) ? PortalPermissions.Mute : PortalPermissions.Ban);
+            m_shortenDays = ShortenDays.Where(days => Appeal.SanctionExpiresAt is not DateTime ends || now.AddDays(days) < ends.ToUniversalTime()).ToList();
+            m_decision = "uphold";
+            m_days = m_shortenDays.Count > 0 ? m_shortenDays[^1].ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+            m_reason = null;
+        }
+        m_wasOpen = Open;
+    }
+
+    private async Task DecideAsync()
+    {
+        if (Appeal == null || String.IsNullOrWhiteSpace(m_reason))
+        {
+            return;
+        }
+
+        m_saving = true;
+        DateTime? expiresAt = m_decision == "shorten" && int.TryParse(m_days, out int days) ? DateTime.UtcNow.AddDays(days) : null;
+        PortalOutcome outcome = await Api.DecideAppealAsync(Appeal.Id, m_decision, m_reason.Trim(), expiresAt);
+        m_saving = false;
+        await OpenChanged.InvokeAsync(false);
+
+        if (outcome.Ok)
+        {
+            Toasts.Success($"The appeal of {Appeal.Player.FullName} is decided.", "Appeal decided");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Appeal not decided");
+        }
+
+        await OnDone.InvokeAsync();
+    }
+}

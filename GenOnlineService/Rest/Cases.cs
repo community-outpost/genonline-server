@@ -561,6 +561,15 @@ namespace GenOnlineService.Rest
 			};
 		}
 
+		// A reporter who is online learns the outcome now, the others read it from their report list
+		internal static async Task TellReportersAsync(AppDbContext db, long caseID, CancellationToken cancellationToken = default)
+		{
+			foreach (Database.ReporterReport report in await Database.ReportOutcomeQueries.DecidedBy(db, caseID, cancellationToken))
+			{
+				RealtimeOut.Fire(RealtimeOut.User(report.ReporterID).ReportOutcome(ReportOutcomeEvent.Of(report)));
+			}
+		}
+
 		internal static Failure? Validate(CloseCaseRequest? request, IReadOnlyCollection<string> allowed)
 		{
 			if (request?.Signals == null || request.Signals.Count == 0 || request.Signals.Count > 500)
@@ -976,6 +985,7 @@ namespace GenOnlineService.Rest
 			}
 			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
 				new { user_id = userID, outcome = request.Outcome, decided, sanction_id = sanctionID, signals = request.Signals!.Select(s => $"{s.Kind}:{s.Id}").ToArray() });
+			await CaseActions.TellReportersAsync(db, closed.ID, HttpContext.RequestAborted);
 			return RestResults.Ok(new CloseCaseResponse { CaseId = closed.ID, Decided = decided, SanctionId = sanctionID });
 		}
 	}
