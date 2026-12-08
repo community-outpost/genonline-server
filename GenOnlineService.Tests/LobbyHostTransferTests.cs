@@ -55,6 +55,20 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
+		public async Task AHandOverClearsEveryOtherReadyFlagAndTheNewHostStaysReady()
+		{
+			Lobby lobby = NewLobby();
+			lobby.GetMemberFromUserID(Guest)!.SetReadyState(true);
+			lobby.GetMemberFromUserID(Third)!.SetReadyState(true);
+
+			Assert.Equal(LobbyMembershipStatus.Success, await lobby.TransferHostAsync(Host, Third));
+
+			Assert.True(lobby.GetMemberFromUserID(Third)!.IsReady);
+			Assert.False(lobby.GetMemberFromUserID(Guest)!.IsReady);
+			Assert.False(lobby.GetMemberFromUserID(Host)!.IsReady);
+		}
+
+		[Fact]
 		public async Task OnlyTheHostCanHandOver()
 		{
 			Lobby lobby = NewLobby();

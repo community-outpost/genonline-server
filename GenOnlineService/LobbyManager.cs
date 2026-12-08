@@ -1631,6 +1631,8 @@ public async Task FinalizeACChecks()
 			Members = migrated;
 
 			member.SetReadyState(true);
+			// the host's leave cancels a pending start right after, as PlayerLeft
+			ResetReadyStates(keep: member);
 			DirtyRetransmitLobbyList();
 		}
 
@@ -2044,6 +2046,8 @@ public async Task FinalizeACChecks()
 
 			Owner = targetUserID;
 			newHost.SetReadyState(true);
+			// a hand-over happens in setup only, so no start is pending
+			ResetReadyStates(keep: newHost);
 			DirtyRetransmitLobbyList();
 			return Task.FromResult(LobbyMembershipStatus.Success);
 		});
@@ -2478,11 +2482,12 @@ public async Task FinalizeACChecks()
 			}
 		}
 
-		public void ResetReadyStates()
+		// A change the others must accept again clears every ready flag but keep's
+		public void ResetReadyStates(LobbyMember? keep = null)
 		{
 			foreach (LobbyMember member in Members)
 			{
-				member.SetReadyState(false);
+				if (member != keep) member.SetReadyState(false);
 			}
 
 			DirtyRetransmit();
@@ -2539,9 +2544,6 @@ public async Task FinalizeACChecks()
 		public int Color { get; private set; } = 0;
 		public int StartingPosition { get; private set; } = 0;
 		public bool HasMap { get; private set; } = false;
-
-		private DateTimeOffset m_lastReadyChangeAt = DateTimeOffset.MinValue;
-		private const int ReadyCooldownMs = 3000;
 
 		public MapSuggestionLimit MapSuggestions { get; } = new();
 
@@ -2689,29 +2691,6 @@ public async Task FinalizeACChecks()
 			HasMap = bHasMap;
 
 			DirtyRetransmit();
-		}
-
-		private static bool CooldownPassed(DateTimeOffset last, DateTimeOffset now, int cooldownMs, out long retryAfterMs)
-		{
-			retryAfterMs = Math.Max(0, (long)(last.AddMilliseconds(cooldownMs) - now).TotalMilliseconds);
-			return retryAfterMs == 0;
-		}
-
-		// Only the member's own SetReady goes through here, host driven resets use SetReadyState and start no cooldown
-		public bool TryChangeReady(bool ready, DateTimeOffset now, out long retryAfterMs)
-		{
-			retryAfterMs = 0;
-			if (ready == IsReady)
-			{
-				return true;
-			}
-			if (!CooldownPassed(m_lastReadyChangeAt, now, ReadyCooldownMs, out retryAfterMs))
-			{
-				return false;
-			}
-			m_lastReadyChangeAt = now;
-			SetReadyState(ready);
-			return true;
 		}
 	}
 

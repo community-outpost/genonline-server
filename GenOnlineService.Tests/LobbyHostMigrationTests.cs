@@ -84,6 +84,23 @@ namespace GenOnlineService.Tests
 			Assert.Equal(1, lobby.GetMemberFromUserID(Guest)!.SlotIndex);
 		}
 
+		[Theory]
+		[InlineData(ELobbyState.GAME_SETUP)]
+		[InlineData(ELobbyState.COUNTDOWN)]
+		public async Task HostMigrationClearsEveryOtherReadyFlagAndCancelsThePendingStart(ELobbyState state)
+		{
+			Lobby lobby = NewLobby(state);
+			lobby.GetMemberFromUserID(Guest)!.SetReadyState(true);
+			lobby.GetMemberFromUserID(Third)!.SetReadyState(true);
+
+			await lobby.RemoveMemberAsync(Host);
+
+			Assert.Equal(Guest, lobby.Owner);
+			Assert.True(lobby.GetMemberFromUserID(Guest)!.IsReady);
+			Assert.False(lobby.GetMemberFromUserID(Third)!.IsReady);
+			Assert.Equal(ELobbyState.GAME_SETUP, lobby.State);
+		}
+
 		[Fact]
 		public async Task JoinOrderSurvivesTheLiveState()
 		{

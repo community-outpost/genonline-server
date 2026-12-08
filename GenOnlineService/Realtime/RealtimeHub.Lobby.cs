@@ -473,14 +473,21 @@ namespace GenOnlineService.Realtime
 			{
 				return Task.FromResult<Result<Empty>>(moving);
 			}
-			return ChangeLobbyAsync(nameof(SetReady), "ready flag", hostOnly: false, resetsReady: false, (lobby, member) =>
+			return ChangeLobbyAsync(nameof(SetReady), "ready flag", hostOnly: false, resetsReady: false, (lobby, member) => Task.FromResult(AcceptReady(member, request.Ready)));
+		}
+
+		// Ready accepts the lobby as it is and has no way back: only a change clears the flag
+		internal static Failure? AcceptReady(LobbyMember member, bool ready)
+		{
+			if (!ready)
 			{
-				if (!member.TryChangeReady(request.Ready, lobby.Clock.GetUtcNow(), out long retryAfterMs))
-				{
-					return Task.FromResult<Failure?>(Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs }));
-				}
-				return Task.FromResult<Failure?>(null);
-			});
+				return Result.Invalid("ready");
+			}
+			if (!member.IsReady)
+			{
+				member.SetReadyState(true);
+			}
+			return null;
 		}
 
 		public const int MapSuggestionNameMax = 64;
