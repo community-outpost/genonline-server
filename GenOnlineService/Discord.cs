@@ -40,6 +40,7 @@ public enum EDiscordChannelIDs
 	Any = -1,
 	NetworkRoomChat = 1,
 	AdminCommands = 2,
+	StaffAlerts = 3,
 	DirectMessage = 0
 }
 
@@ -188,6 +189,10 @@ public class DiscordBot
 		// cache our channels
 		g_dictChannelIDs[EDiscordChannelIDs.NetworkRoomChat] = (ulong)discord_network_room_chat_channel;
 		g_dictChannelIDs[EDiscordChannelIDs.AdminCommands] = (ulong)discord_admin_commands_channel;
+		if (StaffAlertsChannel(discordSettings) is ulong alerts)
+		{
+			g_dictChannelIDs[EDiscordChannelIDs.StaffAlerts] = alerts;
+		}
 
 		ISocketMessageChannel? channel = GetChannel(EDiscordChannelIDs.NetworkRoomChat);
 		if (channel != null)
@@ -217,6 +222,10 @@ public class DiscordBot
 
 		return false;
 	}
+
+	// Optional: unset or zero means no staff alerts
+	public static ulong? StaffAlertsChannel(IConfiguration discordSettings) =>
+		discordSettings.GetValue<ulong?>("discord_staff_alerts_channel") is ulong id && id != 0 ? id : null;
 
 	public bool IsReady()
 	{

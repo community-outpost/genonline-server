@@ -109,6 +109,13 @@ public static class ModerationActions
 	public const string ReportClose = "report_close";
 	public const string CaseView = "case_view";
 	public const string CaseClose = "case_close";
+	public const string CaseTakeover = "case_takeover";
+	public const string CaseEscalate = "case_escalate";
+	public const string CaseReturn = "case_return";
+	public const string PlayerNoteAdd = "player_note_add";
+	public const string PlayerNoteDelete = "player_note_delete";
+	public const string PlayerWatch = "player_watch";
+	public const string PlayerUnwatch = "player_unwatch";
 	public const string SettingUpdate = "setting_update";
 	public const string RoomCreate = "room_create";
 	public const string RoomUpdate = "room_update";

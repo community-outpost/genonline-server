@@ -2494,6 +2494,23 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("bigint")
                         .HasColumnName("closed_by_id");
 
+                    b.Property<DateTime?>("EscalatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("escalated_at");
+
+                    b.Property<long?>("EscalatedByID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("escalated_by_id");
+
+                    b.Property<string>("EscalationNote")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)")
+                        .HasColumnName("escalation_note");
+
+                    b.Property<DateTime?>("LastActiveAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_active_at");
+
                     b.Property<string>("Note")
                         .HasMaxLength(512)
                         .HasColumnType("varchar(512)")
@@ -3163,6 +3180,49 @@ namespace GenOnlineService.Migrations.MySql
                     b.ToTable("player_network", (string)null);
                 });
 
+            modelBuilder.Entity("PlayerNote", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
+
+                    b.Property<long>("AuthorID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("author_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<long?>("DeletedByID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("deleted_by_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("text");
+
+                    b.Property<long>("UserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("UserID", "DeletedAt")
+                        .HasDatabaseName("ix_player_notes_user");
+
+                    b.ToTable("player_notes", (string)null);
+                });
+
             modelBuilder.Entity("PlayerPreference", b =>
                 {
                     b.Property<long>("UserID")
@@ -3354,6 +3414,31 @@ namespace GenOnlineService.Migrations.MySql
                     b.HasKey("UserId");
 
                     b.ToTable("player_stats", (string)null);
+                });
+
+            modelBuilder.Entity("PlayerWatch", b =>
+                {
+                    b.Property<long>("UserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("AddedByID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("added_by_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("UserID");
+
+                    b.ToTable("player_watches", (string)null);
                 });
 
             modelBuilder.Entity("RealtimeLease", b =>
@@ -3765,6 +3850,61 @@ namespace GenOnlineService.Migrations.MySql
                         .HasDatabaseName("ix_session_events_country_user");
 
                     b.ToTable("session_events", (string)null);
+                });
+
+            modelBuilder.Entity("StaffNotice", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
+
+                    b.Property<long?>("ActorID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("actor_id");
+
+                    b.Property<long?>("CaseID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)")
+                        .HasColumnName("note");
+
+                    b.Property<long>("PlayerID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("player_id");
+
+                    b.Property<DateTime?>("SeenAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("seen_at");
+
+                    b.Property<long>("UserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_staff_notices_created_at");
+
+                    b.HasIndex("UserID", "SeenAt")
+                        .HasDatabaseName("ix_staff_notices_user");
+
+                    b.ToTable("staff_notices", (string)null);
                 });
 
             modelBuilder.Entity("StoredRole", b =>

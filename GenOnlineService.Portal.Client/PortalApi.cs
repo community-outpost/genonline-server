@@ -101,10 +101,10 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalOverview>> GetOverviewAsync(CancellationToken cancellationToken = default) => GetAsync<PortalOverview>(PortalRoutes.Overview, cancellationToken);
 
-		public async Task<PortalAnswer<PortalCaseList>> ListCasesAsync(IReadOnlyCollection<string>? kinds, string claimed, int start, int count, CancellationToken cancellationToken = default)
+		public async Task<PortalAnswer<PortalCaseList>> ListCasesAsync(IReadOnlyCollection<string>? kinds, string claimed, int start, int count, CancellationToken cancellationToken = default, string escalated = "all")
 		{
 			string kind = kinds == null || kinds.Count == 0 ? "" : "&kind=" + Uri.EscapeDataString(String.Join(",", kinds));
-			(PortalAnswer<PortalCaseList> answer, int total) = await GetPageAsync<PortalCaseList>($"{PortalRoutes.Cases}?claimed={Uri.EscapeDataString(claimed)}{kind}&{PageOf(start, count)}", cancellationToken);
+			(PortalAnswer<PortalCaseList> answer, int total) = await GetPageAsync<PortalCaseList>($"{PortalRoutes.Cases}?claimed={Uri.EscapeDataString(claimed)}&escalated={Uri.EscapeDataString(escalated)}{kind}&{PageOf(start, count)}", cancellationToken);
 			return answer.Value == null ? answer : answer with { Value = answer.Value with { Total = total } };
 		}
 
@@ -115,7 +115,19 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalCase>> GetDecidedCaseAsync(long caseID) => GetAsync<PortalCase>($"{PortalRoutes.Cases}/{caseID}");
 
-		public Task<PortalAnswer<PortalCaseSummary>> ClaimCaseAsync(long userID) => SendForAsync<PortalCaseSummary>(HttpMethod.Put, $"{PortalRoutes.AdminPlayers}/{userID}/case/claim", new { });
+		// takeOver with a note replaces a live claim of another staff member, who gets a notice with the note
+		public Task<PortalAnswer<PortalCaseSummary>> ClaimCaseAsync(long userID, bool takeOver = false, string? note = null) =>
+			SendForAsync<PortalCaseSummary>(HttpMethod.Put, $"{PortalRoutes.AdminPlayers}/{userID}/case/claim", new { take_over = takeOver, note });
+
+		public Task<PortalAnswer<PortalCaseSummary>> EscalateCaseAsync(long userID, string note) =>
+			SendForAsync<PortalCaseSummary>(HttpMethod.Post, $"{PortalRoutes.AdminPlayers}/{userID}/case/escalate", new { note });
+
+		public Task<PortalAnswer<PortalCaseSummary>> ReturnCaseAsync(long userID, string note) =>
+			SendForAsync<PortalCaseSummary>(HttpMethod.Delete, $"{PortalRoutes.AdminPlayers}/{userID}/case/escalate", new { note });
+
+		public Task<PortalAnswer<PortalStaffNotices>> GetNoticesAsync() => GetAsync<PortalStaffNotices>(PortalRoutes.Notices);
+
+		public Task<PortalOutcome> MarkNoticesSeenAsync() => SendAsync(HttpMethod.Post, $"{PortalRoutes.Notices}/seen", new { });
 
 		// A null value without an error means nothing is left in the queue
 		public async Task<PortalAnswer<PortalClaimedCase>> ClaimNextCaseAsync(string? kind, string claimed)
@@ -131,6 +143,23 @@ namespace GenOnlineService.Portal.Client
 				return new PortalAnswer<PortalClaimedCase>(await response.Content.ReadFromJsonAsync<PortalClaimedCase>(PortalJson.Options), null);
 			}
 		}
+
+		public Task<PortalAnswer<PortalPlayerNotes>> GetPlayerNotesAsync(long userID) => GetAsync<PortalPlayerNotes>($"{PortalRoutes.AdminPlayers}/{userID}/notes");
+
+		public Task<PortalAnswer<PortalPlayerNotes>> AddPlayerNoteAsync(long userID, string text) => SendForAsync<PortalPlayerNotes>(HttpMethod.Post, $"{PortalRoutes.AdminPlayers}/{userID}/notes", new { text });
+
+		public Task<PortalOutcome> RemovePlayerNoteAsync(long userID, long noteID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.AdminPlayers}/{userID}/notes/{noteID}", new { });
+
+		public Task<PortalAnswer<PortalWatchlist>> GetWatchlistAsync() => GetAsync<PortalWatchlist>(PortalRoutes.Watchlist);
+
+		public Task<PortalAnswer<PortalWatchFeed>> GetWatchFeedAsync(DateTime? before) =>
+			GetAsync<PortalWatchFeed>(before is DateTime at ? $"{PortalRoutes.Watchlist}/feed?before={Uri.EscapeDataString(at.ToString("O", System.Globalization.CultureInfo.InvariantCulture))}" : $"{PortalRoutes.Watchlist}/feed");
+
+		public Task<PortalAnswer<PortalWatch>> GetWatchAsync(long userID) => GetAsync<PortalWatch>($"{PortalRoutes.AdminPlayers}/{userID}/watch");
+
+		public Task<PortalOutcome> WatchAsync(long userID, string reason) => SendAsync(HttpMethod.Put, $"{PortalRoutes.AdminPlayers}/{userID}/watch", new { reason });
+
+		public Task<PortalOutcome> UnwatchAsync(long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.AdminPlayers}/{userID}/watch", new { });
 
 		public Task<PortalOutcome> ReleaseCaseAsync(long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.AdminPlayers}/{userID}/case/claim", new { });
 
@@ -313,7 +342,7 @@ namespace GenOnlineService.Portal.Client
 		}
 
 		// Hands each line of the live chat stream to onLine until the host ends the stream, and answers the error that stopped it
-		public async Task<string?> StreamChatLogAsync(string? conversation, long? userID, long? afterID, Action<string> onLine, CancellationToken cancellationToken)
+		public Task<string?> StreamChatLogAsync(string? conversation, long? userID, long? afterID, Action<string> onLine, CancellationToken cancellationToken)
 		{
 			var query = new List<string>();
 			foreach ((string name, string? value) in new[] { ("conversation", conversation), ("user_id", userID?.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("after_id", afterID?.ToString(System.Globalization.CultureInfo.InvariantCulture)) })
@@ -323,7 +352,15 @@ namespace GenOnlineService.Portal.Client
 					query.Add(name + "=" + Uri.EscapeDataString(value));
 				}
 			}
-			using var request = new HttpRequestMessage(HttpMethod.Get, PortalRoutes.ChatLogs + "/live" + (query.Count == 0 ? "" : "?" + String.Join("&", query)));
+			return StreamLinesAsync(PortalRoutes.ChatLogs + "/live" + (query.Count == 0 ? "" : "?" + String.Join("&", query)), onLine, cancellationToken);
+		}
+
+		// Hands each line of the live sidebar counts to onLine until the host ends the stream, and answers the error that stopped it
+		public Task<string?> StreamLiveCountsAsync(Action<string> onLine, CancellationToken cancellationToken) => StreamLinesAsync(PortalRoutes.Overview + "/live", onLine, cancellationToken);
+
+		private async Task<string?> StreamLinesAsync(string path, Action<string> onLine, CancellationToken cancellationToken)
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, path);
 			request.SetBrowserResponseStreamingEnabled(true);
 			try
 			{

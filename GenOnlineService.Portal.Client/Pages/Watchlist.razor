@@ -1,0 +1,157 @@
+@page "/admin/watchlist"
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<PageTitle>Watchlist · Generals Online</PageTitle>
+
+<PageHeader Description="One list for all staff. Watch a player from the player page. The feed shows reports against watched players and sanctions on them since each watch began. With players.inspect it also shows their sign-ins, with the country but never the address, and each player shown is in the audit log as inspected.">
+    <Title>Watchlist</Title>
+    <Actions>
+        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="LoadAsync">
+            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+            Refresh
+        </BbButton>
+    </Actions>
+</PageHeader>
+
+@if (!(Session.Can(PortalPermissions.Kick) || Session.Can(PortalPermissions.Mute) || Session.Can(PortalPermissions.Ban)))
+{
+    <Refusal Title="Watchlist" Description="The watchlist needs the moderation.kick, moderation.mute or moderation.ban permission." Icon="lock" />
+}
+else
+{
+    @if (m_error != null)
+    {
+        <BbAlert Variant="AlertVariant.Danger">
+            <Icon>
+                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+            </Icon>
+            <ChildContent>
+                <BbAlertTitle>The watchlist could not load</BbAlertTitle>
+                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+            </ChildContent>
+        </BbAlert>
+    }
+
+    <div class="bb:grid bb:gap-4 bb:lg:grid-cols-2">
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Watched players@(m_list == null ? "" : $" ({m_list.Players.Count})")</BbCardTitle>
+                <BbCardDescription>Newest watch first.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent Class="bb:space-y-3">
+                @if (m_list == null)
+                {
+                    <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
+                }
+                else if (m_list.Players.Count == 0)
+                {
+                    <p class="go-muted">Nobody is watched.</p>
+                }
+                else
+                {
+                    @foreach (PortalWatch watch in m_list.Players)
+                    {
+                        <div data-testid="watch-row">
+                            <BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink>
+                            <span class="go-muted"> · last sign-in @PortalText.Date(watch.LastSignInAt)</span>
+                            <div class="bb:text-sm" style="overflow-wrap: anywhere">@watch.Reason</div>
+                            <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
+                        </div>
+                    }
+                }
+            </BbCardContent>
+        </BbCard>
+
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Feed</BbCardTitle>
+                <BbCardDescription>Newest first.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent Class="bb:space-y-3">
+                @if (m_feed == null)
+                {
+                    <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
+                }
+                else if (m_feed.Count == 0)
+                {
+                    <p class="go-muted">Nothing happened to a watched player yet.</p>
+                }
+                else
+                {
+                    @foreach (PortalWatchFeedItem item in m_feed)
+                    {
+                        <div class="bb:flex bb:items-start bb:gap-2" data-testid="watch-feed-item">
+                            <LucideIcon Name="@Icon(item.Kind)" Class="bb:mt-1 bb:h-4 bb:w-4 bb:shrink-0" />
+                            <div class="bb:min-w-0">
+                                <BbLink Href="@PortalRoutes.PlayerPage(item.Player.Id)">@item.Player.FullName</BbLink>
+                                <span> @Describe(item)</span>
+                                @if (!String.IsNullOrEmpty(item.Reason))
+                                {
+                                    <div class="bb:text-sm bb:text-muted-foreground" style="overflow-wrap: anywhere">@item.Reason</div>
+                                }
+                                <div class="bb:text-xs bb:text-muted-foreground"><When Value="@item.At" /></div>
+                            </div>
+                        </div>
+                    }
+                    @if (m_more)
+                    {
+                        <BbButton Variant="ButtonVariant.Link" Size="ButtonSize.Small" OnClick="MoreAsync" Loading="@m_loadingMore">Older events</BbButton>
+                    }
+                }
+            </BbCardContent>
+        </BbCard>
+    </div>
+}
+
+@code {
+    private const int Page = 50;
+
+    private PortalSessionInfo Session => Api.Session!;
+    private PortalWatchlist? m_list;
+    private List<PortalWatchFeedItem>? m_feed;
+    private string? m_error;
+    private bool m_more;
+    private bool m_loadingMore;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        m_error = null;
+        PortalAnswer<PortalWatchlist> list = await Api.GetWatchlistAsync();
+        PortalAnswer<PortalWatchFeed> feed = await Api.GetWatchFeedAsync(null);
+        m_list = list.Value;
+        m_feed = feed.Value?.Items.ToList();
+        m_more = feed.Value?.Items.Count == Page;
+        m_error = list.Error ?? feed.Error;
+    }
+
+    private async Task MoreAsync()
+    {
+        m_loadingMore = true;
+        PortalAnswer<PortalWatchFeed> feed = await Api.GetWatchFeedAsync(m_feed![^1].At);
+        m_loadingMore = false;
+        if (feed.Value == null)
+        {
+            Toasts.Error(PortalText.Error(feed.Error), "Not loaded");
+            return;
+        }
+        m_feed.AddRange(feed.Value.Items);
+        m_more = feed.Value.Items.Count == Page;
+    }
+
+    private static string Icon(string kind) => kind switch
+    {
+        "report" => "flag",
+        "sanction" => "gavel",
+        _ => "log-in"
+    };
+
+    private static string Describe(PortalWatchFeedItem item) => item.Kind switch
+    {
+        "report" => $"was reported ({item.Category})",
+        "sanction" => item.ExpiresAt is DateTime end ? $"got a {item.Type} until {PortalText.Date(end)} UTC" : $"got a {item.Type}",
+        _ => (item.Result == "denied" ? "was refused sign-in" : "signed in") + (item.Country == null ? "" : $" from {item.Country}") + (String.IsNullOrEmpty(item.Client) ? "" : $" with {item.Client}")
+    };
+}

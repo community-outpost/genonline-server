@@ -273,7 +273,7 @@ public class CaseTests
 		long warden = await IdOf(probe, "warden@example.org");
 		long chief = await IdOf(probe, "chief@example.org");
 		await using AppDbContext db = probe.Open();
-		ModerationCase own = await Database.Cases.Claim(db, staff.Player.ID, warden, DateTime.UtcNow);
+		ModerationCase own = (await Database.Cases.Claim(db, staff.Player.ID, warden, DateTime.UtcNow)).Case;
 
 		ModerationCase? mine = await CaseActions.ClaimNextAsync(db, [CaseSignalKinds.Report], warden, true, CancellationToken.None);
 		Assert.Equal(own.ID, mine?.ID);

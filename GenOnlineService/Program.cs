@@ -1647,6 +1647,34 @@ namespace GenOnlineService
 				});
 			}
 
+			if (g_Discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
+			{
+				string? portalOrigin = null;
+				try
+				{
+					portalOrigin = GenOnlineService.Mail.MailSetup.PublicOrigin(Program.g_Config["Accounts:issuer"]);
+				}
+				catch (InvalidOperationException)
+				{
+				}
+				GenOnlineService.Service.SelfRestartingTimer.Start(StaffAlerts.Period.TotalMilliseconds, stopping, app.Logger, "Staff alert timer failed", async () =>
+				{
+					// a bot that is not connected leaves the watermark alone, so the alert waits for the connection
+					if (g_Discord?.IsReady() != true)
+					{
+						return;
+					}
+					await RunObservedBackgroundJobAsync("staff_alerts", app.Logger, async () =>
+					{
+						await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
+						if (await StaffAlerts.CheckAsync(db, DateTime.UtcNow, stopping) is StaffAlert alert)
+						{
+							g_Discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
+						}
+					}, stopping);
+				});
+			}
+
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(60000, stopping, app.Logger, "Faction stats timer failed", async () =>
 				{
@@ -1746,6 +1774,19 @@ namespace GenOnlineService
 						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
 						{
 							app.Logger.LogError(ex, "Sanction and staff log retention purge failed");
+						}
+
+						try
+						{
+							int notices = await Database.StaffNotices.Purge(db, DateTime.UtcNow);
+							if (notices > 0)
+							{
+								app.Logger.LogInformation("Retention purge removed {NoticeCount} staff notices", notices);
+							}
+						}
+						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
+						{
+							app.Logger.LogError(ex, "Staff notice retention purge failed");
 						}
 
 						try

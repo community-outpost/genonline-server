@@ -112,6 +112,9 @@ public abstract partial class AppDbContext : DbContext
 	public DbSet<SanctionEvidence> SanctionEvidence => Set<SanctionEvidence>();
 	public DbSet<Appeal> Appeals => Set<Appeal>();
 	public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
+	public DbSet<PlayerNote> PlayerNotes => Set<PlayerNote>();
+	public DbSet<StaffNotice> StaffNotices => Set<StaffNotice>();
+	public DbSet<PlayerWatch> PlayerWatches => Set<PlayerWatch>();
 	public DbSet<GenOnlineService.Identity.ErasedAccount> ErasedAccounts => Set<GenOnlineService.Identity.ErasedAccount>();
 	public DbSet<GenOnlineService.Identity.IdentifierHash> IdentifierHashes => Set<GenOnlineService.Identity.IdentifierHash>();
 
@@ -269,6 +272,9 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new SanctionEvidenceConfiguration());
 		modelBuilder.ApplyConfiguration(new AppealConfiguration());
 		modelBuilder.ApplyConfiguration(new ModerationCaseConfiguration());
+		modelBuilder.ApplyConfiguration(new PlayerNoteConfiguration());
+		modelBuilder.ApplyConfiguration(new StaffNoticeConfiguration());
+		modelBuilder.ApplyConfiguration(new PlayerWatchConfiguration());
 		modelBuilder.ApplyConfiguration(new GenOnlineService.Identity.ErasedAccountConfiguration());
 		modelBuilder.ApplyConfiguration(new GenOnlineService.Identity.IdentifierHashConfiguration());
 		modelBuilder.ApplyConfiguration(new FriendshipConfiguration());

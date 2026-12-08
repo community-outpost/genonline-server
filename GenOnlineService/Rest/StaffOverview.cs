@@ -149,5 +149,38 @@ namespace GenOnlineService.Rest
 			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
 			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, WebSocketManager.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted));
 		}
+
+		// One counts event when a number changes and a comment line otherwise, until the stream ends and the portal opens a new one
+		[AllowSignInCookie]
+		[EndpointSummary("Streams the sidebar counts of the staff portal as server-sent events.")]
+		[EndpointDescription("Each counts event holds players_to_review, open_appeals, escalated and unseen_notices. The numbers are read every 15 seconds and sent when one changes.")]
+		[Produces("text/event-stream")]
+		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[HttpGet("~/api/v1/admin/overview/live")]
+		public async Task<IActionResult> Live()
+		{
+			// the unseen notices belong to a person, so a service account token is refused
+			if (RoleRules.AccountOf(CallerActors.Of(User)) is not long me || !await StaffAccess.IsStaffAsync(m_authorization, User))
+			{
+				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
+			}
+			List<string> kinds = [CaseSignalKinds.Report];
+			if ((await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded)
+			{
+				kinds.AddRange(CaseSignalKinds.AntiCheat);
+				kinds.Add(CaseSignalKinds.RuleMatch);
+			}
+			StaffCountsScope scope = new(me, kinds,
+				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded,
+				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.ModerationEscalations))).Succeeded);
+			try
+			{
+				await StaffCounts.StreamAsync(m_dbFactory, scope, Response, TimeProvider.System, StaffCounts.Duration, HttpContext.RequestAborted);
+			}
+			catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+			{
+			}
+			return new EmptyResult();
+		}
 	}
 }

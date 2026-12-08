@@ -1,0 +1,110 @@
+@* Lasting staff notes about one player, never shown to the player. Adding and removing a note is audited *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbCard data-testid="player-notes">
+    <BbCardHeader>
+        <BbCardTitle As="h3" Class="bb:flex bb:items-center bb:gap-2">
+            <LucideIcon Name="notebook-pen" Class="bb:h-4 bb:w-4" />
+            Staff notes@(m_notes is PortalPlayerNotes listed && listed.Notes.Count > 0 ? $" ({listed.Notes.Count})" : "")
+        </BbCardTitle>
+        <BbCardDescription>Only staff read these. They stay with the player across cases.</BbCardDescription>
+    </BbCardHeader>
+    <BbCardContent Class="bb:space-y-3">
+        @if (m_error != null)
+        {
+            <p class="bb:text-sm bb:text-destructive">@PortalText.Error(m_error)</p>
+        }
+        else if (m_notes == null)
+        {
+            <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
+        }
+        else
+        {
+            @foreach (PortalPlayerNote note in m_notes.Notes.Take(m_all ? int.MaxValue : Shown))
+            {
+                <div class="bb:flex bb:items-start bb:gap-2" data-testid="player-note">
+                    <div class="bb:min-w-0 bb:flex-1">
+                        <div style="white-space: pre-wrap; overflow-wrap: anywhere">@note.Text</div>
+                        <div class="bb:text-xs bb:text-muted-foreground">@note.Author.FullName, <When Value="@note.CreatedAt" /></div>
+                    </div>
+                    @if (note.CanRemove)
+                    {
+                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => RemoveAsync(note))" Disabled="@m_saving" aria-label="Remove note" title="Remove note">
+                            <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                    }
+                </div>
+            }
+            @if (!m_all && m_notes.Notes.Count > Shown)
+            {
+                <BbButton Variant="ButtonVariant.Link" Size="ButtonSize.Small" OnClick="@(() => m_all = true)">Show all @m_notes.Notes.Count notes</BbButton>
+            }
+            <div class="bb:space-y-2">
+                <BbLabel For="@($"note-{UserId}")" Class="bb:sr-only">New note</BbLabel>
+                <BbTextarea Id="@($"note-{UserId}")" @bind-Value="m_text" UpdateTiming="UpdateTiming.Immediate" Placeholder="Add a note for staff…" autocomplete="off" maxlength="1000" data-testid="player-note-text" />
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="AddAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_text)" data-testid="player-note-add">Add note</BbButton>
+            </div>
+        }
+    </BbCardContent>
+</BbCard>
+
+@code {
+    private const int Shown = 5;
+
+    [Parameter]
+    public long UserId { get; set; }
+
+    private PortalPlayerNotes? m_notes;
+    private string? m_error;
+    private string? m_text;
+    private bool m_saving;
+    private bool m_all;
+    private long m_loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (m_loaded == UserId)
+        {
+            return;
+        }
+        m_loaded = UserId;
+        m_notes = null;
+        m_all = false;
+        PortalAnswer<PortalPlayerNotes> answer = await Api.GetPlayerNotesAsync(UserId);
+        (m_notes, m_error) = (answer.Value, answer.Error);
+    }
+
+    private async Task AddAsync()
+    {
+        m_saving = true;
+        PortalAnswer<PortalPlayerNotes> answer = await Api.AddPlayerNoteAsync(UserId, m_text!.Trim());
+        m_saving = false;
+        if (answer.Value != null)
+        {
+            m_notes = answer.Value;
+            m_text = null;
+            Toasts.Success("The note is saved and in the audit log.", "Note added");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(answer.Error), "Not added");
+        }
+    }
+
+    private async Task RemoveAsync(PortalPlayerNote note)
+    {
+        m_saving = true;
+        PortalOutcome outcome = await Api.RemovePlayerNoteAsync(UserId, note.Id);
+        m_saving = false;
+        if (outcome.Ok)
+        {
+            m_notes = m_notes! with { Notes = m_notes.Notes.Where(n => n.Id != note.Id).ToArray() };
+            Toasts.Success("The note is removed and the removal is in the audit log.", "Note removed");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not removed");
+        }
+    }
+}

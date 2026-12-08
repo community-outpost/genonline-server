@@ -133,6 +133,9 @@ namespace GenOnlineService.Identity
 			await db.PlayerPreferences.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.PlayerNetwork.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.SessionEvents.Where(e => e.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerNotes.Where(n => n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerWatches.Where(w => w.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.StaffNotices.Where(n => n.PlayerID == userID || n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.MachineAddresses.Where(a => db.Machines.Where(m => m.UserID == userID).Select(m => m.ID).Contains(a.MachineID)).ExecuteDeleteAsync(cancellationToken);
 			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
 

@@ -36,6 +36,8 @@ namespace GenOnlineService.Portal.Client
 		public const string Appeals = "api/v1/appeals";
 		public const string Cases = "api/v1/admin/cases";
 		public const string AdminPlayers = "api/v1/admin/players";
+		public const string Watchlist = "api/v1/admin/watchlist";
+		public const string Notices = "api/v1/admin/notices";
 		public const string Players = "api/v1/players";
 		public const string PlayerSearch = "api/v1/players/search";
 		public const string Sanctions = "api/v1/sanctions";
@@ -71,6 +73,7 @@ namespace GenOnlineService.Portal.Client
 		public const string OverviewPage = AdminPages;
 		public const string AppealsPage = "/admin/appeals";
 		public const string CasesPage = "/admin/cases";
+		public const string WatchlistPage = "/admin/watchlist";
 		public const string PlayersPage = "/admin/players";
 		public const string MatchesPage = "/admin/matches";
 		public const string AuditPage = "/admin/audit";
@@ -164,6 +167,7 @@ namespace GenOnlineService.Portal.Client
 		public const string Ban = "moderation.ban";
 		public const string Rename = "moderation.rename";
 		public const string OffencesManage = "moderation.offences_manage";
+		public const string Escalations = "moderation.escalations";
 		public const string AnticheatReview = "anticheat.review";
 		public const string AppealsReview = "appeals.review";
 		public const string PlayersInspect = "players.inspect";
@@ -225,6 +229,13 @@ namespace GenOnlineService.Portal.Client
 			"report_close" => "Report closed",
 			"case_view" => "Case opened",
 			"case_close" => "Case closed",
+			"case_takeover" => "Case claim taken over",
+			"case_escalate" => "Case escalated",
+			"case_return" => "Escalated case handed back",
+			"player_note_add" => "Player note added",
+			"player_note_delete" => "Player note removed",
+			"player_watch" => "Player watched",
+			"player_unwatch" => "Player unwatched",
 			"discord_bot_link" => "Discord bot linked",
 			"discord_bot_unlink" => "Discord bot unlinked",
 			"sanction_evidence" => "Evidence kept",
@@ -311,7 +322,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly IReadOnlyList<string> All =
 		[
 			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "room_mute", "room_unmute", "ban", "unban", "rename", "name_reset",
-			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "player_inspect",
+			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "case_takeover", "case_escalate", "case_return", "player_note_add", "player_note_delete", "player_watch", "player_unwatch", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "player_inspect",
 			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "room_moderation", "room_clear", "lobby_kick", "lobby_close", "token_mint", "token_rotate",
 			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_disable", "sa_enable", "password_reset",
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",
@@ -367,6 +378,14 @@ namespace GenOnlineService.Portal.Client
 	}
 
 	// the anti-cheat and rule kinds of Waiting are left out for staff without anticheat.review
+	public sealed record PortalLiveCounts
+	{
+		public int PlayersToReview { get; init; }
+		public int OpenAppeals { get; init; }
+		public int Escalated { get; init; }
+		public int UnseenNotices { get; init; }
+	}
+
 	public sealed record PortalOverview
 	{
 		public int PlayersOnline { get; init; }
@@ -1884,6 +1903,8 @@ namespace GenOnlineService.Portal.Client
 		public DateTime? LastAt { get; init; }
 		public PortalMember? ClaimedBy { get; init; }
 		public DateTime? ClaimedAt { get; init; }
+		public bool ClaimExpired { get; init; }
+		public PortalCaseEscalation? Escalation { get; init; }
 		public int Priority { get; init; }
 
 		[JsonIgnore]
@@ -1903,11 +1924,87 @@ namespace GenOnlineService.Portal.Client
 		public DateTime OpenedAt { get; init; }
 		public PortalMember? ClaimedBy { get; init; }
 		public DateTime? ClaimedAt { get; init; }
+		public DateTime? LastActiveAt { get; init; }
+		public bool ClaimExpired { get; init; }
+		public PortalCaseEscalation? Escalation { get; init; }
 		public DateTime? ClosedAt { get; init; }
 		public PortalMember? ClosedBy { get; init; }
 		public string? Outcome { get; init; }
 		public string? Note { get; init; }
 		public long? SanctionId { get; init; }
+	}
+
+	public sealed record PortalPlayerNote
+	{
+		public long Id { get; init; }
+		public PortalMember Author { get; init; } = new PortalMember();
+		public string Text { get; init; } = "";
+		public DateTime CreatedAt { get; init; }
+		public bool CanRemove { get; init; }
+	}
+
+	public sealed record PortalPlayerNotes
+	{
+		public IReadOnlyList<PortalPlayerNote> Notes { get; init; } = [];
+	}
+
+	public sealed record PortalWatch
+	{
+		public PortalMember Player { get; init; } = new PortalMember();
+		public PortalMember AddedBy { get; init; } = new PortalMember();
+		public string Reason { get; init; } = "";
+		public DateTime CreatedAt { get; init; }
+		public DateTime? LastSignInAt { get; init; }
+	}
+
+	public sealed record PortalWatchlist
+	{
+		public IReadOnlyList<PortalWatch> Players { get; init; } = [];
+	}
+
+	public sealed record PortalWatchFeedItem
+	{
+		public string Kind { get; init; } = "";
+		public long Id { get; init; }
+		public DateTime At { get; init; }
+		public PortalMember Player { get; init; } = new PortalMember();
+		public string? Category { get; init; }
+		public string? Reason { get; init; }
+		public string? Type { get; init; }
+		public DateTime? ExpiresAt { get; init; }
+		public string? Result { get; init; }
+		public string? Client { get; init; }
+		public string? Country { get; init; }
+	}
+
+	public sealed record PortalWatchFeed
+	{
+		public IReadOnlyList<PortalWatchFeedItem> Items { get; init; } = [];
+	}
+
+	public sealed record PortalCaseEscalation
+	{
+		public DateTime At { get; init; }
+		public PortalMember? By { get; init; }
+		public string Note { get; init; } = "";
+	}
+
+	public sealed record PortalStaffNotice
+	{
+		public long Id { get; init; }
+		public string Kind { get; init; } = "";
+		public PortalMember Player { get; init; } = new PortalMember();
+		public long? CaseId { get; init; }
+		public PortalMember? Actor { get; init; }
+		public string? Note { get; init; }
+		public DateTime CreatedAt { get; init; }
+		public bool Seen { get; init; }
+	}
+
+	public sealed record PortalStaffNotices
+	{
+		public int Unseen { get; init; }
+		public IReadOnlyList<PortalStaffNotice> Notices { get; init; } = [];
 	}
 
 	public sealed record PortalClaimedCase

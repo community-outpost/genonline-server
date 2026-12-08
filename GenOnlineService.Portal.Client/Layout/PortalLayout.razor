@@ -3,6 +3,7 @@
 @inject PortalApi Api
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject ToastService Toasts
 
 <a href="#content" class="go-skip">Skip to content</a>
 <BbSidebarProvider Class="go-admin-shell">
@@ -20,6 +21,10 @@
                 </form>
             }
         </div>
+        @if (Api.Session?.Staff == true)
+        {
+            <NoticeBell @ref="m_bell" />
+        }
         @if (Api.Session is PortalSessionInfo session)
         {
             <BbDropdownMenu>
@@ -98,6 +103,25 @@
                                         {
                                             <BbSidebarMenuBadge>@PortalText.Count(m_playersToReview)</BbSidebarMenuBadge>
                                         }
+                                    </BbSidebarMenuItem>
+                                    @if (m_escalated > 0 && staff.Can(PortalPermissions.Escalations))
+                                    {
+                                        <BbSidebarMenuItem>
+                                            <BbSidebarMenuButton Href="@(PortalRoutes.CasesPage + "?escalated=only")" Tooltip="Escalated cases">
+                                                <LucideIcon Name="arrow-big-up-dash" Class="bb:h-4 bb:w-4" />
+                                                <span>Escalated</span>
+                                            </BbSidebarMenuButton>
+                                            <BbSidebarMenuBadge>@PortalText.Count(m_escalated)</BbSidebarMenuBadge>
+                                        </BbSidebarMenuItem>
+                                    }
+                                }
+                                @if (staff.Can(PortalPermissions.Kick) || staff.Can(PortalPermissions.Mute) || staff.Can(PortalPermissions.Ban))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalRoutes.WatchlistPage" Tooltip="Watchlist">
+                                            <LucideIcon Name="eye" Class="bb:h-4 bb:w-4" />
+                                            <span>Watchlist</span>
+                                        </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
                                 @if (staff.Can(PortalPermissions.AppealsReview))
@@ -382,7 +406,11 @@
     private string? m_search;
     private int m_playersToReview;
     private int m_openAppeals;
+    private int m_escalated;
+    private int? m_unseenNotices;
+    private readonly CancellationTokenSource m_live = new();
     private DateTime m_countsAt;
+    private NoticeBell? m_bell;
     private string? m_crumbPath;
     private string? m_crumbText;
     private bool m_revealActive = true;
@@ -419,6 +447,7 @@
             if (session?.Staff == true)
             {
                 await RefreshCountsAsync();
+                _ = LiveAsync(m_live.Token);
             }
         }
         catch (HttpRequestException)
@@ -437,6 +466,10 @@
             m_playersToReview = overview.PlayersToReview;
             m_openAppeals = overview.OpenAppeals;
             StateHasChanged();
+        }
+        if (m_bell != null)
+        {
+            await m_bell.RefreshAsync();
         }
     }
 
@@ -583,6 +616,64 @@
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
+    // The host ends each stream after a while and the loop opens the next one. A failed stream waits longer each time, up to a minute
+    private async Task LiveAsync(CancellationToken cancellationToken)
+    {
+        int wait = 1;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            string? error;
+            try
+            {
+                error = await Api.StreamLiveCountsAsync(OnLiveLine, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (error is "unauthorized" or "forbidden")
+            {
+                return;
+            }
+            wait = error == null ? 1 : Math.Min(wait * 2, 60);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private void OnLiveLine(string line)
+    {
+        if (!line.StartsWith("data: ", StringComparison.Ordinal) || System.Text.Json.JsonSerializer.Deserialize<PortalLiveCounts>(line["data: ".Length..], PortalJson.Options) is not PortalLiveCounts counts)
+        {
+            return;
+        }
+        _ = InvokeAsync(async () =>
+        {
+            m_countsAt = DateTime.UtcNow;
+            m_playersToReview = counts.PlayersToReview;
+            m_openAppeals = counts.OpenAppeals;
+            m_escalated = counts.Escalated;
+            bool more = m_unseenNotices is int known && counts.UnseenNotices > known;
+            bool changed = m_unseenNotices != counts.UnseenNotices;
+            m_unseenNotices = counts.UnseenNotices;
+            StateHasChanged();
+            if (more)
+            {
+                Toasts.Info("Open the bell in the header to read it.", "New staff notice");
+            }
+            if (changed && m_bell != null)
+            {
+                await m_bell.RefreshAsync();
+            }
+        });
+    }
+
     // Every case close and appeal decision ends in a navigation, so the badges follow them here
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
@@ -605,6 +696,8 @@
 
     public void Dispose()
     {
+        m_live.Cancel();
+        m_live.Dispose();
         Api.SessionChanged -= OnChanged;
         Navigation.LocationChanged -= OnLocationChanged;
     }

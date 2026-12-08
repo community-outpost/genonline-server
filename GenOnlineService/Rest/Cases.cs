@@ -49,9 +49,31 @@ namespace GenOnlineService.Rest
 		public Member? ClaimedBy { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? ClaimedAt { get; init; }
+		// the holder left the case alone past the idle time, so anyone may take it
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool ClaimExpired { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public CaseEscalation? Escalation { get; init; }
 
 		// the order of the queue: anti-cheat signals before rule matches before reports, more of them first
 		public int Priority { get; init; }
+	}
+
+	public sealed record CaseEscalation
+	{
+		public DateTime At { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public Member? By { get; init; }
+		public string Note { get; init; } = "";
+
+		public static CaseEscalation? Of(ModerationCase? c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => c?.EscalatedAt is DateTime at
+			? new CaseEscalation { At = at, By = c.EscalatedByID is long by ? RealtimeMembers.Of(by, names) : null, Note = c.EscalationNote ?? "" }
+			: null;
+	}
+
+	public sealed record EscalateCaseRequest
+	{
+		public string? Note { get; init; }
 	}
 
 	public sealed record CasesResponse
@@ -68,6 +90,12 @@ namespace GenOnlineService.Rest
 		public Member? ClaimedBy { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? ClaimedAt { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? LastActiveAt { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool ClaimExpired { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public CaseEscalation? Escalation { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? ClosedAt { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -218,6 +246,13 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<MatchResponse> Matches { get; init; } = [];
 	}
 
+	// take_over with a note replaces a live claim of another staff member, an expired claim needs neither
+	public sealed record ClaimCaseRequest
+	{
+		public bool TakeOver { get; init; }
+		public string? Note { get; init; }
+	}
+
 	public sealed record CaseSignalRef
 	{
 		public string? Kind { get; init; }
@@ -266,15 +301,19 @@ namespace GenOnlineService.Rest
 			waiting.Sum(pair => s_weights.GetValueOrDefault(pair.Key, 1) * Math.Min(pair.Value, 5));
 
 		// Within one priority the player who has waited longest comes first
-		internal static IEnumerable<Database.CaseQueueEntry> Ordered(IEnumerable<Database.CaseQueueEntry> rows) =>
-			rows.OrderByDescending(e => PriorityOf(e.Waiting)).ThenBy(e => e.FirstAt ?? DateTime.MaxValue).ThenBy(e => e.UserID);
+		// A senior sees escalated cases first, because a person already asked for them
+		internal static IEnumerable<Database.CaseQueueEntry> Ordered(IEnumerable<Database.CaseQueueEntry> rows, IReadOnlySet<long>? first = null) =>
+			rows.OrderByDescending(e => first?.Contains(e.UserID) == true).ThenByDescending(e => PriorityOf(e.Waiting)).ThenBy(e => e.FirstAt ?? DateTime.MaxValue).ThenBy(e => e.UserID);
 
-		public static async Task<(int Total, CasesResponse Response)> QueueAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, string claimed, int skip, int take, CancellationToken cancellationToken)
+		private static HashSet<long> EscalatedOf(Dictionary<long, ModerationCase> claims) => claims.Values.Where(c => c.EscalatedAt != null).Select(c => c.UserID).ToHashSet();
+
+		public static async Task<(int Total, CasesResponse Response)> QueueAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, string claimed, int skip, int take, CancellationToken cancellationToken, string escalated = "all", bool senior = false)
 		{
 			Dictionary<long, Database.CaseQueueEntry> entries = await Database.Cases.Queue(db, kinds, cancellationToken);
 			long[] ids = entries.Keys.ToArray();
 			Dictionary<long, ModerationCase> claims = await Database.Cases.OpenOf(db, ids, cancellationToken);
 
+			DateTime now = DateTime.UtcNow;
 			IEnumerable<Database.CaseQueueEntry> rows = entries.Values;
 			if (claimed == "mine")
 			{
@@ -282,19 +321,28 @@ namespace GenOnlineService.Rest
 			}
 			else if (claimed == "unclaimed")
 			{
-				rows = rows.Where(e => !claims.ContainsKey(e.UserID));
+				rows = rows.Where(e => !claims.TryGetValue(e.UserID, out ModerationCase? c) || !Database.Cases.IsLive(c, now));
 			}
-			List<Database.CaseQueueEntry> ordered = Ordered(rows).ToList();
+			HashSet<long> escalatedIDs = EscalatedOf(claims);
+			if (escalated == "only")
+			{
+				rows = rows.Where(e => escalatedIDs.Contains(e.UserID));
+			}
+			else if (escalated == "exclude")
+			{
+				rows = rows.Where(e => !escalatedIDs.Contains(e.UserID));
+			}
+			List<Database.CaseQueueEntry> ordered = Ordered(rows, senior ? escalatedIDs : null).ToList();
 			List<Database.CaseQueueEntry> page = ordered.Skip(skip).Take(take).ToList();
 			long[] pageIDs = page.Select(e => e.UserID).ToArray();
 
-			DateTime now = DateTime.UtcNow;
 			Dictionary<long, DateTime> created = await db.Users.AsNoTracking().Where(u => pageIDs.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.CreatedAt, cancellationToken);
 			HashSet<long> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 			HashSet<long> muted = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 			Dictionary<long, int> prior = await db.ModerationCases.AsNoTracking().Where(c => pageIDs.Contains(c.UserID) && c.Status == ModerationCaseStatuses.Closed)
 				.GroupBy(c => c.UserID).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, pageIDs.Concat(page.Select(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? c.ClaimedByID ?? 0 : 0)).Where(id => id > 0).ToHashSet());
+			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, pageIDs
+				.Concat(page.SelectMany(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? new[] { c.ClaimedByID ?? 0, c.EscalatedByID ?? 0 } : [])).Where(id => id > 0).ToHashSet());
 
 			return (ordered.Count, new CasesResponse
 			{
@@ -313,6 +361,8 @@ namespace GenOnlineService.Rest
 						LastAt = e.LastAt,
 						ClaimedBy = claim?.ClaimedByID is long by ? RealtimeMembers.Of(by, names) : null,
 						ClaimedAt = claim?.ClaimedAt,
+						ClaimExpired = claim?.ClaimedByID != null && !Database.Cases.IsLive(claim, now),
+						Escalation = CaseEscalation.Of(claim, names),
 						Priority = PriorityOf(e.Waiting)
 					};
 				}).ToArray()
@@ -323,7 +373,7 @@ namespace GenOnlineService.Rest
 		private const int ClaimNextCandidates = 50;
 
 		// claimed=mine answers the caller's own first claimed case and claims nothing
-		public static async Task<ModerationCase?> ClaimNextAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, bool mine, CancellationToken cancellationToken)
+		public static async Task<ModerationCase?> ClaimNextAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, bool mine, CancellationToken cancellationToken, bool senior = false)
 		{
 			Dictionary<long, Database.CaseQueueEntry> entries = await Database.Cases.Queue(db, kinds, cancellationToken);
 			Dictionary<long, ModerationCase> claims = await Database.Cases.OpenOf(db, entries.Keys.ToArray(), cancellationToken);
@@ -331,8 +381,11 @@ namespace GenOnlineService.Rest
 			{
 				return Ordered(entries.Values.Where(e => claims.TryGetValue(e.UserID, out ModerationCase? c) && c.ClaimedByID == me)).Select(e => claims[e.UserID]).FirstOrDefault();
 			}
-			long[] candidates = Ordered(entries.Values.Where(e => !claims.ContainsKey(e.UserID))).Take(ClaimNextCandidates).Select(e => e.UserID).ToArray();
-			return await Database.Cases.ClaimNext(db, candidates, kinds, me, DateTime.UtcNow, cancellationToken);
+			DateTime now = DateTime.UtcNow;
+			HashSet<long> escalated = EscalatedOf(claims);
+			long[] candidates = Ordered(entries.Values.Where(e => (!claims.TryGetValue(e.UserID, out ModerationCase? c) || !Database.Cases.IsLive(c, now)) && (senior || !escalated.Contains(e.UserID))), senior ? escalated : null)
+				.Take(ClaimNextCandidates).Select(e => e.UserID).ToArray();
+			return await Database.Cases.ClaimNext(db, candidates, kinds, me, now, senior, cancellationToken);
 		}
 
 		internal static Failure? ReadKinds(IReadOnlyList<string> allowed, string? kind, out List<string> kinds)
@@ -376,7 +429,7 @@ namespace GenOnlineService.Rest
 				.Where(w => eacIDs.Contains(w.FindingId)).OrderBy(w => w.WitnessId).ToListAsync(cancellationToken))
 				.GroupBy(w => w.FindingId).ToDictionary(g => g.Key, g => g.ToList());
 			people.UnionWith(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId));
-			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0 }).Where(id => id > 0));
+			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0, c.EscalatedByID ?? 0 }).Where(id => id > 0));
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, people);
 			long[] reporterIDs = rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID).Concat(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId)).Distinct().ToArray();
 			Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, reporterIDs, cancellationToken);
@@ -423,13 +476,16 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		private static CaseSummary SummaryOf(ModerationCase c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseSummary
+		internal static CaseSummary SummaryOf(ModerationCase c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseSummary
 		{
 			Id = c.ID,
 			Status = c.Status,
 			OpenedAt = c.OpenedAt,
 			ClaimedBy = c.ClaimedByID is long claimer ? RealtimeMembers.Of(claimer, names) : null,
 			ClaimedAt = c.ClaimedAt,
+			LastActiveAt = c.Status == ModerationCaseStatuses.Open ? c.LastActiveAt ?? c.ClaimedAt : null,
+			ClaimExpired = c.Status == ModerationCaseStatuses.Open && c.ClaimedByID != null && !Database.Cases.IsLive(c, DateTime.UtcNow),
+			Escalation = CaseEscalation.Of(c, names),
 			ClosedAt = c.ClosedAt,
 			ClosedBy = c.ClosedByID is long closer ? RealtimeMembers.Of(closer, names) : null,
 			Outcome = c.Outcome,
@@ -553,13 +609,22 @@ namespace GenOnlineService.Rest
 			m_authorization = authorization;
 		}
 
-		private long Me => RealtimeClaims.UserID(User);
+		// Claims, notices and decisions name a person, so a service account token has no kinds to review
+		private long? Account => RoleRules.AccountOf(CallerActors.Of(User));
+
+		private long Me => Account ?? -1;
 
 		private async Task<bool> HasAsync(string permission) => (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(permission))).Succeeded;
+
+		private Task<bool> SeniorAsync() => HasAsync(Permissions.ModerationEscalations);
 
 		private async Task<IReadOnlyList<string>> KindsAsync()
 		{
 			List<string> kinds = new();
+			if (Account == null)
+			{
+				return kinds;
+			}
 			if (await StaffAccess.IsStaffAsync(m_authorization, User))
 			{
 				kinds.Add(CaseSignalKinds.Report);
@@ -573,11 +638,11 @@ namespace GenOnlineService.Rest
 		}
 
 		[EndpointSummary("Lists the players with waiting moderation signals, most urgent first.")]
-		[EndpointDescription("kind narrows to some signal kinds (comma separated), claimed is all (default), mine or unclaimed.")]
+		[EndpointDescription("kind narrows to some signal kinds (comma separated), claimed is all (default), mine or unclaimed, escalated is all (default), only or exclude.")]
 		[ProducesResponseType<CasesResponse>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[HttpGet("~/api/v1/admin/cases")]
-		public async Task<IActionResult> List([FromQuery] string? kind, [FromQuery] string? claimed)
+		public async Task<IActionResult> List([FromQuery] string? kind, [FromQuery] string? claimed, [FromQuery] string? escalated)
 		{
 			IReadOnlyList<string> allowed = await KindsAsync();
 			if (allowed.Count == 0)
@@ -593,6 +658,11 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("claimed");
 			}
+			escalated ??= "all";
+			if (escalated is not ("all" or "only" or "exclude"))
+			{
+				return RestResults.Invalid("escalated");
+			}
 			(OffsetPage page, Failure? invalid) = Paging.ReadOffset(Request);
 			if (invalid != null)
 			{
@@ -600,7 +670,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			(int total, CasesResponse response) = await CaseActions.QueueAsync(db, kinds, Me, claimed, page.Skip, page.PerPage, HttpContext.RequestAborted);
+			(int total, CasesResponse response) = await CaseActions.QueueAsync(db, kinds, Me, claimed, page.Skip, page.PerPage, HttpContext.RequestAborted, escalated, await SeniorAsync());
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(response);
 		}
@@ -622,6 +692,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.NotFound("user");
 			}
+			await Database.Cases.Touch(db, userID, Me, DateTime.UtcNow, HttpContext.RequestAborted);
 			CaseResponse response = await CaseActions.DetailAsync(db, userID, null, allowed, HttpContext.RequestAborted);
 			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(Me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
 			return RestResults.Ok(response);
@@ -650,7 +721,9 @@ namespace GenOnlineService.Rest
 		}
 
 		[EndpointSummary("Claims the waiting case of one player, or takes the claim over.")]
+		[EndpointDescription("A claim idle for 30 minutes is free to take. A live claim of another staff member answers conflict unless take_over is set with a note. Every takeover is audited and the previous holder gets a staff notice.")]
 		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(ClaimCaseRequest))]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[HttpPut("~/api/v1/admin/players/{userID:long}/case/claim")]
 		public async Task<IActionResult> Claim(long userID)
@@ -659,17 +732,43 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
+			ClaimCaseRequest? request = null;
+			try
+			{
+				if (Request.ContentLength != 0)
+				{
+					request = await JsonSerializer.DeserializeAsync<ClaimCaseRequest>(Request.Body, ApiResults.Json, HttpContext.RequestAborted);
+				}
+			}
+			catch (JsonException)
+			{
+				return RestResults.Invalid("body");
+			}
+			string? note = String.IsNullOrWhiteSpace(request?.Note) ? null : request!.Note!.Trim();
+			if (request?.TakeOver == true && note == null)
+			{
+				return RestResults.Invalid("note");
+			}
+			if (note != null && note.Length > ModerationManager.MaximumReasonLength)
+			{
+				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
+			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			if (userID <= 0 || !await Database.Users.Exists(db, userID))
 			{
 				return RestResults.NotFound("user");
 			}
-			ModerationCase claimed = await Database.Cases.Claim(db, userID, Me, DateTime.UtcNow, HttpContext.RequestAborted);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, [Me]);
-			return RestResults.Ok(new CaseSummary
+			Database.CaseClaim claim = await Database.Cases.Claim(db, userID, Me, DateTime.UtcNow, request?.TakeOver == true, note, await SeniorAsync(), HttpContext.RequestAborted);
+			if (claim.Result == Database.CaseClaimResult.Escalated)
 			{
-				Id = claimed.ID, Status = claimed.Status, OpenedAt = claimed.OpenedAt, ClaimedBy = RealtimeMembers.Of(Me, names), ClaimedAt = claimed.ClaimedAt
-			});
+				return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
+			}
+			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { Me, claim.Case.ClaimedByID ?? Me, claim.Case.EscalatedByID ?? Me });
+			if (claim.Result == Database.CaseClaimResult.Held)
+			{
+				return RestResults.Fail(RestCodes.Conflict, new { What = "claim", Holder = RealtimeMembers.Of(claim.Case.ClaimedByID!.Value, names).Name });
+			}
+			return RestResults.Ok(CaseActions.SummaryOf(claim.Case, names));
 		}
 
 		[EndpointSummary("Claims the most urgent unclaimed case, or with claimed=mine answers the caller's own first claimed case.")]
@@ -690,7 +789,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(invalid);
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			ModerationCase? next = await CaseActions.ClaimNextAsync(db, kinds, Me, claimed == "mine", HttpContext.RequestAborted);
+			ModerationCase? next = await CaseActions.ClaimNextAsync(db, kinds, Me, claimed == "mine", HttpContext.RequestAborted, await SeniorAsync());
 			if (next == null)
 			{
 				return NoContent();
@@ -703,7 +802,93 @@ namespace GenOnlineService.Rest
 			});
 		}
 
-		[EndpointSummary("Releases the claim on the waiting case of one player.")]
+		[EndpointSummary("Escalates the caller's claimed case to the seniors with a note.")]
+		[EndpointDescription("Only the holder escalates. The claim ends, and the case waits for a holder of moderation.escalations, who sees it first in the queue.")]
+		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(EscalateCaseRequest))]
+		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[HttpPost("~/api/v1/admin/players/{userID:long}/case/escalate")]
+		public async Task<IActionResult> Escalate(long userID)
+		{
+			if ((await KindsAsync()).Count == 0)
+			{
+				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
+			}
+			EscalateCaseRequest? request;
+			try
+			{
+				request = await JsonSerializer.DeserializeAsync<EscalateCaseRequest>(Request.Body, ApiResults.Json, HttpContext.RequestAborted);
+			}
+			catch (JsonException)
+			{
+				return RestResults.Invalid("body");
+			}
+			string note = request?.Note?.Trim() ?? "";
+			if (note.Length == 0)
+			{
+				return RestResults.Invalid("note");
+			}
+			if (note.Length > ModerationManager.MaximumReasonLength)
+			{
+				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
+			}
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
+			Database.CaseEscalateResult result = await Database.Cases.Escalate(db, userID, Me, note, DateTime.UtcNow, HttpContext.RequestAborted);
+			if (result != Database.CaseEscalateResult.Done)
+			{
+				return RestResults.Fail(RestCodes.Conflict, new { What = result == Database.CaseEscalateResult.AlreadyEscalated ? "escalation" : "claim" });
+			}
+			return await SummaryAsync(db, userID);
+		}
+
+		[EndpointSummary("Hands an escalated case back to the staff member who escalated it, who gets a notice.")]
+		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(EscalateCaseRequest))]
+		[ApiPermission(Permissions.ModerationEscalations)]
+		[HttpDelete("~/api/v1/admin/players/{userID:long}/case/escalate")]
+		public async Task<IActionResult> Return(long userID)
+		{
+			if ((await KindsAsync()).Count == 0 || !await SeniorAsync())
+			{
+				return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
+			}
+			EscalateCaseRequest? request = null;
+			try
+			{
+				if (Request.ContentLength != 0)
+				{
+					request = await JsonSerializer.DeserializeAsync<EscalateCaseRequest>(Request.Body, ApiResults.Json, HttpContext.RequestAborted);
+				}
+			}
+			catch (JsonException)
+			{
+				return RestResults.Invalid("body");
+			}
+			string? note = String.IsNullOrWhiteSpace(request?.Note) ? null : request!.Note!.Trim();
+			if (note != null && note.Length > ModerationManager.MaximumReasonLength)
+			{
+				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
+			}
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
+			if (await Database.Cases.Return(db, userID, Me, note, DateTime.UtcNow, HttpContext.RequestAborted) != Database.CaseEscalateResult.Done)
+			{
+				return RestResults.NotFound("escalation");
+			}
+			return await SummaryAsync(db, userID);
+		}
+
+		private async Task<IActionResult> SummaryAsync(AppDbContext db, long userID)
+		{
+			ModerationCase? open = await Database.Cases.GetOpen(db, userID, HttpContext.RequestAborted);
+			if (open == null)
+			{
+				return RestResults.NotFound("case");
+			}
+			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new[] { open.ClaimedByID ?? 0, open.EscalatedByID ?? 0 }.Where(id => id > 0).ToHashSet());
+			return RestResults.Ok(CaseActions.SummaryOf(open, names));
+		}
+
+		[EndpointSummary("Releases the caller's own claim on the waiting case of one player. Another holder's claim answers conflict.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[HttpDelete("~/api/v1/admin/players/{userID:long}/case/claim")]
@@ -714,7 +899,10 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			await Database.Cases.Release(db, userID, HttpContext.RequestAborted);
+			if (!await Database.Cases.Release(db, userID, Me, HttpContext.RequestAborted))
+			{
+				return RestResults.Fail(RestCodes.Conflict, new { What = "claim" });
+			}
 			return NoContent();
 		}
 
@@ -751,6 +939,10 @@ namespace GenOnlineService.Rest
 				if (userID <= 0 || !await Database.Users.Exists(check, userID))
 				{
 					return RestResults.NotFound("user");
+				}
+				if ((await Database.Cases.GetOpen(check, userID, HttpContext.RequestAborted))?.EscalatedAt != null && !await SeniorAsync())
+				{
+					return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
 				}
 			}
 

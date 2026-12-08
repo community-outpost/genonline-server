@@ -61,6 +61,11 @@ else
                     <option value="unclaimed">Not claimed</option>
                     <option value="mine">Claimed by me</option>
                 </BbNativeSelect>
+                <BbNativeSelect TValue="string" Value="@m_escalated" ValueChanged="@(async (string? v) => await ShowAsync(m_kind, m_claimed, v))" AriaLabel="Escalated" Class="go-select" data-testid="case-escalated">
+                    <option value="all">Escalated or not</option>
+                    <option value="only">Escalated</option>
+                    <option value="exclude">Not escalated</option>
+                </BbNativeSelect>
                 <PortalGridCount Paging="m_rows" One="player" Many="players" />
             </div>
 
@@ -80,6 +85,10 @@ else
                                     @if (row.Muted)
                                     {
                                         <BbBadge Variant="BadgeVariant.SoftDestructive">muted</BbBadge>
+                                    }
+                                    @if (row.Escalation is PortalCaseEscalation escalation)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.Warning" title="@($"{escalation.By?.FullName}: {escalation.Note}")">escalated</BbBadge>
                                     }
                                     @if (row.PriorCases > 0)
                                     {
@@ -114,6 +123,10 @@ else
                                 @if (row.ClaimedBy != null)
                                 {
                                     <span>@(row.ClaimedBy.Id == Session.UserId ? "You" : row.ClaimedBy.FullName)</span>
+                                    @if (row.ClaimExpired)
+                                    {
+                                        <span class="bb:text-muted-foreground" title="Idle for 30 minutes, anyone may take it"> (expired)</span>
+                                    }
                                 }
                                 else
                                 {
@@ -145,10 +158,14 @@ else
     [SupplyParameterFromQuery(Name = "claimed")]
     public string? Claimed { get; set; }
 
+    [SupplyParameterFromQuery(Name = "escalated")]
+    public string? Escalated { get; set; }
+
     private PortalPaging<PortalCaseRow> m_rows = default!;
     private string? m_error;
     private string m_kind = "";
     private string m_claimed = "all";
+    private string m_escalated = "all";
     private string m_viewKey = "";
     private bool m_opening;
 
@@ -167,27 +184,29 @@ else
     {
         m_kind = Kind != null && Kinds.Contains(Kind) ? Kind : "";
         m_claimed = Claimed is "mine" or "unclaimed" ? Claimed : "all";
-        m_viewKey = m_kind + "|" + m_claimed;
+        m_escalated = Escalated is "only" or "exclude" ? Escalated : "all";
+        m_viewKey = m_kind + "|" + m_claimed + "|" + m_escalated;
     }
 
-    private Task ShowAsync(string? kind, string? claimed)
+    private Task ShowAsync(string? kind, string? claimed, string? escalated = null)
     {
         m_rows.Reset();
         Dictionary<string, object?> query = new()
         {
             ["kind"] = String.IsNullOrEmpty(kind) ? null : kind,
             ["claimed"] = claimed is "mine" or "unclaimed" ? claimed : null,
+            ["escalated"] = (escalated ?? m_escalated) is "only" or "exclude" ? escalated ?? m_escalated : null,
             ["page"] = null
         };
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(query));
         return Task.CompletedTask;
     }
 
-    private void Refresh() => m_viewKey = m_kind + "|" + m_claimed + "#" + DateTime.UtcNow.Ticks;
+    private void Refresh() => m_viewKey = m_kind + "|" + m_claimed + "|" + m_escalated + "#" + DateTime.UtcNow.Ticks;
 
     private async ValueTask<BlazorBlueprint.Primitives.DataGrid.DataGridResult<PortalCaseRow>> LoadAsync(DataGridRequest request)
     {
-        PortalAnswer<PortalCaseList> answer = await Api.ListCasesAsync(m_kind.Length == 0 ? null : [m_kind], m_claimed, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken);
+        PortalAnswer<PortalCaseList> answer = await Api.ListCasesAsync(m_kind.Length == 0 ? null : [m_kind], m_claimed, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken, m_escalated);
         if (answer.Error != m_error)
         {
             m_error = answer.Error;

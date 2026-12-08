@@ -103,6 +103,7 @@ namespace GenOnlineService.Rest
 			(Permissions.ModerationBan, "Moderation", "Ban players", "Ban an account and lift the ban."),
 			(Permissions.ModerationRename, "Moderation", "Rename players", "Replace a name that breaks the rules with a placeholder."),
 			(Permissions.AppealsReview, "Moderation", "Review appeals", "Read the appeals of players. Deciding one that lifts or shortens a ban or mute also needs the ban or mute permission."),
+			(Permissions.ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases other staff escalated for a second opinion, and hand them back."),
 			(Permissions.AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
 			(Permissions.RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the review queue, kick, mute or ban them."),
 			(Permissions.RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),

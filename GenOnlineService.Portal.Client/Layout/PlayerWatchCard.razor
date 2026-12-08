@@ -1,0 +1,111 @@
+@* The watch state of one player on the shared staff watchlist. Watching and unwatching is audited *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbCard data-testid="player-watch">
+    <BbCardHeader>
+        <BbCardTitle As="h3" Class="bb:flex bb:items-center bb:gap-2">
+            <LucideIcon Name="@(m_watch == null ? "eye-off" : "eye")" Class="bb:h-4 bb:w-4" />
+            @(m_watch == null ? "Not watched" : "Watched")
+        </BbCardTitle>
+        <BbCardDescription>
+            @if (m_watch != null)
+            {
+                <span>@m_watch.AddedBy.FullName, <When Value="@m_watch.CreatedAt" />: @m_watch.Reason</span>
+            }
+            else
+            {
+                <span>Watched players show their reports, sanctions and sign-ins on the <BbLink Href="@PortalRoutes.WatchlistPage">watchlist</BbLink>.</span>
+            }
+        </BbCardDescription>
+    </BbCardHeader>
+    <BbCardContent>
+        @if (m_error != null)
+        {
+            <p class="bb:text-sm bb:text-destructive">@PortalText.Error(m_error)</p>
+        }
+        else if (m_loading)
+        {
+            <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
+        }
+        else
+        {
+            <div class="bb:flex bb:flex-wrap bb:items-end bb:gap-2">
+                <div class="bb:min-w-0 bb:flex-1">
+                    <BbLabel For="@($"watch-{UserId}")" Class="bb:sr-only">Reason</BbLabel>
+                    <BbInput Id="@($"watch-{UserId}")" @bind-Value="m_reason" UpdateTiming="UpdateTiming.Immediate" Placeholder="@(m_watch == null ? "Why watch this player…" : "Change the reason…")" autocomplete="off" maxlength="512" data-testid="player-watch-reason" />
+                </div>
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="WatchAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_reason)" data-testid="player-watch-save">@(m_watch == null ? "Watch" : "Save reason")</BbButton>
+                @if (m_watch != null)
+                {
+                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="UnwatchAsync" Disabled="@m_saving" data-testid="player-unwatch">Stop watching</BbButton>
+                }
+            </div>
+        }
+    </BbCardContent>
+</BbCard>
+
+@code {
+    [Parameter]
+    public long UserId { get; set; }
+
+    private PortalWatch? m_watch;
+    private string? m_error;
+    private string? m_reason;
+    private bool m_loading = true;
+    private bool m_saving;
+    private long m_loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (m_loaded == UserId)
+        {
+            return;
+        }
+        m_loaded = UserId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        m_loading = true;
+        PortalAnswer<PortalWatch> answer = await Api.GetWatchAsync(UserId);
+        m_watch = answer.Value;
+        // not_found only means the player is not watched
+        m_error = answer.Error == "not_found" ? null : answer.Error;
+        m_loading = false;
+    }
+
+    private async Task WatchAsync()
+    {
+        m_saving = true;
+        PortalOutcome outcome = await Api.WatchAsync(UserId, m_reason!.Trim());
+        m_saving = false;
+        if (outcome.Ok)
+        {
+            m_reason = null;
+            Toasts.Success("The watch is saved and in the audit log.", "Watched");
+            await LoadAsync();
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not saved");
+        }
+    }
+
+    private async Task UnwatchAsync()
+    {
+        m_saving = true;
+        PortalOutcome outcome = await Api.UnwatchAsync(UserId);
+        m_saving = false;
+        if (outcome.Ok)
+        {
+            m_watch = null;
+            Toasts.Success("The player is off the watchlist and the removal is in the audit log.", "Not watched");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not removed");
+        }
+    }
+}

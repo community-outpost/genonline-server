@@ -1,0 +1,79 @@
+@* The staff notices of the signed-in staff member, such as a claim another staff member took over *@
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<BbDropdownMenu>
+    <BbDropdownMenuTrigger>
+        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" AriaLabel="@(Unseen > 0 ? $"Notices, {Unseen} unseen" : "Notices")" data-testid="notice-bell">
+            <LucideIcon Name="bell" Class="bb:h-4 bb:w-4" />
+            @if (Unseen > 0)
+            {
+                <BbBadge Variant="BadgeVariant.Destructive" data-testid="notice-count">@PortalText.Count(Unseen)</BbBadge>
+            }
+        </BbButton>
+    </BbDropdownMenuTrigger>
+    <BbDropdownMenuContent Side="PopoverSide.Bottom" Align="PopoverAlign.End" Class="go-admin-menu">
+        @if (m_notices == null || m_notices.Notices.Count == 0)
+        {
+            <div class="bb:px-2 bb:py-1.5 bb:text-sm bb:text-muted-foreground">No notices</div>
+        }
+        else
+        {
+            @foreach (PortalStaffNotice notice in m_notices.Notices)
+            {
+                <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.PlayerCasePage(notice.Player.Id)))" data-testid="notice">
+                    <div class="bb:flex bb:flex-col bb:min-w-0 @(notice.Seen ? "bb:text-muted-foreground" : "")">
+                        <span>@TextOf(notice)</span>
+                        @if (!String.IsNullOrEmpty(notice.Note))
+                        {
+                            <span class="bb:text-xs bb:truncate" title="@notice.Note">@notice.Note</span>
+                        }
+                        <span class="bb:text-xs"><When Value="@notice.CreatedAt" /></span>
+                    </div>
+                </BbDropdownMenuItem>
+            }
+            @if (Unseen > 0)
+            {
+                <BbDropdownMenuSeparator />
+                <BbDropdownMenuItem OnClick="@(_ => SeenAsync())" data-testid="notices-seen">
+                    <LucideIcon Name="check" Class="bb:h-4 bb:w-4 bb:me-2" />
+                    Mark all seen
+                </BbDropdownMenuItem>
+            }
+        }
+    </BbDropdownMenuContent>
+</BbDropdownMenu>
+
+@code {
+    private PortalStaffNotices? m_notices;
+
+    public int Unseen => m_notices?.Unseen ?? 0;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    // A failed read keeps the last notices
+    public async Task RefreshAsync()
+    {
+        PortalAnswer<PortalStaffNotices> answer = await Api.GetNoticesAsync();
+        if (answer.Value != null)
+        {
+            m_notices = answer.Value;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SeenAsync()
+    {
+        if ((await Api.MarkNoticesSeenAsync()).Ok)
+        {
+            await RefreshAsync();
+        }
+    }
+
+    private static string TextOf(PortalStaffNotice notice) => notice.Kind switch
+    {
+        "claim_taken" => $"{notice.Actor?.FullName ?? "Staff"} took over your claim on {notice.Player.FullName}",
+        "case_returned" => $"{notice.Actor?.FullName ?? "Staff"} handed {notice.Player.FullName} back to you",
+        _ => $"{notice.Player.FullName}: {notice.Kind}"
+    };
+}

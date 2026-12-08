@@ -32,15 +32,33 @@ else
             {
                 @if (found.Case?.ClaimedBy is PortalMember claimer)
                 {
-                    <span class="bb:text-sm bb:text-muted-foreground" data-testid="claimed-by">Claimed by @(claimer.Id == Session.UserId ? "you" : claimer.FullName)</span>
+                    <span class="bb:text-sm bb:text-muted-foreground" data-testid="claimed-by">Claimed by @(claimer.Id == Session.UserId ? "you" : claimer.FullName)@if (found.Case.ClaimExpired)
+                        {
+                            <text>, idle since <When Value="@found.Case.LastActiveAt" /></text>
+                        }</span>
                     @if (claimer.Id == Session.UserId)
                     {
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ReleaseAsync" Loading="@m_claiming">Release</BbButton>
+                        @if (found.Case.Escalation == null)
+                        {
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_escalating = true)" data-testid="escalate">
+                                <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+                                Escalate
+                            </BbButton>
+                        }
+                    }
+                    else if (found.Case.ClaimExpired)
+                    {
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ClaimAsync" Loading="@m_claiming" data-testid="take-over">Take over</BbButton>
                     }
                     else
                     {
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ClaimAsync" Loading="@m_claiming">Take over</BbButton>
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_takingOver = true)" Loading="@m_claiming" data-testid="take-over">Take over</BbButton>
                     }
+                }
+                else if (found.Case?.Escalation != null && !Session.Can(PortalPermissions.Escalations))
+                {
+                    <span class="bb:text-sm bb:text-muted-foreground" data-testid="escalated-wait">Waiting for a senior</span>
                 }
                 else
                 {
@@ -93,6 +111,29 @@ else
             <BbLink Href="@PortalRoutes.PlayerTab(found.Player.Id, "sanctions")" Underline="LinkUnderline.None" Class="bb:inline-flex" title="Open the sanctions of this player"><BbBadge Variant="BadgeVariant.Secondary">@PortalText.Count(found.Standing.OpenAppeals) open @(found.Standing.OpenAppeals == 1 ? "appeal" : "appeals")</BbBadge></BbLink>
         }
     </div>
+
+    <div class="bb:mb-4">
+        <PlayerNotes UserId="@found.Player.Id" />
+    </div>
+
+    @if (found.Case?.Escalation is PortalCaseEscalation escalation)
+    {
+        <BbAlert Variant="AlertVariant.Warning" Class="bb:mb-4" data-testid="escalation">
+            <Icon>
+                <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+            </Icon>
+            <ChildContent>
+                <BbAlertTitle>Escalated by @(escalation.By?.FullName ?? "staff"), <When Value="@escalation.At" /></BbAlertTitle>
+                <BbAlertDescription>
+                    <div style="white-space: pre-wrap; overflow-wrap: anywhere">@escalation.Note</div>
+                    @if (Waiting && Session.Can(PortalPermissions.Escalations) && escalation.By != null)
+                    {
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="@(() => m_returning = true)" data-testid="hand-back">Hand back to @escalation.By.FullName</BbButton>
+                    }
+                </BbAlertDescription>
+            </ChildContent>
+        </BbAlert>
+    }
 
     @if (!Waiting && found.Case is PortalCaseSummary decided)
     {
@@ -380,6 +421,15 @@ else
     </div>
 }
 
+<ReasonDialog Title="@($"Take over the claim of {m_case?.Case?.ClaimedBy?.FullName}?")" Description="They worked on this case in the last 30 minutes. They get a notice with your reason, and the takeover is in the audit log."
+              ConfirmText="Take over" IdPrefix="case-takeover" @bind-Open="m_takingOver" Act="TakeOverAsync" />
+
+<ReasonDialog Title="Escalate to a senior?" Description="Your claim ends and the case waits for staff who review escalated cases. Say what you need a second opinion on."
+              ConfirmText="Escalate" IdPrefix="case-escalate" @bind-Open="m_escalating" Act="EscalateAsync" />
+
+<ReasonDialog Title="Hand the case back?" Description="The one who escalated it holds the case again and gets a notice with your note."
+              ConfirmText="Hand back" IdPrefix="case-return" @bind-Open="m_returning" Act="ReturnAsync" />
+
 @code {
     [Parameter]
     public long? Id { get; set; }
@@ -404,6 +454,9 @@ else
     private string? m_note;
     private bool m_saving;
     private bool m_claiming;
+    private bool m_takingOver;
+    private bool m_escalating;
+    private bool m_returning;
     private bool m_confirming;
     private bool m_openNext;
     private PortalRuleCatalog? m_catalog;
@@ -515,6 +568,36 @@ else
         m_case = m_case with { Case = answer.Value };
     }
 
+    private async Task<(bool Ok, string? Done, string? Error)> TakeOverAsync(string note)
+    {
+        PortalAnswer<PortalCaseSummary> answer = await Api.ClaimCaseAsync(m_case!.Player.Id, takeOver: true, note);
+        if (answer.Value != null)
+        {
+            m_case = m_case with { Case = answer.Value };
+        }
+        return (answer.Value != null, "You hold the case now. The previous holder got a notice with your reason.", answer.Error);
+    }
+
+    private async Task<(bool Ok, string? Done, string? Error)> EscalateAsync(string note)
+    {
+        PortalAnswer<PortalCaseSummary> answer = await Api.EscalateCaseAsync(m_case!.Player.Id, note);
+        if (answer.Value != null)
+        {
+            m_case = m_case with { Case = answer.Value };
+        }
+        return (answer.Value != null, "The case waits for a senior now. Your claim ended.", answer.Error);
+    }
+
+    private async Task<(bool Ok, string? Done, string? Error)> ReturnAsync(string note)
+    {
+        PortalAnswer<PortalCaseSummary> answer = await Api.ReturnCaseAsync(m_case!.Player.Id, note);
+        if (answer.Value != null)
+        {
+            m_case = m_case with { Case = answer.Value };
+        }
+        return (answer.Value != null, "The case is back with the one who escalated it. They got a notice with your note.", answer.Error);
+    }
+
     private async Task ReleaseAsync()
     {
         m_claiming = true;
@@ -525,7 +608,8 @@ else
             Toasts.Error(PortalText.Error(outcome.Error), "Not released");
             return;
         }
-        m_case = m_case with { Case = null };
+        // an escalated case stays open for the next senior
+        m_case = m_case with { Case = m_case.Case?.Escalation != null ? m_case.Case with { ClaimedBy = null, ClaimedAt = null, LastActiveAt = null } : null };
     }
 
     private async Task StartClose(bool openNext)

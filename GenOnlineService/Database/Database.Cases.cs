@@ -57,6 +57,13 @@ public class ModerationCase
 
 	public Int64? ClaimedByID { get; set; }
 	public DateTime? ClaimedAt { get; set; }
+	// the last time the holder claimed or read the case, null on rows claimed before claims expired
+	public DateTime? LastActiveAt { get; set; }
+
+	// A holder asked a senior (moderation.escalations) to decide; the case stays open without a holder until a senior claims it
+	public DateTime? EscalatedAt { get; set; }
+	public Int64? EscalatedByID { get; set; }
+	public string? EscalationNote { get; set; }
 
 	public DateTime? ClosedAt { get; set; }
 	public Int64? ClosedByID { get; set; }
@@ -83,6 +90,10 @@ public class ModerationCaseConfiguration : IEntityTypeConfiguration<ModerationCa
 		builder.Property(e => e.OpenedAt).HasColumnName("opened_at");
 		builder.Property(e => e.ClaimedByID).HasColumnName("claimed_by_id");
 		builder.Property(e => e.ClaimedAt).HasColumnName("claimed_at");
+		builder.Property(e => e.LastActiveAt).HasColumnName("last_active_at");
+		builder.Property(e => e.EscalatedAt).HasColumnName("escalated_at");
+		builder.Property(e => e.EscalatedByID).HasColumnName("escalated_by_id");
+		builder.Property(e => e.EscalationNote).HasColumnName("escalation_note").HasMaxLength(ModerationManager.MaximumReasonLength);
 		builder.Property(e => e.ClosedAt).HasColumnName("closed_at");
 		builder.Property(e => e.ClosedByID).HasColumnName("closed_by_id");
 		builder.Property(e => e.Outcome).HasColumnName("outcome").HasMaxLength(16);
@@ -148,6 +159,14 @@ namespace Database
 
 	public enum CaseCloseResult { Closed, NothingWaiting }
 
+	// Held: another staff member holds a live claim and the caller did not ask to take it over. Escalated: only a senior claims it
+	public enum CaseClaimResult { Claimed, Held, Escalated }
+
+	public enum CaseEscalateResult { Done, NotHolder, AlreadyEscalated, NotEscalated }
+
+	// From is the staff member whose claim was taken over, null when the case was free or the caller's own
+	public readonly record struct CaseClaim(CaseClaimResult Result, ModerationCase Case, long? From);
+
 	public static class Cases
 	{
 		public static async Task<Dictionary<long, CaseQueueEntry>> Queue(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default)
@@ -192,6 +211,28 @@ namespace Database
 			}
 			return entries;
 		}
+
+		// The number of waiting players, as Queue counts them, without the per player numbers and times Queue builds
+		public static async Task<int> WaitingPlayers(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default)
+		{
+			HashSet<long> players = [];
+			if (kinds.Contains(CaseSignalKinds.Report))
+			{
+				players.UnionWith(await db.PlayerReports.AsNoTracking().Where(r => r.Status == PlayerReportStatuses.Open).Select(r => r.ReportedUserID).Distinct().ToListAsync(cancellationToken));
+			}
+			foreach (string kind in CaseSignalKinds.AntiCheat.Where(kinds.Contains))
+			{
+				players.UnionWith(await AntiCheatReviews.Rows(db, kind).Where(r => r.ReviewedAt == null).Select(r => r.UserID).Distinct().ToListAsync(cancellationToken));
+			}
+			if (kinds.Contains(CaseSignalKinds.RuleMatch))
+			{
+				players.UnionWith(await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.ReviewState == RuleReviewStates.Pending).Select(m => m.UserID).Distinct().ToListAsync(cancellationToken));
+			}
+			return players.Count;
+		}
+
+		public static Task<int> Escalated(AppDbContext db, CancellationToken cancellationToken = default) =>
+			db.ModerationCases.AsNoTracking().CountAsync(c => c.Status == ModerationCaseStatuses.Open && c.EscalatedAt != null, cancellationToken);
 
 		public static async Task<List<CaseSignalRow>> Signals(AppDbContext db, long userID, long? caseID, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default)
 		{
@@ -245,27 +286,44 @@ namespace Database
 			db.ModerationCases.AsNoTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Closed)
 				.OrderByDescending(c => c.ClosedAt).ThenByDescending(c => c.ID).Take(limit).ToListAsync(cancellationToken);
 
-		// the row lock on the player keeps one open case per player
-		public static async Task<ModerationCase> Claim(AppDbContext db, long userID, long staffID, DateTime now, CancellationToken cancellationToken = default)
+		// A claim the holder has not touched for this long is free to take
+		public static readonly TimeSpan ClaimIdle = TimeSpan.FromMinutes(30);
+
+		public static bool IsLive(ModerationCase c, DateTime now) => c.ClaimedByID != null && (c.LastActiveAt ?? c.ClaimedAt ?? DateTime.MinValue) > now - ClaimIdle;
+
+		// The row lock on the player keeps one open case per player. A live claim of another staff member is taken only
+		// with takeOver, and every claim that replaces another holder is audited and tells that holder.
+		public static async Task<CaseClaim> Claim(AppDbContext db, long userID, long staffID, DateTime now, bool takeOver = false, string? note = null, bool senior = false, CancellationToken cancellationToken = default)
 		{
 			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 			await LockPlayer(db, userID, cancellationToken);
 			ModerationCase? open = await db.ModerationCases.AsTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).OrderBy(c => c.ID).FirstOrDefaultAsync(cancellationToken);
+			if (open != null && open.EscalatedAt != null && !senior)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+				db.ChangeTracker.Clear();
+				return new CaseClaim(CaseClaimResult.Escalated, open, null);
+			}
+			if (open != null && open.ClaimedByID is long holder && holder != staffID && IsLive(open, now) && !takeOver)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+				db.ChangeTracker.Clear();
+				return new CaseClaim(CaseClaimResult.Held, open, null);
+			}
 			if (open == null)
 			{
 				open = new ModerationCase { UserID = userID, Status = ModerationCaseStatuses.Open, OpenedAt = now };
 				db.ModerationCases.Add(open);
 			}
-			open.ClaimedByID = staffID;
-			open.ClaimedAt = now;
+			long? from = Take(db, open, staffID, note, now);
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
 			db.ChangeTracker.Clear();
-			return open;
+			return new CaseClaim(CaseClaimResult.Claimed, open, from);
 		}
 
-		// Tries the candidates in order and never takes over a claim of another staff member.
-		public static async Task<ModerationCase?> ClaimNext(AppDbContext db, IReadOnlyList<long> candidates, IReadOnlyCollection<string> kinds, long staffID, DateTime now, CancellationToken cancellationToken = default)
+		// Tries the candidates in order and never takes over a live claim of another staff member; an expired one is taken over in the open.
+		public static async Task<ModerationCase?> ClaimNext(AppDbContext db, IReadOnlyList<long> candidates, IReadOnlyCollection<string> kinds, long staffID, DateTime now, bool senior = false, CancellationToken cancellationToken = default)
 		{
 			foreach (long userID in candidates)
 			{
@@ -273,7 +331,9 @@ namespace Database
 				await LockPlayer(db, userID, cancellationToken);
 				ModerationCase? open = await db.ModerationCases.AsTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).OrderBy(c => c.ID).FirstOrDefaultAsync(cancellationToken);
 				// a player decided meanwhile has nothing left to claim
-				bool skip = open != null ? open.ClaimedByID is long holder && holder != staffID : (await Signals(db, userID, null, kinds, cancellationToken)).Count == 0;
+				bool skip = open != null
+					? (open.EscalatedAt != null && !senior) || (open.ClaimedByID is long holder && holder != staffID && IsLive(open, now))
+					: (await Signals(db, userID, null, kinds, cancellationToken)).Count == 0;
 				if (skip)
 				{
 					await transaction.RollbackAsync(cancellationToken);
@@ -285,11 +345,7 @@ namespace Database
 					open = new ModerationCase { UserID = userID, Status = ModerationCaseStatuses.Open, OpenedAt = now };
 					db.ModerationCases.Add(open);
 				}
-				if (open.ClaimedByID == null)
-				{
-					open.ClaimedByID = staffID;
-					open.ClaimedAt = now;
-				}
+				Take(db, open, staffID, null, now);
 				await db.SaveChangesAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				db.ChangeTracker.Clear();
@@ -298,8 +354,98 @@ namespace Database
 			return null;
 		}
 
-		public static async Task<bool> Release(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			await db.ModerationCases.Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).ExecuteDeleteAsync(cancellationToken) > 0;
+		// The holder's own claim only stays fresh, another holder is replaced with an audit row and a notice
+		private static long? Take(AppDbContext db, ModerationCase open, long staffID, string? note, DateTime now)
+		{
+			long? from = open.ClaimedByID is long holder && holder != staffID ? holder : null;
+			if (from != null)
+			{
+				bool expired = !IsLive(open, now);
+				db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(staffID), ModerationActions.CaseTakeover, AuditTargetKinds.User, open.UserID, note,
+					new { case_id = open.ID == 0 ? (long?)null : open.ID, from, expired }, now));
+				db.StaffNotices.Add(new StaffNotice { UserID = from.Value, Kind = StaffNoticeKinds.ClaimTaken, PlayerID = open.UserID, CaseID = open.ID == 0 ? null : open.ID, ActorID = staffID, Note = note, CreatedAt = now });
+			}
+			if (open.ClaimedByID != staffID)
+			{
+				open.ClaimedByID = staffID;
+				open.ClaimedAt = now;
+			}
+			open.LastActiveAt = now;
+			return from;
+		}
+
+		// The holder reading the case keeps the claim live
+		public static Task<int> Touch(AppDbContext db, long userID, long staffID, DateTime now, CancellationToken cancellationToken = default) =>
+			db.ModerationCases.Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open && c.ClaimedByID == staffID)
+				.ExecuteUpdateAsync(set => set.SetProperty(c => c.LastActiveAt, now), cancellationToken);
+
+		// Only the holder releases. False when another staff member holds the case, so a claim is never dropped unseen.
+		// An escalated case keeps its row, because the escalation must outlive the claim of the senior who looked at it.
+		public static async Task<bool> Release(AppDbContext db, long userID, long staffID, CancellationToken cancellationToken = default)
+		{
+			IQueryable<ModerationCase> own = db.ModerationCases.Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open && c.ClaimedByID == staffID);
+			int released = await own.Where(c => c.EscalatedAt == null).ExecuteDeleteAsync(cancellationToken)
+				+ await own.ExecuteUpdateAsync(set => set.SetProperty(c => c.ClaimedByID, (long?)null).SetProperty(c => c.ClaimedAt, (DateTime?)null).SetProperty(c => c.LastActiveAt, (DateTime?)null), cancellationToken);
+			return released > 0 || !await db.ModerationCases.AnyAsync(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open && c.ClaimedByID != null, cancellationToken);
+		}
+
+		// The holder hands the case to the seniors with a note; the claim ends so any senior may take it
+		public static async Task<CaseEscalateResult> Escalate(AppDbContext db, long userID, long staffID, string note, DateTime now, CancellationToken cancellationToken = default)
+		{
+			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+			await LockPlayer(db, userID, cancellationToken);
+			ModerationCase? open = await db.ModerationCases.AsTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).OrderBy(c => c.ID).FirstOrDefaultAsync(cancellationToken);
+			CaseEscalateResult result = open == null || open.ClaimedByID != staffID ? CaseEscalateResult.NotHolder
+				: open.EscalatedAt != null ? CaseEscalateResult.AlreadyEscalated : CaseEscalateResult.Done;
+			if (result == CaseEscalateResult.Done)
+			{
+				open!.EscalatedAt = now;
+				open.EscalatedByID = staffID;
+				open.EscalationNote = note;
+				open.ClaimedByID = null;
+				open.ClaimedAt = null;
+				open.LastActiveAt = null;
+				db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(staffID), ModerationActions.CaseEscalate, AuditTargetKinds.User, userID, note, new { case_id = open.ID }, now));
+				await db.SaveChangesAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+			}
+			else
+			{
+				await transaction.RollbackAsync(cancellationToken);
+			}
+			db.ChangeTracker.Clear();
+			return result;
+		}
+
+		// A senior hands an escalated case back: the one who escalated it holds it again and gets a notice
+		public static async Task<CaseEscalateResult> Return(AppDbContext db, long userID, long seniorID, string? note, DateTime now, CancellationToken cancellationToken = default)
+		{
+			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+			await LockPlayer(db, userID, cancellationToken);
+			ModerationCase? open = await db.ModerationCases.AsTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).OrderBy(c => c.ID).FirstOrDefaultAsync(cancellationToken);
+			if (open?.EscalatedAt == null)
+			{
+				await transaction.RollbackAsync(cancellationToken);
+				db.ChangeTracker.Clear();
+				return CaseEscalateResult.NotEscalated;
+			}
+			long? escalator = open.EscalatedByID;
+			open.EscalatedAt = null;
+			open.EscalatedByID = null;
+			open.EscalationNote = null;
+			open.ClaimedByID = escalator;
+			open.ClaimedAt = escalator == null ? null : now;
+			open.LastActiveAt = open.ClaimedAt;
+			db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(seniorID), ModerationActions.CaseReturn, AuditTargetKinds.User, userID, note, new { case_id = open.ID, to = escalator }, now));
+			if (escalator is long to && to != seniorID)
+			{
+				db.StaffNotices.Add(new StaffNotice { UserID = to, Kind = StaffNoticeKinds.CaseReturned, PlayerID = userID, CaseID = open.ID, ActorID = seniorID, Note = note, CreatedAt = now });
+			}
+			await db.SaveChangesAsync(cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+			db.ChangeTracker.Clear();
+			return CaseEscalateResult.Done;
+		}
 
 		// signals decided meanwhile are skipped; nothing is stored when none waits
 		public static async Task<(CaseCloseResult Result, ModerationCase? Case, int Decided)> Close(AppDbContext db, long userID, IReadOnlyCollection<CaseSignalKey> signals, long staffID,

@@ -241,6 +241,11 @@ else
         <span class="go-muted">Player id @player.Id · created @PortalText.Day(player.CreatedAt) · last sign-in @(player.LastSignInAt == null ? "never" : PortalText.Date(player.LastSignInAt) + " UTC")</span>
     </div>
 
+    <div class="bb:my-4">
+        <PlayerWatchCard UserId="@player.Id" />
+        <div class="bb:mt-4"><PlayerNotes UserId="@player.Id" /></div>
+    </div>
+
     <BbTabs Value="@shownTab" ValueChanged="@((string tab) => ShowTab(tab))">
         <BbTabsList>
             <BbTabsTrigger Value="activity">Activity</BbTabsTrigger>
