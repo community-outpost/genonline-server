@@ -94,7 +94,7 @@ namespace GenOnlineService.Portal.Client
 		{
 			null => "",
 			9481 => "Easy Anti-Cheat",
-			0 => "Integrated",
+			0 => "GenOnline Anti-Cheat",
 			-1 => "None",
 			_ => "Unknown (" + id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
 		};
