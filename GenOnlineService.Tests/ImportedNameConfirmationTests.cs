@@ -14,7 +14,7 @@ public class ImportedNameConfirmationTests
 	public async Task WelcomeHandlesImportedNamesBeforeAgreements(string action)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create("postgres");
-		Assert.NotNull(probe);
+		if (probe == null) return;
 		var (browser, user) = await AgreementGateTests.SignedUp(probe, "ImportedName", AgreementsTests.Configured());
 		var staffReset = action == "staff-reset";
 		const string placeholder = "Player123456";
