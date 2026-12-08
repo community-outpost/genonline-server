@@ -69,6 +69,9 @@ public class Match
 	// An AI played a slot: such a match is kept for its players, and counts for no ladder, rating or army statistic
 	public bool HasAi { get; set; }
 
+	// The lobby required Easy Anti-Cheat, null for matches stored before the requirement was recorded
+	public bool? RequireAnticheat { get; set; }
+
 	public List<MatchPlayer> Players { get; set; } = new();
 }
 
@@ -91,6 +94,11 @@ public class MatchPlayer
 
 	// The session start event of the game session that played this slot, null for a slot without one and after the event is purged
 	public long? SessionEventId { get; set; }
+
+	// The game session registration of the player at match start, null for AI slots, a player without one and older matches
+	public string? ClientId { get; set; }
+	public uint? ExeCrc { get; set; }
+	public int? AnticheatId { get; set; }
 }
 
 public sealed class MatchPlayerDetails
@@ -109,6 +117,10 @@ public sealed class MatchPlayerDetails
 	public uint? duration { get; set; }
 	public List<MemberMetadataModel> metadata { get; set; } = new();
 }
+
+public sealed record MatchSlotBuild(short Slot, long? UserId, string? ClientId, uint? ExeCrc, int? AnticheatId);
+
+public sealed record MatchAnticheatState(bool? RequireAnticheat, IReadOnlyList<MatchSlotBuild> Slots);
 
 public enum MatchFeedSort { FinishedAt, Id }
 
@@ -238,6 +250,7 @@ public class MatchConfiguration : IEntityTypeConfiguration<Match>
 		entity.Property(e => e.TeamSize).HasColumnName("team_size");
 		entity.Property(e => e.Desynced).HasColumnName("desynced");
 		entity.Property(e => e.HasAi).HasColumnName("has_ai");
+		entity.Property(e => e.RequireAnticheat).HasColumnName("require_anticheat");
 	}
 }
 
@@ -263,6 +276,9 @@ public class MatchPlayerConfiguration : IEntityTypeConfiguration<MatchPlayer>
 		entity.Property(e => e.Details).HasColumnName("details");
 		entity.Property(e => e.FinishedAt).HasColumnName("finished_at");
 		entity.Property(e => e.SessionEventId).HasColumnName("session_event_id");
+		entity.Property(e => e.ClientId).HasColumnName("client_id").HasMaxLength(Client.ClientIDMaxLength);
+		entity.Property(e => e.ExeCrc).HasColumnName("exe_crc");
+		entity.Property(e => e.AnticheatId).HasColumnName("anticheat_id");
 	}
 }
 
@@ -705,7 +721,8 @@ namespace Database
 					Game = StoredGameOf(lobby.Game),
 					ExeCrc = lobby.ExeCRC,
 					IniCrc = lobby.IniCRC,
-					HasAi = lobby.IsBotOpponent || lobby.Members.Any(m => IsAi(m.SlotState))
+					HasAi = lobby.IsBotOpponent || lobby.Members.Any(m => IsAi(m.SlotState)),
+					RequireAnticheat = lobby.AnticheatID == EKnownAnticheatID.EASY_ANTICHEAT
 				};
 
 				Dictionary<int, int> playersPerTeam = new();
@@ -722,12 +739,19 @@ namespace Database
 				List<long> eventIDs = startedEvents.Values.ToList();
 				HashSet<long> existingEvents = (await db.SessionEvents.AsNoTracking().Where(e => eventIDs.Contains(e.ID)).Select(e => e.ID).ToListAsync()).ToHashSet();
 
+				// The stored registration is read so a lobby on any service copy records what each player registered
+				List<long> userIDs = lobby.Members.Where(m => m.UserID > 0).Select(m => m.UserID).ToList();
+				Dictionary<long, GameSessionRow> registrations = await db.GameSessions.AsNoTracking()
+					.Where(r => userIDs.Contains(r.UserID) && r.SessionType == (int)EUserSessionType.GameClient)
+					.ToDictionaryAsync(r => r.UserID);
+
 				foreach (var member in lobby.Members)
 				{
 					if (member.SlotState == EPlayerType.SLOT_OPEN ||
 						member.SlotState == EPlayerType.SLOT_CLOSED)
 						continue;
 
+					GameSessionRow? registration = member.UserID > 0 ? registrations.GetValueOrDefault(member.UserID) : null;
 					var details = new MatchPlayerDetails
 					{
 						display_name = IsAi(member.SlotState) ? AiName(member.SlotState) : member.DisplayName,
@@ -743,7 +767,10 @@ namespace Database
 						Side = member.Side,
 						Color = member.Color,
 						Details = WriteDetails(details),
-						SessionEventId = startedEvents.TryGetValue(member.UserID, out long started) && existingEvents.Contains(started) ? started : null
+						SessionEventId = startedEvents.TryGetValue(member.UserID, out long started) && existingEvents.Contains(started) ? started : null,
+						ClientId = registration?.ClientID,
+						ExeCrc = registration?.ExeCrc is long exeCrc ? (uint)exeCrc : null,
+						AnticheatId = registration?.AnticheatID
 					});
 
 					// Observers still have PLAYERTEMPLATE_RANDOM (-2) at match start and are not active players
@@ -1528,6 +1555,17 @@ namespace Database
 				.ToListAsync(cancellationToken);
 
 			return ToEntry(match, players);
+		}
+
+		// The anti-cheat requirement of the lobby and the registration each slot played with, for the staff review of a match
+		public static async Task<MatchAnticheatState> LoadAnticheatStateAsync(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
+		{
+			bool? requireAnticheat = await db.Matches.AsNoTracking().Where(m => m.Id == matchId).Select(m => m.RequireAnticheat).FirstOrDefaultAsync(cancellationToken);
+			List<MatchSlotBuild> slots = await db.MatchPlayers.AsNoTracking()
+				.Where(p => p.MatchId == matchId)
+				.Select(p => new MatchSlotBuild(p.Slot, p.UserId, p.ClientId, p.ExeCrc, p.AnticheatId))
+				.ToListAsync(cancellationToken);
+			return new MatchAnticheatState(requireAnticheat, slots);
 		}
 
 		public static async Task AttachMatchHistoryMetadata(

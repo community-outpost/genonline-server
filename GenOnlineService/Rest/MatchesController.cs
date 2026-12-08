@@ -116,12 +116,49 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("match");
 			}
 
-			MatchResponse response = MatchResponse.Of(entry, await TagsOf(db, MatchResponse.UserIdsOf(entry)));
+			MatchResponse response = WithAnticheat(MatchResponse.Of(entry, await TagsOf(db, MatchResponse.UserIdsOf(entry))),
+				await Database.MatchHistory.LoadAnticheatStateAsync(db, matchID, HttpContext.RequestAborted));
 			if ((await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.PlayersInspect))).Succeeded)
 			{
 				response = await WithSessions(db, response);
 			}
+			if ((await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded)
+			{
+				response = await WithModules(db, response);
+			}
 			return RestResults.Ok(response);
+		}
+
+		// The slots of the response come from the stored slots in order, the registration is matched to them by user
+		internal static MatchResponse WithAnticheat(MatchResponse response, MatchAnticheatState state)
+		{
+			Dictionary<long, MatchSlotBuild> builds = state.Slots.Where(b => b.UserId != null).ToDictionary(b => b.UserId!.Value);
+			return response with
+			{
+				RequireAnticheat = state.RequireAnticheat,
+				Slots = response.Slots.Select(slot => slot.UserId is long userID && builds.TryGetValue(userID, out MatchSlotBuild? build)
+					? slot with { ClientId = build.ClientId, ExeCrc = build.ExeCrc, AnticheatId = build.AnticheatId }
+					: slot).ToArray()
+			};
+		}
+
+		// Every player of the match gets a list, an empty one when the scan reported nothing
+		private async Task<MatchResponse> WithModules(AppDbContext db, MatchResponse response)
+		{
+			HashSet<long> userIDs = response.Slots.Where(s => s.UserId != null).Select(s => s.UserId!.Value).ToHashSet();
+			ILookup<long, Database.AntiCheatReviewRow> modules = (await Database.AntiCheatReviews.ModulesOfMatch(db, response.Id, userIDs, HttpContext.RequestAborted)).ToLookup(r => r.UserID);
+			return response with
+			{
+				Slots = response.Slots.Select(slot => slot.UserId is long userID
+					? slot with
+					{
+						Modules = modules[userID].Select(r => new MatchSlotModule
+						{
+							ReportId = r.ReportID, Name = r.ModuleName ?? "", Path = r.ModulePath ?? "", Size = r.ModuleSize ?? 0, ReportedAt = r.ReportedAt, ReviewedAt = r.ReviewedAt, CaseId = r.CaseID
+						}).ToList()
+					}
+					: slot).ToArray()
+			};
 		}
 
 		// Reads personal data of the players, so each one is an inspection of that player in the audit log, as on the player page

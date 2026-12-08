@@ -539,6 +539,16 @@ namespace Database
 			};
 		}
 
+		// The user ids lead the lookup so it reads the unique index of user, match and module
+		public static Task<List<AntiCheatReviewRow>> ModulesOfMatch(AppDbContext db, long matchID, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default)
+		{
+			List<long> users = userIDs.ToList();
+			return Rows(db, AntiCheatReviewKinds.Modules)
+				.Where(r => users.Contains(r.UserID) && r.MatchID == matchID)
+				.OrderBy(r => r.UserID).ThenBy(r => r.ModuleName)
+				.ToListAsync(cancellationToken);
+		}
+
 		// a sign-in device report has match 0
 		private static IQueryable<AnticheatProbeReport> Probes(AppDbContext db, string kind)
 		{

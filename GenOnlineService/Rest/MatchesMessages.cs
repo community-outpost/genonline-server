@@ -57,6 +57,21 @@ namespace GenOnlineService.Rest
 		public string? Country { get; init; }
 	}
 
+	// A module the anti-cheat scan of the player reported in the match, only for a caller with anticheat.review
+	public sealed record MatchSlotModule
+	{
+		public long ReportId { get; init; }
+		public string Name { get; init; } = "";
+		public string Path { get; init; } = "";
+		public long Size { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? ReportedAt { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? ReviewedAt { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? CaseId { get; init; }
+	}
+
 	// One of the 8 slots of a match in slot order; user_id is null for open, closed and AI slots and for removed accounts.
 	// name is the one the player had in the match, tag is the account's current tag
 	public sealed record MatchSlot
@@ -84,6 +99,19 @@ namespace GenOnlineService.Rest
 		// Left out without players.inspect, and for a slot whose session event is not stored (older than 90 days or never recorded)
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public MatchSlotSession? Session { get; init; }
+
+		// The client id, executable CRC and anticheat id the player registered their game session with, left out for AI slots and matches stored before they were recorded.
+		// The anticheat id is reported by the client: 0 is the integrated anti-cheat, 9481 Easy Anti-Cheat, -1 none
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? ClientId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public uint? ExeCrc { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public int? AnticheatId { get; init; }
+
+		// Left out without anticheat.review
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public IReadOnlyList<MatchSlotModule>? Modules { get; init; }
 	}
 
 	[ApiFixture("get-matches-item.response")]
@@ -104,6 +132,11 @@ namespace GenOnlineService.Rest
 		public BuildIdentity Build { get; init; } = new BuildIdentity();
 		public DateTime StartedAt { get; init; }
 		public DateTime? FinishedAt { get; init; }
+
+		// The lobby required Easy Anti-Cheat, left out of the list and for a match stored before the requirement was recorded
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public bool? RequireAnticheat { get; init; }
+
 		public IReadOnlyList<MatchSlot> Slots { get; init; } = [];
 
 		public static IEnumerable<long> UserIdsOf(MatchHistory_Entry entry) =>

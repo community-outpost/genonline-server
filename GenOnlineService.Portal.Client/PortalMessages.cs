@@ -1101,6 +1101,17 @@ namespace GenOnlineService.Portal.Client
 		public string? Country { get; init; }
 	}
 
+	public sealed record PortalMatchModule
+	{
+		public long ReportId { get; init; }
+		public string Name { get; init; } = "";
+		public string Path { get; init; } = "";
+		public long Size { get; init; }
+		public DateTime? ReportedAt { get; init; }
+		public DateTime? ReviewedAt { get; init; }
+		public long? CaseId { get; init; }
+	}
+
 	public sealed record PortalMatchSlot
 	{
 		public string State { get; init; } = "";
@@ -1114,6 +1125,10 @@ namespace GenOnlineService.Portal.Client
 		public long? DurationS { get; init; }
 		public IReadOnlyList<PortalMatchFile> Files { get; init; } = [];
 		public PortalMatchSession? Session { get; init; }
+		public string? ClientId { get; init; }
+		public long? ExeCrc { get; init; }
+		public int? AnticheatId { get; init; }
+		public IReadOnlyList<PortalMatchModule>? Modules { get; init; }
 
 		[JsonIgnore]
 		public string FullName => Tag == null ? Name : Name + "#" + Tag;
@@ -1143,6 +1158,7 @@ namespace GenOnlineService.Portal.Client
 		public PortalMatchBuild Build { get; init; } = new PortalMatchBuild();
 		public DateTime StartedAt { get; init; }
 		public DateTime? FinishedAt { get; init; }
+		public bool? RequireAnticheat { get; init; }
 		public IReadOnlyList<PortalMatchSlot> Slots { get; init; } = [];
 	}
 

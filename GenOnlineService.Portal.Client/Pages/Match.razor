@@ -46,6 +46,10 @@ else
         {
             <BbBadge Variant="BadgeVariant.Outline" data-testid="match-game">@PortalText.Game(game)</BbBadge>
         }
+        @if (match.RequireAnticheat is bool requireAnticheat)
+        {
+            <BbBadge Variant="@(requireAnticheat ? BadgeVariant.Secondary : BadgeVariant.Outline)" data-testid="match-anticheat-required">@(requireAnticheat ? "Easy Anti-Cheat required" : "Easy Anti-Cheat not required")</BbBadge>
+        }
         @if (match.RosterType.Length > 0)
         {
             <BbBadge Variant="BadgeVariant.Outline">@PortalWords.RosterType(match.RosterType)</BbBadge>
@@ -71,7 +75,7 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">Players</BbCardTitle>
-            <BbCardDescription>The name is the one the player had in the match. The session is the device and address of the game session that played the slot. Replays download and screenshots open full size in a new tab once their upload has arrived. Times are UTC.</BbCardDescription>
+            <BbCardDescription>The name is the one the player had in the match. The anti-cheat is the one the client reported when it registered its game session, with the client and executable CRC of that registration. The session is the device and address of the game session that played the slot. Replays download and screenshots open full size in a new tab once their upload has arrived. Times are UTC.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent>
             <BbDataTable TData="PortalMatchSlot" Data="@Played(match).ToList()" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Players of the match">
@@ -122,6 +126,25 @@ else
                         </CellTemplate>
                     </BbDataTableColumn>
                     <BbDataTableColumn TData="PortalMatchSlot" TValue="string" Property="@(s => PortalText.Duration(s.DurationS))" Header="Played" />
+                    <BbDataTableColumn TData="PortalMatchSlot" TValue="string" Property="@(s => PortalText.Anticheat(s.AnticheatId))" Header="Anti-cheat">
+                        <CellTemplate Context="slot">
+                            @if (slot.AnticheatId is int anticheat)
+                            {
+                                <BbBadge Variant="@(AnticheatMismatch(match, slot) ? BadgeVariant.SoftDestructive : BadgeVariant.Outline)" data-testid="match-slot-anticheat">@PortalText.Anticheat(anticheat)</BbBadge>
+                                <div class="bb:text-xs go-muted" data-testid="match-slot-client">
+                                    @slot.ClientId
+                                    @if (slot.ExeCrc is long exeCrc)
+                                    {
+                                        <span class="@(exeCrc != match.Build.ExeCrc ? "bb:text-destructive" : "")"> · <span class="bb:font-mono">@exeCrc.ToString("X8")</span></span>
+                                    }
+                                </div>
+                            }
+                            else if (slot.UserId != null)
+                            {
+                                <Missing Text="Not recorded" />
+                            }
+                        </CellTemplate>
+                    </BbDataTableColumn>
                     @if (Api.Session!.Can(PortalPermissions.PlayersInspect))
                     {
                         <BbDataTableColumn TData="PortalMatchSlot" TValue="string" Property="@(s => s.Session?.Ip ?? "")" Header="Session">
@@ -214,6 +237,55 @@ else
             </BbDataTable>
         </BbCardContent>
     </BbCard>
+
+    @if (Api.Session!.Can(PortalPermissions.AnticheatReview))
+    {
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Reported modules</BbCardTitle>
+                <BbCardDescription>The modules the anti-cheat scan of each player reported in this match, outside the allowed directories. Times are UTC.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                @foreach (PortalMatchSlot slot in Played(match).Where(s => s.UserId != null))
+                {
+                    <div class="bb:mb-4" data-testid="match-modules">
+                        <div class="bb:font-medium"><BbLink Href="@PortalRoutes.PlayerPage(slot.UserId!.Value)">@slot.FullName</BbLink></div>
+                        @if (slot.Modules is { Count: > 0 } modules)
+                        {
+                            @foreach (PortalMatchModule module in modules)
+                            {
+                                <div class="bb:text-xs" data-testid="match-module">
+                                    <span class="bb:font-mono">@module.Name</span>
+                                    <span class="go-muted bb:font-mono"> @module.Path</span>
+                                    <span class="go-muted"> · @PortalText.Bytes(module.Size)</span>
+                                    @if (module.ReportedAt is DateTime reported)
+                                    {
+                                        <span class="go-muted"> · @PortalText.Date(reported)</span>
+                                    }
+                                    @if (module.CaseId is long caseID)
+                                    {
+                                        <span> · <BbLink Href="@PortalRoutes.DecidedCasePage(caseID)">case @caseID</BbLink></span>
+                                    }
+                                    else if (module.ReviewedAt != null)
+                                    {
+                                        <span class="go-muted"> · reviewed</span>
+                                    }
+                                    else
+                                    {
+                                        <span> · <BbLink Href="@PortalRoutes.PlayerCasePage(slot.UserId!.Value)">waiting for review</BbLink></span>
+                                    }
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="bb:text-xs go-muted">No module reported</div>
+                        }
+                    </div>
+                }
+            </BbCardContent>
+        </BbCard>
+    }
 }
 
 @code {
@@ -243,6 +315,9 @@ else
     private static string NoSession(PortalMatch match) => match.StartedAt < DateTime.UtcNow.AddDays(-90)
         ? "The session details were removed after 90 days."
         : "No session details were recorded for this player.";
+
+    // A lobby that required Easy Anti-Cheat and a player that did not report it
+    private static bool AnticheatMismatch(PortalMatch match, PortalMatchSlot slot) => match.RequireAnticheat == true && slot.AnticheatId != 9481;
 
     // open and closed slots held nobody
     private static IEnumerable<PortalMatchSlot> Played(PortalMatch match) => match.Slots.Where(s => s.State != "open" && s.State != "closed");

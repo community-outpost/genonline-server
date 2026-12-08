@@ -48,13 +48,14 @@ public class MatchSessionTests
 		return (await Users.UpdateLastLoginData(db, userID, address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, authorization))!.Value;
 	}
 
-	private static async Task<long> PlayMatch(AppDbContext db, long first, long second)
+	private static async Task<long> PlayMatch(AppDbContext db, long first, long second, bool requireEasyAnticheat = false, MatchIdGenerator? ids = null)
 	{
 		LobbyLive live = new()
 		{
 			Id = 10,
 			Owner = first,
 			Name = "lobby",
+			Build = new LiveBuild { AnticheatId = (int)(requireEasyAnticheat ? EKnownAnticheatID.EASY_ANTICHEAT : EKnownAnticheatID.GO_INTEGRATED_AC) },
 			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
 			{
 				SlotIndex = index,
@@ -62,7 +63,7 @@ public class MatchSessionTests
 				UserId = index == 0 ? first : index == 1 ? second : -1
 			}).ToList()
 		};
-		return (long)await MatchHistory.CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+		return (long)await MatchHistory.CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
 	}
 
 	[ProbeTheory]
@@ -156,6 +157,75 @@ public class MatchSessionTests
 		// the player page lists the match on the machine it was played on
 		InspectedMachine machine = Assert.Single(await StaffInspection.GetMachines(db, first));
 		Assert.Equal(matchID, Assert.Single(machine.Matches).MatchID);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AMatchKeepsTheAnticheatRequirementAndTheRegistrationEachPlayerStartedWith(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long first = await AddUser(db, "Hunter");
+		long second = await AddUser(db, "Friend");
+		await StartSession(db, first, "auth-1", Address);
+
+		// one generator, so the two matches get two ids
+		MatchIdGenerator ids = new(new StubWorkerStore(), TimeProvider.System, "test");
+		long required = await PlayMatch(db, first, second, requireEasyAnticheat: true, ids);
+		long open = await PlayMatch(db, first, second, ids: ids);
+		Assert.True((await db.Matches.SingleAsync(m => m.Id == required)).RequireAnticheat);
+		Assert.False((await db.Matches.SingleAsync(m => m.Id == open)).RequireAnticheat);
+
+		List<MatchPlayer> players = await db.MatchPlayers.Where(p => p.MatchId == required).OrderBy(p => p.Slot).ToListAsync();
+		Assert.Equal(("genonline_zerohour", (uint?)1, (int?)3), (players[0].ClientId, players[0].ExeCrc, players[0].AnticheatId));
+		// a player without a registration records none
+		Assert.Equal((null, null, null), (players[1].ClientId, players[1].ExeCrc, players[1].AnticheatId));
+
+		// a later registration and the sign-out leave the match as it started
+		await GameSessionStore.Save(db, first, EUserSessionType.GameClient, new GameSessionRegistration("auth-1", "genonline_generals", "generals", DateTime.UtcNow, 7, 8, 9481));
+		await GameSessionStore.Delete(db, first, EUserSessionType.GameClient);
+		MatchAnticheatState state = await MatchHistory.LoadAnticheatStateAsync(db, required);
+		Assert.True(state.RequireAnticheat);
+
+		MatchResponse response = MatchesController.WithAnticheat(new MatchResponse { Slots = [new MatchSlot { UserId = second }, new MatchSlot(), new MatchSlot { UserId = first }] }, state);
+		Assert.True(response.RequireAnticheat);
+		Assert.Equal(("genonline_zerohour", (uint?)1, (int?)3), (response.Slots[2].ClientId, response.Slots[2].ExeCrc, response.Slots[2].AnticheatId));
+		Assert.Null(response.Slots[0].AnticheatId);
+		Assert.Null(response.Slots[1].AnticheatId);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheModulesOfAMatchAreTheOnesItsPlayersReportedInIt(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long first = await AddUser(db, "Hunter");
+		long second = await AddUser(db, "Friend");
+		long outsider = await AddUser(db, "Outsider");
+		long matchID = await PlayMatch(db, first, second);
+
+		db.AnticheatModuleReports.AddRange(
+			new AnticheatModuleReport { UserId = first, MatchId = matchID, ModuleName = "d3d8.dll", ModulePath = "/users/dev/source/repos/build/d3d8.dll", ModuleSize = 4096, CreatedAt = DateTime.UtcNow },
+			new AnticheatModuleReport { UserId = first, MatchId = matchID + 1, ModuleName = "other.dll", ModulePath = "/other.dll", ModuleSize = 1 },
+			new AnticheatModuleReport { UserId = outsider, MatchId = matchID, ModuleName = "outsider.dll", ModulePath = "/outsider.dll", ModuleSize = 1 });
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+
+		AntiCheatReviewRow row = Assert.Single(await AntiCheatReviews.ModulesOfMatch(db, matchID, [first, second]));
+		Assert.Equal((first, "d3d8.dll", "/users/dev/source/repos/build/d3d8.dll", (long?)4096), (row.UserID, row.ModuleName, row.ModulePath, row.ModuleSize));
+	}
+
+	[Fact]
+	public void AMatchWithoutAnticheatStateLeavesItOutOfTheJson()
+	{
+		string json = JsonSerializer.Serialize(new MatchResponse { Slots = [new MatchSlot()] });
+		Assert.DoesNotContain("Anticheat", json);
+		Assert.DoesNotContain("ClientId", json);
+		Assert.DoesNotContain("Modules", json);
+		Assert.Contains("\"modules\":[]", JsonSerializer.Serialize(new MatchSlot { Modules = [] }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 	}
 
 	[Fact]

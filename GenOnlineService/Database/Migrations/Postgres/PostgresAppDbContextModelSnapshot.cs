@@ -2072,6 +2072,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("bigint")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<bool?>("RequireAnticheat")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_anticheat");
+
                     b.Property<string>("RosterType")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -2389,6 +2393,15 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("smallint")
                         .HasColumnName("slot");
 
+                    b.Property<int?>("AnticheatId")
+                        .HasColumnType("integer")
+                        .HasColumnName("anticheat_id");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("client_id");
+
                     b.Property<int?>("Color")
                         .HasColumnType("integer")
                         .HasColumnName("color");
@@ -2396,6 +2409,10 @@ namespace GenOnlineService.Migrations.Postgres
                     b.Property<string>("Details")
                         .HasColumnType("jsonb")
                         .HasColumnName("details");
+
+                    b.Property<long?>("ExeCrc")
+                        .HasColumnType("bigint")
+                        .HasColumnName("exe_crc");
 
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")

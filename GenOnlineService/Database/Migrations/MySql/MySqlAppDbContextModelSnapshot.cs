@@ -2075,6 +2075,10 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("bigint")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<bool?>("RequireAnticheat")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("require_anticheat");
+
                     b.Property<string>("RosterType")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -2391,6 +2395,15 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("smallint")
                         .HasColumnName("slot");
 
+                    b.Property<int?>("AnticheatId")
+                        .HasColumnType("int")
+                        .HasColumnName("anticheat_id");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("client_id");
+
                     b.Property<int?>("Color")
                         .HasColumnType("int")
                         .HasColumnName("color");
@@ -2398,6 +2411,10 @@ namespace GenOnlineService.Migrations.MySql
                     b.Property<string>("Details")
                         .HasColumnType("json")
                         .HasColumnName("details");
+
+                    b.Property<long?>("ExeCrc")
+                        .HasColumnType("bigint")
+                        .HasColumnName("exe_crc");
 
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("datetime(6)")
