@@ -143,6 +143,10 @@ else
                                 <BbSwitch Id="playlist-army" Checked="@m_allowArmy" CheckedChanged="@((bool on) => m_allowArmy = on)" />
                                 <BbLabel For="playlist-army">Players may pick their army</BbLabel>
                             </div>
+                            <div class="bb:flex bb:items-center bb:gap-2">
+                                <BbSwitch Id="playlist-eac" Checked="@m_requireEac" CheckedChanged="@((bool on) => m_requireEac = on)" />
+                                <BbLabel For="playlist-eac">Only players running Easy Anti-Cheat may queue</BbLabel>
+                            </div>
                         </div>
                         @if (m_formError != null)
                         {
@@ -335,6 +339,7 @@ else
     private string m_teamSize = "-1";
     private bool m_allowTeams;
     private bool m_allowArmy;
+    private bool m_requireEac;
 
     private List<MapRow> m_rows = [];
     private NewMap m_newMap = new();
@@ -423,6 +428,7 @@ else
         m_teamSize = playlist.TeamSize.ToString(CultureInfo.InvariantCulture);
         m_allowTeams = playlist.AllowTeams;
         m_allowArmy = playlist.AllowArmySelection;
+        m_requireEac = playlist.RequireEasyAnticheat;
         m_rows = playlist.Maps.Select(map => new MapRow(map)).ToList();
         m_newMap = new NewMap();
         m_formError = null;
@@ -442,6 +448,7 @@ else
         m_teamSize = "-1";
         m_allowTeams = false;
         m_allowArmy = false;
+        m_requireEac = false;
         m_rows = [];
         m_formError = null;
     }
@@ -475,6 +482,7 @@ else
             allow_teams = m_allowTeams,
             team_size = teamSize,
             allow_army_selection = m_allowArmy,
+            require_easy_anticheat = m_requireEac,
             grace_period_s = grace
         };
 

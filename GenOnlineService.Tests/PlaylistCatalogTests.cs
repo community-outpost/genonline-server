@@ -382,6 +382,11 @@ public class PlaylistStoreProbeTests
 		(PlaylistDraft? moved, _) = await PlaylistStore.ChangeMaps(db, 0, 2, "reorder", maps => { (maps[0], maps[1]) = (maps[1], maps[0]); return null; }, Staff);
 		Assert.Equal(firstId, moved!.Maps[1].Id);
 
+		Assert.True((await PlaylistStore.Load(db, 0))!.RequireEasyAnticheat);
+		(PlaylistDraft? open, _) = await PlaylistStore.Update(db, 0, null, p => p with { RequireEasyAnticheat = false }, Staff);
+		Assert.False(open!.RequireEasyAnticheat);
+		Assert.False((await PlaylistStore.Load(db, 0))!.RequireEasyAnticheat);
+
 		// the only enabled playlist cannot be deleted, a disabled one can
 		(PlaylistDraft? second, _) = await PlaylistStore.Update(db, 1, null, p => p with { Enabled = false }, Staff);
 		Assert.False(second!.Enabled);
@@ -390,7 +395,7 @@ public class PlaylistStoreProbeTests
 		Assert.Null(await PlaylistStore.Load(db, 1));
 
 		string[] actions = await db.AuditLog.Where(e => e.TargetKind == AuditTargetKinds.Playlist).OrderBy(e => e.ID).Select(e => e.Action).ToArrayAsync();
-		Assert.Equal([ModerationActions.PlaylistMapChange, ModerationActions.PlaylistMapChange, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistDelete], actions);
+		Assert.Equal([ModerationActions.PlaylistMapChange, ModerationActions.PlaylistMapChange, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistDelete], actions);
 	}
 
 	private static string? PlaylistRulesTestsField(Failure? failure) => failure?.Params is { } p ? p.GetType().GetProperty("Field")?.GetValue(p) as string : null;

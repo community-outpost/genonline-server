@@ -35,7 +35,7 @@ namespace GenOnlineService.Playlists
 		public static PlaylistDraft ToDraft(PlaylistRow row, IEnumerable<PlaylistMapRow> maps) => new(row.Id, row.Name, row.Enabled, row.MinPlayers, row.DesiredPlayers, row.MinSelectedMaps,
 			row.AllowTeams, row.TeamSize, row.AllowArmySelection, row.GracePeriodMs,
 			maps.OrderBy(m => m.Position).ThenBy(m => m.Id).Select(m => new MapDraft(m.Name, m.Path, m.Custom, m.MaxPlayers, m.Enabled, m.Id)).ToList(),
-			row.Version, row.UpdatedBy, row.UpdatedAt, row.BotOpponent);
+			row.Version, row.UpdatedBy, row.UpdatedAt, row.BotOpponent, row.RequireEasyAnticheat);
 
 		public static async Task<List<PlaylistDraft>> LoadAll(AppDbContext db)
 		{
@@ -88,6 +88,7 @@ namespace GenOnlineService.Playlists
 				AllowArmySelection = draft.AllowArmySelection,
 				GracePeriodMs = draft.GracePeriodMs,
 				BotOpponent = draft.BotOpponent,
+				RequireEasyAnticheat = draft.RequireEasyAnticheat,
 				Version = 1,
 				UpdatedBy = updatedBy,
 				UpdatedAt = now
@@ -195,6 +196,7 @@ namespace GenOnlineService.Playlists
 			row.AllowArmySelection = after.AllowArmySelection;
 			row.GracePeriodMs = after.GracePeriodMs;
 			row.BotOpponent = after.BotOpponent;
+			row.RequireEasyAnticheat = after.RequireEasyAnticheat;
 			row.Version++;
 			row.UpdatedBy = actor.Name;
 			row.UpdatedAt = DateTime.UtcNow;

@@ -1,3 +1,4 @@
+using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using GenOnlineService.Playlists;
 using Xunit;
@@ -50,6 +51,28 @@ public class BotOpponentTests
 	public void OnlyABotRunnerOnABotPlaylistSkipsTheAnticheatCheck(bool botPlaylist, bool holdsBotsRun, bool exempt)
 	{
 		Assert.Equal(exempt, LobbyAnticheat.ExemptsBot(botPlaylist, holdsBotsRun));
+	}
+
+	[Theory]
+	[InlineData(EKnownAnticheatID.GO_INTEGRATED_AC, false, false, false, null)]
+	[InlineData(EKnownAnticheatID.EASY_ANTICHEAT, true, false, false, null)]
+	[InlineData(EKnownAnticheatID.GO_INTEGRATED_AC, true, false, false, ErrorCodes.LobbyEasyAnticheatUnavailable)]
+	[InlineData(EKnownAnticheatID.NONE, false, false, false, ErrorCodes.LobbyAnticheatRequired)]
+	[InlineData(EKnownAnticheatID.NONE, true, true, true, null)]
+	public void AnEasyAnticheatPlaylistQueuesOnlyEasyAnticheatBuilds(EKnownAnticheatID build, bool requireEasyAnticheat, bool botPlaylist, bool holdsBotsRun, string? refusal)
+	{
+		Assert.Equal(refusal, LobbyAnticheat.QueueRefusal(build, requireEasyAnticheat, botPlaylist, holdsBotsRun));
+	}
+
+	[Fact]
+	public void ThePlaylistOffersTheEasyAnticheatRequirementToTheMatchmaker()
+	{
+		PlaylistSnapshot snapshot = PlaylistSnapshot.From([Bot() with { RequireEasyAnticheat = true }]);
+		Assert.True(snapshot.Playlists[7].RequireEasyAnticheat);
+		Assert.True(PlaylistSeed.Playlists.Single(p => p.Id == 0).RequireEasyAnticheat);
+		Assert.False(PlaylistSeed.Playlists.Single(p => p.Id == 1).RequireEasyAnticheat);
+		Assert.True(new PlaylistRequest { RequireEasyAnticheat = true }.ApplyTo(Bot()).RequireEasyAnticheat);
+		Assert.True(new PlaylistRequest().ApplyTo(Bot() with { RequireEasyAnticheat = true }).RequireEasyAnticheat);
 	}
 
 	[Fact]

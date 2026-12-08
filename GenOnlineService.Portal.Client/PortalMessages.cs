@@ -1847,6 +1847,7 @@ namespace GenOnlineService.Portal.Client
 		public int TeamSize { get; init; } = -1;
 
 		public bool AllowArmySelection { get; init; }
+		public bool RequireEasyAnticheat { get; init; }
 		public int GracePeriodS { get; init; }
 		public int Version { get; init; }
 		public string UpdatedBy { get; init; } = "";

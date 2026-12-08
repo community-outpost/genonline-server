@@ -64,6 +64,7 @@ namespace GenOnlineService.Playlists
 		public bool? AllowArmySelection { get; init; }
 		public int? GracePeriodS { get; init; }
 		public bool? BotOpponent { get; init; }
+		public bool? RequireEasyAnticheat { get; init; }
 
 		// only on create
 		public List<MapRequest>? Maps { get; init; }
@@ -79,6 +80,7 @@ namespace GenOnlineService.Playlists
 			TeamSize = TeamSize ?? current.TeamSize,
 			AllowArmySelection = AllowArmySelection ?? current.AllowArmySelection,
 			BotOpponent = BotOpponent ?? current.BotOpponent,
+			RequireEasyAnticheat = RequireEasyAnticheat ?? current.RequireEasyAnticheat,
 			// outside 0..65 seconds the draft carries a value the rules refuse
 			GracePeriodMs = GracePeriodS is null ? current.GracePeriodMs : GracePeriodS is >= 0 and <= PlaylistRules.MaximumGracePeriodMs / 1000 ? GracePeriodS.Value * 1000 : -1
 		};
@@ -116,6 +118,7 @@ namespace GenOnlineService.Playlists
 		public bool AllowArmySelection { get; init; }
 		public int GracePeriodS { get; init; }
 		public bool BotOpponent { get; init; }
+		public bool RequireEasyAnticheat { get; init; }
 		public int Version { get; init; }
 		public string UpdatedBy { get; init; } = String.Empty;
 		public DateTime UpdatedAt { get; init; }
@@ -171,6 +174,7 @@ namespace GenOnlineService.Playlists
 				AllowArmySelection = draft.AllowArmySelection,
 				GracePeriodS = (draft.GracePeriodMs + 999) / 1000,
 				BotOpponent = draft.BotOpponent,
+				RequireEasyAnticheat = draft.RequireEasyAnticheat,
 				Version = draft.Version,
 				UpdatedBy = draft.UpdatedBy,
 				UpdatedAt = DateTime.SpecifyKind(draft.UpdatedAt, DateTimeKind.Utc),

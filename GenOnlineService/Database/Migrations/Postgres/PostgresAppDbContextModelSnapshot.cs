@@ -1519,6 +1519,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("character varying(64)")
                         .HasColumnName("name");
 
+                    b.Property<bool>("RequireEasyAnticheat")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_easy_anticheat");
+
                     b.Property<int>("TeamSize")
                         .HasColumnType("integer")
                         .HasColumnName("team_size");

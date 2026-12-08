@@ -166,9 +166,10 @@ public class Playlist
 	public UInt16 GracePeriodAtMinPlayersMSec { get; private set; }
 	public List<PlaylistMap> Maps { get; private set; }
 	public bool BotOpponent { get; private set; }
+	public bool RequireEasyAnticheat { get; private set; }
 
 	public Playlist(UInt16 a_PlaylistID, string a_strName,
-		int a_MinPlayers, int a_DesiredPlayers, int a_MinSelectedMaps, bool a_bAllowTeams, int a_TeamSize, bool a_bAllowArmySelection, UInt16 a_gracePeriodAtMinPlayersMSec, List<PlaylistMap> allowedMaps, bool a_bBotOpponent = false)
+		int a_MinPlayers, int a_DesiredPlayers, int a_MinSelectedMaps, bool a_bAllowTeams, int a_TeamSize, bool a_bAllowArmySelection, UInt16 a_gracePeriodAtMinPlayersMSec, List<PlaylistMap> allowedMaps, bool a_bBotOpponent = false, bool a_bRequireEasyAnticheat = false)
 	{
 		PlaylistID = a_PlaylistID;
 		Name = a_strName;
@@ -181,6 +182,7 @@ public class Playlist
 		GracePeriodAtMinPlayersMSec = a_gracePeriodAtMinPlayersMSec;
 		Maps = allowedMaps;
 		BotOpponent = a_bBotOpponent;
+		RequireEasyAnticheat = a_bRequireEasyAnticheat;
 	}
 }
 
@@ -516,7 +518,7 @@ static partial class MatchmakingManager
 				MapRef quickMap = GenOnlineService.Playlists.PlaylistMapRefs.Of(formation.Map);
 				m_LobbyID = await lobbyManager.CreateLobby(db, host, hostData.m_strDisplayName, "Quickmatch Lobby", quickMap.Name, quickMap.Path,
 					quickMap.Official, formation.Players.Length, 12345, false, !playlist.BotOpponent, 10000, false, false, String.Empty, -5, false, Constants.g_DefaultCameraMaxHeight,
-					Build, ELobbyType.QuickMatch);
+					Build, ELobbyType.QuickMatch, requireEasyAnticheat: playlist.RequireEasyAnticheat);
 				var lobby = lobbyManager.GetLobby(m_LobbyID) ?? throw new InvalidOperationException("QuickMatch lobby creation failed.");
 				lobby.SetQuickMatchPlaylist(playlist.PlaylistID, playlist.AllowArmySelection, playlist.BotOpponent);
 				foreach (var player in formation.Players) lobby.MatchedUserIDs.Add(player.m_UserID);

@@ -41,6 +41,9 @@ namespace GenOnlineService.Playlists
 		// A quick match of one player against a bot runner, which never rates or counts
 		public bool BotOpponent { get; set; }
 
+		// Only Easy Anti-Cheat builds may queue, a bot runner of a bot playlist excepted
+		public bool RequireEasyAnticheat { get; set; }
+
 		// Moves on every change to the playlist or its maps, and If-Match compares it
 		public int Version { get; set; } = 1;
 
@@ -81,6 +84,7 @@ namespace GenOnlineService.Playlists
 			builder.Property(e => e.AllowArmySelection).HasColumnName("allow_army_selection");
 			builder.Property(e => e.GracePeriodMs).HasColumnName("grace_period_ms");
 			builder.Property(e => e.BotOpponent).HasColumnName("bot_opponent");
+			builder.Property(e => e.RequireEasyAnticheat).HasColumnName("require_easy_anticheat");
 			builder.Property(e => e.Version).HasColumnName("version").IsConcurrencyToken();
 			builder.Property(e => e.UpdatedBy).HasColumnName("updated_by").HasMaxLength(64);
 			builder.Property(e => e.UpdatedAt).HasColumnName("updated_at");

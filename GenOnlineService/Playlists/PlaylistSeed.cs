@@ -68,7 +68,7 @@ namespace GenOnlineService.Playlists
 				new("Mirmulnir v4 (2)", "Mirmulnir v4", true, 2),
 				new("Terraform v2 (2)", "Terraform v2", true, 2),
 				new("Toxic Lake v5 (2)", "Toxic Lake v5", true, 2)
-			]),
+			], RequireEasyAnticheat: true),
 			new PlaylistDraft(1, "6-8P FFA (Random Armies)", true, 6, 8, 1, false, -1, false, 30000,
 			[
 				new("Beijing Uprise v4 (6)", "Beijing Uprise v4", true, 6),

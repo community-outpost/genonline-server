@@ -1520,6 +1520,10 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("varchar(64)")
                         .HasColumnName("name");
 
+                    b.Property<bool>("RequireEasyAnticheat")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("require_easy_anticheat");
+
                     b.Property<int>("TeamSize")
                         .HasColumnType("int")
                         .HasColumnName("team_size");

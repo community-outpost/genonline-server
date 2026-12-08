@@ -45,6 +45,10 @@ namespace GenOnlineService
 		// Only a bot runner in a bot match skips the anticheat checks, a human never does
 		public static bool ExemptsBot(bool botOpponent, bool holdsBotsRun) => botOpponent && holdsBotsRun;
 
+		// The queue refuses a build the match lobby of its playlist would refuse
+		public static string? QueueRefusal(EKnownAnticheatID build, bool requireEasyAnticheat, bool botPlaylist, bool holdsBotsRun) =>
+			ExemptsBot(botPlaylist, holdsBotsRun) ? null : CreateRefusal(build, requireEasyAnticheat);
+
 		public static bool Admits(EKnownAnticheatID lobbyRequirement, EKnownAnticheatID build) =>
 			lobbyRequirement == EKnownAnticheatID.EASY_ANTICHEAT
 				? build == EKnownAnticheatID.EASY_ANTICHEAT

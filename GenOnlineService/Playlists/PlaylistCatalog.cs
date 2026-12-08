@@ -25,7 +25,7 @@ namespace GenOnlineService.Playlists
 	public sealed record MapDraft(string Name, string Path, bool Custom, int MaxPlayers, bool Enabled = true, long Id = 0);
 
 	public sealed record PlaylistDraft(int Id, string Name, bool Enabled, int MinPlayers, int DesiredPlayers, int MinSelectedMaps, bool AllowTeams, int TeamSize,
-		bool AllowArmySelection, int GracePeriodMs, IReadOnlyList<MapDraft> Maps, int Version = 1, string UpdatedBy = "", DateTime UpdatedAt = default, bool BotOpponent = false);
+		bool AllowArmySelection, int GracePeriodMs, IReadOnlyList<MapDraft> Maps, int Version = 1, string UpdatedBy = "", DateTime UpdatedAt = default, bool BotOpponent = false, bool RequireEasyAnticheat = false);
 
 	// Returns the name of the first field that breaks a rule, as the API names it, or null
 	public static class PlaylistRules
@@ -130,11 +130,11 @@ namespace GenOnlineService.Playlists
 				List<MapDraft> maps = draft.Maps.Where(map => map.Enabled).ToList();
 				UInt16 id = (UInt16)draft.Id;
 				playlists[id] = new global::Playlist(id, draft.Name, draft.MinPlayers, draft.DesiredPlayers, draft.MinSelectedMaps, draft.AllowTeams, draft.TeamSize,
-					draft.AllowArmySelection, (UInt16)draft.GracePeriodMs, maps.Select(map => new PlaylistMap(map.Name, map.Path, map.Custom, map.MaxPlayers)).ToList(), draft.BotOpponent);
+					draft.AllowArmySelection, (UInt16)draft.GracePeriodMs, maps.Select(map => new PlaylistMap(map.Name, map.Path, map.Custom, map.MaxPlayers)).ToList(), draft.BotOpponent, draft.RequireEasyAnticheat);
 
 				var signature = new StringBuilder();
 				signature.Append(draft.MinPlayers).Append('|').Append(draft.DesiredPlayers).Append('|').Append(draft.MinSelectedMaps).Append('|').Append(draft.AllowTeams).Append('|')
-					.Append(draft.TeamSize).Append('|').Append(draft.AllowArmySelection).Append('|').Append(draft.GracePeriodMs).Append('|').Append(draft.BotOpponent);
+					.Append(draft.TeamSize).Append('|').Append(draft.AllowArmySelection).Append('|').Append(draft.GracePeriodMs).Append('|').Append(draft.BotOpponent).Append('|').Append(draft.RequireEasyAnticheat);
 				foreach (MapDraft map in maps)
 				{
 					signature.Append('\n').Append(map.Path).Append('|').Append(map.MaxPlayers);

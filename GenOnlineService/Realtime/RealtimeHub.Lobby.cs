@@ -818,14 +818,14 @@ namespace GenOnlineService.Realtime
 				return Result.Fail(ErrorCodes.SessionNotRegistered);
 			}
 			bool botRunner = StaffRoles.HasPermission(UserID, Permissions.BotsRun);
-			bool botPlaylist = MatchmakingManager.GetPlaylists()[(UInt16)request.PlaylistId].BotOpponent;
+			global::Playlist queued = MatchmakingManager.GetPlaylists()[(UInt16)request.PlaylistId];
+			bool botPlaylist = queued.BotOpponent;
 			// a bot runner queues for bot matches only
 			if (botRunner && !botPlaylist)
 			{
 				return Result.Fail(ErrorCodes.MatchmakingInvalidPlaylist, new { PlaylistId = request.PlaylistId });
 			}
-			// The match lobby requires GenOnline anti-cheat, so a build without one is refused before it is matched.
-			if (!LobbyAnticheat.ExemptsBot(botPlaylist, botRunner) && LobbyAnticheat.CreateRefusal((EKnownAnticheatID)build.AnticheatID, false) is string anticheatRefusal)
+			if (LobbyAnticheat.QueueRefusal((EKnownAnticheatID)build.AnticheatID, queued.RequireEasyAnticheat, botPlaylist, botRunner) is string anticheatRefusal)
 			{
 				return Result.Fail(anticheatRefusal);
 			}
