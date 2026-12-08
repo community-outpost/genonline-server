@@ -3532,6 +3532,10 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("datetime(6)")
                         .HasColumnName("expires_at");
 
+                    b.Property<Guid?>("GroupID")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("group_id");
+
                     b.Property<string>("LiftReason")
                         .HasMaxLength(512)
                         .HasColumnType("varchar(512)")
@@ -3588,6 +3592,9 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnName("user_id");
 
                     b.HasKey("ID");
+
+                    b.HasIndex("GroupID")
+                        .HasDatabaseName("ix_sanctions_group");
 
                     b.HasIndex("OffenceID")
                         .HasDatabaseName("ix_sanctions_offence");

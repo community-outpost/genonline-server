@@ -24,6 +24,8 @@ namespace GenOnlineService.Realtime
 {
 	public static class SanctionActions
 	{
+		private static readonly ILogger s_log = AppLog.For(typeof(SanctionActions));
+
 		public const long MinimumDurationS = 60;
 		public const long MaximumDurationS = 315360000;
 
@@ -91,7 +93,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.Invalid("offence_id");
 				}
-				actor = new Database.ModerationActor { Kind = actor.Kind, UserID = actor.UserID, Name = actor.Name, Source = actor.Source, Context = actor.Context, Offence = choice };
+				actor = new Database.ModerationActor { Kind = actor.Kind, UserID = actor.UserID, Name = actor.Name, Source = actor.Source, Context = actor.Context, Offence = choice, Group = actor.Group };
 				request = request with { Reason = String.IsNullOrWhiteSpace(request.Reason) ? offence.PlayerText : request.Reason };
 			}
 
@@ -108,6 +110,89 @@ namespace GenOnlineService.Realtime
 				await SanctionNotice.PostAsync(dbFactory, lobbyManager, at, staff, target, type, request.DurationS);
 			}
 			return created;
+		}
+
+		public const int MaximumLinkedAccounts = 10;
+
+		// Sanctions the player and the linked accounts staff picked, one sanction each with a shared group. Every account is checked
+		// before any is sanctioned, so one that would be refused refuses the group. Each then goes through CreateAsync alone, and a
+		// failure after that stops only its own account.
+		public static async Task<Result<CreateLinkedSanctionsResponse>> CreateLinkedAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 player, CreateLinkedSanctionsRequest request, Func<string, Task<Failure?>> requirePermission)
+		{
+			Int64 me = actor.UserID ?? throw new ArgumentException("A staff sanction needs the acting account", nameof(actor));
+			// a kick needs the player online and a room mute needs a room, so neither fits a group
+			if (request.Type is not SanctionType type || type is not (SanctionType.Warn or SanctionType.Mute or SanctionType.Ban))
+			{
+				return Result.Invalid("type");
+			}
+			// the accounts come from the duplicates tab, so only staff who may read it may name them
+			if ((await requirePermission(PermissionFor(type)) ?? await requirePermission(Permissions.PlayersInspect)) is Failure denied)
+			{
+				return denied;
+			}
+			long[] ids = request.UserIds ?? [];
+			if (ids.Length is 0 or > MaximumLinkedAccounts || ids.Distinct().Count() != ids.Length)
+			{
+				return Result.Invalid("user_ids");
+			}
+
+			string? reason = request.Reason;
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			if (!await Database.Users.Exists(db, player))
+			{
+				return Result.NotFound("user");
+			}
+			if (request.OffenceId is long offenceID)
+			{
+				SanctionOffence? offence = await db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+				if (offence == null)
+				{
+					return Result.Invalid("offence_id");
+				}
+				reason = String.IsNullOrWhiteSpace(reason) ? offence.PlayerText : reason;
+			}
+			Failure? invalid = (type is SanctionType.Ban or SanctionType.Warn && String.IsNullOrWhiteSpace(reason) ? Result.Invalid("reason") : (Failure?)null)
+				?? (reason != null && reason.Length > ModerationManager.MaximumReasonLength ? ReasonTooLong() : (Failure?)null)
+				?? (type == SanctionType.Warn ? (request.DurationS == null ? (Failure?)null : Result.Invalid("duration_s")) : CheckDuration(request.DurationS, required: type == SanctionType.Mute));
+			if (invalid != null)
+			{
+				return invalid.Value;
+			}
+
+			// only accounts the duplicates tab lists, so the step never sanctions an arbitrary list
+			HashSet<long> linked = (await Database.StaffInspection.GetDuplicates(db, player)).Select(d => d.UserID).Append(player).ToHashSet();
+			if (!ids.All(linked.Contains))
+			{
+				return Result.Invalid("user_ids");
+			}
+			foreach (long id in ids)
+			{
+				if (CheckModeration(me, id, null) is Failure refused)
+				{
+					return Result.Fail(refused.Code, new { UserId = id });
+				}
+			}
+
+			var group = new Database.SanctionGroup(Guid.NewGuid(), ids.Length);
+			var member = new Database.ModerationActor { Kind = actor.Kind, UserID = actor.UserID, Name = actor.Name, Source = actor.Source, Context = actor.Context, Group = group };
+			var single = new CreateSanctionRequest { Type = type, DurationS = request.DurationS, Reason = request.Reason, OffenceId = request.OffenceId, Suggested = request.Suggested };
+			var results = new List<LinkedSanctionResult>();
+			foreach (long id in ids)
+			{
+				Result<CreateSanctionResponse> created;
+				try
+				{
+					created = await CreateAsync(dbFactory, member, id, single, requirePermission);
+				}
+				catch (Exception ex)
+				{
+					// the accounts already sanctioned stay, so the answer must still name each one
+					s_log.LogError(ex, "Linked sanction of user {UserId} in group {GroupId} failed", id, group.ID);
+					created = Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
+				}
+				results.Add(new LinkedSanctionResult { UserId = id, SanctionId = created.Ok ? created.Data!.SanctionId : null, Error = created.Ok ? null : created.Code });
+			}
+			return Result.Success(new CreateLinkedSanctionsResponse { GroupId = group.ID, Results = results.ToArray() });
 		}
 
 		// Reads an enabled offence and recomputes its suggestion for the player, as the step the client sent may be stale. The audit

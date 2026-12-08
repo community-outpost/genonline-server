@@ -100,6 +100,22 @@ namespace GenOnlineService.Api
 			return ApiResults.Answer(await SanctionActions.CreateAsync(m_dbFactory, Me, userID, body ?? new CreateSanctionRequest(), RequirePermissionAsync, m_lobbyManager));
 		}
 
+		[AllowSignInCookie]
+		[EndpointSummary("Warns, mutes or bans a player and linked accounts in one step, one sanction each.")]
+		[ProducesResponseType<CreateLinkedSanctionsResponse>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(CreateLinkedSanctionsRequest))]
+		[ApiPermission(Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[HttpPost("~/api/v1/players/{userID:long}/sanctions/linked")]
+		public async Task<IActionResult> CreateLinkedSanctions(long userID)
+		{
+			(CreateLinkedSanctionsRequest? body, Failure? malformed) = await ReadBodyAsync<CreateLinkedSanctionsRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.Answer(await SanctionActions.CreateLinkedAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), userID, body ?? new CreateLinkedSanctionsRequest(), RequirePermissionAsync));
+		}
+
 		// moderation.kick or higher reads the list
 		[EndpointSummary("Lists the sanctions of a player.")]
 		[ProducesResponseType<SanctionsResponse>(StatusCodes.Status200OK)]

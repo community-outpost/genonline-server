@@ -262,6 +262,9 @@ namespace GenOnlineService.Portal.Client
 			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested, RoomId = roomID });
 		}
 
+		public Task<PortalAnswer<PortalLinkedSanctions>> CreateLinkedSanctionsAsync(long userID, PortalLinkedSanctionsRequest request) =>
+			SendForAsync<PortalLinkedSanctions>(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions/linked", request);
+
 		public Task<PortalOutcome> KickFromLobbyAsync(long lobbyID, long userID, string reason) =>
 			SendAsync(HttpMethod.Post, $"{PortalRoutes.StaffLobbies}/{lobbyID}/kick", new PortalLobbyKick { UserId = userID, Reason = reason });
 

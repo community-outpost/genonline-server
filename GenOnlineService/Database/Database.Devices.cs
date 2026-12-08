@@ -523,7 +523,8 @@ namespace Database
 	public sealed record LastSession(DateTime At, string Ip, string? Country, string Client);
 
 	// Another account seen on the same device or only on the same address, Shared counts the devices or addresses in common
-	public sealed record DuplicateAccount(long UserID, string Name, int NameTag, string State, string Match, int Shared, DateTime LastSeenAt);
+	// and Kinds names the device kinds that matched, empty for an address match
+	public sealed record DuplicateAccount(long UserID, string Name, int NameTag, string State, string Match, int Shared, DateTime LastSeenAt, IReadOnlyList<string> Kinds);
 
 	public static class DuplicateMatches
 	{
@@ -654,6 +655,16 @@ namespace Database
 				.ThenByDescending(m => m.Last)
 				.Take(MaximumDuplicates)
 				.ToListAsync(cancellationToken);
+			List<long> deviceUsers = byDevice.Select(m => m.UserID).ToList();
+			ILookup<long, string> kinds = (await (
+				from mine in db.Devices.AsNoTracking()
+				join other in db.Devices.AsNoTracking() on new { mine.Kind, mine.ValueHmac } equals new { other.Kind, other.ValueHmac }
+				where mine.UserID == userID && deviceUsers.Contains(other.UserID)
+				select new { other.UserID, other.Kind })
+				.Distinct()
+				.ToListAsync(cancellationToken))
+				.OrderBy(k => k.Kind, StringComparer.Ordinal)
+				.ToLookup(k => k.UserID, k => k.Kind);
 
 			IQueryable<string> addresses = db.SessionEvents.AsNoTracking().Where(e => e.UserID == userID && e.Ip != "").Select(e => e.Ip).Distinct();
 			var byAddress = await db.SessionEvents.AsNoTracking()
@@ -678,7 +689,7 @@ namespace Database
 
 			// a row of a removed account names nobody
 			return matched.Where(m => users.ContainsKey(m.UserID))
-				.Select(m => new DuplicateAccount(m.UserID, users[m.UserID].Username, users[m.UserID].NameTag, users[m.UserID].State, m.Match, m.Shared, m.Last))
+				.Select(m => new DuplicateAccount(m.UserID, users[m.UserID].Username, users[m.UserID].NameTag, users[m.UserID].State, m.Match, m.Shared, m.Last, kinds[m.UserID].ToList()))
 				.ToList();
 		}
 	}

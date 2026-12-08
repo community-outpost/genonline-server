@@ -479,6 +479,15 @@ else
                                     {
                                         <div class="bb:text-xs" data-testid="sanction-replaces"><BbLink Href="@SanctionAnchor(replaced)">replaces a mute</BbLink></div>
                                     }
+                                    @if (sanction.Together.Count > 0)
+                                    {
+                                        <div class="bb:text-xs" data-testid="sanction-together">given together with @sanction.Together.Count @(sanction.Together.Count == 1 ? "account" : "accounts"):
+                                            @foreach ((PortalMember other, int index) in sanction.Together.Select((m, i) => (m, i)))
+                                            {
+                                                @(index > 0 ? ", " : " ")<BbLink Href="@PortalRoutes.PlayerPage(other.Id)">@other.FullName</BbLink>
+                                            }
+                                        </div>
+                                    }
                                     @if (sanction.Edits.Count > 0)
                                     {
                                         <div>
@@ -1091,8 +1100,31 @@ else
                 <BbCardContent>
                     @if (m_inspection is PortalInspection found)
                     {
+                        @if (CanSanctionLinked && found.Duplicates.Count > 0)
+                        {
+                            <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-4 bb:mb-4">
+                                <label class="bb:flex bb:items-center bb:gap-2 bb:text-sm">
+                                    <input type="checkbox" class="go-check" checked="@m_linked.Contains(Id)" @onchange="@((ChangeEventArgs e) => ToggleLinked(Id, e.Value is true))" data-testid="linked-self" />
+                                    Include @player.FullName
+                                </label>
+                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_linkedOpen = true)" Disabled="@(m_linked.Count == 0)" data-testid="sanction-linked">Sanction selected (@m_linked.Count)</BbButton>
+                                @if (m_linked.Count >= MaximumLinked)
+                                {
+                                    <span class="bb:text-xs bb:text-muted-foreground">At most @MaximumLinked accounts in one step.</span>
+                                }
+                            </div>
+                        }
                         <BbDataTable TData="PortalDuplicate" Data="@found.Duplicates" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Possible duplicate accounts">
                             <Columns>
+                                @if (CanSanctionLinked)
+                                {
+                                    <BbDataTableColumn TData="PortalDuplicate" TValue="long" Property="@(d => d.Id)" Header="Select" HeaderClass="go-sr-header">
+                                        <CellTemplate Context="duplicate">
+                                            <input type="checkbox" class="go-check" checked="@m_linked.Contains(duplicate.Id)" @onchange="@((ChangeEventArgs e) => ToggleLinked(duplicate.Id, e.Value is true))"
+                                                   disabled="@(!m_linked.Contains(duplicate.Id) && m_linked.Count >= MaximumLinked)" aria-label="@($"Select {duplicate.FullName}")" />
+                                        </CellTemplate>
+                                    </BbDataTableColumn>
+                                }
                                 <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.FullName)" Header="Player">
                                     <CellTemplate Context="duplicate">
                                         <BbLink Href="@PortalRoutes.PlayerPage(duplicate.Id)">@duplicate.FullName</BbLink>
@@ -1103,7 +1135,7 @@ else
                                         <BbBadge Variant="@PortalBadges.OfPlayerState(duplicate.State)">@PortalWords.PlayerState(duplicate.State)</BbBadge>
                                     </CellTemplate>
                                 </BbDataTableColumn>
-                                <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.Match == "device" ? $"{d.Shared} shared device value(s)" : $"{d.Shared} shared address(es)")" Header="Match" />
+                                <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.Match == "device" ? String.Join(", ", d.Kinds.Select(PortalInvestigation.LabelOf)) : $"{d.Shared} shared address(es)")" Header="Match" />
                                 <BbDataTableColumn TData="PortalDuplicate" TValue="string" Property="@(d => d.Match)" Header="Confidence">
                                     <CellTemplate Context="duplicate">
                                         <BbBadge Variant="@(duplicate.Match == "device" ? BadgeVariant.SoftDestructive : BadgeVariant.Outline)">@(duplicate.Match == "device" ? "strong" : "weak")</BbBadge>
@@ -1183,6 +1215,8 @@ else
     </BbDialog>
 
     <SanctionDialog PlayerId="@Id" PlayerName="@player.FullName" Action="@m_sanction" @bind-Open="m_sanctionOpen" OnDone="LoadAsync" />
+
+    <LinkedSanctionDialog PlayerId="@Id" Accounts="@LinkedAccounts(player)" @bind-Open="m_linkedOpen" OnDone="LinkedDoneAsync" />
 
     <SanctionEditDialog Sanction="@m_editing" PlayerName="@player.FullName" @bind-Open="m_editOpen" OnDone="LoadAsync" />
 
@@ -1311,6 +1345,8 @@ else
     private string? m_reason;
     private string m_sanction = "kick";
     private bool m_sanctionOpen;
+    private readonly HashSet<long> m_linked = [];
+    private bool m_linkedOpen;
     private string? m_role;
     private string? m_grantRole;
     private string m_discordID = "";
@@ -1544,6 +1580,36 @@ else
         "delete_sanction" => "The record, its appeal and its evidence are removed for good. An active mute or ban ends first. The audit log keeps one row with the type, the dates and the reason given.",
         _ => "The sanction ends now and stays on record."
     };
+
+    // The service refuses more in one step
+    private const int MaximumLinked = 10;
+
+    private bool CanSanctionLinked => Session.Can(PortalPermissions.PlayersInspect) && new[] { "warn", "mute", "ban" }.Any(t => PortalOffences.CanGive(Session, t));
+
+    private void ToggleLinked(long id, bool on)
+    {
+        if (!on)
+        {
+            m_linked.Remove(id);
+        }
+        else if (m_linked.Count < MaximumLinked)
+        {
+            m_linked.Add(id);
+        }
+    }
+
+    // In the order of the tab, the player first
+    private IReadOnlyList<PortalMember> LinkedAccounts(PortalPlayer player) =>
+        new[] { new PortalMember { Id = player.Id, Name = player.Name, Tag = player.Tag } }
+            .Concat((m_inspection?.Duplicates ?? []).Select(d => new PortalMember { Id = d.Id, Name = d.Name, Tag = d.Tag }))
+            .Where(a => m_linked.Contains(a.Id))
+            .ToList();
+
+    private async Task LinkedDoneAsync()
+    {
+        m_linked.Clear();
+        await LoadAsync();
+    }
 
     private void Open(string action, PortalSanction? sanction = null)
     {

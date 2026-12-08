@@ -3529,6 +3529,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<Guid?>("GroupID")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
                     b.Property<string>("LiftReason")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
@@ -3585,6 +3589,9 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnName("user_id");
 
                     b.HasKey("ID");
+
+                    b.HasIndex("GroupID")
+                        .HasDatabaseName("ix_sanctions_group");
 
                     b.HasIndex("OffenceID")
                         .HasDatabaseName("ix_sanctions_offence");

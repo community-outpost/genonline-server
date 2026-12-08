@@ -242,6 +242,37 @@ namespace GenOnlineService.Api
 		public string? ChangeReason { get; init; }
 	}
 
+	// A warning, mute or ban of the player and linked accounts in one step, user_ids naming each account, the player included when chosen
+	public sealed record CreateLinkedSanctionsRequest
+	{
+		public long[]? UserIds { get; init; }
+		public SanctionType? Type { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? DurationS { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Reason { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? OffenceId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public int? Suggested { get; init; }
+	}
+
+	public sealed record CreateLinkedSanctionsResponse
+	{
+		public Guid GroupId { get; init; }
+		public LinkedSanctionResult[] Results { get; init; } = [];
+	}
+
+	// The sanction of one account, or the error code that stopped it after the group was checked
+	public sealed record LinkedSanctionResult
+	{
+		public long UserId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? SanctionId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Error { get; init; }
+	}
+
 	[ApiFixture("delete-sanctions.request")]
 	[ApiFixture("delete-messages.request")]
 	public sealed record ReasonRequest

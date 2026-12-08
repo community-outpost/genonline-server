@@ -273,6 +273,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Kind, string? Name)> makers;
 			Dictionary<long, List<PortalSanctionEdit>> edits;
 			Dictionary<long, string> offences;
+			Dictionary<long, List<PortalMember>> together;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
 				user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
@@ -293,6 +294,7 @@ namespace GenOnlineService.Rest
 				makers = await SanctionMakersAsync(db, userID, cancellationToken);
 				edits = await SanctionEditsAsync(db, userID, cancellationToken);
 				offences = await db.SanctionOffences.AsNoTracking().ToDictionaryAsync(o => o.ID, o => o.Title, cancellationToken);
+				together = await SanctionedTogetherAsync(db, userID, cancellationToken);
 			}
 
 			Result<SanctionsResponse> sanctions = await SanctionActions.ListAsync(dbFactory, userID, activeOnly: false);
@@ -354,6 +356,7 @@ namespace GenOnlineService.Rest
 					Edits = edits.GetValueOrDefault(sanction.Id) ?? [],
 					ReplacesId = sanction.ReplacesId,
 					OffenceTitle = sanction.OffenceId is long offence ? offences.GetValueOrDefault(offence) : null,
+					Together = together.GetValueOrDefault(sanction.Id) ?? [],
 					AcknowledgedAt = sanction.AcknowledgedAt,
 					RoomId = sanction.RoomId,
 					Active = sanction.Type is not (SanctionType.Kick or SanctionType.Warn) && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
@@ -362,6 +365,22 @@ namespace GenOnlineService.Rest
 				// each environment owns its names since the identity hub, so staff can always rename here
 				CanRename = true
 			});
+		}
+
+		// The other accounts of each sanction given to linked accounts in one step, by sanction id. A sibling whose account or row
+		// is gone drops out, so the count is what is left.
+		internal static async Task<Dictionary<long, List<PortalMember>>> SanctionedTogetherAsync(AppDbContext db, long userID, CancellationToken cancellationToken = default)
+		{
+			var mine = await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.GroupID != null).Select(s => new { s.ID, s.GroupID }).ToListAsync(cancellationToken);
+			if (mine.Count == 0)
+			{
+				return [];
+			}
+			List<Guid?> groups = mine.Select(s => s.GroupID).Distinct().ToList();
+			var others = await db.Sanctions.AsNoTracking().Where(s => groups.Contains(s.GroupID) && s.UserID != userID).Select(s => new { s.GroupID, s.UserID }).ToListAsync(cancellationToken);
+			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, others.Select(o => o.UserID).ToHashSet());
+			return mine.ToDictionary(s => s.ID, s => others.Where(o => o.GroupID == s.GroupID && names.ContainsKey(o.UserID)).OrderBy(o => o.UserID)
+				.Select(o => new PortalMember { Id = o.UserID, Name = names[o.UserID].Name, Tag = PlayerTags.Of(names[o.UserID].Tag) }).ToList());
 		}
 
 		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
@@ -503,6 +522,7 @@ namespace GenOnlineService.Rest
 					State = d.State,
 					Match = d.Match,
 					Shared = d.Shared,
+					Kinds = d.Kinds,
 					LastSeenAt = d.LastSeenAt
 				}).ToList()
 			});

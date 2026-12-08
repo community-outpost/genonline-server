@@ -218,6 +218,9 @@ public class Sanction
 
 	// The chat room of a room mute, no foreign key because a room is never deleted
 	public Int16? RoomID { get; set; }
+
+	// Shared by the sanctions staff gave to linked accounts in one step, each of which is still lifted and edited alone
+	public Guid? GroupID { get; set; }
 }
 
 // Append only, every row is an action that already happened; the retention purge removes rows after two years
@@ -284,6 +287,8 @@ public class SanctionConfiguration : IEntityTypeConfiguration<Sanction>
 		builder.HasIndex(e => e.OffenceID).HasDatabaseName("ix_sanctions_offence");
 		builder.HasOne<SanctionOffence>().WithMany().HasForeignKey(e => e.OffenceID).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_sanctions_offence");
 		builder.Property(e => e.AcknowledgedAt).HasColumnName("acknowledged_at");
+		builder.Property(e => e.GroupID).HasColumnName("group_id");
+		builder.HasIndex(e => e.GroupID).HasDatabaseName("ix_sanctions_group");
 	}
 }
 
@@ -325,7 +330,12 @@ namespace Database
 
 		// The offence picked for the sanction this actor creates, kept on its row and in the details of its audit entries
 		public OffenceChoice? Offence { get; init; }
+
+		// The group of linked accounts the sanction this actor creates belongs to, kept on its row and in its audit entry
+		public SanctionGroup? Group { get; init; }
 	}
+
+	public sealed record SanctionGroup(Guid ID, int Size);
 
 	public static class Moderation
 	{
@@ -403,7 +413,7 @@ namespace Database
 
 		private static string? DetailsOf(ModerationActor actor, object? details)
 		{
-			if (actor.Context == null && actor.Offence == null)
+			if (actor.Context == null && actor.Offence == null && actor.Group == null)
 			{
 				return details == null ? null : JsonSerializer.Serialize(details);
 			}
@@ -416,6 +426,10 @@ namespace Database
 			if (actor.Offence != null)
 			{
 				merged["offence"] = JsonSerializer.SerializeToNode(actor.Offence.Details);
+			}
+			if (actor.Group != null)
+			{
+				merged["group"] = new JsonObject { ["id"] = actor.Group.ID.ToString(), ["size"] = actor.Group.Size };
 			}
 			return merged.ToJsonString();
 		}
@@ -566,7 +580,7 @@ namespace Database
 		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null)
 		{
 			DateTime now = DateTime.UtcNow;
-			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID, RoomID = roomID };
+			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID, RoomID = roomID, GroupID = actor.Group?.ID };
 
 			db.Sanctions.Add(sanction);
 			db.AuditLog.Add(UserEntry(actor, type, userID, reason, roomID == null ? (object)new { type, expires_at = expiresAt } : new { type, expires_at = expiresAt, room_id = roomID }, now));
@@ -638,7 +652,7 @@ namespace Database
 		private static async Task<Sanction> AddEnded(AppDbContext db, Int64 userID, string type, string action, string reason, ModerationActor actor)
 		{
 			DateTime now = DateTime.UtcNow;
-			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = now, OffenceID = actor.Offence?.OffenceID };
+			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = now, OffenceID = actor.Offence?.OffenceID, GroupID = actor.Group?.ID };
 			try
 			{
 				db.Sanctions.Add(sanction);

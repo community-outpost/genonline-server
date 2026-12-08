@@ -541,6 +541,9 @@ namespace GenOnlineService.Portal.Client
 		// The title of the offence staff picked, null for free text
 		public string? OffenceTitle { get; init; }
 
+		// The other accounts sanctioned in the same step as linked accounts
+		public IReadOnlyList<PortalMember> Together { get; init; } = [];
+
 		[JsonIgnore]
 		public string? LifterName => LiftedBy?.FullName ?? (LiftedByKind == null ? null : PortalText.ActorKind(LiftedByKind));
 	}
@@ -842,6 +845,9 @@ namespace GenOnlineService.Portal.Client
 		public string State { get; init; } = "";
 		public string Match { get; init; } = "";
 		public int Shared { get; init; }
+
+		// The device kinds that matched, empty for an address match
+		public IReadOnlyList<string> Kinds { get; init; } = [];
 		public DateTime LastSeenAt { get; init; }
 
 		[JsonIgnore]
@@ -868,6 +874,30 @@ namespace GenOnlineService.Portal.Client
 		public long? OffenceId { get; init; }
 		public int? Suggested { get; init; }
 		public long? RoomId { get; init; }
+	}
+
+	public sealed record PortalLinkedSanctionsRequest
+	{
+		public IReadOnlyList<long> UserIds { get; init; } = [];
+		public string? Type { get; init; }
+		public long? DurationS { get; init; }
+		public string? Reason { get; init; }
+		public long? OffenceId { get; init; }
+		public int? Suggested { get; init; }
+	}
+
+	public sealed record PortalLinkedSanctions
+	{
+		public Guid GroupId { get; init; }
+		public IReadOnlyList<PortalLinkedSanctionResult> Results { get; init; } = [];
+	}
+
+	// A sanction id, or the error code of an account that was not sanctioned
+	public sealed record PortalLinkedSanctionResult
+	{
+		public long UserId { get; init; }
+		public long? SanctionId { get; init; }
+		public string? Error { get; init; }
 	}
 
 	public sealed record PortalLobbyKick

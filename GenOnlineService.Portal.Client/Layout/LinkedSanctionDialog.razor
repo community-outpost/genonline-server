@@ -1,0 +1,148 @@
+@* The warning, mute or ban of the player and the linked accounts staff selected on the duplicates tab, one sanction each *@
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>@PortalWords.SanctionType(m_action) @Accounts.Count @(Accounts.Count == 1 ? "account" : "accounts")</BbDialogTitle>
+            <BbDialogDescription>Each account gets its own sanction, linked to the others. Lift or edit each one on its own player page.</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4">
+            <p class="bb:text-sm" data-testid="linked-accounts">@String.Join(", ", Accounts.Select(a => a.FullName))</p>
+            <div class="bb:space-y-2">
+                <BbLabel For="linked-type">Action</BbLabel>
+                <BbNativeSelect TValue="string" Id="linked-type" Value="@m_action" ValueChanged="@((string? v) => SetAction(v ?? "warn"))" Class="bb:w-full" data-testid="linked-type">
+                    @foreach (string type in s_types.Where(t => PortalOffences.CanGive(Api.Session!, t)))
+                    {
+                        <option value="@type">@PortalWords.SanctionType(type)</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            @if (Open)
+            {
+                @* the suggestion is the one of the player whose page this is, each account still records its own in the audit log *@
+                <OffencePicker PlayerId="@PlayerId" OffenceId="@m_offenceId" OnPicked="Picked" IdPrefix="linked" />
+            }
+            <SanctionDecision Type="@m_action" IdPrefix="linked" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
+                              Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
+                              OnConfirm="ConfirmAsync" Saving="@m_saving" PlayerName="@($"{Accounts.Count} accounts")" />
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton Variant="@(m_action == "ban" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="StartConfirmAsync" Loading="@m_saving" Disabled="@Blocked" data-testid="linked-confirm">@($"{PortalWords.SanctionType(m_action)} {Accounts.Count} {(Accounts.Count == 1 ? "account" : "accounts")}")</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    // A kick needs the player online and a room mute needs a room, so a group offers neither
+    private static readonly string[] s_types = ["warn", "mute", "ban"];
+
+    // The account whose page this is
+    [Parameter]
+    public long PlayerId { get; set; }
+
+    // The selected accounts, the player included when staff selected them
+    [Parameter]
+    public IReadOnlyList<PortalMember> Accounts { get; set; } = [];
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private string m_action = "warn";
+    private long? m_offenceId;
+    private int? m_suggested;
+    private string m_duration = "";
+    private string? m_reason;
+    private bool m_confirming;
+    private bool m_saving;
+    private bool m_wasOpen;
+
+    private bool Blocked => Accounts.Count == 0 || SanctionDecision.Blocked(m_action, m_reason);
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen)
+        {
+            m_offenceId = null;
+            m_suggested = null;
+            m_reason = null;
+            m_confirming = false;
+            SetAction(s_types.FirstOrDefault(t => PortalOffences.CanGive(Api.Session!, t)) ?? "warn");
+        }
+        m_wasOpen = Open;
+    }
+
+    private void SetAction(string action)
+    {
+        m_action = action;
+        m_duration = SanctionDecision.DefaultDuration(action);
+    }
+
+    // A suggested kick is no choice for a group, so the type then stays as it was
+    private void Picked(OffencePicker.Pick pick)
+    {
+        m_offenceId = pick.OffenceId;
+        m_suggested = pick.Step;
+        if (pick.Suggested is PortalOffenceStep step && s_types.Contains(step.Type) && PortalOffences.CanGive(Api.Session!, step.Type))
+        {
+            m_action = step.Type;
+            m_duration = PortalOffences.DurationField(step);
+        }
+        if (pick.Reason != null)
+        {
+            m_reason = pick.Reason;
+        }
+    }
+
+    private async Task StartConfirmAsync()
+    {
+        if (SanctionDecision.NeedsConfirm(m_action))
+        {
+            m_confirming = true;
+            return;
+        }
+        await ConfirmAsync();
+    }
+
+    private async Task ConfirmAsync()
+    {
+        var request = new PortalLinkedSanctionsRequest
+        {
+            UserIds = Accounts.Select(a => a.Id).ToList(),
+            Type = m_action,
+            DurationS = SanctionDecision.HasDuration(m_action) && long.TryParse(m_duration, out long seconds) ? seconds : null,
+            Reason = String.IsNullOrWhiteSpace(m_reason) ? null : m_reason.Trim(),
+            OffenceId = m_offenceId,
+            Suggested = m_suggested
+        };
+
+        m_saving = true;
+        PortalAnswer<PortalLinkedSanctions> answer = await Api.CreateLinkedSanctionsAsync(PlayerId, request);
+        m_saving = false;
+        m_confirming = false;
+        await OpenChanged.InvokeAsync(false);
+
+        if (!answer.Ok)
+        {
+            Toasts.Error(PortalText.Error(answer.Error), "Not done");
+        }
+        else if (answer.Value!.Results.Where(r => r.Error != null).ToList() is { Count: > 0 } failed)
+        {
+            // the others are saved, so staff need the names of the ones to redo
+            Toasts.Error(String.Join(" ", failed.Select(r => $"{Accounts.FirstOrDefault(a => a.Id == r.UserId)?.FullName ?? $"#{r.UserId}"}: {PortalText.Error(r.Error)}")), $"{failed.Count} of {answer.Value.Results.Count} not done");
+        }
+        else
+        {
+            Toasts.Success("Each account has its own sanction in the audit log.", "Done");
+        }
+        await OnDone.InvokeAsync();
+    }
+}
