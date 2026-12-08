@@ -15,7 +15,7 @@
                 <OffencePicker PlayerId="@PlayerId" OffenceId="@m_offenceId" OnPicked="Picked" IdPrefix="sanction" />
             }
             <SanctionDecision Type="@m_action" IdPrefix="sanction" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
-                              Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
+                              Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Targets="@m_targets" PlayerId="@PlayerId" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
                               OnConfirm="ConfirmAsync" Saving="@m_saving" PlayerName="@PlayerName" />
         </div>
         <BbDialogFooter>
@@ -61,6 +61,7 @@
     private int? m_suggested;
     private string m_duration = "";
     private string? m_reason;
+    private SanctionDecision.BanTargets m_targets = new();
     private bool m_confirming;
     private bool m_saving;
     private bool m_wasOpen;
@@ -86,6 +87,7 @@
             m_suggested = null;
             m_duration = SanctionDecision.DefaultDuration(Action);
             m_reason = Reason;
+            m_targets = new();
             m_confirming = false;
         }
         m_wasOpen = Open;
@@ -123,7 +125,7 @@
         long? duration = SanctionDecision.HasDuration(m_action) && long.TryParse(m_duration, out long seconds) ? seconds : null;
 
         m_saving = true;
-        PortalOutcome outcome = await Api.CreateSanctionAsync(PlayerId, m_action, duration, reason, m_offenceId, m_suggested, m_action == "room_mute" ? RoomId : null);
+        PortalOutcome outcome = await Api.CreateSanctionAsync(PlayerId, m_action, duration, reason, m_offenceId, m_suggested, m_action == "room_mute" ? RoomId : null, m_action == "ban" ? m_targets : null);
         m_saving = false;
         m_confirming = false;
         await OpenChanged.InvokeAsync(false);

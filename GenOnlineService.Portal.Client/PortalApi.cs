@@ -262,9 +262,10 @@ namespace GenOnlineService.Portal.Client
 			return new PortalAnswer<PortalMatchPage>(page == null ? null : page with { Total = total, HasNext = hasNext }, null);
 		}
 
-		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason, long? offenceID = null, int? suggested = null, long? roomID = null)
+		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason, long? offenceID = null, int? suggested = null, long? roomID = null, Layout.SanctionDecision.BanTargets? targets = null)
 		{
-			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested, RoomId = roomID });
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested, RoomId = roomID,
+				Devices = targets?.DeviceKeys, BlockedAddresses = targets?.BlockedAddresses, AddressBlockS = targets?.AddressBlockS });
 		}
 
 		public Task<PortalAnswer<PortalLinkedSanctions>> CreateLinkedSanctionsAsync(long userID, PortalLinkedSanctionsRequest request) =>

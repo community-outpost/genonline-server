@@ -385,6 +385,10 @@ else
                             <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => StateOf(s))" Header="State">
                                 <CellTemplate Context="sanction">
                                     <BbBadge Variant="@PortalBadges.OfSanction(sanction.Active)">@StateOf(sanction)</BbBadge>
+                                    @if (sanction.Hardware)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.SoftDestructive" title="@SanctionDecision.HardwareNote"><BbBadgeIcon Name="cpu" />hardware</BbBadge>
+                                    }
                                 </CellTemplate>
                             </BbDataTableColumn>
                             <BbDataTableColumn TData="PortalSanction" TValue="string" Property="@(s => s.Reason)" Header="Reason">

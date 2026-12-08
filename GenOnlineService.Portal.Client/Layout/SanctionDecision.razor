@@ -1,4 +1,5 @@
-@* The duration and reason of a kick, warning, mute or ban and the confirm step of a ban, shared by the pages that decide a player *@
+@* The duration and reason of a kick, warning, mute or ban, what else a ban covers, and the confirm step of a ban, shared by the pages that decide a player *@
+@inject PortalApi Api
 @if (HasDuration(Type))
 {
     <div class="bb:space-y-2">
@@ -20,12 +21,65 @@
     <BbLabel For="@(IdPrefix + "-reason")">Reason@(ReasonRequired(Type) ? " (required)" : " (optional)")</BbLabel>
     <BbTextarea Id="@(IdPrefix + "-reason")" Value="@Reason" ValueChanged="@ReasonChanged" UpdateTiming="UpdateTiming.Immediate" Placeholder="@(Type is "ban" or "warn" ? "Shown to the player and kept in the audit log…" : "Kept in the audit log…")" autocomplete="off" />
 </div>
+@if (Type == "ban" && Targets != null)
+{
+    <div class="bb:flex bb:items-start bb:gap-2">
+        <BbCheckbox Id="@(IdPrefix + "-hardware")" Checked="@Targets.Hardware" CheckedChanged="@HardwareChangedAsync" AriaDescribedBy="@(IdPrefix + "-hardware-note")" data-testid="decision-hardware" />
+        <div class="bb:space-y-1">
+            <BbLabel For="@(IdPrefix + "-hardware")">Hardware ban</BbLabel>
+            <p id="@(IdPrefix + "-hardware-note")" class="go-muted bb:text-sm">@HardwareNote</p>
+        </div>
+    </div>
+    @if (Targets.Hardware)
+    {
+        <fieldset class="bb:space-y-2 bb:pl-6" data-testid="decision-devices">
+            <legend class="bb:text-sm bb:font-medium">Devices to ban</legend>
+            @if (Targets.Loading)
+            {
+                <p class="go-muted bb:text-sm">Loading the devices of the player…</p>
+            }
+            else if (Targets.LoadError != null)
+            {
+                <p class="go-muted bb:text-sm">The devices of the player could not be read: @Targets.LoadError</p>
+            }
+            else if (Targets.Devices.Count == 0)
+            {
+                <p class="go-muted bb:text-sm">The player has no machine id, volume serial or MAC on record. Add keys below.</p>
+            }
+            @foreach (BanTargets.DeviceChoice device in Targets.Devices)
+            {
+                string id = $"{IdPrefix}-device-{device.Key}";
+                <div class="bb:flex bb:items-center bb:gap-2">
+                    <BbCheckbox Id="@id" Checked="@device.Included" CheckedChanged="@((bool on) => device.Included = on)" />
+                    <BbLabel For="@id" Class="bb:font-normal">@PortalInvestigation.LabelOf(device.Kind) <code>@device.Fingerprint</code>@(device.Vendor != null ? " · " + device.Vendor : "") · last seen @PortalText.Date(device.LastSeenAt)</BbLabel>
+                </div>
+            }
+            <p class="go-muted bb:text-sm">Untick a device others use too, such as a shared family or café computer.</p>
+            <BbLabel For="@(IdPrefix + "-extra-devices")">Also ban these device keys (optional)</BbLabel>
+            <BbTextarea Id="@(IdPrefix + "-extra-devices")" Value="@Targets.ExtraKeys" ValueChanged="@((string? v) => Targets.ExtraKeys = v)" UpdateTiming="UpdateTiming.Immediate" Placeholder="One key per line, copied from the devices of another account…" autocomplete="off" />
+        </fieldset>
+    }
+    <div class="bb:space-y-2">
+        <BbLabel For="@(IdPrefix + "-addresses")">Block new accounts from these IP addresses (optional)</BbLabel>
+        <BbTextarea Id="@(IdPrefix + "-addresses")" Value="@Targets.Addresses" ValueChanged="@((string? v) => Targets.Addresses = v)" UpdateTiming="UpdateTiming.Immediate" Placeholder="One address per line…" autocomplete="off" data-testid="decision-addresses" />
+        @if (!String.IsNullOrWhiteSpace(Targets.Addresses))
+        {
+            <BbNativeSelect TValue="string" Id="@(IdPrefix + "-address-block")" Value="@Targets.AddressBlock" ValueChanged="@((string v) => Targets.AddressBlock = v)" Class="bb:w-full" aria-label="How long the addresses stay blocked">
+                @foreach ((string seconds, string text) in s_addressBlocks)
+                {
+                    <option value="@seconds">@text</option>
+                }
+            </BbNativeSelect>
+        }
+        <p class="go-muted bb:text-sm">An address is soon someone else's, so a block ends after a few days. It only stops accounts made after the block started; nobody is banned by it.</p>
+    </div>
+}
 
 <BbDialog Open="@Open" OpenChanged="@OpenChanged">
     <BbDialogContent>
         <BbDialogHeader>
             <BbDialogTitle>Ban @PlayerName?</BbDialogTitle>
-            <BbDialogDescription>@(String.IsNullOrEmpty(Duration) ? "The ban has no end." : "The ban ends after " + DurationText() + ".") The player cannot sign in to the game while it lasts. It is in the audit log and the reason is shown to the player.</BbDialogDescription>
+            <BbDialogDescription>@(String.IsNullOrEmpty(Duration) ? "The ban has no end." : "The ban ends after " + DurationText() + ".") The player cannot sign in to the game while it lasts.@(Hardware ? " It is a hardware ban: a new account on the chosen devices is banned too." : "") It is in the audit log and the reason is shown to the player.</BbDialogDescription>
         </BbDialogHeader>
         <BbDialogFooter>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@Saving">Cancel</BbButton>
@@ -83,6 +137,79 @@
 
     [Parameter]
     public EventCallback<string?> ReasonChanged { get; set; }
+
+    // What a ban covers besides the account; the page owns it and starts a new one for each decision. Null on pages whose request
+    // carries no targets (linked accounts, escalation), which hides the hardware ban and address block
+    [Parameter]
+    public BanTargets? Targets { get; set; }
+
+    [Parameter]
+    public long PlayerId { get; set; }
+
+    private bool Hardware => Targets?.Hardware == true;
+
+    public const string HardwareNote = "Only for the worst cases, such as cheat makers. A new account on one of the chosen devices is banned at sign-in. Without it, a new account on them goes to the review queue.";
+
+    private static readonly (string Seconds, string Text)[] s_addressBlocks =
+    {
+        ("86400", "Blocked for 1 day"), ("259200", "Blocked for 3 days"), ("604800", "Blocked for 7 days")
+    };
+
+    // The player's hardware devices are read once, all ticked
+    private async Task HardwareChangedAsync(bool on)
+    {
+        if (Targets == null)
+        {
+            return;
+        }
+        Targets.Hardware = on;
+        if (!on || Targets.Loaded || Targets.Loading)
+        {
+            return;
+        }
+        Targets.Loading = true;
+        PortalAnswer<PortalInspection> answer = await Api.GetInspectionAsync(PlayerId);
+        Targets.Loading = false;
+        Targets.Loaded = answer.Value != null;
+        Targets.LoadError = answer.Value == null ? PortalText.Error(answer.Error) : null;
+        Targets.Devices = (answer.Value?.Devices ?? []).Where(d => BanTargets.IsHardware(d.Kind))
+            .Select(d => new BanTargets.DeviceChoice(d.Kind, d.Key, d.Fingerprint, d.Vendor, d.LastSeenAt)).ToList();
+    }
+
+    public sealed class BanTargets
+    {
+        public sealed class DeviceChoice(string kind, string key, string fingerprint, string? vendor, DateTime lastSeenAt)
+        {
+            public string Kind { get; } = kind;
+            public string Key { get; } = key;
+            public string Fingerprint { get; } = fingerprint;
+            public string? Vendor { get; } = vendor;
+            public DateTime LastSeenAt { get; } = lastSeenAt;
+            public bool Included { get; set; } = true;
+        }
+
+        public static bool IsHardware(string kind) => kind is "machine_guid" or "volume_serial" or "mac";
+
+        public bool Hardware { get; set; }
+        public bool Loading { get; set; }
+        public bool Loaded { get; set; }
+        public string? LoadError { get; set; }
+        public List<DeviceChoice> Devices { get; set; } = [];
+        public string? ExtraKeys { get; set; }
+        public string? Addresses { get; set; }
+        public string AddressBlock { get; set; } = "86400";
+
+        private static string[]? Lines(string? text)
+        {
+            string[] lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return lines.Length == 0 ? null : lines;
+        }
+
+        // The request fields of a ban: null where the decision covers nothing of that kind
+        public string[]? DeviceKeys => !Hardware ? null : Lines(String.Join('\n', Devices.Where(d => d.Included).Select(d => d.Key).Append(ExtraKeys ?? "")));
+        public string[]? BlockedAddresses => Lines(Addresses);
+        public long? AddressBlockS => BlockedAddresses == null ? null : long.Parse(AddressBlock);
+    }
 
     [Parameter]
     public bool Open { get; set; }

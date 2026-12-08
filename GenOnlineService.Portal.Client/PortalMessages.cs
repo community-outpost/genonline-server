@@ -541,6 +541,7 @@ namespace GenOnlineService.Portal.Client
 		public DateTime? ExpiresAt { get; init; }
 		public DateTime? LiftedAt { get; init; }
 		public PortalMember? CreatedBy { get; init; }
+		public bool Hardware { get; init; }
 
 		// A warning only, when the player closed it in the game
 		public DateTime? AcknowledgedAt { get; init; }
@@ -909,6 +910,10 @@ namespace GenOnlineService.Portal.Client
 		public long? OffenceId { get; init; }
 		public int? Suggested { get; init; }
 		public long? RoomId { get; init; }
+		// A ban only, see CreateSanctionRequest
+		public string[]? Devices { get; init; }
+		public string[]? BlockedAddresses { get; init; }
+		public long? AddressBlockS { get; init; }
 	}
 
 	public sealed record PortalLinkedSanctionsRequest

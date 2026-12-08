@@ -371,7 +371,7 @@ else
                             @if (m_outcome != "no_action")
                             {
                                 <SanctionDecision Type="@m_outcome" IdPrefix="case" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
-                                                  Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
+                                                  Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Targets="@m_targets" PlayerId="@found.Player.Id" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
                                                   OnConfirm="@(() => CloseAsync(m_openNext))" Saving="@m_saving" PlayerName="@found.Player.FullName" />
                             }
                             <div class="bb:space-y-2">
@@ -492,6 +492,7 @@ else
     private string? m_reason;
     private long? m_offenceId;
     private int? m_suggested;
+    private SanctionDecision.BanTargets m_targets = new();
     private string? m_note;
     private bool m_saving;
     private bool m_claiming;
@@ -583,6 +584,7 @@ else
     {
         m_outcome = outcome is "kick" or "warn" or "mute" or "ban" ? outcome : "no_action";
         m_duration = SanctionDecision.DefaultDuration(m_outcome);
+        m_targets = new();
     }
 
     private static string HeaderText(PortalCase found)
@@ -690,7 +692,10 @@ else
                 DurationS = m_outcome is "mute" or "ban" && long.TryParse(m_duration, out long seconds) ? seconds : null,
                 Reason = reason,
                 OffenceId = m_offenceId,
-                Suggested = m_suggested
+                Suggested = m_suggested,
+                Devices = m_outcome == "ban" ? m_targets.DeviceKeys : null,
+                BlockedAddresses = m_outcome == "ban" ? m_targets.BlockedAddresses : null,
+                AddressBlockS = m_outcome == "ban" ? m_targets.AddressBlockS : null
             },
             Note = note
         };
