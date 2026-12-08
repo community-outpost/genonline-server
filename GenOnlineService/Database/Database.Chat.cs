@@ -704,6 +704,18 @@ namespace Database
 			return await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ID == messageId, cancellationToken);
 		}
 
+		// The room's live messages since the time, from the given senders only, become tombstones at once
+		public static Task<int> TombstoneChannelMessages(AppDbContext db, long channelId, DateTime since, IReadOnlyCollection<long> senderIds, CancellationToken cancellationToken = default)
+		{
+			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
+			return ChannelMessagesSince(db, channelId, since)
+				.Where(m => senderIds.Contains(m.SenderID))
+				.ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, now), cancellationToken);
+		}
+
+		public static IQueryable<ChatMessage> ChannelMessagesSince(AppDbContext db, long channelId, DateTime since) =>
+			db.ChatMessages.Where(m => m.Kind == ChatMessageKinds.Channel && m.ChannelID == channelId && m.CreatedAt >= since && m.DeletedAt == null);
+
 		public static async Task<ChatTombstone> TombstoneMessage(AppDbContext db, long messageId, CancellationToken cancellationToken = default)
 		{
 			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);

@@ -1,0 +1,83 @@
+@* A staff action on a lobby or chat room that needs a reason for the audit log *@
+@inject ToastService Toasts
+
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>@Title</BbDialogTitle>
+            <BbDialogDescription>@Description</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4">
+            @ChildContent
+            <div class="bb:space-y-2">
+                <BbLabel For="@(IdPrefix + "-reason")">Reason (required)</BbLabel>
+                <BbTextarea Id="@(IdPrefix + "-reason")" @bind-Value="m_reason" UpdateTiming="UpdateTiming.Immediate" Placeholder="Kept in the audit log…" autocomplete="off" />
+            </div>
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton Variant="ButtonVariant.Destructive" OnClick="ConfirmAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_reason)" data-testid="@(IdPrefix + "-confirm")">@ConfirmText</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    [Parameter]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Description { get; set; } = "";
+
+    [Parameter]
+    public string ConfirmText { get; set; } = "Confirm";
+
+    [Parameter]
+    public string IdPrefix { get; set; } = "reason";
+
+    // Extra fields shown above the reason
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    // Takes the trimmed reason and answers with the toast text on success, or the error
+    [Parameter]
+    public Func<string, Task<(bool Ok, string? Done, string? Error)>> Act { get; set; } = _ => Task.FromResult<(bool, string?, string?)>((false, null, null));
+
+    [Parameter]
+    public EventCallback OnDone { get; set; }
+
+    private string? m_reason;
+    private bool m_saving;
+    private bool m_wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen)
+        {
+            m_reason = null;
+        }
+        m_wasOpen = Open;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        m_saving = true;
+        (bool ok, string? done, string? error) = await Act(m_reason!.Trim());
+        m_saving = false;
+        await OpenChanged.InvokeAsync(false);
+        if (ok)
+        {
+            Toasts.Success(done ?? "The change is saved and in the audit log.", "Done");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(error), "Not done");
+        }
+        await OnDone.InvokeAsync();
+    }
+}

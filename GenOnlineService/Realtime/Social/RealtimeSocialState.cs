@@ -212,4 +212,31 @@ namespace GenOnlineService.Realtime
 			}
 		}
 	}
+	// One message per interval in a room with slow mode. The last send lives in memory on the copy of the connection,
+	// so a restart lets a player post once at once.
+	internal sealed class RoomSlowMode
+	{
+		public static readonly RoomSlowMode Rooms = new();
+
+		private readonly ConditionalWeakTable<SharedUserData, Dictionary<long, long>> m_lastSent = new();
+
+		public bool TryConsume(SharedUserData user, long roomID, int intervalS, out long retryAfterMs) => TryConsume(user, roomID, intervalS, Environment.TickCount64, out retryAfterMs);
+
+		internal bool TryConsume(SharedUserData user, long roomID, int intervalS, long now, out long retryAfterMs)
+		{
+			Dictionary<long, long> rooms = m_lastSent.GetValue(user, _ => new Dictionary<long, long>());
+			lock (rooms)
+			{
+				long intervalMs = intervalS * 1000L;
+				if (rooms.TryGetValue(roomID, out long sent) && now - sent < intervalMs)
+				{
+					retryAfterMs = intervalMs - (now - sent);
+					return false;
+				}
+				rooms[roomID] = now;
+				retryAfterMs = 0;
+				return true;
+			}
+		}
+	}
 }

@@ -39,6 +39,9 @@ public static class SanctionTypes
 
 	// Restricts nothing, it only reaches the player and counts in their history
 	public const string Warn = "warn";
+
+	// A mute in one chat room only, which no check of type mute ever sees
+	public const string RoomMute = "room_mute";
 }
 
 public static class AuditActorKinds
@@ -87,6 +90,8 @@ public static class ModerationActions
 	public const string Unban = "unban";
 	public const string Mute = "mute";
 	public const string Unmute = "unmute";
+	public const string RoomMute = SanctionTypes.RoomMute;
+	public const string RoomUnmute = "room_unmute";
 	public const string Rename = "rename";
 	public const string NameReset = "name_reset";
 	public const string RoleGrant = "role_grant";
@@ -107,6 +112,10 @@ public static class ModerationActions
 	public const string SettingUpdate = "setting_update";
 	public const string RoomCreate = "room_create";
 	public const string RoomUpdate = "room_update";
+	public const string RoomModeration = "room_moderation";
+	public const string RoomClear = "room_clear";
+	public const string LobbyKick = "lobby_kick";
+	public const string LobbyClose = "lobby_close";
 	public const string Announcement = "announcement";
 	public const string ConnectionLookup = "connection_lookup";
 
@@ -199,6 +208,9 @@ public class Sanction
 
 	// The offence staff picked from the managed list, null for free text and for every outside authority
 	public Int64? OffenceID { get; set; }
+
+	// The chat room of a room mute, no foreign key because a room is never deleted
+	public Int16? RoomID { get; set; }
 }
 
 // Append only, every row is an action that already happened; the retention purge removes rows after two years
@@ -261,6 +273,7 @@ public class SanctionConfiguration : IEntityTypeConfiguration<Sanction>
 		builder.Property(e => e.ReplacesID).HasColumnName("replaces_id");
 		builder.HasOne<Sanction>().WithMany().HasForeignKey(e => e.ReplacesID).OnDelete(DeleteBehavior.SetNull);
 		builder.Property(e => e.OffenceID).HasColumnName("offence_id");
+		builder.Property(e => e.RoomID).HasColumnName("room_id");
 		builder.HasIndex(e => e.OffenceID).HasDatabaseName("ix_sanctions_offence");
 		builder.HasOne<SanctionOffence>().WithMany().HasForeignKey(e => e.OffenceID).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_sanctions_offence");
 		builder.Property(e => e.AcknowledgedAt).HasColumnName("acknowledged_at");
@@ -346,7 +359,7 @@ namespace Database
 			bool valid = expiresAt is DateTime end
 				? end > now && end <= now.AddSeconds(GenOnlineService.Realtime.SanctionActions.MaximumDurationS)
 				: sanction.Type == SanctionTypes.Ban;
-			if (!valid || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
+			if (!valid || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.RoomMute or SanctionTypes.Ban))
 			{
 				return false;
 			}
@@ -432,6 +445,12 @@ namespace Database
 		public static Task<Sanction?> GetActivePlayBan(AppDbContext db, Int64 userID) => LongestActive(db, SanctionTypes.Ban, userID);
 
 		public static Task<Sanction?> GetActiveMute(AppDbContext db, Int64 userID) => LongestActive(db, SanctionTypes.Mute, userID);
+
+		public static Task<Sanction?> GetActiveRoomMute(AppDbContext db, Int64 userID, long roomID) =>
+			ActiveSanctions(db, SanctionTypes.RoomMute, DateTime.UtcNow)
+				.Where(s => s.UserID == userID && s.RoomID == roomID)
+				.OrderByDescending(s => s.ExpiresAt)
+				.FirstOrDefaultAsync();
 
 		private static async Task<Sanction?> LongestActive(AppDbContext db, string type, Int64 userID)
 		{
@@ -537,13 +556,13 @@ namespace Database
 			return true;
 		}
 
-		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor)
+		public static async Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null)
 		{
 			DateTime now = DateTime.UtcNow;
-			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID };
+			var sanction = new Sanction { UserID = userID, Type = type, Source = AuthoritySources.Local, Reason = String.IsNullOrEmpty(reason) ? null : reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = expiresAt, OffenceID = actor.Offence?.OffenceID, RoomID = roomID };
 
 			db.Sanctions.Add(sanction);
-			db.AuditLog.Add(UserEntry(actor, type, userID, reason, new { type, expires_at = expiresAt }, now));
+			db.AuditLog.Add(UserEntry(actor, type, userID, reason, roomID == null ? (object)new { type, expires_at = expiresAt } : new { type, expires_at = expiresAt, room_id = roomID }, now));
 			try
 			{
 				await db.SaveChangesAsync();
@@ -596,7 +615,12 @@ namespace Database
 			sanction.LiftReason = String.IsNullOrEmpty(reason) ? null : reason;
 		}
 
-		private static string LiftAction(string type) => type == SanctionTypes.Mute ? ModerationActions.Unmute : ModerationActions.Unban;
+		private static string LiftAction(string type) => type switch
+		{
+			SanctionTypes.Mute => ModerationActions.Unmute,
+			SanctionTypes.RoomMute => ModerationActions.RoomUnmute,
+			_ => ModerationActions.Unban
+		};
 
 		// Stores a kick with its audit row before it is applied, a failed write throws so the kick is never applied
 		public static Task<Sanction> AddKick(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => AddEnded(db, userID, SanctionTypes.Kick, ModerationActions.Kick, reason, actor);

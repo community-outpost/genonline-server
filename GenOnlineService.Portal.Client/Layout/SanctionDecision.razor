@@ -1,5 +1,5 @@
 @* The duration and reason of a kick, warning, mute or ban and the confirm step of a ban, shared by the pages that decide a player *@
-@if (Type is "mute" or "ban")
+@if (HasDuration(Type))
 {
     <div class="bb:space-y-2">
         <BbLabel For="@(IdPrefix + "-duration")">Duration</BbLabel>
@@ -46,9 +46,21 @@
         ("86400", "1 day"), ("604800", "7 days"), ("2592000", "30 days"), ("", "Permanent")
     };
 
-    public static (string Seconds, string Text)[] Durations(string type) => type == "mute" ? s_muteDurations : s_banDurations;
+    private static readonly (string Seconds, string Text)[] s_roomMuteDurations =
+    {
+        ("600", "10 minutes"), ("3600", "1 hour"), ("86400", "1 day"), ("604800", "7 days")
+    };
 
-    public static string DefaultDuration(string type) => type is "mute" or "ban" ? Durations(type)[0].Seconds : "";
+    public static bool HasDuration(string type) => type is "mute" or "room_mute" or "ban";
+
+    public static (string Seconds, string Text)[] Durations(string type) => type switch
+    {
+        "mute" => s_muteDurations,
+        "room_mute" => s_roomMuteDurations,
+        _ => s_banDurations
+    };
+
+    public static string DefaultDuration(string type) => HasDuration(type) ? Durations(type)[0].Seconds : "";
 
     public static bool ReasonRequired(string type) => type is "ban" or "warn";
 
@@ -101,7 +113,7 @@
         "kick" => "Kick",
         "warn" => "Warn",
         "ban" when duration.Length == 0 => "Ban permanently",
-        "mute" or "ban" => (type == "mute" ? "Mute " : "Ban ") + DurationWords(type, duration),
+        "mute" or "room_mute" or "ban" => PortalWords.SanctionType(type) + " " + DurationWords(type, duration),
         _ => "No action"
     };
 }

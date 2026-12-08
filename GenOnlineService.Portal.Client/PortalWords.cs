@@ -53,6 +53,7 @@ namespace GenOnlineService.Portal.Client
 		{
 			"ban" => "Ban",
 			"mute" => "Mute",
+			"roommute" => "Room mute",
 			"kick" => "Kick",
 			"warn" => "Warn",
 			_ => type ?? ""

@@ -1,11 +1,13 @@
-@* Read only: handover stays a CLI operation on the host *@
+@* Handover stays a CLI operation on the host *@
 @page "/admin/live"
+@using System.Globalization
 @implements IDisposable
 @inject PortalApi Api
+@inject ToastService Toasts
 
 <PageTitle>Live · Generals Online</PageTitle>
 
-<PageHeader Description="The service copy and its lobbies, updated every 10 seconds.">
+<PageHeader Description="The service copy, its lobbies and the chat rooms, updated every 10 seconds.">
     <Title>Live</Title>
     <Actions>
         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_paused = !m_paused)" data-testid="live-pause">
@@ -218,7 +220,113 @@
     </BbCardContent>
 </BbCard>
 
+<BbCard Class="bb:mt-4">
+    <BbCardHeader>
+        <BbCardTitle As="h2">Chat rooms</BbCardTitle>
+        <BbCardDescription>The rooms players chat in. Slow mode and the lock hold on every copy, the player count is of this copy.</BbCardDescription>
+    </BbCardHeader>
+    <BbCardContent>
+        @if (m_rooms == null)
+        {
+            <FeedSkeleton />
+        }
+        else
+        {
+            <BbDataTable TData="PortalLiveRoom" Data="@m_rooms.Rooms" ShowToolbar="false" ShowPagination="@(m_rooms.Rooms.Count > PortalGrid.PageSize)" InitialPageSize="@PortalGrid.PageSize" PageSizes="@PortalGrid.PageSizes" AriaLabel="Chat rooms" data-testid="rooms">
+                <Columns>
+                    <BbDataTableColumn TData="PortalLiveRoom" TValue="string" Property="@(r => r.Name)" Header="Room" />
+                    <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.Online)" Header="Players" />
+                    <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.SlowModeS)" Header="Slow mode">
+                        <CellTemplate Context="room">
+                            <BbNativeSelect TValue="string" Value="@room.SlowModeS.ToString(CultureInfo.InvariantCulture)" ValueChanged="@((string? v) => SetRoomAsync(room, new PortalRoomModeration { SlowModeS = Int32.Parse(v ?? "0", CultureInfo.InvariantCulture) }))"
+                                             Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Slow mode of {room.Name}")" data-testid="room-slow">
+                                @foreach ((int seconds, string text) in s_slowModes)
+                                {
+                                    <option value="@seconds">@text</option>
+                                }
+                                @if (!s_slowModes.Any(m => m.Seconds == room.SlowModeS))
+                                {
+                                    <option value="@room.SlowModeS">@PortalOffences.DurationWords(room.SlowModeS)</option>
+                                }
+                            </BbNativeSelect>
+                        </CellTemplate>
+                    </BbDataTableColumn>
+                    <BbDataTableColumn TData="PortalLiveRoom" TValue="bool" Property="@(r => r.Locked)" Header="Locked">
+                        <CellTemplate Context="room">
+                            <BbSwitch Id="@($"room-lock-{room.Id}")" Checked="@room.Locked" CheckedChanged="@((bool on) => SetRoomAsync(room, new PortalRoomModeration { Locked = on }))" Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Only staff post in {room.Name}")" />
+                        </CellTemplate>
+                    </BbDataTableColumn>
+                    <BbDataTableColumn TData="PortalLiveRoom" TValue="long" Property="@(r => r.Id)" Header="Actions" HeaderClass="go-sr-header">
+                        <CellTemplate Context="room">
+                            <div class="go-row-actions">
+                                @if (Api.Session!.Can(PortalPermissions.ChatLogs))
+                                {
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("channel:" + room.Id)">Chat log</BbButton>
+                                }
+                                @if (Api.Session!.Can(PortalPermissions.ChatDeleteAny))
+                                {
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => { m_clearing = room; m_clearSince = "900"; })" data-testid="room-clear">Clear</BbButton>
+                                }
+                            </div>
+                        </CellTemplate>
+                    </BbDataTableColumn>
+                </Columns>
+                <EmptyTemplate>
+                    <BbEmpty Size="EmptySize.Small" Title="No rooms" Description="No chat room is enabled." />
+                </EmptyTemplate>
+            </BbDataTable>
+        }
+    </BbCardContent>
+</BbCard>
+
+<ReasonDialog Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of staff who outrank you stay."
+              ConfirmText="Clear" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
+              Act="ClearAsync" OnDone="LoadAsync">
+    <div class="bb:space-y-2">
+        <BbLabel For="room-clear-since">Messages of the last</BbLabel>
+        <BbNativeSelect TValue="string" Id="room-clear-since" @bind-Value="m_clearSince" Class="bb:w-full">
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="86400">1 day</option>
+        </BbNativeSelect>
+    </div>
+</ReasonDialog>
+
 @code {
+    private static readonly (int Seconds, string Text)[] s_slowModes =
+    {
+        (0, "Off"), (5, "5 seconds"), (10, "10 seconds"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes")
+    };
+
+    private PortalLiveRooms? m_rooms;
+    private PortalLiveRoom? m_clearing;
+    private string m_clearSince = "900";
+    private bool m_busy;
+
+    private bool CanMute => Api.Session?.Can(PortalPermissions.Mute) == true;
+
+    private async Task SetRoomAsync(PortalLiveRoom room, PortalRoomModeration change)
+    {
+        m_busy = true;
+        PortalOutcome outcome = await Api.ModerateRoomAsync(room.Id, change);
+        m_busy = false;
+        if (outcome.Ok)
+        {
+            Toasts.Success("The change is saved and in the audit log.", "Done");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+        }
+        await LoadAsync();
+    }
+
+    private async Task<(bool, string?, string?)> ClearAsync(string reason)
+    {
+        PortalAnswer<PortalRoomCleared> cleared = await Api.ClearRoomAsync(m_clearing!.Id, Int64.Parse(m_clearSince, CultureInfo.InvariantCulture), reason);
+        return (cleared.Ok, cleared.Value is { } done ? $"{PortalText.Count(done.Cleared)} messages deleted." : null, cleared.Error);
+    }
     private PortalRealtime? m_realtime;
     private PortalLobbyList? m_lobbies;
     private string? m_error;
@@ -258,13 +366,16 @@
     {
         m_loading = true;
         Task<PortalAnswer<PortalLobbyList>> lobbies = Api.GetLobbiesAsync(m_stop.Token);
+        Task<PortalAnswer<PortalLiveRooms>> rooms = Api.GetLiveRoomsAsync(m_stop.Token);
         PortalAnswer<PortalRealtime>? realtime = CanStats ? await Api.GetRealtimeAsync(m_stop.Token) : null;
         PortalAnswer<PortalLobbyList> lobbyAnswer = await lobbies;
+        PortalAnswer<PortalLiveRooms> roomAnswer = await rooms;
         m_loading = false;
         m_now = DateTime.UtcNow;
         m_loadedAt = m_now;
         m_error = !lobbyAnswer.Ok ? lobbyAnswer.Error : realtime is { Ok: false } failed ? failed.Error : null;
         m_lobbies = lobbyAnswer.Value ?? m_lobbies;
+        m_rooms = roomAnswer.Value ?? m_rooms;
         m_realtime = realtime?.Value ?? m_realtime;
         StateHasChanged();
     }

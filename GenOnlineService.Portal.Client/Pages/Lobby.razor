@@ -23,6 +23,13 @@
                 Chat log
             </BbButton>
         }
+        @if (CanAct)
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => m_closeOpen = true)" data-testid="lobby-close">
+                <LucideIcon Name="door-closed" Class="bb:h-4 bb:w-4" />
+                Close lobby
+            </BbButton>
+        }
         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.LivePage">
             <LucideIcon Name="activity" Class="bb:h-4 bb:w-4" />
             All lobbies
@@ -73,11 +80,15 @@
                 <div class="go-list" data-testid="lobby-members">
                     @foreach (PortalSlot slot in lobby.Players)
                     {
-                        <a href="@PortalRoutes.PlayerPage(slot.Member!.Id)" class="go-list-item">
-                            <LucideIcon Name="@(slot.Member.Id == lobby.HostId ? "crown" : "user")" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                            <span class="bb:flex-1 bb:text-sm">@slot.Member.FullName</span>
+                        <div class="go-list-item">
+                            <LucideIcon Name="@(slot.Member!.Id == lobby.HostId ? "crown" : "user")" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                            <BbLink Href="@PortalRoutes.PlayerPage(slot.Member.Id)" Class="bb:flex-1 bb:text-sm">@slot.Member.FullName</BbLink>
                             <BbBadge Variant="@(slot.Ready ? BadgeVariant.Soft : BadgeVariant.Outline)">@(slot.Ready ? "ready" : "not ready")</BbBadge>
-                        </a>
+                            @if (CanAct)
+                            {
+                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_removing = slot.Member)" data-testid="lobby-remove">Remove</BbButton>
+                            }
+                        </div>
                     }
                 </div>
             </BbCardContent>
@@ -113,9 +124,25 @@
     }
 </div>
 
+<ReasonDialog Title="@($"Remove {m_removing?.FullName} from the lobby?")" Description="The player leaves the lobby and sees that staff removed them. They may join another lobby at once."
+              ConfirmText="Remove" IdPrefix="lobby-kick" Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })"
+              Act="@(async reason => Done(await Api.KickFromLobbyAsync(Id, m_removing!.Id, reason)))" OnDone="LoadAsync" />
+
+<ReasonDialog Title="Close the lobby?" Description="Every member leaves the lobby and it is gone. The members see that it closed."
+              ConfirmText="Close lobby" IdPrefix="lobby-close" @bind-Open="m_closeOpen"
+              Act="@(async reason => Done(await Api.CloseLobbyAsync(Id, reason)))" OnDone="LoadAsync" />
+
 @code {
     [Parameter]
     public long Id { get; set; }
+
+    // Staff act on a lobby in setup only, a match in progress is left alone
+    private bool CanAct => m_lobby?.State == "setup" && Api.Session!.Can(PortalPermissions.Kick);
+
+    private PortalMember? m_removing;
+    private bool m_closeOpen;
+
+    private static (bool, string?, string?) Done(PortalOutcome outcome) => (outcome.Ok, null, outcome.Error);
 
     [CascadingParameter]
     public PortalLayout? Shell { get; set; }

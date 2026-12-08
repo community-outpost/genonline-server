@@ -339,7 +339,7 @@ namespace GenOnlineService.Rest
 				Sanctions = sanctions.Data!.Sanctions.Select(sanction => new PortalSanction
 				{
 					Id = sanction.Id,
-					Type = sanction.Type.ToString().ToLowerInvariant(),
+					Type = SanctionActions.TypeName(sanction.Type),
 					Reason = sanction.Reason,
 					CreatedAt = sanction.CreatedAt,
 					ExpiresAt = sanction.ExpiresAt,
@@ -355,6 +355,7 @@ namespace GenOnlineService.Rest
 					ReplacesId = sanction.ReplacesId,
 					OffenceTitle = sanction.OffenceId is long offence ? offences.GetValueOrDefault(offence) : null,
 					AcknowledgedAt = sanction.AcknowledgedAt,
+					RoomId = sanction.RoomId,
 					Active = sanction.Type is not (SanctionType.Kick or SanctionType.Warn) && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
 				}).ToList(),
 				RoleGrants = roleRows.Select(r => new PortalRoleGrant { Role = r.Role, Source = r.Source }).ToList(),

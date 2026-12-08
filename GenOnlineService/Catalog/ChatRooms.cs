@@ -35,6 +35,10 @@ public class ChatRoomRow
 	public int Position { get; set; }
 	public bool Enabled { get; set; } = true;
 	public bool ShowAllMatches { get; set; }
+
+	// staff moderation of the room, which a catalog edit keeps as it is
+	public int SlowModeS { get; set; }
+	public bool Locked { get; set; }
 }
 
 public class ChatRoomConfiguration : IEntityTypeConfiguration<ChatRoomRow>
@@ -50,6 +54,8 @@ public class ChatRoomConfiguration : IEntityTypeConfiguration<ChatRoomRow>
 		builder.Property(e => e.Position).HasColumnName("position");
 		builder.Property(e => e.Enabled).HasColumnName("enabled");
 		builder.Property(e => e.ShowAllMatches).HasColumnName("show_all_matches");
+		builder.Property(e => e.SlowModeS).HasColumnName("slow_mode_s");
+		builder.Property(e => e.Locked).HasColumnName("locked");
 	}
 }
 
@@ -440,6 +446,8 @@ namespace GenOnlineService
 		public int? ParentID { get; init; }
 		public required Int16 TargetRoomID { get; set; }
 		public bool ShowAllMatches { get; init; }
+		public int SlowModeS { get; init; }
+		public bool Locked { get; init; }
 	}
 
 	internal sealed class RoomCatalogData
@@ -484,7 +492,7 @@ namespace GenOnlineService
 					bool enabled = parentEnabled && row.Enabled;
 					if (enabled)
 					{
-						RoomCatalogEntry entry = new() { ID = row.ID, Name = row.Name, ParentID = row.ParentID, TargetRoomID = Target(row), ShowAllMatches = row.ShowAllMatches };
+						RoomCatalogEntry entry = new() { ID = row.ID, Name = row.Name, ParentID = row.ParentID, TargetRoomID = Target(row), ShowAllMatches = row.ShowAllMatches, SlowModeS = row.SlowModeS, Locked = row.Locked };
 						rooms.Add(entry);
 						entries.Add(entry.ID, entry);
 						descendants.Add(entry.ID, Descendants(row));
@@ -509,7 +517,9 @@ namespace GenOnlineService
 			Id = room.ID,
 			Name = room.Name,
 			ParentId = room.ParentID,
-			ShowAllMatches = room.ShowAllMatches
+			ShowAllMatches = room.ShowAllMatches,
+			SlowModeS = room.SlowModeS,
+			Locked = room.Locked
 		}).ToArray();
 
 		public bool TryResolveTargetRoomID(int selectedRoomID, out Int16 targetRoomID)
@@ -574,6 +584,9 @@ namespace GenOnlineService
 			?? throw new InvalidOperationException("The room catalog has not been loaded.");
 
 		internal static IReadOnlyList<ChannelInfo> Channels() => Current.Channels();
+
+		// An enabled room, null for a disabled or unknown one
+		internal static RoomCatalogEntry? Of(long roomID) => roomID is >= 0 and <= Int32.MaxValue && Current.RoomsByID.TryGetValue((int)roomID, out RoomCatalogEntry? room) ? room : null;
 
 		public static bool TryResolveTargetRoomID(int selectedRoomID, out Int16 targetRoomID)
 		{

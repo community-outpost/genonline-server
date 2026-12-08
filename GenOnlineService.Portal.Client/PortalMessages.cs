@@ -211,6 +211,8 @@ namespace GenOnlineService.Portal.Client
 			"warn" => "Warning",
 			"mute" => "Mute",
 			"unmute" => "Mute lifted",
+			"room_mute" => "Room mute",
+			"room_unmute" => "Room mute lifted",
 			"ban" => "Ban",
 			"unban" => "Ban lifted",
 			"rename" => "Rename",
@@ -234,6 +236,10 @@ namespace GenOnlineService.Portal.Client
 			"setting_update" => "Setting changed",
 			"room_create" => "Chat room added",
 			"room_update" => "Chat room changed",
+			"room_moderation" => "Chat room slow mode or lock",
+			"room_clear" => "Chat room cleared",
+			"lobby_kick" => "Removed from a lobby",
+			"lobby_close" => "Lobby closed",
 			"token_mint" => "Token created",
 			"token_rotate" => "Token rotated",
 			"token_revoke" => "Token revoked",
@@ -304,9 +310,9 @@ namespace GenOnlineService.Portal.Client
 
 		public static readonly IReadOnlyList<string> All =
 		[
-			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "ban", "unban", "rename", "name_reset",
+			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "room_mute", "room_unmute", "ban", "unban", "rename", "name_reset",
 			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "player_inspect",
-			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "token_mint", "token_rotate",
+			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "room_moderation", "room_clear", "lobby_kick", "lobby_close", "token_mint", "token_rotate",
 			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_disable", "sa_enable", "password_reset",
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",
 			"text_term_remove", "text_exception_add", "text_exception_remove", "text_rules_seed", "investigate_search", "flag_create", "flag_update", "flag_archive", "flag_restore", "flags_publish", "flags_rollback", "flags_import", "flags_reset",
@@ -495,6 +501,9 @@ namespace GenOnlineService.Portal.Client
 
 		// A warning only, when the player closed it in the game
 		public DateTime? AcknowledgedAt { get; init; }
+
+		// A room mute only, the chat room it holds in
+		public long? RoomId { get; init; }
 
 		public string? CreatedByKind { get; init; }
 		public string? CreatedByName { get; init; }
@@ -839,6 +848,47 @@ namespace GenOnlineService.Portal.Client
 		public string? Reason { get; init; }
 		public long? OffenceId { get; init; }
 		public int? Suggested { get; init; }
+		public long? RoomId { get; init; }
+	}
+
+	public sealed record PortalLobbyKick
+	{
+		public long UserId { get; init; }
+		public string? Reason { get; init; }
+	}
+
+	// A chat room players chat in, online counts the players in it on the copy that answered
+	public sealed record PortalLiveRoom
+	{
+		public long Id { get; init; }
+		public string Name { get; init; } = "";
+		public long? ParentId { get; init; }
+		public int SlowModeS { get; init; }
+		public bool Locked { get; init; }
+		public int Online { get; init; }
+	}
+
+	public sealed record PortalLiveRooms
+	{
+		public IReadOnlyList<PortalLiveRoom> Rooms { get; init; } = [];
+	}
+
+	// An omitted field keeps its value
+	public sealed record PortalRoomModeration
+	{
+		public int? SlowModeS { get; init; }
+		public bool? Locked { get; init; }
+	}
+
+	public sealed record PortalRoomClear
+	{
+		public long SinceS { get; init; }
+		public string? Reason { get; init; }
+	}
+
+	public sealed record PortalRoomCleared
+	{
+		public int Cleared { get; init; }
 	}
 
 	// One outcome of an offence ladder: kick, mute or ban with a duration, or a ban that is permanent

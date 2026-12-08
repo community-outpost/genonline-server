@@ -373,7 +373,7 @@ else
                                 <CellTemplate Context="sanction">
                                     <span id="sanction-@sanction.Id" class="bb:inline-flex bb:items-center bb:gap-2 go-capitalize">
                                         <LucideIcon Name="@PortalBadges.IconOfSanction(sanction.Type)" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                        @PortalWords.SanctionType(sanction.Type)
+                                        @PortalWords.SanctionType(sanction.Type)@(sanction.RoomId is long room ? $" in room {room}" : "")
                                     </span>
                                 </CellTemplate>
                             </BbDataTableColumn>
@@ -485,7 +485,7 @@ else
                             <BbDataTableColumn TData="PortalSanction" TValue="long" Property="@(s => s.Id)" Header="Actions" HeaderClass="go-sr-header">
                                 <CellTemplate Context="sanction">
                                     <div class="go-row-actions">
-                                        @if (sanction.Active && Session.Can(sanction.Type == "mute" ? PortalPermissions.Mute : PortalPermissions.Ban))
+                                        @if (sanction.Active && Session.Can(sanction.Type is "mute" or "room_mute" ? PortalPermissions.Mute : PortalPermissions.Ban))
                                         {
                                             @if (sanction.CreatedByKind != "upstream")
                                             {

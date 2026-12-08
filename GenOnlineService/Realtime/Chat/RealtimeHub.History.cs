@@ -35,7 +35,7 @@ namespace GenOnlineService.Realtime
 		private static readonly JsonSerializerOptions s_wireJson = RealtimeJson.Create();
 
 		// Realtime:history_size, the number of channel messages replayed on join
-		private static int HistorySize
+		internal static int HistorySize
 		{
 			get
 			{

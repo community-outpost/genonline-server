@@ -291,6 +291,8 @@ namespace GenOnlineService.Api
 		private static bool IsValidStep(OffenceStep step) => step.Type switch
 		{
 			SanctionType.Kick or SanctionType.Warn => step.DurationS == null && step.Permanent != true,
+			// a ladder step has no room to name
+			SanctionType.RoomMute => false,
 			SanctionType.Mute => step.Permanent != true && SanctionActions.CheckDuration(step.DurationS, required: true) == null,
 			_ => step.Permanent == true ? step.DurationS == null : SanctionActions.CheckDuration(step.DurationS, required: true) == null
 		};

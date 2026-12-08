@@ -39,7 +39,8 @@ public enum LobbyMembershipStatus
 	FriendshipRequired,
 	PreferencesUnavailable,
 	BuildMismatch,
-	Banned
+	Banned,
+	Outranked
 }
 
 public sealed record JoinLobbyCommand(long LobbyID, long UserID, EUserSessionType SessionType,
@@ -47,7 +48,8 @@ public sealed record JoinLobbyCommand(long LobbyID, long UserID, EUserSessionTyp
 public sealed record LeaveLobbyCommand(long LobbyID, long UserID, EUserSessionType SessionType);
 public sealed record LobbyInviteEntry(string Id, DateTime Expires);
 
-public sealed record KickLobbyMemberCommand(long LobbyID, long ActorUserID, long? TargetUserID, bool Ban = false);
+// Staff act from outside the lobby, so a staff kick skips the host checks and keeps to lobbies in setup
+public sealed record KickLobbyMemberCommand(long LobbyID, long ActorUserID, long? TargetUserID, bool Ban = false, bool Staff = false);
 public sealed record TransferLobbyHostCommand(long LobbyID, long ActorUserID, long TargetUserID);
 public sealed record JoinLobbyResult(LobbyMembershipStatus Status, string TurnUsername = "", string TurnToken = "");
 
@@ -121,6 +123,24 @@ public partial class LobbyManager
 			await ClearSessionMembershipStateAsync(targetID, EUserSessionType.GameClient);
 		}
 		return status;
+	}
+
+	// Staff close a lobby in setup: it is marked complete under its gate so nobody joins, then deleted as an empty lobby is,
+	// and each member's relay credentials go as on a leave unless they joined another lobby meanwhile
+	public async Task<(LobbyMembershipStatus Status, long[] Members)> CloseAsync(long lobbyID, Func<long, bool> mayRemove)
+	{
+		var lobby = GetLobby(lobbyID);
+		if (lobby == null) return (LobbyMembershipStatus.NoChange, []);
+		(LobbyMembershipStatus status, long[] members) = await lobby.TryCloseInSetupAsync(mayRemove);
+		if (status != LobbyMembershipStatus.Success) return (status, []);
+		await DeleteLobby(lobby);
+		foreach (long userID in members)
+		{
+			using var membership = await AcquireMembershipGateAsync(userID);
+			if (membershipConnections.GetSession(userID, EUserSessionType.GameClient)?.currentLobbyID is null or -1)
+				await ClearSessionMembershipStateAsync(userID, EUserSessionType.GameClient);
+		}
+		return (LobbyMembershipStatus.Success, members);
 	}
 
 	// Membership does not change, so the lobby gate alone is enough

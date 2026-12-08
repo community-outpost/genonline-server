@@ -1794,6 +1794,19 @@ public async Task FinalizeACChecks()
 			}
 		}
 
+		// Completes a lobby in setup and returns its human members, unless one of them may not be removed. The members are
+		// read under the gate, so nobody joins between the check and the close.
+		internal Task<(LobbyMembershipStatus Status, long[] Members)> TryCloseInSetupAsync(Func<long, bool> mayRemove) =>
+			RunExclusiveAsync(() =>
+			{
+				if (State != ELobbyState.GAME_SETUP || IsMovingAway) return Task.FromResult((LobbyMembershipStatus.NotInSetup, Array.Empty<long>()));
+				long[] members = Members.Where(member => member.IsHuman()).Select(member => member.UserID).ToArray();
+				if (!members.All(mayRemove)) return Task.FromResult((LobbyMembershipStatus.Outranked, Array.Empty<long>()));
+				State = ELobbyState.COMPLETE;
+				DirtyRetransmitLobbyList();
+				return Task.FromResult((LobbyMembershipStatus.Success, members));
+			});
+
 		internal Task<bool> TryMarkCompleteIfEmptyAsync(long? expectedOwner = null, bool setupOnly = false) =>
 			RunExclusiveAsync(() =>
 			{
@@ -1978,12 +1991,20 @@ public async Task FinalizeACChecks()
 			LobbyMember? removed = null;
 			var status = await RunExclusiveAsync(() =>
 			{
-				if (GetMemberFromUserID(command.ActorUserID) == null)
-					return Task.FromResult(LobbyMembershipStatus.ActorNotMember);
-				if (Owner != command.ActorUserID)
-					return Task.FromResult(LobbyMembershipStatus.ActorNotHost);
-				if (command.TargetUserID == Owner)
-					return Task.FromResult(LobbyMembershipStatus.NoChange);
+				if (command.Staff)
+				{
+					if (State != ELobbyState.GAME_SETUP)
+						return Task.FromResult(LobbyMembershipStatus.NotInSetup);
+				}
+				else
+				{
+					if (GetMemberFromUserID(command.ActorUserID) == null)
+						return Task.FromResult(LobbyMembershipStatus.ActorNotMember);
+					if (Owner != command.ActorUserID)
+						return Task.FromResult(LobbyMembershipStatus.ActorNotHost);
+					if (command.TargetUserID == Owner)
+						return Task.FromResult(LobbyMembershipStatus.NoChange);
+				}
 				var member = command.TargetUserID.HasValue ? GetMemberFromUserID(command.TargetUserID.Value) : null;
 				if (member != null && RemoveMemberLocked(member))
 				{

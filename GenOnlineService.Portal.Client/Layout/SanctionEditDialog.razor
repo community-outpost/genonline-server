@@ -5,7 +5,7 @@
 <BbDialog Open="@Open" OpenChanged="@OpenChanged">
     <BbDialogContent>
         <BbDialogHeader>
-            <BbDialogTitle>Edit the @Sanction?.Type of @PlayerName</BbDialogTitle>
+            <BbDialogTitle>Edit the @PortalWords.SanctionType(Sanction?.Type ?? "").ToLowerInvariant() of @PlayerName</BbDialogTitle>
             <BbDialogDescription>
                 Started <When Value="@(Sanction?.CreatedAt ?? DateTime.UtcNow)" Exact="true" />,
                 @if (Sanction?.ExpiresAt is DateTime ends)

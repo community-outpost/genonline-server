@@ -79,6 +79,7 @@ namespace GenOnlineService.Realtime
 				SanctionType.Kick => $"{staff} kicked {target}.",
 				SanctionType.Warn => $"{staff} warned {target}.",
 				SanctionType.Mute => $"{staff} muted {target} {Length(durationS)}.",
+				SanctionType.RoomMute => $"{staff} muted {target} in this room {Length(durationS)}.",
 				_ => $"{staff} banned {target} {Length(durationS)}."
 			};
 		}

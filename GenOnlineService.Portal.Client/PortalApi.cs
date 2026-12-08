@@ -228,10 +228,24 @@ namespace GenOnlineService.Portal.Client
 			return new PortalAnswer<PortalMatchPage>(page == null ? null : page with { Total = total, HasNext = hasNext }, null);
 		}
 
-		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason, long? offenceID = null, int? suggested = null)
+		public Task<PortalOutcome> CreateSanctionAsync(long userID, string type, long? durationS, string? reason, long? offenceID = null, int? suggested = null, long? roomID = null)
 		{
-			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested });
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Players}/{userID}/sanctions", new PortalSanctionRequest { Type = type, DurationS = durationS, Reason = reason, OffenceId = offenceID, Suggested = suggested, RoomId = roomID });
 		}
+
+		public Task<PortalOutcome> KickFromLobbyAsync(long lobbyID, long userID, string reason) =>
+			SendAsync(HttpMethod.Post, $"{PortalRoutes.StaffLobbies}/{lobbyID}/kick", new PortalLobbyKick { UserId = userID, Reason = reason });
+
+		public Task<PortalOutcome> CloseLobbyAsync(long lobbyID, string reason) =>
+			SendAsync(HttpMethod.Post, $"{PortalRoutes.StaffLobbies}/{lobbyID}/close", new PortalReasonRequest { Reason = reason });
+
+		public Task<PortalAnswer<PortalLiveRooms>> GetLiveRoomsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalLiveRooms>($"{PortalRoutes.Rooms}/live", cancellationToken);
+
+		public Task<PortalOutcome> ModerateRoomAsync(long roomID, PortalRoomModeration change) =>
+			SendAsync(HttpMethod.Patch, $"{PortalRoutes.Rooms}/{roomID}/moderation", change);
+
+		public Task<PortalAnswer<PortalRoomCleared>> ClearRoomAsync(long roomID, long sinceS, string reason) =>
+			SendForAsync<PortalRoomCleared>(HttpMethod.Post, $"{PortalRoutes.Rooms}/{roomID}/clear", new PortalRoomClear { SinceS = sinceS, Reason = reason });
 
 		public Task<PortalAnswer<PortalOffenceList>> ListOffencesAsync() => GetAsync<PortalOffenceList>(PortalRoutes.Offences);
 

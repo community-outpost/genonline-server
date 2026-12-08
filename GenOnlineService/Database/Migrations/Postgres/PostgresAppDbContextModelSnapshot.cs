@@ -898,6 +898,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("boolean")
                         .HasColumnName("is_default");
 
+                    b.Property<bool>("Locked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("locked");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -915,6 +919,10 @@ namespace GenOnlineService.Migrations.Postgres
                     b.Property<bool>("ShowAllMatches")
                         .HasColumnType("boolean")
                         .HasColumnName("show_all_matches");
+
+                    b.Property<int>("SlowModeS")
+                        .HasColumnType("integer")
+                        .HasColumnName("slow_mode_s");
 
                     b.HasKey("ID");
 
@@ -3470,6 +3478,10 @@ namespace GenOnlineService.Migrations.Postgres
                     b.Property<long?>("ReportID")
                         .HasColumnType("bigint")
                         .HasColumnName("report_id");
+
+                    b.Property<short?>("RoomID")
+                        .HasColumnType("smallint")
+                        .HasColumnName("room_id");
 
                     b.Property<string>("Source")
                         .IsRequired()

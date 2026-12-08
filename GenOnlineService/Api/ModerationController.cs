@@ -220,7 +220,7 @@ namespace GenOnlineService.Api
 			string permission = type switch
 			{
 				SanctionTypes.Ban => Permissions.ModerationBan,
-				SanctionTypes.Mute => Permissions.ModerationMute,
+				SanctionTypes.Mute or SanctionTypes.RoomMute => Permissions.ModerationMute,
 				SanctionTypes.Warn => Permissions.ModerationWarn,
 				_ => Permissions.ModerationKick,
 			};

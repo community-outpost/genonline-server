@@ -268,6 +268,11 @@ namespace GenOnlineService.Realtime
 		public string Name { get; init; } = "";
 		public long? ParentId { get; init; }
 		public bool ShowAllMatches { get; init; }
+		// omitted while off
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int SlowModeS { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool Locked { get; init; }
 	}
 
 	public sealed record ChatRate
@@ -722,6 +727,9 @@ namespace GenOnlineService.Realtime
 		// A warning only, the id the client sends back with AcknowledgeWarning
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public long? SanctionId { get; init; }
+		// A mute or unmute in this chat room only, the player still chats everywhere else
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? ChannelId { get; init; }
 	}
 
 	// Sent to the lobby group when a member of the lobby is muted (muted_until) or unmuted (absent)

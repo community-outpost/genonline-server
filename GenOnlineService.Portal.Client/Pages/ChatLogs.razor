@@ -194,6 +194,13 @@ else
                                                     Show conversation
                                                 </BbDropdownMenuItem>
                                             }
+                                            @if (Session.Can(PortalPermissions.Mute) && RoomOf(line) != null)
+                                            {
+                                                <BbDropdownMenuItem OnClick="@(_ => OpenSanction(line, "room_mute"))" data-testid="chat-room-mute">
+                                                    <LucideIcon Name="mic-off" Class="bb:h-4 bb:w-4 bb:me-2" />
+                                                    Mute in this room
+                                                </BbDropdownMenuItem>
+                                            }
                                             @if (Session.Can(PortalPermissions.ChatDeleteAny))
                                             {
                                                 <BbDropdownMenuItem OnClick="@(_ => m_deleting = line)" Disabled="@line.Deleted" title="@(line.Deleted ? "Already deleted" : null)" data-testid="chat-delete">
@@ -246,7 +253,8 @@ else
 
     @if (m_sanctioning is PortalChatLogLine target)
     {
-        <SanctionDialog PlayerId="@target.Sender.Id" PlayerName="@NameOf(target.Sender)" Action="@m_sanction" Reason="@PortalChatEvidence.Reason(target)" @bind-Open="m_sanctionOpen" />
+        <SanctionDialog PlayerId="@target.Sender.Id" PlayerName="@NameOf(target.Sender)" Action="@m_sanction" Reason="@PortalChatEvidence.Reason(target)" @bind-Open="m_sanctionOpen"
+                        RoomId="@RoomOf(target)" RoomName="@($"room {RoomOf(target)}")" />
     }
 }
 
@@ -437,6 +445,8 @@ else
         int separator = conversation?.IndexOf(':') ?? -1;
         return separator > 0 ? (conversation![..separator], conversation[(separator + 1)..]) : ("", null);
     }
+
+    private static long? RoomOf(PortalChatLogLine line) => SplitConversation(line.Conversation) is ("channel", string id) && long.TryParse(id, out long room) ? room : null;
 
     private static string? Day(string? text) => DateTime.TryParseExact(text?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _) ? text!.Trim() : null;
 

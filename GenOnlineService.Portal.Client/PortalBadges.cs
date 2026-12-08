@@ -53,7 +53,7 @@ namespace GenOnlineService.Portal.Client
 		public static string IconOfSanction(string type) => type switch
 		{
 			"ban" => "gavel",
-			"mute" => "mic-off",
+			"mute" or "room_mute" => "mic-off",
 			_ => "log-out"
 		};
 	}

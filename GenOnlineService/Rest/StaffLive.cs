@@ -104,6 +104,98 @@ namespace GenOnlineService.Rest
 		public int Total { get; init; }
 	}
 
+	public sealed record StaffLobbyKickRequest
+	{
+		public long UserId { get; init; }
+		public string? Reason { get; init; }
+	}
+
+	public sealed record StaffLobbyCloseRequest
+	{
+		public string? Reason { get; init; }
+	}
+
+	// Staff act on a lobby in setup on this copy through the host's kick and the empty lobby's delete, each audited once it happened
+	public static class StaffLobbyControls
+	{
+		internal static Failure? CheckReason(string? reason)
+		{
+			if (String.IsNullOrWhiteSpace(reason))
+			{
+				return Result.Invalid("reason");
+			}
+			return reason.Length > ModerationManager.MaximumReasonLength ? SanctionActions.ReasonTooLong() : null;
+		}
+
+		private static Failure? Refusal(Lobby? lobby) => lobby == null ? Result.NotFound("lobby") : RealtimeHub.MovingRefusal(lobby);
+
+		public static async Task<Result<Empty>> KickAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyKickRequest request)
+		{
+			long me = actor.UserID!.Value;
+			if (CheckReason(request.Reason) is Failure bad)
+			{
+				return bad;
+			}
+			if (request.UserId <= 0 || request.UserId == me)
+			{
+				return Result.Invalid("user_id");
+			}
+			if (!StaffRoles.CanModerate(me, request.UserId))
+			{
+				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
+			}
+			Lobby? lobby = lobbies?.GetLobby(lobbyID);
+			if (Refusal(lobby) is Failure refused)
+			{
+				return refused;
+			}
+
+			LobbyMembershipStatus status = await lobbies!.KickAsync(new KickLobbyMemberCommand(lobbyID, me, request.UserId, Staff: true));
+			if (status == LobbyMembershipStatus.NotInSetup)
+			{
+				return Result.Fail(ErrorCodes.LobbyNotInSetup);
+			}
+			if (status != LobbyMembershipStatus.Success)
+			{
+				return Result.NotFound("user");
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await Database.Moderation.LogAction(db, actor, ModerationActions.LobbyKick, AuditTargetKinds.Lobby, lobbyID, request.Reason, new { user_id = request.UserId });
+			return Result.Success();
+		}
+
+		// A lobby holding staff who outrank the caller stays open, as a kick of each of them would be refused
+		public static async Task<Result<Empty>> CloseAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyCloseRequest request)
+		{
+			long me = actor.UserID!.Value;
+			if (CheckReason(request.Reason) is Failure bad)
+			{
+				return bad;
+			}
+			if (Refusal(lobbies?.GetLobby(lobbyID)) is Failure refused)
+			{
+				return refused;
+			}
+
+			(LobbyMembershipStatus status, long[] members) = await lobbies!.CloseAsync(lobbyID, member => member == me || StaffRoles.CanModerate(me, member));
+			if (status == LobbyMembershipStatus.NotInSetup)
+			{
+				return Result.Fail(ErrorCodes.LobbyNotInSetup);
+			}
+			if (status == LobbyMembershipStatus.Outranked)
+			{
+				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
+			}
+			if (status != LobbyMembershipStatus.Success)
+			{
+				return Result.NotFound("lobby");
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await Database.Moderation.LogAction(db, actor, ModerationActions.LobbyClose, AuditTargetKinds.Lobby, lobbyID, request.Reason, new { members });
+			return Result.Success();
+		}
+	}
+
 	public static class StaffLive
 	{
 		public static readonly TimeSpan LookupAuditWindow = TimeSpan.FromHours(1);
@@ -191,7 +283,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// Read only: the realtime status needs server.stats, the lobbies and the connection reports any staff permission.
+	// The realtime status needs server.stats, the lobbies and the connection reports any staff permission, a staff kick or close moderation.kick.
 	// Connection reports name who played whom but never an address, so they are staff reads audited as connection_lookup like the connections CLI. Handover stays a CLI operation.
 	[ApiController]
 	[Authorize]
@@ -231,6 +323,26 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
 			return RestResults.Ok(StaffLive.Lobbies(LiveLobbies));
+		}
+
+		[AllowSignInCookie]
+		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ModerationKick)]
+		[EndpointSummary("Removes a player from a lobby in setup on this copy. The player stays signed in and may join again.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/kick")]
+		public async Task<IActionResult> KickFromLobby(long lobbyID, [FromBody] StaffLobbyKickRequest? body)
+		{
+			return ApiResults.NoContent(await StaffLobbyControls.KickAsync(m_dbFactory, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyKickRequest()));
+		}
+
+		[AllowSignInCookie]
+		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ModerationKick)]
+		[EndpointSummary("Closes a lobby in setup on this copy. Every member leaves it.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/close")]
+		public async Task<IActionResult> CloseLobby(long lobbyID, [FromBody] StaffLobbyCloseRequest? body)
+		{
+			return ApiResults.NoContent(await StaffLobbyControls.CloseAsync(m_dbFactory, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyCloseRequest()));
 		}
 
 		[AllowSignInCookie]

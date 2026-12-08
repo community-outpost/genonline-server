@@ -234,11 +234,17 @@ namespace GenOnlineService.Realtime
 			Sanction? mute;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				mute = await Database.Moderation.GetActiveMute(db, author);
+				mute = await Database.Moderation.GetActiveMute(db, author)
+					?? (kind == "channel" ? await Database.Moderation.GetActiveRoomMute(db, author, targetID) : null);
 			}
 			if (mute != null)
 			{
 				return MutedFailure(mute);
+			}
+
+			if (kind == "channel" && RoomRefusal(RoomCatalog.Of(targetID), author, authorData, Environment.TickCount64) is Failure roomRefused)
+			{
+				return roomRefused;
 			}
 
 			// only the public channel chat is rate limited, lobby hosts can kick and direct and group messages go to friends
@@ -530,6 +536,22 @@ namespace GenOnlineService.Realtime
 				}
 			}
 			return excluded;
+		}
+
+		// Staff run a locked or slow room, so its rules hold for players only. A slow room answers like the channel rate limit.
+		internal static Failure? RoomRefusal(RoomCatalogEntry? room, Int64 author, SharedUserData authorData, long now)
+		{
+			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyStaff(StaffRoles.PermissionsOf(author)))
+			{
+				return null;
+			}
+			if (room.Locked)
+			{
+				return Result.Fail(ErrorCodes.ChatRoomLocked);
+			}
+			return RoomSlowMode.Rooms.TryConsume(authorData, room.ID, room.SlowModeS, now, out long retryAfterMs)
+				? null
+				: Result.Fail(ErrorCodes.ChatRateLimited, new { RetryAfterMs = retryAfterMs });
 		}
 
 		internal static Failure MutedFailure(Sanction mute)

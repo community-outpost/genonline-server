@@ -33,7 +33,7 @@ namespace GenOnlineService.Api
 		public string Name { get; }
 	}
 
-	public enum SanctionType { Kick, Mute, Ban, Warn }
+	public enum SanctionType { Kick, Mute, Ban, Warn, RoomMute }
 
 	[ApiFixture("error.response")]
 	public sealed record ApiError
@@ -155,6 +155,10 @@ namespace GenOnlineService.Api
 		public long? OffenceId { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public int? Suggested { get; init; }
+
+		// The chat room of a room mute, refused with any other type
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? RoomId { get; init; }
 	}
 
 	// Where the staff member took a kick, mute or ban, with at most one of the three set, and the public line goes there while the staff member is still there
@@ -201,6 +205,9 @@ namespace GenOnlineService.Api
 		public long? ReplacesId { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public long? OffenceId { get; init; }
+		// A room mute only, the chat room it holds in
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? RoomId { get; init; }
 		// A warning only, when the player closed it in the game
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? AcknowledgedAt { get; init; }

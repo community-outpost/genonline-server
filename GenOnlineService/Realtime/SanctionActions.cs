@@ -31,7 +31,7 @@ namespace GenOnlineService.Realtime
 		{
 			SanctionType.Kick => Permissions.ModerationKick,
 			SanctionType.Warn => Permissions.ModerationWarn,
-			SanctionType.Mute => Permissions.ModerationMute,
+			SanctionType.Mute or SanctionType.RoomMute => Permissions.ModerationMute,
 			_ => Permissions.ModerationBan
 		};
 
@@ -80,6 +80,10 @@ namespace GenOnlineService.Realtime
 			{
 				return failure.Value;
 			}
+			if (request.RoomId != null && type != SanctionType.RoomMute)
+			{
+				return Result.Invalid("room_id");
+			}
 			if (request.OffenceId is long offenceID)
 			{
 				(SanctionOffence? offence, OffenceChoice? choice) = await ChooseOffenceAsync(dbFactory, offenceID, target, type, request);
@@ -96,6 +100,7 @@ namespace GenOnlineService.Realtime
 				SanctionType.Kick => await KickAsync(dbFactory, actor, target, request.Reason),
 				SanctionType.Warn => await WarnAsync(dbFactory, actor, target, request.DurationS, request.Reason),
 				SanctionType.Mute => await MuteAsync(dbFactory, actor, target, request.DurationS, request.Reason),
+				SanctionType.RoomMute => await RoomMuteAsync(dbFactory, actor, target, request.RoomId, request.DurationS, request.Reason),
 				_ => await BanAsync(dbFactory, actor, target, request.DurationS, request.Reason)
 			};
 			if (created.Ok && place is SanctionPlace at)
@@ -143,6 +148,11 @@ namespace GenOnlineService.Realtime
 			if (target <= 0)
 			{
 				return Result.Invalid("id");
+			}
+			// a room mute names its room, which only staff pick
+			if (type == SanctionType.RoomMute)
+			{
+				return Result.Invalid("type");
 			}
 			if (type is SanctionType.Ban or SanctionType.Warn && String.IsNullOrWhiteSpace(reason))
 			{
@@ -300,6 +310,45 @@ namespace GenOnlineService.Realtime
 			return await MuteAsActorAsync(dbFactory, actor, target, DateTime.UtcNow.AddSeconds(durationS!.Value), reason);
 		}
 
+		private static async Task<Result<CreateSanctionResponse>> RoomMuteAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, long? roomID, long? durationS, string? reason)
+		{
+			Failure? failure = CheckModeration(actor.UserID!.Value, target, reason) ?? CheckDuration(durationS, required: true);
+			if (failure != null)
+			{
+				return failure.Value;
+			}
+			if (roomID is not (>= 0 and <= Int16.MaxValue))
+			{
+				return Result.Invalid("room_id");
+			}
+
+			DateTime expiresAt = DateTime.UtcNow.AddSeconds(durationS!.Value);
+			Sanction mute;
+			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			{
+				if (!await db.ChatRooms.AnyAsync(r => r.ID == roomID))
+				{
+					return Result.Invalid("room_id");
+				}
+				if (!await Database.Users.Exists(db, target))
+				{
+					return Result.NotFound("user");
+				}
+				mute = await Database.Moderation.AddSanction(db, target, SanctionTypes.RoomMute, reason, expiresAt, actor, (Int16)roomID.Value);
+			}
+
+			await RealtimeOut.User(target).ModerationNotice(RoomMuteNotice(mute));
+			return Result.Success(new CreateSanctionResponse { SanctionId = mute.ID });
+		}
+
+		private static ModerationNoticeEvent RoomMuteNotice(Sanction mute) => new ModerationNoticeEvent
+		{
+			Action = ModerationAction.Mute,
+			Reason = String.IsNullOrEmpty(mute.Reason) ? null : mute.Reason,
+			ExpiresAt = mute.ExpiresAt,
+			ChannelId = Database.Chat.ChannelConversationKey(mute.RoomID ?? -1)
+		};
+
 		private static async Task<Result<CreateSanctionResponse>> MuteAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, DateTime expiresAt, string? reason, bool unlessActive = false)
 		{
 			Sanction mute;
@@ -386,7 +435,8 @@ namespace GenOnlineService.Realtime
 				AcknowledgedAt = row.AcknowledgedAt,
 				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
 				ReplacesId = row.ReplacesID,
-				OffenceId = row.OffenceID
+				OffenceId = row.OffenceID,
+				RoomId = row.RoomID
 			}).ToArray();
 			return Result.Success(new SanctionsResponse { Sanctions = sanctions });
 		}
@@ -401,12 +451,12 @@ namespace GenOnlineService.Realtime
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			Sanction? sanction = sanctionID > 0 ? await Database.Moderation.GetSanction(db, sanctionID) : null;
 			// a kick or a warning ended as it started, so there is nothing to lift or change
-			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
+			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.RoomMute or SanctionTypes.Ban))
 			{
 				return Result.NotFound("sanction");
 			}
 
-			string permission = sanction.Type == SanctionTypes.Mute ? Permissions.ModerationMute : Permissions.ModerationBan;
+			string permission = PermissionFor(TypeOf(sanction.Type));
 			Failure? failure = await requirePermission(permission) ?? CheckModeration(me, sanction.UserID, reason);
 			if (failure != null)
 			{
@@ -431,7 +481,7 @@ namespace GenOnlineService.Realtime
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			Sanction? sanction = sanctionID > 0 ? await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == sanctionID) : null;
 			// a kick or a warning ended as it started, so there is nothing to lift or change
-			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.Ban))
+			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.RoomMute or SanctionTypes.Ban))
 			{
 				return Result.NotFound("sanction");
 			}
@@ -493,6 +543,12 @@ namespace GenOnlineService.Realtime
 			finally
 			{
 				db.ChangeTracker.Clear();
+			}
+
+			if (sanction.Type == SanctionTypes.RoomMute)
+			{
+				await RealtimeOut.User(sanction.UserID).ModerationNotice(RoomMuteNotice(sanction));
+				return Result.Success();
 			}
 
 			// a ban end reaches the connection checks at once, a mute end reaches the lobby view
@@ -595,6 +651,15 @@ namespace GenOnlineService.Realtime
 		private static async Task LiftAndReloadAsync(AppDbContext db, Sanction sanction, string? reason, Database.ModerationActor actor)
 		{
 			await Database.Moderation.LiftSanction(db, sanction.ID, reason ?? String.Empty, actor);
+			if (sanction.Type == SanctionTypes.RoomMute)
+			{
+				// another mute in the same room may still run
+				if (await Database.Moderation.GetActiveRoomMute(db, sanction.UserID, sanction.RoomID ?? -1) == null)
+				{
+					await RealtimeOut.User(sanction.UserID).ModerationNotice(new ModerationNoticeEvent { Action = ModerationAction.Unmute, ChannelId = Database.Chat.ChannelConversationKey(sanction.RoomID ?? -1) });
+				}
+				return;
+			}
 
 			// a ban lets the player connect again without waiting for the reload tick, a mute leaves the lobby view current
 			await AccessControl.Reload(db);
@@ -660,13 +725,16 @@ namespace GenOnlineService.Realtime
 			SanctionTypes.Kick => SanctionType.Kick,
 			SanctionTypes.Warn => SanctionType.Warn,
 			SanctionTypes.Mute => SanctionType.Mute,
+			SanctionTypes.RoomMute => SanctionType.RoomMute,
 			_ => SanctionType.Ban
 		};
 
 		public static string TypeName(SanctionType type) => type switch
 		{
 			SanctionType.Kick => SanctionTypes.Kick,
+			SanctionType.Warn => SanctionTypes.Warn,
 			SanctionType.Mute => SanctionTypes.Mute,
+			SanctionType.RoomMute => SanctionTypes.RoomMute,
 			_ => SanctionTypes.Ban
 		};
 	}

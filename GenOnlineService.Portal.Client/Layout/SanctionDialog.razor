@@ -9,7 +9,8 @@
             <BbDialogDescription>@Description</BbDialogDescription>
         </BbDialogHeader>
         <div class="bb:space-y-4">
-            @if (Open)
+            @* offence ladders have no room to mute in, so a room mute stands alone *@
+            @if (Open && RoomId == null)
             {
                 <OffencePicker PlayerId="@PlayerId" OffenceId="@m_offenceId" OnPicked="Picked" IdPrefix="sanction" />
             }
@@ -38,6 +39,13 @@
     [Parameter]
     public string? Reason { get; set; }
 
+    // Set with the room_mute action, the chat room the mute holds in
+    [Parameter]
+    public long? RoomId { get; set; }
+
+    [Parameter]
+    public string? RoomName { get; set; }
+
     [Parameter]
     public bool Open { get; set; }
 
@@ -63,6 +71,7 @@
     {
         "kick" => "Closes the connections of the player. The player may connect again at once.",
         "mute" => "The player stays connected and cannot send chat messages until the mute ends.",
+        "room_mute" => $"The player cannot post in {RoomName} until the mute ends. Other rooms, lobbies and whispers stay open.",
         "warn" => "Restricts nothing. The player sees the warning and its reason in the game now, or at every sign-in until they close it. It counts in their history.",
         _ => "The player cannot play until the ban ends or is lifted. A ban needs a reason."
     };
@@ -111,10 +120,10 @@
     private async Task ConfirmAsync()
     {
         string? reason = String.IsNullOrWhiteSpace(m_reason) ? null : m_reason.Trim();
-        long? duration = m_action is "mute" or "ban" && long.TryParse(m_duration, out long seconds) ? seconds : null;
+        long? duration = SanctionDecision.HasDuration(m_action) && long.TryParse(m_duration, out long seconds) ? seconds : null;
 
         m_saving = true;
-        PortalOutcome outcome = await Api.CreateSanctionAsync(PlayerId, m_action, duration, reason, m_offenceId, m_suggested);
+        PortalOutcome outcome = await Api.CreateSanctionAsync(PlayerId, m_action, duration, reason, m_offenceId, m_suggested, m_action == "room_mute" ? RoomId : null);
         m_saving = false;
         m_confirming = false;
         await OpenChanged.InvokeAsync(false);
