@@ -90,6 +90,10 @@ namespace GenOnlineService.Realtime
 			{
 				loadScreenUploaded = await global::Database.MatchHistory.IsLoadScreenUploaded(db, matchIDValue, slotIndexInLobby);
 			}
+			if (!loadScreenUploaded)
+			{
+				loadScreenUploaded = await GenOnlineService.Service.MatchFileUploads.VerifyLoadScreenAsync(dbFactory, S3CredentialManager.Store, matchIDValue, slotIndexInLobby, DateTime.UtcNow);
+			}
 
 			DateTime? urlExpiry = S3CredentialManager.UrlExpiry();
 			MatchResultResponse answer = await BuildAnswerAsync(

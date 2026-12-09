@@ -1663,6 +1663,20 @@ namespace Database
 			return player != null && LoadScreenUploaded(ReadDetails(player.Details));
 		}
 
+		// An uploaded load screen whose report has not arrived yet is still waiting, so the storage may already hold it
+		internal static IEnumerable<MemberMetadataModel> LoadScreensToCheck(MatchPlayerDetails details)
+		{
+			return (details.metadata ?? new List<MemberMetadataModel>()).Where(file => file.file_type == EMetadataFileType.FILE_TYPE_SCREENSHOT
+				&& file.file_key != null && file.file_name != null && file.file_name.Contains("_loadscreen_", StringComparison.Ordinal)
+				&& (file.file_status == EMetadataFileStatus.FILE_STATUS_ISSUED || file.file_status == EMetadataFileStatus.FILE_STATUS_FAILED));
+		}
+
+		public static async Task<List<MemberMetadataModel>> GetLoadScreensToCheck(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
+		{
+			MatchPlayer? player = await db.MatchPlayers.AsNoTracking().FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
+			return player == null ? new List<MemberMetadataModel>() : LoadScreensToCheck(ReadDetails(player.Details)).ToList();
+		}
+
 		// A failure report can come from an upload that reached the storage anyway, so failed files are checked like waiting ones
 		internal static IEnumerable<MemberMetadataModel> FilesToCheck(MatchPlayerDetails details)
 		{

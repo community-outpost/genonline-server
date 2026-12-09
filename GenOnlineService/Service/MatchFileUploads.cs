@@ -158,6 +158,44 @@ namespace GenOnlineService.Service
 			return file;
 		}
 
+		// Before the URL expires an upload may still arrive, so only a stored object changes the file
+		internal static MemberMetadataModel ApplyStoredCheck(MemberMetadataModel file, StoredObjectInfo? head, long maxBytes, DateTime now)
+		{
+			return NeedsExpiryCheck(file.file_status) && IsValid(head, maxBytes) ? Uploaded(file, head!, now) : file;
+		}
+
+		// A load screen in the storage counts as uploaded even when the report of the player has not arrived, so no second copy is asked for
+		public static async Task<bool> VerifyLoadScreenAsync(IDbContextFactory<AppDbContext> dbFactory, IMatchDataStore? store, long matchID, int slot, DateTime now)
+		{
+			if (store == null)
+			{
+				return false;
+			}
+
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			foreach (MemberMetadataModel file in await Database.MatchHistory.GetLoadScreensToCheck(db, matchID, slot))
+			{
+				StoredObjectInfo? head;
+				try
+				{
+					head = await store.HeadAsync(file.file_key!);
+				}
+				catch (Exception)
+				{
+					continue;
+				}
+
+				MemberMetadataModel updated = ApplyStoredCheck(file, head, MaxBytes(), now);
+				if (updated.file_status == EMetadataFileStatus.FILE_STATUS_UPLOADED)
+				{
+					await Database.MatchHistory.SetFile(db, matchID, slot, updated);
+					await PublishIfVerifiedAsync(store, file.file_key!, file.file_status, updated.file_status);
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// A failure report can come from an upload that reached the storage anyway, so it is checked like a file still waiting
 		internal static bool NeedsExpiryCheck(EMetadataFileStatus? status) => status == EMetadataFileStatus.FILE_STATUS_ISSUED || status == EMetadataFileStatus.FILE_STATUS_FAILED;
 
