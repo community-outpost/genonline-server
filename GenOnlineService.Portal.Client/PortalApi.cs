@@ -317,6 +317,16 @@ namespace GenOnlineService.Portal.Client
 			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Sanctions}/{sanctionID}/escalate", escalation);
 		}
 
+		public Task<PortalAnswer<PortalSanctionTargets>> GetSanctionTargetsAsync(long sanctionID) =>
+			GetAsync<PortalSanctionTargets>($"{PortalRoutes.Sanctions}/{sanctionID}/targets");
+
+		public Task<PortalOutcome> RemoveSanctionTargetAsync(long sanctionID, long targetID, string? reason) =>
+			SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}/targets/{targetID}", new PortalReasonRequest { Reason = reason });
+
+		// The active bans that target any of these device keys
+		public Task<PortalAnswer<PortalSanctionTargets>> GetDeviceBansAsync(IEnumerable<string> keys) =>
+			GetAsync<PortalSanctionTargets>("api/v1/sanction_targets?" + String.Join("&", keys.Select(k => "key=" + Uri.EscapeDataString(k))));
+
 		// A real delete of the record, where lifting only ends it
 		public Task<PortalOutcome> DeleteSanctionAsync(long sanctionID, string? reason)
 		{

@@ -298,6 +298,7 @@ namespace GenOnlineService.Portal.Client
 			"sanction_delete" => "Sanction deleted",
 			"sanction_edit" => "Sanction edited",
 			"sanction_escalate" => "Mute escalated to a ban",
+			"sanction_target_remove" => "Device or address removed from a ban",
 			"offence_create" => "Offence added",
 			"offence_update" => "Offence changed",
 			"offence_reorder" => "Offences reordered",
@@ -331,7 +332,7 @@ namespace GenOnlineService.Portal.Client
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",
 			"text_term_remove", "text_exception_add", "text_exception_remove", "text_rules_seed", "investigate_search", "flag_create", "flag_update", "flag_archive", "flag_restore", "flags_publish", "flags_rollback", "flags_import", "flags_reset",
 			"playlist_create", "playlist_update", "playlist_delete", "playlist_map_change",
-			"rule_create", "rule_version", "rule_update", "rule_archive", "rule_restore", "rule_breaker", "rule_match_review", "rule_preview", "rule_sweep_start", "rule_sweep_cancel", "rule_delete", "sanction_delete", "sanction_edit", "sanction_escalate",
+			"rule_create", "rule_version", "rule_update", "rule_archive", "rule_restore", "rule_breaker", "rule_match_review", "rule_preview", "rule_sweep_start", "rule_sweep_cancel", "rule_delete", "sanction_delete", "sanction_edit", "sanction_escalate", "sanction_target_remove",
 			"offence_create", "offence_update", "offence_reorder", "offence_delete",
 			"group_create", "group_update", "group_disband", "group_member_add", "group_member_remove", "group_rank", "group_transfer", "group_invite", "group_invite_revoke", "group_invite_decline", "group_invite_expire"
 		];
@@ -542,6 +543,7 @@ namespace GenOnlineService.Portal.Client
 		public DateTime? LiftedAt { get; init; }
 		public PortalMember? CreatedBy { get; init; }
 		public bool Hardware { get; init; }
+		public bool AddressBlock { get; init; }
 
 		// A warning only, when the player closed it in the game
 		public DateTime? AcknowledgedAt { get; init; }
@@ -1042,6 +1044,25 @@ namespace GenOnlineService.Portal.Client
 		public bool? Permanent { get; init; }
 		public string? Reason { get; init; }
 		public string? ChangeReason { get; init; }
+	}
+
+	// A device or address a ban covers; Player only in the device lookup
+	public sealed record PortalSanctionTarget
+	{
+		public long Id { get; init; }
+		public long SanctionId { get; init; }
+		public string Kind { get; init; } = "";
+		public string? Fingerprint { get; init; }
+		public string? Key { get; init; }
+		public string? Ip { get; init; }
+		public DateTime? ExpiresAt { get; init; }
+		public DateTime CreatedAt { get; init; }
+		public PortalMember? Player { get; init; }
+	}
+
+	public sealed record PortalSanctionTargets
+	{
+		public List<PortalSanctionTarget> Targets { get; init; } = [];
 	}
 
 	public sealed record PortalReasonRequest
