@@ -196,8 +196,14 @@ else
     }
 
     <div class="go-case">
-        <section class="bb:space-y-4">
-            <h2 class="bb:text-lg bb:font-semibold">@(Waiting ? "Waiting" : "What this case covered") (@found.Signals.Count)</h2>
+        <section class="bb:space-y-2">
+            <div class="bb:flex bb:items-center bb:gap-3">
+                @if (Waiting && found.Signals.Count > 0)
+                {
+                    <input type="checkbox" class="go-check" checked="@(m_selected.Count == found.Signals.Count)" @onchange="@((ChangeEventArgs e) => Toggle(found.Signals, e.Value is true))" aria-label="Decide every signal" data-testid="case-select-all" />
+                }
+                <h2 class="bb:text-lg bb:font-semibold">@(Waiting ? "Waiting" : "What this case covered") (@found.Signals.Count)</h2>
+            </div>
             @if (found.Signals.Count == 0)
             {
                 <BbEmpty Size="EmptySize.Small" Title="Nothing waits" Description="Every signal about this player is decided. New ones open the next case.">
@@ -206,136 +212,94 @@ else
                     </Icon>
                 </BbEmpty>
             }
-            @foreach (PortalCaseSignal signal in found.Signals)
+            else
             {
-                string key = KeyOf(signal);
-                <BbCard data-testid="case-signal">
-                    <BbCardHeader>
-                        <div class="bb:flex bb:items-start bb:gap-3">
-                            @if (Waiting)
-                            {
-                                <input type="checkbox" class="go-check" checked="@m_selected.Contains(key)" @onchange="@((ChangeEventArgs e) => Toggle(key, e.Value is true))" aria-label="@($"Decide {PortalCaseKinds.Title(signal.Kind)} {signal.Id}")" />
-                            }
-                            <div class="bb:flex-1 bb:space-y-1">
-                                <BbCardTitle As="h3" Class="bb:flex bb:items-center bb:gap-2">
-                                    <LucideIcon Name="@PortalCaseKinds.Icon(signal.Kind)" Class="bb:h-4 bb:w-4" />
-                                    @TitleOf(signal)
-                                </BbCardTitle>
-                                <BbCardDescription>
-                                    @if (signal.At is DateTime at)
+                <ul class="go-case-signals">
+                    @foreach (PortalCaseGroup group in PortalCaseGroups.Of(found.Signals))
+                    {
+                        PortalCaseSignal first = group.First;
+                        int count = group.Signals.Count;
+                        string? summary = SummaryOf(first);
+                        <li class="go-case-signal" data-testid="case-signal">
+                            <div class="go-case-signal-row">
+                                @if (Waiting)
+                                {
+                                    <input type="checkbox" class="go-check" checked="@group.Signals.All(s => m_selected.Contains(KeyOf(s)))" @onchange="@((ChangeEventArgs e) => Toggle(group.Signals, e.Value is true))"
+                                           aria-label="@($"Decide {TitleOf(first)}{(count > 1 ? $" ({count})" : "")}")" />
+                                }
+                                <LucideIcon Name="@PortalCaseKinds.Icon(first.Kind)" Class="bb:h-4 bb:w-4 bb:shrink-0" />
+                                <span class="go-case-signal-text">
+                                    <span class="bb:font-medium">@TitleOf(first)</span>
+                                    @if (!String.IsNullOrEmpty(summary))
+                                    {
+                                        <span class="bb:text-muted-foreground" title="@summary"> · @summary</span>
+                                    }
+                                </span>
+                                @if (count > 1)
+                                {
+                                    <BbBadge Variant="BadgeVariant.Secondary" data-testid="case-signal-count">×@count</BbBadge>
+                                }
+                                <span class="go-case-signal-when">
+                                    @if (count > 1 && group.FirstAt is DateTime from && group.LastAt is DateTime to && from != to)
+                                    {
+                                        <When Value="@from" /><text> – </text><When Value="@to" />
+                                    }
+                                    else if (first.At is DateTime at)
                                     {
                                         <When Value="@at" />
                                     }
-                                    @if (signal.MatchId is long matchID)
+                                    @if (count == 1)
                                     {
-                                        <span> · <BbLink Href="@PortalRoutes.MatchPage(matchID)">match @matchID</BbLink></span>
+                                        @Links(first)
                                     }
-                                    @if (signal.LobbyId is long lobbyID)
-                                    {
-                                        <span> · <BbLink Href="@PortalRoutes.LobbyPage(lobbyID)">lobby @lobbyID</BbLink></span>
-                                    }
-                                </BbCardDescription>
+                                </span>
                             </div>
-                        </div>
-                    </BbCardHeader>
-                    <BbCardContent>
-                        @switch (signal.Kind)
-                        {
-                            case PortalCaseKinds.Report:
-                                <div class="bb:space-y-3">
-                                    <div class="bb:text-sm">
-                                        Reported by
-                                        @if (signal.Reporter != null)
-                                        {
-                                            <BbLink Href="@PortalRoutes.PlayerPage(signal.Reporter.Id)">@signal.Reporter.FullName</BbLink>
-                                            <ReporterScoreBadge Score="@signal.ReporterScore" />
-                                        }
-                                        @if (!String.IsNullOrEmpty(signal.Reason))
-                                        {
-                                            <p class="bb:mt-1" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="report-reason">“@signal.Reason”</p>
-                                        }
+                            @if (count == 1)
+                            {
+                                @if (CaseSignalFacts.HasFacts(first.Kind))
+                                {
+                                    <div class="go-case-signal-body">
+                                        <CaseSignalFacts Signal="@first" Catalog="@m_catalog" />
                                     </div>
-                                    @if (signal.Conversation is { Count: > 0 } lines)
+                                }
+                            }
+                            else
+                            {
+                                <div class="go-case-signal-body">
+                                    @if (CaseSignalFacts.HasFacts(first.Kind) && !CaseSignalFacts.FactsPerSignal(first.Kind))
                                     {
-                                        <ol class="go-thread" aria-label="Chat">
-                                            @foreach (PortalCaseMessage line in lines)
+                                        <CaseSignalFacts Signal="@first" Catalog="@m_catalog" />
+                                    }
+                                    <details data-testid="case-signal-occurrences">
+                                        <summary class="bb:text-sm bb:text-muted-foreground">@PortalText.Count(count) occurrences</summary>
+                                        <ol class="go-case-occurrences">
+                                            @foreach (PortalCaseSignal signal in group.Signals)
                                             {
-                                                <li class="@(line.Part == "message" ? "go-thread-reported" : "")" data-testid="@(line.Part == "message" ? "reported-line" : "chat-line")">
-                                                    <span class="go-thread-meta">
-                                                        <BbLink Href="@PortalRoutes.PlayerPage(line.Author.Id)">@line.Author.FullName</BbLink>
-                                                        <When Value="@line.At" />
-                                                    </span>
-                                                    <span class="@(line.Deleted ? "go-thread-deleted" : "")" style="white-space: pre-wrap; overflow-wrap: anywhere">@line.Content</span>
-                                                    @if (line.Deleted)
+                                                <li>
+                                                    <div class="bb:text-sm">
+                                                        @if (signal.At is DateTime when)
+                                                        {
+                                                            <When Value="@when" />
+                                                        }
+                                                        @Links(signal)
+                                                    </div>
+                                                    @if (CaseSignalFacts.FactsPerSignal(signal.Kind))
                                                     {
-                                                        <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
+                                                        <CaseSignalFacts Signal="@signal" Catalog="@m_catalog" />
                                                     }
                                                 </li>
                                             }
                                         </ol>
-                                        @if (signal.AfterPending == true)
-                                        {
-                                            <p class="bb:text-xs bb:text-muted-foreground">The messages after the reported one are added just before chat retention removes it.</p>
-                                        }
-                                    }
-                                    else if (signal.MessageId == null)
-                                    {
-                                        <p class="bb:text-sm bb:text-muted-foreground">The reporter saw no chat from this player.</p>
-                                    }
+                                    </details>
                                 </div>
-                                break;
-                            case "modules":
-                                <dl class="go-case-facts">
-                                    <dt>Module</dt><dd class="bb:font-mono">@signal.ModuleName</dd>
-                                    <dt>Folder</dt><dd class="bb:font-mono" style="overflow-wrap: anywhere">@signal.ModulePath</dd>
-                                    <dt>Size</dt><dd>@PortalText.Bytes(signal.ModuleSize)</dd>
-                                </dl>
-                                break;
-                            case "illegal_requests":
-                                <dl class="go-case-facts">
-                                    <dt>Request</dt><dd>@PortalWords.CaseMethod(signal.Request)</dd>
-                                    <dt>Attempted</dt><dd>@signal.Detail</dd>
-                                    <dt>State</dt><dd>@PortalWords.RequestState(signal.State)</dd>
-                                </dl>
-                                break;
-                            case "eac":
-                                <EacFindingFacts Signal="@signal" />
-                                break;
-                            case "epic":
-                                <EpicSanctionFacts Signal="@signal" />
-                                break;
-                            case PortalCaseKinds.RuleMatch:
-                                <div class="bb:space-y-2">
-                                    <div class="bb:text-sm">
-                                        @if (signal.RuleId is long ruleID)
-                                        {
-                                            @if (Session.Can(PortalPermissions.RulesManage))
-                                            {
-                                                <BbLink Href="@PortalRoutes.RulePage(ruleID)">@(signal.RuleName ?? "Rule " + ruleID)</BbLink>
-                                            }
-                                            else
-                                            {
-                                                <span>@(signal.RuleName ?? "Rule " + ruleID)</span>
-                                            }
-                                        }
-                                        <span class="bb:text-muted-foreground"> version @signal.RuleVersion, on @PortalWords.RuleTrigger(signal.Trigger): @PortalWords.RuleOutcome(signal.RuleOutcome)@(String.IsNullOrEmpty(signal.Actions) ? "" : " (" + PortalWords.RuleActions(signal.Actions) + ")")</span>
-                                    </div>
-                                    @if (signal.Facts is System.Text.Json.JsonElement facts)
-                                    {
-                                        <RuleFactsList Facts="@facts" Catalog="@m_catalog" />
-                                    }
-                                </div>
-                                break;
-                            default:
-                                <p class="bb:text-sm" style="overflow-wrap: anywhere">@signal.Reason</p>
-                                break;
-                        }
-                    </BbCardContent>
-                </BbCard>
+                            }
+                        </li>
+                    }
+                </ul>
             }
         </section>
 
-        <aside class="bb:space-y-4">
+        <aside class="bb:space-y-4 go-case-side">
             @if (Waiting && found.Signals.Count > 0)
             {
                 <BbCard>
@@ -552,15 +516,18 @@ else
         m_appeal = !Waiting && AppealId is long appealID && Session.Can(PortalPermissions.AppealsReview) ? (await Api.GetAppealAsync(appealID)).Value : null;
     }
 
-    private void Toggle(string key, bool on)
+    private void Toggle(IEnumerable<PortalCaseSignal> signals, bool on)
     {
-        if (on)
+        foreach (PortalCaseSignal signal in signals)
         {
-            m_selected.Add(key);
-        }
-        else
-        {
-            m_selected.Remove(key);
+            if (on)
+            {
+                m_selected.Add(KeyOf(signal));
+            }
+            else
+            {
+                m_selected.Remove(KeyOf(signal));
+            }
         }
     }
 
@@ -603,6 +570,29 @@ else
         PortalCaseKinds.RuleMatch => "Rule hit",
         _ => PortalCaseKinds.Title(signal.Kind)
     };
+
+    // The row says what the signal is in a line, the facts below it say the rest
+    private static string? SummaryOf(PortalCaseSignal signal) => signal.Kind switch
+    {
+        PortalCaseKinds.Report => signal.Reporter?.FullName is string by ? "by " + by : null,
+        PortalCaseKinds.RuleMatch => signal.RuleName ?? (signal.RuleId is long ruleID ? "Rule " + ruleID : null),
+        "modules" => signal.ModuleName,
+        "illegal_requests" => PortalWords.CaseMethod(signal.Request),
+        "eac" => PortalWords.EacKind(signal.EacKind),
+        "epic" => signal.EpicAction,
+        _ => signal.Reason
+    };
+
+    private static RenderFragment Links(PortalCaseSignal signal) => @<span>
+        @if (signal.MatchId is long matchID)
+        {
+            <span> · <BbLink Href="@PortalRoutes.MatchPage(matchID)">match @matchID</BbLink></span>
+        }
+        @if (signal.LobbyId is long lobbyID)
+        {
+            <span> · <BbLink Href="@PortalRoutes.LobbyPage(lobbyID)">lobby @lobbyID</BbLink></span>
+        }
+    </span>;
 
     private async Task ClaimAsync()
     {

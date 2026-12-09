@@ -1,0 +1,105 @@
+@* The evidence of one case signal beyond its one-line summary *@
+@inject PortalApi Api
+
+@switch (Signal.Kind)
+{
+    case PortalCaseKinds.Report:
+        <div class="bb:space-y-2">
+            <div class="bb:text-sm">
+                Reported by
+                @if (Signal.Reporter != null)
+                {
+                    <BbLink Href="@PortalRoutes.PlayerPage(Signal.Reporter.Id)">@Signal.Reporter.FullName</BbLink>
+                    <ReporterScoreBadge Score="@Signal.ReporterScore" />
+                }
+                @if (!String.IsNullOrEmpty(Signal.Reason))
+                {
+                    <p class="bb:mt-1" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="report-reason">“@Signal.Reason”</p>
+                }
+            </div>
+            @if (Signal.Conversation is { Count: > 0 } lines)
+            {
+                <ol class="go-thread" aria-label="Chat">
+                    @foreach (PortalCaseMessage line in lines)
+                    {
+                        <li class="@(line.Part == "message" ? "go-thread-reported" : "")" data-testid="@(line.Part == "message" ? "reported-line" : "chat-line")">
+                            <span class="go-thread-meta">
+                                <BbLink Href="@PortalRoutes.PlayerPage(line.Author.Id)">@line.Author.FullName</BbLink>
+                                <When Value="@line.At" />
+                            </span>
+                            <span class="@(line.Deleted ? "go-thread-deleted" : "")" style="white-space: pre-wrap; overflow-wrap: anywhere">@line.Content</span>
+                            @if (line.Deleted)
+                            {
+                                <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
+                            }
+                        </li>
+                    }
+                </ol>
+                @if (Signal.AfterPending == true)
+                {
+                    <p class="bb:text-xs bb:text-muted-foreground">The messages after the reported one are added just before chat retention removes it.</p>
+                }
+            }
+            else if (Signal.MessageId == null)
+            {
+                <p class="bb:text-sm bb:text-muted-foreground">The reporter saw no chat from this player.</p>
+            }
+        </div>
+        break;
+    case "modules":
+        <dl class="go-case-facts">
+            <dt>Module</dt><dd class="bb:font-mono">@Signal.ModuleName</dd>
+            <dt>Folder</dt><dd class="bb:font-mono" style="overflow-wrap: anywhere">@Signal.ModulePath</dd>
+            <dt>Size</dt><dd>@PortalText.Bytes(Signal.ModuleSize)</dd>
+        </dl>
+        break;
+    case "illegal_requests":
+        <dl class="go-case-facts">
+            <dt>Request</dt><dd>@PortalWords.CaseMethod(Signal.Request)</dd>
+            <dt>Attempted</dt><dd>@Signal.Detail</dd>
+            <dt>State</dt><dd>@PortalWords.RequestState(Signal.State)</dd>
+        </dl>
+        break;
+    case "eac":
+        <EacFindingFacts Signal="@Signal" />
+        break;
+    case "epic":
+        <EpicSanctionFacts Signal="@Signal" />
+        break;
+    case PortalCaseKinds.RuleMatch:
+        <div class="bb:space-y-2">
+            <div class="bb:text-sm">
+                @if (Signal.RuleId is long ruleID)
+                {
+                    @if (Api.Session?.Can(PortalPermissions.RulesManage) == true)
+                    {
+                        <BbLink Href="@PortalRoutes.RulePage(ruleID)">@(Signal.RuleName ?? "Rule " + ruleID)</BbLink>
+                    }
+                    else
+                    {
+                        <span>@(Signal.RuleName ?? "Rule " + ruleID)</span>
+                    }
+                }
+                <span class="bb:text-muted-foreground"> version @Signal.RuleVersion, on @PortalWords.RuleTrigger(Signal.Trigger): @PortalWords.RuleOutcome(Signal.RuleOutcome)@(String.IsNullOrEmpty(Signal.Actions) ? "" : " (" + PortalWords.RuleActions(Signal.Actions) + ")")</span>
+            </div>
+            @if (Signal.Facts is System.Text.Json.JsonElement facts)
+            {
+                <RuleFactsList Facts="@facts" Catalog="@Catalog" />
+            }
+        </div>
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalCaseSignal Signal { get; set; } = new PortalCaseSignal();
+
+    [Parameter]
+    public PortalRuleCatalog? Catalog { get; set; }
+
+    // The other kinds say everything in their reason, which the row already shows
+    public static bool HasFacts(string kind) => kind is PortalCaseKinds.Report or "modules" or "illegal_requests" or "eac" or "epic" or PortalCaseKinds.RuleMatch;
+
+    // Rule hits of one rule differ in their facts, the other grouped kinds share theirs
+    public static bool FactsPerSignal(string kind) => kind == PortalCaseKinds.RuleMatch;
+}

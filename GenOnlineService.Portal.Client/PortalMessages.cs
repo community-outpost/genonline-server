@@ -1990,6 +1990,30 @@ namespace GenOnlineService.Portal.Client
 		public static bool IsAntiCheat(string kind) => kind != Report;
 	}
 
+	public sealed record PortalCaseGroup(IReadOnlyList<PortalCaseSignal> Signals)
+	{
+		public PortalCaseSignal First => Signals[0];
+		public DateTime? FirstAt => Signals.Min(s => s.At);
+		public DateTime? LastAt => Signals.Max(s => s.At);
+	}
+
+	// Repeated signals of one kind with the same text collapse into one row of a case, in the order they came
+	public static class PortalCaseGroups
+	{
+		public static IReadOnlyList<PortalCaseGroup> Of(IEnumerable<PortalCaseSignal> signals) =>
+			signals.GroupBy(KeyOf, StringComparer.Ordinal).Select(g => new PortalCaseGroup(g.ToArray())).ToArray();
+
+		// reports, EAC and Epic findings carry evidence of their own, so each keeps a row
+		public static string KeyOf(PortalCaseSignal s) => s.Kind switch
+		{
+			PortalCaseKinds.Report or "eac" or "epic" => s.Kind + ":" + s.Id,
+			"modules" => String.Join('\u001f', s.Kind, s.ModuleName, s.ModulePath, s.ModuleSize),
+			"illegal_requests" => String.Join('\u001f', s.Kind, s.Request, s.Detail, s.State),
+			PortalCaseKinds.RuleMatch => String.Join('\u001f', s.Kind, s.RuleId, s.RuleVersion),
+			_ => String.Join('\u001f', s.Kind, s.Reason)
+		};
+	}
+
 	public static class PortalReportCategories
 	{
 		public static string Title(string? category) => category switch
