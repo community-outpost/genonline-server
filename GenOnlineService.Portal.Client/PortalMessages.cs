@@ -1119,6 +1119,9 @@ namespace GenOnlineService.Portal.Client
 		public string Type { get; init; } = "";
 		public string? Url { get; init; }
 		public string? Status { get; init; }
+
+		// files stored before statuses were recorded have none and were uploaded
+		public string? Link => Status is null or "uploaded" ? Url : null;
 	}
 
 	public sealed record PortalMatchDevice

@@ -32,7 +32,7 @@ namespace GenOnlineService.Rest
 		public string Name { get; init; } = "";
 		public MatchFileType Type { get; init; }
 
-		// The public address of the file, left out when its storage key was not recorded or its storage has deleted it
+		// The public address of the file, left out when its storage key was not recorded or its upload has not arrived or its storage has deleted it
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Url { get; init; }
 
@@ -170,6 +170,31 @@ namespace GenOnlineService.Rest
 			};
 		}
 
+		internal static MatchFile FileOf(MemberMetadataModel file, DateTime startedAt, IConfigurationSection? section, DateTime now)
+		{
+			return new MatchFile
+			{
+				Name = file.file_name ?? "",
+				Type = file.file_type switch
+				{
+					EMetadataFileType.FILE_TYPE_SCREENSHOT => MatchFileType.Screenshot,
+					EMetadataFileType.FILE_TYPE_REPLAY => MatchFileType.Replay,
+					EMetadataFileType.FILE_TYPE_STATS => MatchFileType.Stats,
+					_ => MatchFileType.Unknown
+				},
+				// a file whose upload never arrived has no object behind its address
+				Url = file.file_status is null or EMetadataFileStatus.FILE_STATUS_UPLOADED ? S3CredentialManager.PublicUrl(section, file.file_key, file.file_store, startedAt, now) : null,
+				Status = file.file_status switch
+				{
+					EMetadataFileStatus.FILE_STATUS_ISSUED => MatchFileStatus.Issued,
+					EMetadataFileStatus.FILE_STATUS_UPLOADED => MatchFileStatus.Uploaded,
+					EMetadataFileStatus.FILE_STATUS_FAILED => MatchFileStatus.Failed,
+					EMetadataFileStatus.FILE_STATUS_MISSING => MatchFileStatus.Missing,
+					_ => null
+				}
+			};
+		}
+
 		private static DateTime ParseTime(string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 
 		private static MatchSlot SlotOf(MatchdataMemberModel member, IReadOnlyDictionary<long, int> tags, DateTime startedAt)
@@ -194,26 +219,7 @@ namespace GenOnlineService.Rest
 				UnitsKilled = member.units_killed,
 				UnitsLost = member.units_lost,
 				TotalMoney = member.total_money,
-				Files = (member.metadata ?? new List<MemberMetadataModel>()).Select(file => new MatchFile
-				{
-					Name = file.file_name ?? "",
-					Type = file.file_type switch
-					{
-						EMetadataFileType.FILE_TYPE_SCREENSHOT => MatchFileType.Screenshot,
-						EMetadataFileType.FILE_TYPE_REPLAY => MatchFileType.Replay,
-						EMetadataFileType.FILE_TYPE_STATS => MatchFileType.Stats,
-						_ => MatchFileType.Unknown
-					},
-					Url = S3CredentialManager.PublicUrl(file.file_key, file.file_store, startedAt),
-					Status = file.file_status switch
-					{
-						EMetadataFileStatus.FILE_STATUS_ISSUED => MatchFileStatus.Issued,
-						EMetadataFileStatus.FILE_STATUS_UPLOADED => MatchFileStatus.Uploaded,
-						EMetadataFileStatus.FILE_STATUS_FAILED => MatchFileStatus.Failed,
-						EMetadataFileStatus.FILE_STATUS_MISSING => MatchFileStatus.Missing,
-						_ => null
-					}
-				}).ToArray()
+				Files = (member.metadata ?? new List<MemberMetadataModel>()).Select(file => FileOf(file, startedAt, Program.g_Config?.GetSection("MatchData"), DateTime.UtcNow)).ToArray()
 			};
 		}
 	}

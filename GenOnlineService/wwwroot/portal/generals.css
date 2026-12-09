@@ -3037,13 +3037,14 @@ select.gp-input { width: auto; min-width: 240px; }
   text-align: end;
 }
 
-.go-files { display: flex; flex-direction: column; gap: var(--go-space-2); min-width: 160px; }
+.go-files { display: flex; flex-direction: column; gap: var(--go-space-2); min-width: 220px; }
 .go-files-links { display: flex; flex-wrap: wrap; gap: var(--go-space-1) var(--go-space-3); font-size: var(--go-font-size-xs); }
 .go-file-link { display: inline-flex; align-items: center; gap: var(--go-space-1); }
-.go-shots { display: flex; flex-wrap: wrap; gap: var(--go-space-1); }
-.go-shot { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; font-size: 10px; color: var(--go-color-text-muted); text-decoration: none; }
-.go-shot img { width: 64px; height: 40px; object-fit: cover; border-radius: var(--go-radius-sm); border: 1px solid var(--go-color-border-default); background: var(--go-color-bg-raised); }
+.go-shots { display: flex; flex-wrap: wrap; gap: var(--go-space-2); }
+.go-shot { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 96px; font-size: var(--go-font-size-xs); line-height: 1.3; text-align: center; color: var(--go-color-text-muted); text-decoration: none; }
+.go-shot img, .go-shot-blank { width: 96px; height: 60px; object-fit: cover; border-radius: var(--go-radius-sm); border: 1px solid var(--go-color-border-default); background: var(--go-color-bg-raised); }
 .go-shot:hover img { border-color: var(--go-color-text-muted); }
+.go-shot-blank { display: grid; place-items: center; border-style: dashed; background: transparent; color: var(--go-color-text-disabled); }
 .gp-identity { display: flex; align-items: center; gap: var(--go-space-4); margin-bottom: var(--go-space-4); padding: var(--go-space-4) var(--go-space-6); background: var(--go-color-bg-panel); border: 1px solid var(--go-color-border-default); border-radius: var(--go-radius-md); }
 .gp-identity .gp-avatar { width: 56px; height: 56px; font-size: var(--go-font-size-lg); }
 .gp-identity-name { font-size: var(--go-font-size-lg); }

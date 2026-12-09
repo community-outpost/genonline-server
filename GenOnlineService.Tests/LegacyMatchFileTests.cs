@@ -85,5 +85,21 @@ namespace GenOnlineService.Tests
 
 			Assert.Null(S3CredentialManager.PublicUrl(section, "replays/a.rep", "legacy", Now.AddDays(-1), Now));
 		}
+
+		[Theory]
+		[InlineData(null, true)]
+		[InlineData(EMetadataFileStatus.FILE_STATUS_UPLOADED, true)]
+		[InlineData(EMetadataFileStatus.FILE_STATUS_ISSUED, false)]
+		[InlineData(EMetadataFileStatus.FILE_STATUS_FAILED, false)]
+		[InlineData(EMetadataFileStatus.FILE_STATUS_MISSING, false)]
+		public void OnlyAFileWhoseUploadArrivedHasALink(EMetadataFileStatus? status, bool linked)
+		{
+			IConfigurationSection section = MatchData(("s3_public_base_url", "https://new.example/bucket"));
+			var file = new MemberMetadataModel { file_name = "a.rep", file_type = EMetadataFileType.FILE_TYPE_REPLAY, file_key = "replays/a.rep", file_status = status };
+
+			Rest.MatchFile shown = Rest.MatchResponse.FileOf(file, Now.AddDays(-1), section, Now);
+
+			Assert.Equal(linked ? "https://new.example/bucket/replays/a.rep" : null, shown.Url);
+		}
 	}
 }

@@ -320,31 +320,43 @@ else
 
     // open and closed slots held nobody
     private static IEnumerable<PortalMatchSlot> Played(PortalMatch match) => match.Slots.Where(s => s.State != "open" && s.State != "closed");
+    // why a file has no link: its upload is pending, failed or never came, or the storage no longer keeps it
+    private static string Unavailable(PortalMatchFile file) => file.Status switch
+    {
+        "issued" => "not uploaded yet",
+        "failed" => "upload failed",
+        "missing" => "never uploaded",
+        _ => "not available"
+    };
+
     private static RenderFragment FileLink(PortalMatchFile file, string label, string icon) => __builder =>
     {
-        string state = file.Status != null && file.Status != "uploaded" ? " (" + file.Status + ")" : "";
-        if (file.Url != null)
+        if (file.Link is string link)
         {
-            <a href="@file.Url" target="_blank" rel="noopener noreferrer" class="go-file-link"><LucideIcon Name="@icon" Class="bb:h-3.5 bb:w-3.5" />@label@state</a>
+            <a href="@link" target="_blank" rel="noopener noreferrer" class="go-file-link"><LucideIcon Name="@icon" Class="bb:h-3.5 bb:w-3.5" />@label</a>
         }
         else
         {
-            <span class="go-file-link go-muted"><LucideIcon Name="@icon" Class="bb:h-3.5 bb:w-3.5" />@label@state</span>
+            <span class="go-file-link go-muted" data-testid="match-file-unavailable"><LucideIcon Name="@icon" Class="bb:h-3.5 bb:w-3.5" />@label · @Unavailable(file)</span>
         }
     };
 
     private static RenderFragment Shot(PortalShot shot, string caption) => __builder =>
     {
-        if (shot.File.Url != null)
+        if (shot.File.Link is string link)
         {
-            <a href="@shot.File.Url" target="_blank" rel="noopener noreferrer" class="go-shot" title="@caption">
-                <img src="@shot.File.Url" alt="@caption" loading="lazy" />
+            <a href="@link" target="_blank" rel="noopener noreferrer" class="go-shot" title="@caption">
+                <img src="@link" alt="@caption" loading="lazy" />
                 <span>@caption</span>
             </a>
         }
         else
         {
-            <span class="go-shot go-muted" title="@caption"><span>@caption@(shot.File.Status != null ? " (" + shot.File.Status + ")" : "")</span></span>
+            <span class="go-shot go-shot-none" title="@caption" data-testid="match-file-unavailable">
+                <span class="go-shot-blank"><LucideIcon Name="image-off" Class="bb:h-4 bb:w-4" /></span>
+                <span>@caption</span>
+                <span>@Unavailable(shot.File)</span>
+            </span>
         }
     };
 }
