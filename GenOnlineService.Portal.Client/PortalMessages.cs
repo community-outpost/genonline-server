@@ -1299,6 +1299,27 @@ namespace GenOnlineService.Portal.Client
 		public IReadOnlyList<PortalChatLogLine> Messages { get; init; } = [];
 	}
 
+	// A conversation to pick in the chat log, the name is empty when the service no longer knows it
+	public sealed record PortalChatConversation
+	{
+		public string Conversation { get; init; } = "";
+		public string Name { get; init; } = "";
+
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Detail { get; init; }
+
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? LastAt { get; init; }
+	}
+
+	public sealed record PortalChatConversations
+	{
+		public IReadOnlyList<PortalChatConversation> Channels { get; init; } = [];
+
+		// Lobbies and matches, the last to chat first
+		public IReadOnlyList<PortalChatConversation> Recent { get; init; } = [];
+	}
+
 	public sealed record PortalAuditPage
 	{
 		public IReadOnlyList<PortalAuditEvent> AuditEvents { get; init; } = [];

@@ -44,8 +44,8 @@ namespace GenOnlineService.Rest
 		// The stream ends after this long so the reconnect checks the sign-in and the permission again
 		public static readonly TimeSpan LiveDuration = TimeSpan.FromMinutes(10);
 
-		// Only public conversations are readable: dm: and group: are refused with every other prefix
-		public static (ChatLogFilter? Filter, Failure? Failure) ReadFilter(string? conversation, string? userID, string? from, string? to, string? beforeID, string? limit, bool requireTarget = true)
+		// No conversation and no player read every public conversation. Only public conversations are readable: dm: and group: are refused with every other prefix
+		public static (ChatLogFilter? Filter, Failure? Failure) ReadFilter(string? conversation, string? userID, string? from, string? to, string? beforeID, string? limit)
 		{
 			string? kind = null;
 			long? conversationID = null;
@@ -67,10 +67,6 @@ namespace GenOnlineService.Rest
 					return (null, Result.Invalid("user_id"));
 				}
 				user = parsedUser;
-			}
-			if (requireTarget && conversation == null && user == null)
-			{
-				return (null, Result.Invalid("conversation"));
 			}
 
 			(DateTime? start, bool fromValid) = StaffMatchActions.ReadTime(from, endOfDay: false);
@@ -196,6 +192,40 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
 			return new PortalChatLogPage { Messages = rows.Select(r => LineOf(r, names)).ToList() };
 		}
+
+		public const int RecentScanned = 2000;
+		public const int RecentConversations = 40;
+
+		// Every room, and the lobbies and matches that chatted last. Names only and no chat text, so no audit row
+		// shortcut: only the lobbies and matches among the newest RecentScanned lobby and match lines are offered, an older one opens from its page or as lobby:<id>
+		public static async Task<PortalChatConversations> ConversationsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, CancellationToken cancellationToken = default)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
+			List<ChatRoomRow> rooms = await db.ChatRooms.AsNoTracking().OrderBy(r => r.ParentID).ThenBy(r => r.Position).ToListAsync(cancellationToken);
+			List<(string Kind, long ID, DateTime LastAt)> recent = await Database.Chat.GetRecentConversations(db, RecentScanned, RecentConversations, cancellationToken);
+
+			List<long> matchIDs = recent.Where(c => c.Kind == ChatMessageKinds.Match).Select(c => c.ID).ToList();
+			Dictionary<long, (string Name, string Map, long? Host)> matches = (await db.Matches.AsNoTracking().Where(m => matchIDs.Contains(m.Id))
+				.Select(m => new { m.Id, m.Name, m.MapName, m.OwnerUserId }).ToListAsync(cancellationToken)).ToDictionary(m => m.Id, m => (m.Name, m.MapName, m.OwnerUserId));
+			// a past lobby keeps no name, only a live one has it
+			List<(string Name, string Map, long? Host)> about = recent.Select(c => c.Kind == ChatMessageKinds.Match
+				? matches.GetValueOrDefault(c.ID, ("", "", null))
+				: lobbies?.GetLobby(c.ID) is Lobby lobby ? (lobby.Name, lobby.MapName, (long?)lobby.Owner) : ("", "", null)).ToList();
+			Dictionary<long, (string Name, int Tag)> hosts = await RealtimeHub.NamesAsync(db, about.Where(a => a.Host > 0).Select(a => a.Host!.Value));
+
+			string? Detail((string Name, string Map, long? Host) a)
+			{
+				string host = a.Host is long id && hosts.TryGetValue(id, out (string Name, int Tag) name) ? "host " + name.Name + (PlayerTags.Of(name.Tag) is string tag ? "#" + tag : "") : "";
+				string text = String.Join(" · ", new[] { a.Map, host }.Where(p => p.Length > 0));
+				return text.Length > 0 ? text : null;
+			}
+
+			return new PortalChatConversations
+			{
+				Channels = rooms.Select(r => new PortalChatConversation { Conversation = "channel:" + r.ID.ToString(CultureInfo.InvariantCulture), Name = r.Name, Detail = r.Enabled ? null : "disabled" }).ToList(),
+				Recent = recent.Select((c, i) => new PortalChatConversation { Conversation = c.Kind + ":" + c.ID.ToString(CultureInfo.InvariantCulture), Name = about[i].Name, Detail = Detail(about[i]), LastAt = c.LastAt }).ToList()
+			};
+		}
 	}
 
 	[ApiController]
@@ -210,7 +240,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// ?conversation=channel:<id>|lobby:<id>|match:<id>&user_id=&from=&to=&before_id=&limit= (default 50, at most 200), newest first, keyset paged
-		// by before_id, where a player alone spans the channel, lobby and match lines, direct and group messages are never readable and every read writes an audit row
+		// by before_id, where no filter or a player alone spans the channel, lobby and match lines, direct and group messages are never readable and every read writes an audit row
 		[AllowSignInCookie]
 		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
 		[EndpointSummary("Reads the chat of public channels, lobbies and matches, newest first.")]
@@ -226,6 +256,14 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(await StaffChatLogs.ReadAsync(m_dbFactory, CallerActors.Of(User), filter!, HttpContext.RequestAborted));
 		}
 
+		[AllowSignInCookie]
+		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[EndpointSummary("Lists the public channels and the lobbies and matches that chatted last, to pick a chat log.")]
+		[ProducesResponseType<PortalChatConversations>(StatusCodes.Status200OK)]
+		[HttpGet("~/api/v1/admin/chat/conversations")]
+		public async Task<IActionResult> Conversations() =>
+			RestResults.Ok(await StaffChatLogs.ConversationsAsync(m_dbFactory, HttpContext.RequestServices.GetService<LobbyManager>(), HttpContext.RequestAborted));
+
 		// ?conversation=&user_id=&after_id=, both filters optional, as server-sent events of the new lines oldest first, with one audit row per opened stream
 		[AllowSignInCookie]
 		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
@@ -234,7 +272,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/chat/live")]
 		public async Task<IActionResult> Live()
 		{
-			(ChatLogFilter? filter, Failure? failure) = StaffChatLogs.ReadFilter(Text("conversation"), Text("user_id"), null, null, null, null, requireTarget: false);
+			(ChatLogFilter? filter, Failure? failure) = StaffChatLogs.ReadFilter(Text("conversation"), Text("user_id"), null, null, null, null);
 			if (failure != null)
 			{
 				return RestResults.Fail(failure.Value);

@@ -1,4 +1,6 @@
+using GenOnlineService.Portal.Client;
 using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -13,6 +15,60 @@ public class PortalListProbeTests
 		db.Users.Add(user);
 		await db.SaveChangesAsync();
 		return user.ID;
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheLogReadsEveryPublicLineAndAnEndDayKeepsALateCommittedLine(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		long sender = await AddUser(db, "Sniper", 1234);
+		DateTime end = DateTime.UtcNow.AddDays(-3);
+		// "late" is stamped before the end but committed after a line from after it, as a slow commit or another service copy writes it
+		foreach ((string content, string kind, DateTime at) in new[] { ("before", ChatMessageKinds.Channel, end.AddMinutes(-10)), ("after", ChatMessageKinds.Lobby, end.AddMinutes(5)),
+			("late", ChatMessageKinds.Match, end.AddMinutes(-1)), ("direct", ChatMessageKinds.Direct, end.AddMinutes(-2)), ("newest", ChatMessageKinds.Channel, end.AddDays(2)) })
+		{
+			db.ChatMessages.Add(new ChatMessage { Kind = kind, ChannelID = kind == ChatMessageKinds.Channel ? 1 : null, LobbyID = kind == ChatMessageKinds.Lobby ? 1 : null, MatchID = kind == ChatMessageKinds.Match ? 1 : null,
+				RecipientID = kind == ChatMessageKinds.Direct ? sender : null, SenderID = sender, Type = ChatMessageTypes.Chat, Content = content, CreatedAt = at });
+			await db.SaveChangesAsync();
+		}
+
+		Assert.Equal(["newest", "late", "after", "before"], (await Database.Chat.GetLog(db, null, null, null, null, null, null, 50)).Select(m => m.Content));
+		Assert.Equal(["late", "before"], (await Database.Chat.GetLog(db, null, null, null, null, end, null, 50)).Select(m => m.Content));
+		Assert.Equal(["late"], (await Database.Chat.GetLog(db, null, null, null, end.AddMinutes(-5), end, null, 50)).Select(m => m.Content));
+		Assert.Empty(await Database.Chat.GetLog(db, null, null, null, null, end.AddDays(-1), null, 50));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ThePickerListsTheRoomsAndTheLobbiesAndMatchesThatChattedLast(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		long host;
+		await using (AppDbContext db = probe.Open())
+		{
+			host = await AddUser(db, "Host", 77);
+			db.ChatRooms.Add(new ChatRoomRow { ID = 900, Name = "Closed room", Enabled = false });
+			db.Matches.Add(new Match { Id = 5, Name = "Rush hour", MapName = "Tournament Desert", RosterType = "1v1", OwnerUserId = host, StartedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+			foreach ((string kind, long id) in new[] { (ChatMessageKinds.Match, 5L), (ChatMessageKinds.Lobby, 8L), (ChatMessageKinds.Channel, 1L), (ChatMessageKinds.Match, 5L), (ChatMessageKinds.Direct, 0L) })
+			{
+				db.ChatMessages.Add(new ChatMessage { Kind = kind, ChannelID = kind == ChatMessageKinds.Channel ? id : null, LobbyID = kind == ChatMessageKinds.Lobby ? id : null, MatchID = kind == ChatMessageKinds.Match ? id : null,
+					RecipientID = kind == ChatMessageKinds.Direct ? host : null, SenderID = host, Type = ChatMessageTypes.Chat, Content = "hi", CreatedAt = DateTime.UtcNow });
+				await db.SaveChangesAsync();
+			}
+		}
+
+		PortalChatConversations found = await StaffChatLogs.ConversationsAsync(new ProbeFactory(probe), null);
+		Assert.Contains(new PortalChatConversation { Conversation = "channel:900", Name = "Closed room", Detail = "disabled" }, found.Channels);
+		Assert.Equal(["match:5", "lobby:8"], found.Recent.Select(c => c.Conversation));
+		Assert.Equal("Rush hour", found.Recent[0].Name);
+		Assert.Equal("Tournament Desert · host Host#0077", found.Recent[0].Detail);
+		Assert.Equal("", found.Recent[1].Name);
+		Assert.Null(found.Recent[1].Detail);
 	}
 
 	[ProbeTheory]

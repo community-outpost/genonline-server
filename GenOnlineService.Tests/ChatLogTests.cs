@@ -53,9 +53,13 @@ public class ChatLogTests
 	}
 
 	[Fact]
-	public void SomeFilterIsRequired()
+	public void NoFilterReadsEveryPublicConversation()
 	{
-		Assert.Equal("conversation", Field(Read().Failure));
+		(ChatLogFilter? filter, Failure? failure) = Read(from: "2026-12-01");
+		Assert.Null(failure);
+		Assert.Null(filter!.Kind);
+		Assert.Null(filter.UserID);
+		Assert.NotNull(filter.From);
 	}
 
 	[Theory]

@@ -20,12 +20,12 @@ public class LiveChatLogTests
 	[Fact]
 	public void TheLiveLogNeedsNoFilterAndStillRefusesPrivateConversations()
 	{
-		(ChatLogFilter? open, Failure? none) = StaffChatLogs.ReadFilter(null, null, null, null, null, null, requireTarget: false);
+		(ChatLogFilter? open, Failure? none) = StaffChatLogs.ReadFilter(null, null, null, null, null, null);
 		Assert.Null(none);
 		Assert.Null(open!.Kind);
 		Assert.Null(open.UserID);
 
-		(_, Failure? direct) = StaffChatLogs.ReadFilter("dm:4", null, null, null, null, null, requireTarget: false);
+		(_, Failure? direct) = StaffChatLogs.ReadFilter("dm:4", null, null, null, null, null);
 		Assert.Equal(ErrorCodes.InvalidArgument, direct!.Value.Code);
 	}
 

@@ -838,12 +838,30 @@ namespace Database
 			if (to is DateTime end)
 			{
 				query = query.Where(m => m.CreatedAt < end);
+				// The scan runs newest first by id, so without an id bound an old end walks every newer line first
+				DateTime clear = end + LogTimeSlack;
+				if (await db.ChatMessages.AsNoTracking().Where(m => m.CreatedAt >= clear).OrderBy(m => m.CreatedAt).Select(m => (long?)m.ID).FirstOrDefaultAsync(cancellationToken) is long bound)
+				{
+					query = query.Where(m => m.ID < bound);
+				}
 			}
 			if (beforeId is long before)
 			{
 				query = query.Where(m => m.ID < before);
 			}
 			return await query.OrderByDescending(m => m.ID).Take(limit).ToListAsync(cancellationToken);
+		}
+
+		// How far a line's time may trail a line with a higher id (commit order, the clocks of the service copies)
+		public static readonly TimeSpan LogTimeSlack = TimeSpan.FromHours(1);
+
+		// The lobbies and matches among the newest scanned lines, the most recent first, with the time of their last line
+		public static async Task<List<(string Kind, long ID, DateTime LastAt)>> GetRecentConversations(AppDbContext db, int scanned, int limit, CancellationToken cancellationToken = default)
+		{
+			var lines = await db.ChatMessages.AsNoTracking().Where(m => m.Kind == ChatMessageKinds.Lobby || m.Kind == ChatMessageKinds.Match).OrderByDescending(m => m.ID).Take(scanned)
+				.Select(m => new { m.Kind, m.LobbyID, m.MatchID, m.CreatedAt }).ToListAsync(cancellationToken);
+			return lines.Select(m => (m.Kind, ID: (m.Kind == ChatMessageKinds.Lobby ? m.LobbyID : m.MatchID) ?? 0, LastAt: DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc)))
+				.DistinctBy(c => (c.Kind, c.ID)).Take(limit).ToList();
 		}
 
 		// Oldest first, for the live log: the lines after afterId, and with since only the lines written from then on
