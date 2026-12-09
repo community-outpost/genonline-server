@@ -600,6 +600,8 @@ namespace GenOnlineService.Realtime
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Where(r => r.CreatedByID != null).Select(r => r.CreatedByID!.Value));
 			List<long> ids = rows.Select(r => r.ID).ToList();
 			HashSet<long> hardware = (await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.ValueHmac != null).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
+			DateTime now = DateTime.UtcNow;
+			HashSet<long> blocks = (await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.Ip != null && t.ExpiresAt > now).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
 
 			SanctionInfo[] sanctions = rows.Select(row => new SanctionInfo
 			{
@@ -610,6 +612,7 @@ namespace GenOnlineService.Realtime
 				ExpiresAt = row.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : row.ExpiresAt,
 				LiftedAt = row.LiftedAt,
 				Hardware = hardware.Contains(row.ID),
+				AddressBlock = blocks.Contains(row.ID),
 				AcknowledgedAt = row.AcknowledgedAt,
 				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
 				ReplacesId = row.ReplacesID,
@@ -617,6 +620,118 @@ namespace GenOnlineService.Realtime
 				RoomId = row.RoomID
 			}).ToArray();
 			return Result.Success(new SanctionsResponse { Sanctions = sanctions });
+		}
+
+		public const int MaximumLookupKeys = 50;
+
+		private static SanctionTargetInfo InfoOf(SanctionTarget t, Member? player = null) => new SanctionTargetInfo
+		{
+			Id = t.ID,
+			SanctionId = t.SanctionID,
+			Kind = t.Kind,
+			Fingerprint = t.ValueHmac == null ? null : Database.StaffInspection.FingerprintOf(t.ValueHmac),
+			Key = t.ValueHmac == null ? null : Database.StaffInspection.KeyOf(t.ValueHmac),
+			Ip = t.Ip,
+			ExpiresAt = t.ExpiresAt,
+			CreatedAt = t.CreatedAt,
+			Player = player
+		};
+
+		// The devices and addresses one ban covers; moderation.ban, like lifting it
+		public static async Task<Result<SanctionTargetsResponse>> TargetsAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 sanctionID, Func<string, Task<Failure?>> requirePermission)
+		{
+			if (await requirePermission(Permissions.ModerationBan) is Failure denied)
+			{
+				return denied;
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			if (!await db.Sanctions.AnyAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban))
+			{
+				return Result.NotFound("sanction");
+			}
+			List<SanctionTarget> rows = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanctionID).OrderBy(t => t.ID).ToListAsync();
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(t => InfoOf(t)).ToArray() });
+		}
+
+		// Every active ban that targets one of these device keys, so staff can free a shared machine from all of them
+		public static async Task<Result<SanctionTargetsResponse>> DeviceBansAsync(IDbContextFactory<AppDbContext> dbFactory, IReadOnlyList<string> keys, Func<string, Task<Failure?>> requirePermission)
+		{
+			if (await requirePermission(Permissions.ModerationBan) is Failure denied)
+			{
+				return denied;
+			}
+			List<byte[]> hashes = new();
+			foreach (string key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
+			{
+				byte[] hash;
+				try
+				{
+					hash = Convert.FromHexString(key);
+				}
+				catch (FormatException)
+				{
+					return Result.Invalid("key");
+				}
+				if (hash.Length != Device.ValueHmacLength)
+				{
+					return Result.Invalid("key");
+				}
+				hashes.Add(hash);
+			}
+			if (hashes.Count == 0 || hashes.Count > MaximumLookupKeys)
+			{
+				return Result.Invalid("key");
+			}
+
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			var rows = await (from t in Database.Moderation.ActiveDeviceTargets(db, DateTime.UtcNow)
+				join s in db.Sanctions on t.SanctionID equals s.ID
+				where hashes.Contains(t.ValueHmac!)
+				orderby t.ID
+				select new { Target = t, s.UserID }).ToListAsync();
+			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.UserID).Distinct());
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.Of(r.UserID, names))).ToArray() });
+		}
+
+		// Removes one device or address from a ban, with a reason in the audit log; the ban itself stays. Needs moderation.ban, like lifting it.
+		public static async Task<Result<Empty>> RemoveTargetAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 sanctionID, Int64 targetID, string? reason, Func<string, Task<Failure?>> requirePermission)
+		{
+			Int64 me = actor.UserID ?? throw new ArgumentException("Removing a ban target needs the acting account", nameof(actor));
+			if (await requirePermission(Permissions.ModerationBan) is Failure denied)
+			{
+				return denied;
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			Sanction? sanction = await db.Sanctions.AsNoTracking().FirstOrDefaultAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban);
+			SanctionTarget? target = sanction == null ? null : await db.SanctionTargets.AsNoTracking().FirstOrDefaultAsync(t => t.ID == targetID && t.SanctionID == sanctionID);
+			if (sanction == null || target == null)
+			{
+				return Result.NotFound("sanction_target");
+			}
+			reason = reason?.Trim();
+			if (CheckModeration(me, sanction.UserID, reason, reasonRequired: true) is Failure failure)
+			{
+				return failure;
+			}
+
+			await using var transaction = await db.Database.BeginTransactionAsync();
+			// a concurrent removal already wrote its own row
+			if (await db.SanctionTargets.Where(t => t.ID == targetID).ExecuteDeleteAsync() == 0)
+			{
+				return Result.Success();
+			}
+			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
+			{
+				sanction_id = sanction.ID,
+				kind = target.Kind,
+				key = target.ValueHmac == null ? null : Database.StaffInspection.KeyOf(target.ValueHmac),
+				ip = target.Ip,
+				expires_at = target.ExpiresAt
+			}, DateTime.UtcNow));
+			await db.SaveChangesAsync();
+			await transaction.CommitAsync();
+			db.ChangeTracker.Clear();
+			return Result.Success();
 		}
 
 		// Lifts one mute or ban of this environment, lifting one that already ended succeeds and is still audited

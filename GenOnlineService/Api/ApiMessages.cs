@@ -222,12 +222,40 @@ namespace GenOnlineService.Api
 		// A ban with device targets
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 		public bool Hardware { get; init; }
+		// A ban with an address block that has not ended
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool AddressBlock { get; init; }
 	}
 
 	[ApiFixture("get-players-sanctions.response")]
 	public sealed record SanctionsResponse
 	{
 		public IReadOnlyList<SanctionInfo> Sanctions { get; init; } = [];
+	}
+
+	// A device (kind, fingerprint and key as the devices tab shows them) or an address a ban covers
+	public sealed record SanctionTargetInfo
+	{
+		public long Id { get; init; }
+		public long SanctionId { get; init; }
+		public string Kind { get; init; } = String.Empty;
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Fingerprint { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Key { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Ip { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public DateTime? ExpiresAt { get; init; }
+		public DateTime CreatedAt { get; init; }
+		// The banned player, in the device lookup only
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public Member? Player { get; init; }
+	}
+
+	public sealed record SanctionTargetsResponse
+	{
+		public IReadOnlyList<SanctionTargetInfo> Targets { get; init; } = [];
 	}
 
 	// Changes the end, the reason the player reads, or both. Permanent removes the end of a ban and excludes expires_at.

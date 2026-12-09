@@ -137,6 +137,7 @@ public static class ModerationActions
 	public const string SanctionDelete = "sanction_delete";
 	public const string SanctionEdit = "sanction_edit";
 	public const string SanctionEscalate = "sanction_escalate";
+	public const string SanctionTargetRemove = "sanction_target_remove";
 
 	public const string OffenceCreate = "offence_create";
 	public const string OffenceUpdate = "offence_update";

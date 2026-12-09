@@ -159,6 +159,44 @@ namespace GenOnlineService.Api
 		}
 
 		[AllowSignInCookie]
+		[EndpointSummary("Lists the devices and addresses a ban covers.")]
+		[ProducesResponseType<SanctionTargetsResponse>(StatusCodes.Status200OK)]
+		[ApiPermission(Permissions.ModerationBan)]
+		[HttpGet("~/api/v1/sanctions/{sanctionID:long}/targets")]
+		public async Task<IActionResult> GetSanctionTargets(long sanctionID)
+		{
+			return ApiResults.Answer(await SanctionActions.TargetsAsync(m_dbFactory, sanctionID, RequirePermissionAsync));
+		}
+
+		// The ban stays; a device removed here no longer bans a new account at sign-in
+		[AllowSignInCookie]
+		[EndpointSummary("Removes one device or address from a ban.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ApiRequestBody(typeof(ReasonRequest))]
+		[ApiPermission(Permissions.ModerationBan)]
+		[HttpDelete("~/api/v1/sanctions/{sanctionID:long}/targets/{targetID:long}")]
+		public async Task<IActionResult> RemoveSanctionTarget(long sanctionID, long targetID)
+		{
+			(ReasonRequest? body, Failure? malformed) = await ReadBodyAsync<ReasonRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.NoContent(await SanctionActions.RemoveTargetAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, targetID, body?.Reason, RequirePermissionAsync));
+		}
+
+		// Repeat key for several devices
+		[AllowSignInCookie]
+		[EndpointSummary("Lists the active bans that target any of the given device keys.")]
+		[ProducesResponseType<SanctionTargetsResponse>(StatusCodes.Status200OK)]
+		[ApiPermission(Permissions.ModerationBan)]
+		[HttpGet("~/api/v1/sanction_targets")]
+		public async Task<IActionResult> GetDeviceBans([FromQuery] string[] key)
+		{
+			return ApiResults.Answer(await SanctionActions.DeviceBansAsync(m_dbFactory, key, RequirePermissionAsync));
+		}
+
+		[AllowSignInCookie]
 		[EndpointSummary("Changes the end or the reason of an active mute or ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(EditSanctionRequest))]

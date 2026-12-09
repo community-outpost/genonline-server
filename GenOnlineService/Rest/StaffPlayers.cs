@@ -347,6 +347,7 @@ namespace GenOnlineService.Rest
 					ExpiresAt = sanction.ExpiresAt,
 					LiftedAt = sanction.LiftedAt,
 					Hardware = sanction.Hardware,
+					AddressBlock = sanction.AddressBlock,
 					CreatedBy = sanction.CreatedBy is Member by ? new PortalMember { Id = by.Id, Name = by.Name, Tag = by.Tag } : null,
 					CreatedByKind = makers.TryGetValue(sanction.Id, out var maker) ? maker.Kind : null,
 					CreatedByName = maker.Name,
