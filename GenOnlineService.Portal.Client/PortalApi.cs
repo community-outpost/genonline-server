@@ -734,14 +734,6 @@ namespace GenOnlineService.Portal.Client
 			}
 		}
 
-		public Task<PortalFlagOutcome<PortalPlaylist>> AddPlaylistMapAsync(int id, int version, object map) => SendFlagAsync<PortalPlaylist>(HttpMethod.Post, $"{PortalRoutes.Playlists}/{id}/maps", map, Quoted(version));
-
-		public Task<PortalFlagOutcome<PortalPlaylist>> SavePlaylistMapAsync(int id, long mapId, int version, object change) => SendFlagAsync<PortalPlaylist>(HttpMethod.Put, $"{PortalRoutes.Playlists}/{id}/maps/{mapId}", change, Quoted(version));
-
-		public Task<PortalFlagOutcome<PortalPlaylist>> RemovePlaylistMapAsync(int id, long mapId, int version) => SendFlagAsync<PortalPlaylist>(HttpMethod.Delete, $"{PortalRoutes.Playlists}/{id}/maps/{mapId}", new { }, Quoted(version));
-
-		public Task<PortalFlagOutcome<PortalPlaylist>> OrderPlaylistMapsAsync(int id, int version, IReadOnlyList<long> mapIds) => SendFlagAsync<PortalPlaylist>(HttpMethod.Put, $"{PortalRoutes.Playlists}/{id}/maps/order", new { map_ids = mapIds }, Quoted(version));
-
 		public Task<PortalAnswer<PortalFlagDraft>> GetFlagsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalFlagDraft>(PortalRoutes.Flags, cancellationToken);
 
 		// One field of the draft; version is the If-Match value, so a change made meanwhile is refused (conflict.stale)

@@ -11,10 +11,10 @@
 }
 else
 {
-    <PageHeader Description="The quick match playlists and the maps players pick from. A change holds at once, and players queued in a changed playlist are sent back to the start.">
+    <PageHeader Description="The quick match playlists and the maps players pick from. Edit a playlist, then save it in one go. A saved change holds at once, and players queued in a changed playlist are sent back to the start.">
         <Title>Playlists</Title>
         <Actions>
-            <BbButton Size="ButtonSize.Small" OnClick="@(() => Guarded(OpenNew))" Disabled="@(m_list == null)" data-testid="new-playlist">
+            <BbButton Size="ButtonSize.Small" OnClick="@(() => Guarded(OpenNew))" Disabled="@(m_list == null || m_creating)" data-testid="new-playlist">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
                 New playlist
             </BbButton>
@@ -40,8 +40,278 @@ else
     }
     else
     {
-        <LeaveGuard Dirty="@MapsDirty" Description="A map row has changes that are not saved and they are lost when you leave." />
+        <LeaveGuard Dirty="@Dirty" Description="The playlist has changes that are not saved and they are lost when you leave." />
         <div class="bb:space-y-4">
+            <BbCard>
+                <BbCardHeader>
+                    <BbCardTitle As="h2">All playlists</BbCardTitle>
+                    <BbCardDescription>Pick one to edit it.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent>
+                    @if (m_list.Playlists.Count == 0)
+                    {
+                        <BbEmpty Size="EmptySize.Small" Title="No playlists" Description="Add one to give the quick match something to offer." />
+                    }
+                    else
+                    {
+                        <div class="go-table-frame">
+                            <table aria-label="Playlists" data-testid="playlist-list">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Name</th>
+                                        <th scope="col">State</th>
+                                        <th scope="col">Players</th>
+                                        <th scope="col">Maps</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (PortalPlaylist playlist in m_list.Playlists)
+                                    {
+                                        int id = playlist.Id;
+                                        bool current = !m_creating && m_selectedId == id;
+                                        <tr aria-current="@(current ? "true" : null)" data-testid="playlist-row">
+                                            <td>
+                                                <BbButton Variant="@(current ? ButtonVariant.Secondary : ButtonVariant.Ghost)" Size="ButtonSize.Small" OnClick="@(() => Guarded(() => Show(id)))" data-testid="pick-playlist">@playlist.Name</BbButton>
+                                            </td>
+                                            <td>
+                                                @if (!playlist.Enabled)
+                                                {
+                                                    <BbBadge Variant="BadgeVariant.Outline">Disabled</BbBadge>
+                                                }
+                                                else if (playlist.Offered)
+                                                {
+                                                    <BbBadge Variant="BadgeVariant.Soft">Offered</BbBadge>
+                                                }
+                                                else
+                                                {
+                                                    <BbBadge Variant="BadgeVariant.Warning">Enabled, breaks a rule</BbBadge>
+                                                }
+                                            </td>
+                                            <td><span class="go-num">@Players(playlist.MinPlayers, playlist.DesiredPlayers)</span></td>
+                                            <td><span class="go-num">@playlist.Maps.Count(m => m.Enabled)</span> <span class="go-muted">of @playlist.Maps.Count enabled</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </BbCardContent>
+            </BbCard>
+
+            @if (m_creating || Selected != null)
+            {
+                <BbCard data-testid="playlist-editor">
+                    <BbCardHeader>
+                        <BbCardTitle As="h2">@(m_creating ? "New playlist" : Selected!.Name)</BbCardTitle>
+                        <BbCardDescription>
+                            @if (m_creating)
+                            {
+                                <span>A new playlist starts disabled. Add its maps, save it, then enable it.</span>
+                            }
+                            else
+                            {
+                                <span>Changed by @Selected!.UpdatedBy on @PortalText.Date(Selected.UpdatedAt) UTC. @(Selected.Enabled && !Selected.Offered ? "It is enabled but not offered, because it breaks a rule." : "")</span>
+                            }
+                        </BbCardDescription>
+                    </BbCardHeader>
+                    <BbCardContent Class="bb:space-y-6">
+                        <section class="bb:space-y-4" aria-labelledby="playlist-settings">
+                            <h3 id="playlist-settings" class="bb:text-base bb:font-semibold">Settings</h3>
+                            <div class="bb:space-y-2">
+                                <BbLabel For="playlist-name">Name</BbLabel>
+                                <BbInput Id="playlist-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" MaxLength="64" autocomplete="off" Class="bb:max-w-md" data-testid="playlist-name" />
+                            </div>
+                            <div class="bb:flex bb:items-center bb:gap-2">
+                                <BbSwitch Id="playlist-enabled" Checked="@m_enabled" CheckedChanged="@((bool on) => m_enabled = on)" />
+                                <BbLabel For="playlist-enabled">Enabled, offered in the quick match</BbLabel>
+                            </div>
+                            <div class="go-field-grid">
+                                <div class="bb:space-y-2">
+                                    <BbLabel For="playlist-min">Minimum players</BbLabel>
+                                    <BbInput Id="playlist-min" Type="InputType.Number" Class="go-number-input" @bind-Value="m_min" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+                                </div>
+                                <div class="bb:space-y-2">
+                                    <BbLabel For="playlist-desired">Desired players</BbLabel>
+                                    <BbInput Id="playlist-desired" Type="InputType.Number" Class="go-number-input" @bind-Value="m_desired" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+                                </div>
+                                <div class="bb:space-y-2">
+                                    <BbLabel For="playlist-min-maps">Maps a player must pick (at least)</BbLabel>
+                                    <BbInput Id="playlist-min-maps" Type="InputType.Number" Class="go-number-input" @bind-Value="m_minMaps" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+                                </div>
+                                <div class="bb:space-y-2">
+                                    <BbLabel For="playlist-grace">Grace period at the minimum, seconds (0 to 65)</BbLabel>
+                                    <BbInput Id="playlist-grace" Type="InputType.Number" Class="go-number-input" @bind-Value="m_grace" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+                                </div>
+                                <div class="bb:space-y-2">
+                                    <BbLabel For="playlist-team-size">Team size</BbLabel>
+                                    <BbNativeSelect TValue="string" Id="playlist-team-size" Value="@m_teamSize" ValueChanged="@((string v) => m_teamSize = v)" Class="go-number-input">
+                                        <option value="-1">No teams</option>
+                                        @for (int size = 1; size <= 6; size++)
+                                        {
+                                            <option value="@size">@size per team</option>
+                                        }
+                                    </BbNativeSelect>
+                                </div>
+                            </div>
+                            <div class="bb:flex bb:flex-wrap bb:gap-6">
+                                <div class="bb:flex bb:items-center bb:gap-2">
+                                    <BbSwitch Id="playlist-teams" Checked="@m_allowTeams" CheckedChanged="@((bool on) => m_allowTeams = on)" />
+                                    <BbLabel For="playlist-teams">Players may pick teams</BbLabel>
+                                </div>
+                                <div class="bb:flex bb:items-center bb:gap-2">
+                                    <BbSwitch Id="playlist-army" Checked="@m_allowArmy" CheckedChanged="@((bool on) => m_allowArmy = on)" />
+                                    <BbLabel For="playlist-army">Players may pick their army</BbLabel>
+                                </div>
+                                <div class="bb:flex bb:items-center bb:gap-2">
+                                    <BbSwitch Id="playlist-eac" Checked="@m_requireEac" CheckedChanged="@((bool on) => m_requireEac = on)" />
+                                    <BbLabel For="playlist-eac">Only players running Easy Anti-Cheat may queue</BbLabel>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="bb:space-y-4" aria-labelledby="playlist-maps">
+                            <div class="bb:flex bb:flex-wrap bb:items-center bb:justify-between bb:gap-2">
+                                <h3 id="playlist-maps" class="bb:text-base bb:font-semibold">Maps <span class="go-muted bb:font-normal">@m_rows.Count(r => r.Enabled) of @m_rows.Count enabled</span></h3>
+                                <div class="bb:flex bb:flex-wrap bb:gap-2">
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => SetAll(true))" Disabled="@(m_rows.All(r => r.Enabled))" data-testid="enable-all">Enable all</BbButton>
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => SetAll(false))" Disabled="@(m_rows.All(r => !r.Enabled))" data-testid="disable-all">Disable all</BbButton>
+                                </div>
+                            </div>
+                            <BbAlert Variant="AlertVariant.Info">
+                                <Icon>
+                                    <LucideIcon Name="info" Class="bb:h-4 bb:w-4" />
+                                </Icon>
+                                <ChildContent>
+                                    <BbAlertTitle>The order is what the game sees</BbAlertTitle>
+                                    <BbAlertDescription>
+                                        The game names a map by its index: its place among the enabled maps, in this order, counted from 0. Moving, adding, removing, enabling or disabling a map changes the index of every enabled map after it. The Index column shows the index after saving, and the one before when it changes.
+                                    </BbAlertDescription>
+                                </ChildContent>
+                            </BbAlert>
+                            <div class="go-table-frame">
+                                <table aria-label="Maps of the playlist">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col"><span class="go-sr-only">Drag to move</span></th>
+                                            <th scope="col">Index</th>
+                                            <th scope="col">Name</th>
+                                            <th scope="col">File name</th>
+                                            <th scope="col">Kind</th>
+                                            <th scope="col">Players</th>
+                                            <th scope="col">Enabled</th>
+                                            <th scope="col"><span class="go-sr-only">Actions</span></th>
+                                        </tr>
+                                    </thead>
+                                    @* Firefox starts a drag only once it carries data *@
+                                    <tbody ondragstart="event.dataTransfer.setData('text/plain', '')">
+                                        @{
+                                            int index = 0;
+                                        }
+                                        @for (int i = 0; i < m_rows.Count; i++)
+                                        {
+                                            MapRow row = m_rows[i];
+                                            int at = i;
+                                            int? now = row.Enabled ? index++ : null;
+                                            <tr @key="row" draggable="@(row.Editing ? "false" : "true")" data-testid="map-row"
+                                                style="@(m_dragOver == at && m_dragFrom != null && m_dragFrom != at ? "box-shadow: inset 0 2px 0 var(--primary, currentColor)" : null)"
+                                                @ondragstart="@(() => m_dragFrom = at)" @ondragenter="@(() => m_dragOver = at)" @ondragover:preventDefault="true"
+                                                @ondrop="@(() => Drop(at))" @ondragend="EndDrag">
+                                                <td style="cursor: grab" title="Drag to move"><LucideIcon Name="grip-vertical" Class="bb:h-4 bb:w-4" /></td>
+                                                <td data-testid="map-index">
+                                                    <span class="go-num">@(now?.ToString(CultureInfo.InvariantCulture) ?? "-")</span>
+                                                    @if (row.Id == null)
+                                                    {
+                                                        <span class="go-muted"> new</span>
+                                                    }
+                                                    else if (row.SavedIndex != now)
+                                                    {
+                                                        <span class="go-muted"> was @(row.SavedIndex?.ToString(CultureInfo.InvariantCulture) ?? "-")</span>
+                                                    }
+                                                </td>
+                                                @if (row.Editing)
+                                                {
+                                                    <td><BbInput @bind-Value="row.Name" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" AriaLabel="Map name" Placeholder="Map name, as players see it" Class="bb:w-56" autocomplete="off" data-testid="map-name" /></td>
+                                                    <td><BbInput @bind-Value="row.Path" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" AriaLabel="Map file name" Placeholder="File name without .map" Class="bb:w-56" autocomplete="off" spellcheck="false" data-testid="map-path" /></td>
+                                                    <td>
+                                                        <BbNativeSelect TValue="string" Value="@(row.Custom ? "custom" : "retail")" ValueChanged="@((string v) => row.Custom = v == "custom")" AriaLabel="Kind of map" data-testid="map-kind">
+                                                            <option value="custom">Custom</option>
+                                                            <option value="retail">Retail</option>
+                                                        </BbNativeSelect>
+                                                    </td>
+                                                    <td><BbInput Type="InputType.Number" @bind-Value="row.MaxPlayers" UpdateTiming="UpdateTiming.Immediate" AriaLabel="Players on the map" Class="bb:w-20" autocomplete="off" data-testid="map-players" /></td>
+                                                }
+                                                else
+                                                {
+                                                    <td>@row.Name</td>
+                                                    <td><span class="bb:font-mono bb:text-xs">@row.Path</span></td>
+                                                    <td>@(row.Custom ? "Custom" : "Retail")</td>
+                                                    <td><span class="go-num">@row.MaxPlayers</span></td>
+                                                }
+                                                <td><BbSwitch Checked="@row.Enabled" CheckedChanged="@((bool on) => row.Enabled = on)" AriaLabel="@($"{row.Name} enabled")" data-testid="map-enabled" /></td>
+                                                <td>
+                                                    <div class="go-row-actions">
+                                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => row.Editing = !row.Editing)" AriaLabel="@(row.Editing ? "Done editing" : "Edit map")" data-testid="edit-map">
+                                                            <LucideIcon Name="@(row.Editing ? "check" : "pencil")" Class="bb:h-4 bb:w-4" />
+                                                        </BbButton>
+                                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Move(at, at - 1))" Disabled="@(at == 0)" AriaLabel="Move up" data-testid="map-up">
+                                                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+                                                        </BbButton>
+                                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Move(at, at + 1))" Disabled="@(at == m_rows.Count - 1)" AriaLabel="Move down" data-testid="map-down">
+                                                            <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
+                                                        </BbButton>
+                                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => m_rows.RemoveAt(at))" AriaLabel="Remove map" data-testid="remove-map">
+                                                            <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                                                        </BbButton>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2">
+                                <BbLabel For="add-map">Add a map</BbLabel>
+                                <BbNativeSelect @key="m_addKey" TValue="string" Id="add-map" Value="@String.Empty" ValueChanged="@((string v) => AddMap(v))" Class="bb:w-80" data-testid="add-map">
+                                    <option value="">Pick a map…</option>
+                                    <option value="new">A new map, typed in</option>
+                                    @foreach (IGrouping<string, PortalPlaylistMap> group in OtherMaps())
+                                    {
+                                        <optgroup label="@($"From {group.Key}")">
+                                            @foreach (PortalPlaylistMap map in group)
+                                            {
+                                                <option value="@map.Id">@map.Name (@map.Path)</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                </BbNativeSelect>
+                            </div>
+                        </section>
+
+                        @if (m_formError != null)
+                        {
+                            <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="playlist-error">@m_formError</p>
+                        }
+                    </BbCardContent>
+                    <BbCardFooter Class="bb:flex bb:flex-wrap bb:items-center bb:gap-2" style="position: sticky; bottom: 0; z-index: 5; background: var(--card, var(--background));">
+                        <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(!Dirty || String.IsNullOrWhiteSpace(m_name))" data-testid="save-playlist">
+                            <LucideIcon Name="save" Class="bb:h-4 bb:w-4" />
+                            @(m_creating ? "Add playlist" : "Save changes")
+                        </BbButton>
+                        <BbButton Variant="ButtonVariant.Outline" OnClick="DiscardAsync" Disabled="@(m_busy || (!Dirty && !m_creating))" data-testid="discard-playlist">
+                            @(m_creating ? "Cancel" : "Discard changes")
+                        </BbButton>
+                        @if (!m_creating)
+                        {
+                            <BbButton Variant="ButtonVariant.Destructive" OnClick="@(() => m_confirmDelete = true)" Disabled="@m_busy" Class="bb:ms-2" data-testid="delete-playlist">
+                                <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                                Delete playlist
+                            </BbButton>
+                        }
+                        <span class="bb:text-sm bb:text-muted-foreground" data-testid="save-summary">@Summary()</span>
+                    </BbCardFooter>
+                </BbCard>
+            }
+
             <BbCard>
                 <BbCardHeader>
                     <BbCardTitle As="h2">Rating</BbCardTitle>
@@ -55,209 +325,6 @@ else
                     </ul>
                 </BbCardContent>
             </BbCard>
-
-            <BbCard>
-                <BbCardHeader>
-                    <div class="bb:flex bb:flex-wrap bb:items-center bb:justify-between bb:gap-2">
-                        <BbCardTitle As="h2">@(m_creating ? "New playlist" : Selected != null ? "Settings" : "Playlist")</BbCardTitle>
-                        <BbNativeSelect @key="m_pickKey" TValue="string" Value="@(m_creating ? "new" : m_selectedId?.ToString(CultureInfo.InvariantCulture) ?? "")" ValueChanged="@((string v) => Pick(v))" AriaLabel="Which playlist" Class="bb:w-80" data-testid="playlist-picker">
-                            @if (m_selectedId == null && !m_creating)
-                            {
-                                <option value="">Pick a playlist</option>
-                            }
-                            @if (m_creating)
-                            {
-                                <option value="new">New playlist</option>
-                            }
-                            @foreach (PortalPlaylist playlist in m_list.Playlists)
-                            {
-                                <option value="@playlist.Id">@playlist.Name@(playlist.Enabled ? "" : " (disabled)")</option>
-                            }
-                        </BbNativeSelect>
-                    </div>
-                    @if (m_creating || Selected != null)
-                    {
-                        <BbCardDescription>
-                            @if (m_creating)
-                            {
-                                <span>A new playlist starts without maps. Add them after it is saved, then enable it.</span>
-                            }
-                            else
-                            {
-                                <span>Changed by @Selected!.UpdatedBy on @PortalText.Date(Selected.UpdatedAt) UTC. @(Selected.Enabled && !Selected.Offered ? "It is enabled but not offered, because it breaks a rule." : "")</span>
-                            }
-                        </BbCardDescription>
-                    }
-                </BbCardHeader>
-                @if (m_list.Playlists.Count == 0 && !m_creating)
-                {
-                    <BbCardContent>
-                        <BbEmpty Size="EmptySize.Small" Title="No playlists" Description="Add one to give the quick match something to offer." />
-                    </BbCardContent>
-                }
-                @if (m_creating || Selected != null)
-                {
-                    <BbCardContent Class="bb:space-y-4">
-                        <div class="bb:space-y-2">
-                            <BbLabel For="playlist-name">Name</BbLabel>
-                            <BbInput Id="playlist-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" MaxLength="64" autocomplete="off" Class="bb:max-w-md" data-testid="playlist-name" />
-                        </div>
-                        <div class="bb:flex bb:items-center bb:gap-2">
-                            <BbSwitch Id="playlist-enabled" Checked="@m_enabled" CheckedChanged="@((bool on) => m_enabled = on)" />
-                            <BbLabel For="playlist-enabled">Enabled, offered in the quick match</BbLabel>
-                        </div>
-                        <div class="go-field-grid">
-                            <div class="bb:space-y-2">
-                                <BbLabel For="playlist-min">Minimum players</BbLabel>
-                                <BbInput Id="playlist-min" Type="InputType.Number" Class="go-number-input" @bind-Value="m_min" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
-                            </div>
-                            <div class="bb:space-y-2">
-                                <BbLabel For="playlist-desired">Desired players</BbLabel>
-                                <BbInput Id="playlist-desired" Type="InputType.Number" Class="go-number-input" @bind-Value="m_desired" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
-                            </div>
-                            <div class="bb:space-y-2">
-                                <BbLabel For="playlist-min-maps">Maps a player must pick (at least)</BbLabel>
-                                <BbInput Id="playlist-min-maps" Type="InputType.Number" Class="go-number-input" @bind-Value="m_minMaps" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
-                            </div>
-                            <div class="bb:space-y-2">
-                                <BbLabel For="playlist-grace">Grace period at the minimum, seconds (0 to 65)</BbLabel>
-                                <BbInput Id="playlist-grace" Type="InputType.Number" Class="go-number-input" @bind-Value="m_grace" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
-                            </div>
-                            <div class="bb:space-y-2">
-                                <BbLabel For="playlist-team-size">Team size</BbLabel>
-                                <BbNativeSelect TValue="string" Id="playlist-team-size" Value="@m_teamSize" ValueChanged="@((string v) => m_teamSize = v)" Class="go-number-input">
-                                    <option value="-1">No teams</option>
-                                    @for (int size = 1; size <= 6; size++)
-                                    {
-                                        <option value="@size">@size per team</option>
-                                    }
-                                </BbNativeSelect>
-                            </div>
-                        </div>
-                        <div class="bb:flex bb:flex-wrap bb:gap-6">
-                            <div class="bb:flex bb:items-center bb:gap-2">
-                                <BbSwitch Id="playlist-teams" Checked="@m_allowTeams" CheckedChanged="@((bool on) => m_allowTeams = on)" />
-                                <BbLabel For="playlist-teams">Players may pick teams</BbLabel>
-                            </div>
-                            <div class="bb:flex bb:items-center bb:gap-2">
-                                <BbSwitch Id="playlist-army" Checked="@m_allowArmy" CheckedChanged="@((bool on) => m_allowArmy = on)" />
-                                <BbLabel For="playlist-army">Players may pick their army</BbLabel>
-                            </div>
-                            <div class="bb:flex bb:items-center bb:gap-2">
-                                <BbSwitch Id="playlist-eac" Checked="@m_requireEac" CheckedChanged="@((bool on) => m_requireEac = on)" />
-                                <BbLabel For="playlist-eac">Only players running Easy Anti-Cheat may queue</BbLabel>
-                            </div>
-                        </div>
-                        @if (m_formError != null)
-                        {
-                            <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="playlist-error">@m_formError</p>
-                        }
-                    </BbCardContent>
-                    <BbCardFooter Class="bb:flex bb:flex-wrap bb:gap-2">
-                        <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="save-playlist">
-                            <LucideIcon Name="save" Class="bb:h-4 bb:w-4" />
-                            @(m_creating ? "Add playlist" : "Save changes")
-                        </BbButton>
-                        @if (m_creating)
-                        {
-                            <BbButton Variant="ButtonVariant.Outline" OnClick="CancelNew" Disabled="@m_busy">Cancel</BbButton>
-                        }
-                        else
-                        {
-                            <BbButton Variant="ButtonVariant.Destructive" OnClick="@(() => m_confirmDelete = true)" Disabled="@m_busy" data-testid="delete-playlist">
-                                <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                                Delete playlist
-                            </BbButton>
-                        }
-                    </BbCardFooter>
-                }
-            </BbCard>
-
-            @if (!m_creating && Selected != null)
-            {
-                <BbCard>
-                    <BbCardHeader>
-                        <BbCardTitle As="h2">Maps</BbCardTitle>
-                        <BbCardDescription>
-                            @Selected.Maps.Count(m => m.Enabled) of @Selected.Maps.Count maps are enabled. The index is the place among the enabled maps, in this order, and the game sends it when a player joins the queue. A custom map is downloaded by players, a retail map ships with the game.
-                        </BbCardDescription>
-                    </BbCardHeader>
-                    <BbCardContent Class="bb:space-y-4">
-                        <div class="go-table-frame">
-                            <table aria-label="Maps of the playlist">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Index</th>
-                                        <th scope="col">Name</th>
-                                        <th scope="col">File name</th>
-                                        <th scope="col">Kind</th>
-                                        <th scope="col">Players</th>
-                                        <th scope="col">Enabled</th>
-                                        <th scope="col"><span class="go-sr-only">Actions</span></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for (int i = 0; i < m_rows.Count; i++)
-                                    {
-                                        MapRow row = m_rows[i];
-                                        int at = i;
-                                        <tr data-testid="map-row">
-                                            <td><span class="go-num">@(row.Source.Index?.ToString(CultureInfo.InvariantCulture) ?? "-")</span></td>
-                                            <td><BbInput @bind-Value="row.Name" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" AriaLabel="Map name" Class="bb:w-64" autocomplete="off" data-testid="map-name" /></td>
-                                            <td><BbInput @bind-Value="row.Path" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" AriaLabel="Map file name" Class="bb:w-64" autocomplete="off" spellcheck="false" data-testid="map-path" /></td>
-                                            <td>
-                                                <BbNativeSelect TValue="string" Value="@(row.Custom ? "custom" : "retail")" ValueChanged="@((string v) => row.Custom = v == "custom")" AriaLabel="Kind of map" data-testid="map-kind">
-                                                    <option value="custom">Custom</option>
-                                                    <option value="retail">Retail</option>
-                                                </BbNativeSelect>
-                                            </td>
-                                            <td><BbInput Type="InputType.Number" @bind-Value="row.MaxPlayers" UpdateTiming="UpdateTiming.Immediate" AriaLabel="Players on the map" Class="bb:w-20" autocomplete="off" data-testid="map-players" /></td>
-                                            <td><BbSwitch Checked="@row.Enabled" CheckedChanged="@((bool on) => row.Enabled = on)" AriaLabel="Map enabled" /></td>
-                                            <td>
-                                                <div class="go-row-actions">
-                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => SaveMapAsync(row))" Disabled="@(m_busy || !row.Dirty)" data-testid="save-map">Save</BbButton>
-                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, -1))" Disabled="@(m_busy || at == 0)" AriaLabel="Move up" data-testid="map-up">
-                                                        <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
-                                                    </BbButton>
-                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, 1))" Disabled="@(m_busy || at == m_rows.Count - 1)" AriaLabel="Move down" data-testid="map-down">
-                                                        <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
-                                                    </BbButton>
-                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RemoveMapAsync(row))" Disabled="@m_busy" AriaLabel="Remove map" data-testid="remove-map">
-                                                        <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                                                    </BbButton>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    }
-                                    <tr data-testid="new-map-row">
-                                        <td><span class="go-muted">new</span></td>
-                                        <td><BbInput @bind-Value="m_newMap.Name" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" Placeholder="Map name, as players see it" AriaLabel="New map name" Class="bb:w-64" autocomplete="off" data-testid="new-map-name" /></td>
-                                        <td><BbInput @bind-Value="m_newMap.Path" UpdateTiming="UpdateTiming.Immediate" MaxLength="128" Placeholder="File name without .map" AriaLabel="New map file name" Class="bb:w-64" autocomplete="off" spellcheck="false" data-testid="new-map-path" /></td>
-                                        <td>
-                                            <BbNativeSelect TValue="string" Value="@(m_newMap.Custom ? "custom" : "retail")" ValueChanged="@((string v) => m_newMap.Custom = v == "custom")" AriaLabel="Kind of the new map">
-                                                <option value="custom">Custom</option>
-                                                <option value="retail">Retail</option>
-                                            </BbNativeSelect>
-                                        </td>
-                                        <td><BbInput Type="InputType.Number" @bind-Value="m_newMap.MaxPlayers" UpdateTiming="UpdateTiming.Immediate" AriaLabel="Players on the new map" Class="bb:w-20" autocomplete="off" /></td>
-                                        <td><BbSwitch Checked="@m_newMap.Enabled" CheckedChanged="@((bool on) => m_newMap.Enabled = on)" AriaLabel="New map enabled" /></td>
-                                        <td>
-                                            <BbButton Size="ButtonSize.Small" OnClick="AddMapAsync" Disabled="@(m_busy || String.IsNullOrWhiteSpace(m_newMap.Name) || String.IsNullOrWhiteSpace(m_newMap.Path))" data-testid="add-map">
-                                                <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                                                Add map
-                                            </BbButton>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        @if (m_mapError != null)
-                        {
-                            <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="map-error">@m_mapError</p>
-                        }
-                    </BbCardContent>
-                </BbCard>
-            }
         </div>
     }
 
@@ -278,7 +345,7 @@ else
         <BbDialogContent>
             <BbDialogHeader>
                 <BbDialogTitle>Switch without saving?</BbDialogTitle>
-                <BbDialogDescription>A map row of @(Selected?.Name) has changes that are not saved and they are lost when you switch.</BbDialogDescription>
+                <BbDialogDescription>@(m_creating ? "The new playlist" : Selected?.Name) has changes that are not saved and they are lost when you switch.</BbDialogDescription>
             </BbDialogHeader>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_pendingSwitch = null)" data-testid="switch-stay">Stay</BbButton>
@@ -289,36 +356,30 @@ else
 }
 
 @code {
-    // One map as the table edits it, Dirty tells whether it differs from the saved map
+    // One map of the draft; Id is null for a map added since the last save
     private sealed class MapRow
     {
-        public PortalPlaylistMap Source { get; }
-        public string Name { get; set; }
-        public string Path { get; set; }
-        public bool Custom { get; set; }
-        public string MaxPlayers { get; set; }
-        public bool Enabled { get; set; }
-
-        public MapRow(PortalPlaylistMap source)
-        {
-            Source = source;
-            Name = source.Name;
-            Path = source.Path;
-            Custom = source.Custom;
-            MaxPlayers = source.MaxPlayers.ToString(CultureInfo.InvariantCulture);
-            Enabled = source.Enabled;
-        }
-
-        public bool Dirty => Name != Source.Name || Path != Source.Path || Custom != Source.Custom || MaxPlayers != Source.MaxPlayers.ToString(CultureInfo.InvariantCulture) || Enabled != Source.Enabled;
-    }
-
-    private sealed class NewMap
-    {
+        public long? Id { get; init; }
+        public int? SavedIndex { get; init; }
         public string Name { get; set; } = "";
         public string Path { get; set; } = "";
         public bool Custom { get; set; } = true;
         public string MaxPlayers { get; set; } = "2";
         public bool Enabled { get; set; } = true;
+        public bool Editing { get; set; }
+
+        public static MapRow Of(PortalPlaylistMap map) => new()
+        {
+            Id = map.Id,
+            SavedIndex = map.Index,
+            Name = map.Name,
+            Path = map.Path,
+            Custom = map.Custom,
+            MaxPlayers = map.MaxPlayers.ToString(CultureInfo.InvariantCulture),
+            Enabled = map.Enabled
+        };
+
+        public string Signature => $"{Id}\u001f{Name}\u001f{Path}\u001f{Custom}\u001f{MaxPlayers}\u001f{Enabled}";
     }
 
     private PortalPlaylistList? m_list;
@@ -328,7 +389,6 @@ else
     private bool m_busy;
     private bool m_confirmDelete;
     private string? m_formError;
-    private string? m_mapError;
 
     private string m_name = "";
     private bool m_enabled;
@@ -340,27 +400,33 @@ else
     private bool m_allowTeams;
     private bool m_allowArmy;
     private bool m_requireEac;
-
     private List<MapRow> m_rows = [];
-    private NewMap m_newMap = new();
+
+    // the draft as it was loaded, Dirty compares against it
+    private string m_baseline = "";
+
+    private int? m_dragFrom;
+    private int? m_dragOver;
+    private int m_addKey;
+    private Action? m_pendingSwitch;
 
     private PortalPlaylist? Selected => m_selectedId is int id ? m_list?.Playlists.FirstOrDefault(p => p.Id == id) : null;
 
-    private int m_pickKey;
-    private Action? m_pendingSwitch;
+    private string Signature() => String.Join('\u001e', new[] { m_name, m_enabled.ToString(), m_min, m_desired, m_minMaps, m_grace, m_teamSize, m_allowTeams.ToString(), m_allowArmy.ToString(), m_requireEac.ToString() }.Concat(m_rows.Select(row => row.Signature)));
 
-    private bool MapsDirty => m_rows.Any(row => row.Dirty);
+    private bool Dirty => (m_creating || Selected != null) && Signature() != m_baseline;
 
-    // A switch away from unsaved map rows waits for a confirm, and the picker is redrawn so it still shows the current playlist
+    private static string Players(int min, int desired) => min == desired ? min.ToString(CultureInfo.InvariantCulture) : $"{min} to {desired}";
+
+    // A switch away from an unsaved draft waits for a confirm
     private void Guarded(Action change)
     {
-        if (!MapsDirty)
+        if (!Dirty)
         {
             change();
             return;
         }
         m_pendingSwitch = change;
-        m_pickKey++;
     }
 
     private void SwitchAnyway()
@@ -391,20 +457,10 @@ else
         {
             m_selectedId = null;
         }
-        if (Selected is PortalPlaylist playlist)
+        if (!m_creating && Selected is PortalPlaylist playlist)
         {
             Fill(playlist);
         }
-    }
-
-    private void Pick(string value)
-    {
-        if (value == "new" || value == "")
-        {
-            return;
-        }
-        int id = Int32.Parse(value, CultureInfo.InvariantCulture);
-        Guarded(() => Show(id));
     }
 
     private void Show(int id)
@@ -429,10 +485,9 @@ else
         m_allowTeams = playlist.AllowTeams;
         m_allowArmy = playlist.AllowArmySelection;
         m_requireEac = playlist.RequireEasyAnticheat;
-        m_rows = playlist.Maps.Select(map => new MapRow(map)).ToList();
-        m_newMap = new NewMap();
+        m_rows = playlist.Maps.Select(MapRow.Of).ToList();
         m_formError = null;
-        m_mapError = null;
+        m_baseline = Signature();
     }
 
     private void OpenNew()
@@ -451,15 +506,96 @@ else
         m_requireEac = false;
         m_rows = [];
         m_formError = null;
+        m_baseline = Signature();
     }
 
-    private void CancelNew()
+    private async Task DiscardAsync()
     {
-        m_creating = false;
-        if (m_list?.Playlists.Count > 0)
+        if (m_creating)
         {
-            Show(m_list.Playlists[0].Id);
+            m_creating = false;
+            if (m_list?.Playlists.Count > 0)
+            {
+                Show(m_list.Playlists[0].Id);
+            }
+            return;
         }
+        // a fresh read, so a discard after a stale save shows what someone else saved
+        await LoadAsync();
+    }
+
+    private void SetAll(bool enabled)
+    {
+        foreach (MapRow row in m_rows)
+        {
+            row.Enabled = enabled;
+        }
+    }
+
+    private void Move(int from, int to)
+    {
+        MapRow row = m_rows[from];
+        m_rows.RemoveAt(from);
+        m_rows.Insert(to, row);
+    }
+
+    private void Drop(int at)
+    {
+        if (m_dragFrom is int from && from != at)
+        {
+            Move(from, at);
+        }
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        m_dragFrom = null;
+        m_dragOver = null;
+    }
+
+    // The maps of the other playlists that this draft does not have yet, by file name
+    private IEnumerable<IGrouping<string, PortalPlaylistMap>> OtherMaps()
+    {
+        HashSet<string> have = m_rows.Select(row => row.Path.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return m_list!.Playlists.Where(p => m_creating || p.Id != m_selectedId)
+            .SelectMany(p => p.Maps.Where(m => !have.Contains(m.Path)).Select(m => (p.Name, Map: m)))
+            .DistinctBy(pair => pair.Map.Path, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(pair => pair.Name, pair => pair.Map);
+    }
+
+    private void AddMap(string value)
+    {
+        m_addKey++;
+        if (value == "new")
+        {
+            m_rows.Add(new MapRow { Editing = true });
+            return;
+        }
+        if (Int64.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out long id) && m_list!.Playlists.SelectMany(p => p.Maps).FirstOrDefault(m => m.Id == id) is PortalPlaylistMap map)
+        {
+            m_rows.Add(new MapRow { Name = map.Name, Path = map.Path, Custom = map.Custom, MaxPlayers = map.MaxPlayers.ToString(CultureInfo.InvariantCulture) });
+        }
+    }
+
+    // What the save changes for the game, as the index column shows it per map
+    private string Summary()
+    {
+        if (!Dirty)
+        {
+            return m_creating ? "" : "No changes.";
+        }
+        int index = 0;
+        int moved = 0;
+        foreach (MapRow row in m_rows)
+        {
+            int? now = row.Enabled ? index++ : null;
+            if (row.Id != null && row.SavedIndex != null && row.SavedIndex != now)
+            {
+                moved++;
+            }
+        }
+        return moved == 0 ? "Not saved yet." : $"Not saved yet. {moved} enabled {(moved == 1 ? "map changes its" : "maps change their")} index.";
     }
 
     private static bool Whole(string? text, out int value) => Int32.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
@@ -470,6 +606,16 @@ else
         {
             m_formError = "The player counts, the map count and the grace period are whole numbers.";
             return;
+        }
+        int[] players = new int[m_rows.Count];
+        for (int i = 0; i < m_rows.Count; i++)
+        {
+            if (!Whole(m_rows[i].MaxPlayers, out players[i]))
+            {
+                m_rows[i].Editing = true;
+                m_formError = $"Map {i + 1}: the players are a whole number.";
+                return;
+            }
         }
 
         var body = new
@@ -483,7 +629,8 @@ else
             team_size = teamSize,
             allow_army_selection = m_allowArmy,
             require_easy_anticheat = m_requireEac,
-            grace_period_s = grace
+            grace_period_s = grace,
+            maps = m_rows.Select((row, i) => new { id = row.Id, name = row.Name.Trim(), path = row.Path.Trim(), custom = row.Custom, max_players = players[i], enabled = row.Enabled }).ToList()
         };
 
         m_busy = true;
@@ -493,7 +640,14 @@ else
         m_busy = false;
         if (!saved.Ok)
         {
-            m_formError = PortalText.PlaylistError(saved.Error, saved.Field);
+            m_formError = saved.Error == "conflict.stale"
+                ? "Someone saved this playlist meanwhile. Discard to load their version, then make your change again."
+                : PortalText.PlaylistError(saved.Error, saved.Field);
+            // a rule names the map by its place, which is its row here
+            if (saved.Field is string field && field.StartsWith("maps[", StringComparison.Ordinal) && Int32.TryParse(field.AsSpan(5, Math.Max(0, field.IndexOf(']') - 5)), out int bad) && bad < m_rows.Count)
+            {
+                m_rows[bad].Editing = true;
+            }
             return;
         }
 
@@ -523,48 +677,5 @@ else
         {
             Show(m_list.Playlists[0].Id);
         }
-    }
-
-    private async Task AddMapAsync()
-    {
-        if (!Whole(m_newMap.MaxPlayers, out int players))
-        {
-            m_mapError = "The players on a map are a whole number.";
-            return;
-        }
-        await ChangeMapsAsync(playlist => Api.AddPlaylistMapAsync(playlist.Id, playlist.Version, new { name = m_newMap.Name.Trim(), path = m_newMap.Path.Trim(), custom = m_newMap.Custom, max_players = players, enabled = m_newMap.Enabled }));
-    }
-
-    private async Task SaveMapAsync(MapRow row)
-    {
-        if (!Whole(row.MaxPlayers, out int players))
-        {
-            m_mapError = "The players on a map are a whole number.";
-            return;
-        }
-        await ChangeMapsAsync(playlist => Api.SavePlaylistMapAsync(playlist.Id, row.Source.Id, playlist.Version, new { name = row.Name.Trim(), path = row.Path.Trim(), custom = row.Custom, max_players = players, enabled = row.Enabled }));
-    }
-
-    private Task RemoveMapAsync(MapRow row) => ChangeMapsAsync(playlist => Api.RemovePlaylistMapAsync(playlist.Id, row.Source.Id, playlist.Version));
-
-    private Task MoveAsync(int at, int by)
-    {
-        List<long> order = m_rows.Select(row => row.Source.Id).ToList();
-        (order[at], order[at + by]) = (order[at + by], order[at]);
-        return ChangeMapsAsync(playlist => Api.OrderPlaylistMapsAsync(playlist.Id, playlist.Version, order));
-    }
-
-    private async Task ChangeMapsAsync(Func<PortalPlaylist, Task<PortalFlagOutcome<PortalPlaylist>>> send)
-    {
-        m_busy = true;
-        PortalFlagOutcome<PortalPlaylist> changed = await send(Selected!);
-        m_busy = false;
-        if (!changed.Ok)
-        {
-            m_mapError = PortalText.PlaylistError(changed.Error, changed.Field);
-            return;
-        }
-
-        await LoadAsync();
     }
 }

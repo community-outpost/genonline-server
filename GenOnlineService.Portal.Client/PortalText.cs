@@ -236,6 +236,7 @@ namespace GenOnlineService.Portal.Client
 			"name" => "the name needs 1 to 128 characters, with no space at either end.",
 			"path" => "the file name needs 1 to 128 characters, with no folder, no drive and no .map ending.",
 			"max_players" => "the players must fit the playlist, from the minimum to the desired players, and be 2 to 12.",
+			"id" => "the map was removed meanwhile. Discard and make your change again.",
 			_ => "this is not valid: " + field + "."
 		};
 
