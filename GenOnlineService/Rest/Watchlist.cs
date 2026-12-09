@@ -147,9 +147,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// The shared staff watchlist. Any staff member watches a player with a reason, and the feed lists the reports, sanctions
-	// and sign-ins of the watched players since each watch began. Sign-ins show the time, result and country, never the address,
-	// and only to holders of players.inspect.
+	// Sign-ins show the time, result and country, never the address, and only to holders of players.inspect
 	[ApiController]
 	[Authorize]
 	[AllowSignInCookie]

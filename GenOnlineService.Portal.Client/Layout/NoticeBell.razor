@@ -1,4 +1,3 @@
-@* The staff notices of the signed-in staff member, such as a claim another staff member took over *@
 @inject PortalApi Api
 @inject NavigationManager Navigation
 
@@ -51,7 +50,6 @@
 
     protected override Task OnInitializedAsync() => RefreshAsync();
 
-    // A failed read keeps the last notices
     public async Task RefreshAsync()
     {
         PortalAnswer<PortalStaffNotices> answer = await Api.GetNoticesAsync();

@@ -39,7 +39,6 @@ namespace GenOnlineService.Api
 		public bool? Enabled { get; init; }
 	}
 
-	// Every offence in its new order
 	public sealed record OffenceReorderRequest
 	{
 		public IReadOnlyList<long>? Ids { get; init; }

@@ -72,8 +72,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// The case events of one staff member they took no part in, such as a claim another staff member took over. Only the
-	// caller's own notices are read, so a player without notices simply gets an empty list
+	// Only the caller's own notices are read, so a player without notices gets an empty list
 	[ApiController]
 	[Authorize]
 	[AllowSignInCookie]

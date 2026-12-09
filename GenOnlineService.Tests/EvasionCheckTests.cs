@@ -120,7 +120,6 @@ public class EvasionCheckProbeTests
 		return user.ID;
 	}
 
-	// the machine guid and volume serial most tests give a player
 	private static readonly (string Kind, byte Seed)[] s_machine = [(DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 2)];
 
 	// only a device the ban targets bans a new account on its own

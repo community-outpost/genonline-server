@@ -89,7 +89,7 @@ namespace GenOnlineService.Portal.Client
 			_ => "unknown"
 		};
 
-		// The anticheat id a client registered its session with, self-reported by the client
+		// Self-reported by the client
 		public static string Anticheat(int? id) => id switch
 		{
 			null => "",

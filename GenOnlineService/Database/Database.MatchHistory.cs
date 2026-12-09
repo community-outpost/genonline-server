@@ -1557,7 +1557,6 @@ namespace Database
 			return ToEntry(match, players);
 		}
 
-		// The anti-cheat requirement of the lobby and the registration each slot played with, for the staff review of a match
 		public static async Task<MatchAnticheatState> LoadAnticheatStateAsync(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
 		{
 			bool? requireAnticheat = await db.Matches.AsNoTracking().Where(m => m.Id == matchId).Select(m => m.RequireAnticheat).FirstOrDefaultAsync(cancellationToken);

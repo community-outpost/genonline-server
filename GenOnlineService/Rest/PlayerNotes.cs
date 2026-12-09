@@ -91,7 +91,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// Lasting staff notes about a player, never shown to the player. Any staff member reads and adds, and each add and removal is audited
+	// Never shown to the player. Any staff member reads and adds, and each add and removal is audited
 	[ApiController]
 	[Authorize]
 	[AllowSignInCookie]

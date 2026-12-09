@@ -364,7 +364,7 @@ namespace GenOnlineService.Portal.Client
 			return StreamLinesAsync(PortalRoutes.ChatLogs + "/live" + (query.Count == 0 ? "" : "?" + String.Join("&", query)), onLine, cancellationToken);
 		}
 
-		// Hands each line of the live sidebar counts to onLine until the host ends the stream, and answers the error that stopped it
+		// Each line goes to onLine until the host ends the stream; answers the error that stopped it
 		public Task<string?> StreamLiveCountsAsync(Action<string> onLine, CancellationToken cancellationToken) => StreamLinesAsync(PortalRoutes.Overview + "/live", onLine, cancellationToken);
 
 		private async Task<string?> StreamLinesAsync(string path, Action<string> onLine, CancellationToken cancellationToken)

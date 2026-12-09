@@ -258,7 +258,6 @@ namespace GenOnlineService.Realtime
 		public bool AllowTeams { get; init; }
 		public int? TeamSize { get; init; }
 		public bool AllowArmySelection { get; init; }
-		// Only Easy Anti-Cheat builds may queue
 		public bool RequireEasyAnticheat { get; init; }
 		public long GracePeriodS { get; init; }
 		public IReadOnlyList<PlaylistMap> Maps { get; init; } = [];
@@ -270,7 +269,6 @@ namespace GenOnlineService.Realtime
 		public string Name { get; init; } = "";
 		public long? ParentId { get; init; }
 		public bool ShowAllMatches { get; init; }
-		// omitted while off
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 		public int SlowModeS { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

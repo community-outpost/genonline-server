@@ -18,7 +18,6 @@
 
 namespace GenOnlineService.Portal.Client
 {
-	// The words for offences and their ladder steps
 	public static class PortalOffences
 	{
 		public static string DurationWords(long seconds)

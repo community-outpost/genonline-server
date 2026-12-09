@@ -316,7 +316,6 @@ else
         ? "The session details were removed after 90 days."
         : "No session details were recorded for this player.";
 
-    // A lobby that required Easy Anti-Cheat and a player that did not report it
     private static bool AnticheatMismatch(PortalMatch match, PortalMatchSlot slot) => match.RequireAnticheat == true && slot.AnticheatId != 9481;
 
     // open and closed slots held nobody

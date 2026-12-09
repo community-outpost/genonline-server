@@ -21,7 +21,7 @@ using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-// One player on the shared staff watchlist. The feed shows what happened to the player since the watch began.
+// The feed shows what happened to the player since the watch began
 public class PlayerWatch
 {
 	public Int64 UserID { get; set; }

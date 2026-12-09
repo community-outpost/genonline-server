@@ -88,7 +88,7 @@ public class ChatMessage
 	// user ids in order, comma separated (EncodeMentions); null for none
 	public string? Mentions { get; set; }
 
-	// The English text of a public line written in another language, null until ChatTranslator fills it or when there is none
+	// The English text of a line in another language, null until ChatTranslator fills it
 	public string? Translation { get; set; }
 }
 

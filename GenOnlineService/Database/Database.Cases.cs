@@ -212,7 +212,7 @@ namespace Database
 			return entries;
 		}
 
-		// The number of waiting players, as Queue counts them, without the per player numbers and times Queue builds
+		// Waiting players as Queue counts them, without its per player work
 		public static async Task<int> WaitingPlayers(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default)
 		{
 			HashSet<long> players = [];

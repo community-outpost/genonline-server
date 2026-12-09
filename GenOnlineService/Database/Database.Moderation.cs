@@ -78,7 +78,6 @@ public static class AuditTargetKinds
 	public const string Investigation = "investigation";
 	// a clan, a staff group or a friend group chat
 	public const string Group = "group";
-	// an entry of the sanction offence list
 	public const string Offence = "offence";
 }
 
@@ -371,10 +370,10 @@ namespace Database
 		// Where the staff member took the action, such as channel:3, kept in the details of its audit entries
 		public string? Context { get; init; }
 
-		// The offence picked for the sanction this actor creates, kept on its row and in the details of its audit entries
+		// Kept on the sanction row and in the details of its audit entries
 		public OffenceChoice? Offence { get; init; }
 
-		// The group of linked accounts the sanction this actor creates belongs to, kept on its row and in its audit entry
+		// Kept on the sanction row and in its audit entry
 		public SanctionGroup? Group { get; init; }
 	}
 
@@ -413,7 +412,7 @@ namespace Database
 			sanction.Type != SanctionTypes.Kick && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
 
 		// The one rule for a new end of a mute or ban, used by edits and appeals: the end lies in the future and at most ten years ahead,
-		// a mute always keeps one, and only a ban may become permanent. Writes the end and returns true when the rule holds.
+		// a mute always keeps one, and only a ban may become permanent; writes the end only when the rule holds
 		public static bool TrySetExpiry(Sanction sanction, DateTime? expiresAt, DateTime now)
 		{
 			bool valid = expiresAt is DateTime end
@@ -662,7 +661,6 @@ namespace Database
 			return sanction;
 		}
 
-		// The device targets of the ban of every account banned now
 		public static IQueryable<SanctionTarget> ActiveDeviceTargets(AppDbContext db, DateTime now) =>
 			db.SanctionTargets.AsNoTracking().Where(t => t.ValueHmac != null && ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID));
 

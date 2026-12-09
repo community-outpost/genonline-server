@@ -1,4 +1,3 @@
-@* The duration and reason of a kick, warning, mute or ban, what else a ban covers, and the confirm step of a ban, shared by the pages that decide a player *@
 @inject PortalApi Api
 @if (HasDuration(Type))
 {
@@ -138,8 +137,7 @@
     [Parameter]
     public EventCallback<string?> ReasonChanged { get; set; }
 
-    // What a ban covers besides the account; the page owns it and starts a new one for each decision. Null on pages whose request
-    // carries no targets (linked accounts, escalation), which hides the hardware ban and address block
+    // Null on pages whose request carries no targets (linked accounts, escalation), which hides the hardware ban and address block
     [Parameter]
     public BanTargets? Targets { get; set; }
 

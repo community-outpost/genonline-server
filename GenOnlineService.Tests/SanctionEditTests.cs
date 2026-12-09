@@ -108,7 +108,6 @@ public class SanctionEditProbeTests
 		return user.ID;
 	}
 
-	// The moderator edits a sanction the admin gave
 	private static async Task<(long Admin, long Moderator, long Player)> Seed(AppDbContext db)
 	{
 		long admin = await AddUser(db, "Chief", 1001);
