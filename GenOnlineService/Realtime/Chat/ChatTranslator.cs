@@ -147,27 +147,35 @@ namespace GenOnlineService.Realtime
 			}
 			try
 			{
-				DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = text, api_key = m_settings.ApiKey }, cancellationToken);
-				string? language = detected?.OrderByDescending(d => d.Confidence).FirstOrDefault()?.Language;
-				if (String.IsNullOrEmpty(language) || language == TargetLanguage)
-				{
-					return null;
-				}
-
-				TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = text, source = language, target = TargetLanguage, format = "text", api_key = m_settings.ApiKey }, cancellationToken);
-				string? translation = response?.TranslatedText?.Trim();
-				if (String.IsNullOrEmpty(translation) || String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
-				{
-					return null;
-				}
-				return new TranslatedText(language, translation.Length > Database.Chat.MaximumTranslationLength ? translation[..Database.Chat.MaximumTranslationLength] : translation);
+				return await TranslateNowAsync(text, cancellationToken);
 			}
-			catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+			catch (Exception ex) when (IsFailure(ex))
 			{
 				m_pausedUntil = m_time.GetUtcNow().UtcDateTime + FailurePause;
 				s_log.LogWarning(ex, "LibreTranslate did not answer, chat translation pauses for {Pause}", FailurePause);
 				return null;
 			}
+		}
+
+		public static bool IsFailure(Exception ex) => ex is HttpRequestException or TaskCanceledException or JsonException;
+
+		// For staff asking for one line: ignores the pause and throws what IsFailure names, so the caller can say the call failed
+		public async Task<TranslatedText?> TranslateNowAsync(string text, CancellationToken cancellationToken = default)
+		{
+			DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = text, api_key = m_settings.ApiKey }, cancellationToken);
+			string? language = detected?.OrderByDescending(d => d.Confidence).FirstOrDefault()?.Language;
+			if (String.IsNullOrEmpty(language) || language == TargetLanguage)
+			{
+				return null;
+			}
+
+			TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = text, source = language, target = TargetLanguage, format = "text", api_key = m_settings.ApiKey }, cancellationToken);
+			string? translation = response?.TranslatedText?.Trim();
+			if (String.IsNullOrEmpty(translation) || String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+			return new TranslatedText(language, translation.Length > Database.Chat.MaximumTranslationLength ? translation[..Database.Chat.MaximumTranslationLength] : translation);
 		}
 
 		private async Task<T?> PostAsync<T>(string path, object body, CancellationToken cancellationToken)

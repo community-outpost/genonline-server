@@ -193,6 +193,43 @@ namespace GenOnlineService.Rest
 			return new PortalChatLogPage { Messages = rows.Select(r => LineOf(r, names)).ToList() };
 		}
 
+		// Translates one older public line on a staff request and keeps the translation. The line comes back without one when it is English.
+		// The audit row is written before the text leaves, like a read
+		public static async Task<(PortalChatLogLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, ChatTranslator? translator, Database.ModerationActor actor, long messageID, CancellationToken cancellationToken = default)
+		{
+			if (translator == null)
+			{
+				return (null, Result.Fail(RestCodes.ServiceUnavailable, new { What = "translation" }));
+			}
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
+			ChatMessage? row = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ID == messageID, cancellationToken);
+			if (row == null || row.Kind is not (ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match))
+			{
+				return (null, Result.NotFound("message"));
+			}
+			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { translate = true, message_id = messageID });
+
+			if (row.Translation == null)
+			{
+				try
+				{
+					ChatTranslator.TranslatedText? translated = await translator.TranslateNowAsync(row.Content, cancellationToken);
+					if (translated != null)
+					{
+						await Database.Chat.SetTranslation(db, row.ID, translated.Text, cancellationToken);
+						row.Translation = translated.Text;
+					}
+				}
+				catch (Exception ex) when (ChatTranslator.IsFailure(ex) && !cancellationToken.IsCancellationRequested)
+				{
+					return (null, Result.Fail(RestCodes.ServiceUnavailable, new { What = "translation" }));
+				}
+			}
+
+			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, [row.SenderID]);
+			return (LineOf(row, names), null);
+		}
+
 		public const int RecentScanned = 2000;
 		public const int RecentConversations = 40;
 
@@ -263,6 +300,18 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/chat/conversations")]
 		public async Task<IActionResult> Conversations() =>
 			RestResults.Ok(await StaffChatLogs.ConversationsAsync(m_dbFactory, HttpContext.RequestServices.GetService<LobbyManager>(), HttpContext.RequestAborted));
+
+		// The line comes back with its English translation, or without one when it is English already. 503 while translation is off or LibreTranslate fails
+		[AllowSignInCookie]
+		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[EndpointSummary("Translates one public chat line to English and keeps the translation.")]
+		[ProducesResponseType<PortalChatLogLine>(StatusCodes.Status200OK)]
+		[HttpPost("~/api/v1/admin/chat/{id:long}/translate")]
+		public async Task<IActionResult> Translate(long id)
+		{
+			(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(m_dbFactory, ChatTranslator.Current, CallerActors.Of(User), id, HttpContext.RequestAborted);
+			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(line!);
+		}
 
 		// ?conversation=&user_id=&after_id=, both filters optional, as server-sent events of the new lines oldest first, with one audit row per opened stream
 		[AllowSignInCookie]

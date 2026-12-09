@@ -5,6 +5,7 @@ using System.Text.Json;
 using GenOnlineService.Portal.Client;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Xunit;
 
@@ -98,6 +99,59 @@ public class ChatTranslationTests
 		Assert.Null(await translator.TranslateAsync("Bonjour"));
 		Assert.Null(await translator.TranslateAsync("Bonjour"));
 		Assert.Equal(1, calls);
+	}
+
+	[Fact]
+	public async Task AStaffRequestIgnoresThePauseAndReportsTheFailure()
+	{
+		bool down = true;
+		FakeLibreTranslate handler = new(path => down ? throw new HttpRequestException("down") : French(path));
+		ChatTranslator translator = Translator(handler);
+
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		await Assert.ThrowsAsync<HttpRequestException>(() => translator.TranslateNowAsync("Bonjour"));
+		down = false;
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		Assert.Equal("Good game everyone", (await translator.TranslateNowAsync("Bonjour"))?.Text);
+	}
+
+	[Fact]
+	public async Task AStaffRequestIsRefusedWhileTranslationIsOff()
+	{
+		(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(null!, null, new Database.ModerationActor(), 41);
+		Assert.Null(line);
+		Assert.Equal(RestCodes.ServiceUnavailable, failure?.Code);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AStaffRequestTranslatesAnOlderPublicLineOnceAndNeverADirectOne(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		long channelLine, directLine;
+		await using (AppDbContext db = probe.Open())
+		{
+			ChatMessage channel = new() { Kind = ChatMessageKinds.Channel, ChannelID = 1, SenderID = 300, Type = ChatMessageTypes.Chat, Content = "Bien joué tout le monde", CreatedAt = DateTime.UtcNow };
+			ChatMessage direct = new() { Kind = ChatMessageKinds.Direct, RecipientID = 301, SenderID = 300, Type = ChatMessageTypes.Chat, Content = "Bonjour", CreatedAt = DateTime.UtcNow };
+			db.ChatMessages.AddRange(channel, direct);
+			await db.SaveChangesAsync();
+			(channelLine, directLine) = (channel.ID, direct.ID);
+		}
+		FakeLibreTranslate handler = new(French);
+		ChatTranslator translator = Translator(handler);
+		ProbeFactory factory = new(probe);
+
+		(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine);
+		Assert.Null(failure);
+		Assert.Equal("Good game everyone", line?.Translation);
+		Assert.Equal("Good game everyone", (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine)).Line?.Translation);
+		Assert.Equal(2, handler.Requests.Count);
+
+		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), directLine)).Failure?.Code);
+		Assert.Equal(2, handler.Requests.Count);
+		await using AppDbContext check = probe.Open();
+		Assert.Equal(2, await check.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView));
 	}
 
 	[Fact]

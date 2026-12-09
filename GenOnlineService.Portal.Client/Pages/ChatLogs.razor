@@ -218,6 +218,13 @@ else
                                                     Show conversation
                                                 </BbDropdownMenuItem>
                                             }
+                                            @if (line.Translation == null)
+                                            {
+                                                <BbDropdownMenuItem OnClick="@(_ => TranslateAsync(line))" Disabled="@m_busy" data-testid="chat-translate">
+                                                    <LucideIcon Name="languages" Class="bb:h-4 bb:w-4 bb:me-2" />
+                                                    Translate to English
+                                                </BbDropdownMenuItem>
+                                            }
                                             @if (Session.Can(PortalPermissions.Mute) && RoomOf(line) != null)
                                             {
                                                 <BbDropdownMenuItem OnClick="@(_ => OpenSanction(line, "room_mute"))" data-testid="chat-room-mute">
@@ -644,6 +651,25 @@ else
         m_sanctioning = line;
         m_sanction = action;
         m_sanctionOpen = true;
+    }
+
+    private async Task TranslateAsync(PortalChatLogLine line)
+    {
+        m_busy = true;
+        PortalAnswer<PortalChatLogLine> answer = await Api.TranslateMessageAsync(line.Id);
+        m_busy = false;
+        if (answer.Value is not PortalChatLogLine translated)
+        {
+            Toasts.Error(answer.Error == "service.unavailable" ? "Translation is off or LibreTranslate did not answer. Try again in a minute." : PortalText.Error(answer.Error), "Not translated");
+            return;
+        }
+        if (translated.Translation == null)
+        {
+            Toasts.Info("The line is in English already, or its language was not recognised.", "No translation");
+            return;
+        }
+        m_lines = m_lines?.Select(l => l.Id == line.Id ? l with { Translation = translated.Translation } : l).ToList();
+        m_feed.Replace(line with { Translation = translated.Translation });
     }
 
     private async Task DeleteAsync()

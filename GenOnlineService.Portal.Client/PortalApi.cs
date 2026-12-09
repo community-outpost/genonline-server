@@ -422,6 +422,10 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalChatConversations>> GetChatConversationsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalChatConversations>(PortalRoutes.ChatLogs + "/conversations", cancellationToken);
 
+		// The line with its English translation, kept for the next read, or without one when it is English already
+		public Task<PortalAnswer<PortalChatLogLine>> TranslateMessageAsync(long messageID) =>
+			SendForAsync<PortalChatLogLine>(HttpMethod.Post, $"{PortalRoutes.ChatLogs}/{messageID.ToString(System.Globalization.CultureInfo.InvariantCulture)}/translate", new { });
+
 		public Task<PortalOutcome> DeleteMessageAsync(string messageID, string? reason)
 		{
 			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Messages}/{Uri.EscapeDataString(messageID)}", new PortalReasonRequest { Reason = reason });
