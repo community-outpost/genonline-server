@@ -176,6 +176,26 @@ public class PlaylistRulesTests
 		Assert.Equal("grace_period_s", PlaylistRules.Check(new PlaylistRequest { GracePeriodS = Int32.MaxValue }.ApplyTo(draft)));
 		Assert.Equal(new MapDraft("Arena (2)", "Arena", true, 2, false), new MapRequest { Enabled = false }.ApplyTo(Map()));
 	}
+
+	[Fact]
+	public void AMapListUpdateKeepsTheListedIdsInItsOrderAddsTheNewAndDropsTheRest()
+	{
+		MapDraft[] current = [Map(name: "A (2)", path: "A") with { Id = 10 }, Map(name: "B (2)", path: "B") with { Id = 11 }, Map(name: "C (2)", path: "C") with { Id = 12 }];
+		var request = new PlaylistRequest { Maps = [new MapRequest { Id = 12, Enabled = false }, new MapRequest { Name = "D (2)", Path = "D" }, new MapRequest { Id = 10 }] };
+
+		List<MapDraft> maps = [];
+		Assert.Null(request.ReplaceMaps(current, maps));
+		Assert.Equal([current[2] with { Enabled = false }, new MapDraft("D (2)", "D", true, 2), current[0]], maps);
+	}
+
+	[Fact]
+	public void AMapListUpdateRefusesAnUnknownOrRepeatedIdAndAnEmptyEntry()
+	{
+		MapDraft[] current = [Map() with { Id = 10 }];
+		Assert.Equal("maps[0].id", new PlaylistRequest { Maps = [new MapRequest { Id = 99 }] }.ReplaceMaps(current, []));
+		Assert.Equal("maps[1].id", new PlaylistRequest { Maps = [new MapRequest { Id = 10 }, new MapRequest { Id = 10 }] }.ReplaceMaps(current, []));
+		Assert.Equal("maps[0]", new PlaylistRequest { Maps = [null] }.ReplaceMaps(current, []));
+	}
 }
 
 internal static class PlaylistDraftExtensions
@@ -384,6 +404,16 @@ public class PlaylistStoreProbeTests
 		(PlaylistDraft? moved, _) = await PlaylistStore.ChangeMaps(db, 0, 2, "reorder", maps => { (maps[0], maps[1]) = (maps[1], maps[0]); return null; }, Staff);
 		Assert.Equal(firstId, moved!.Maps[1].Id);
 
+		// a draft save renames and reorders in one version, and a stale draft writes nothing
+		(_, failure) = await PlaylistStore.Replace(db, 0, 2, before => (before, null), Staff);
+		Assert.Equal("conflict.stale", failure?.Code);
+		(PlaylistDraft? replaced, failure) = await PlaylistStore.Replace(db, 0, 3, before => (before with { Name = "Renamed", Maps = before.Maps.Reverse().Skip(1).ToList() }, null), Staff);
+		Assert.Null(failure);
+		Assert.Equal(4, replaced!.Version);
+		Assert.Equal("Renamed", replaced.Name);
+		Assert.Equal(41, replaced.Maps.Count);
+		Assert.Equal(moved.Maps.Reverse().Skip(1).Select(m => m.Id), replaced.Maps.Select(m => m.Id));
+
 		Assert.True((await PlaylistStore.Load(db, 0))!.RequireEasyAnticheat);
 		(PlaylistDraft? open, _) = await PlaylistStore.Update(db, 0, null, p => p with { RequireEasyAnticheat = false }, Staff);
 		Assert.False(open!.RequireEasyAnticheat);
@@ -397,7 +427,7 @@ public class PlaylistStoreProbeTests
 		Assert.Null(await PlaylistStore.Load(db, 1));
 
 		string[] actions = await db.AuditLog.Where(e => e.TargetKind == AuditTargetKinds.Playlist).OrderBy(e => e.ID).Select(e => e.Action).ToArrayAsync();
-		Assert.Equal([ModerationActions.PlaylistMapChange, ModerationActions.PlaylistMapChange, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistDelete], actions);
+		Assert.Equal([ModerationActions.PlaylistMapChange, ModerationActions.PlaylistMapChange, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistDelete], actions);
 	}
 
 	private static string? PlaylistRulesTestsField(Failure? failure) => failure?.Params is { } p ? p.GetType().GetProperty("Field")?.GetValue(p) as string : null;

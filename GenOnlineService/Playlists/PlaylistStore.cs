@@ -150,6 +150,14 @@ namespace GenOnlineService.Playlists
 		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> Update(AppDbContext db, int id, int? expectedVersion, Func<PlaylistDraft, PlaylistDraft> edit, Database.ModerationActor actor) =>
 			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before => (edit(before) with { Maps = before.Maps }, null, null));
 
+		// Replaces the playlist fields and its whole map list as one version, as the portal saves a draft
+		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> Replace(AppDbContext db, int id, int? expectedVersion, Func<PlaylistDraft, (PlaylistDraft Next, Failure? Failure)> edit, Database.ModerationActor actor) =>
+			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before =>
+			{
+				(PlaylistDraft next, Failure? failure) = edit(before);
+				return (next, failure, new { change = "replace" });
+			});
+
 		// Every map change goes through here, so the rules see the whole playlist after it
 		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> ChangeMaps(AppDbContext db, int id, int? expectedVersion, string change, Func<List<MapDraft>, Failure?> edit, Database.ModerationActor actor) =>
 			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistMapChange, before =>

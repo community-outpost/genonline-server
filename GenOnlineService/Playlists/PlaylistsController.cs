@@ -33,6 +33,9 @@ namespace GenOnlineService.Playlists
 	// Every field is optional on an update and keeps its value when left out
 	public sealed record MapRequest
 	{
+		// in the maps of a playlist update, the map this one keeps; left out for a new map
+		public long? Id { get; init; }
+
 		public string? Name { get; init; }
 		public string? Path { get; init; }
 		public bool? Custom { get; init; }
@@ -66,8 +69,35 @@ namespace GenOnlineService.Playlists
 		public bool? BotOpponent { get; init; }
 		public bool? RequireEasyAnticheat { get; init; }
 
-		// only on create
-		public List<MapRequest>? Maps { get; init; }
+		// on create the maps to start with; on an update, when present, the whole new list in order
+		public List<MapRequest?>? Maps { get; init; }
+
+		// Builds the new map list of an update: a map with an id keeps that map's row, one without is added, one left out is removed.
+		// Returns the field that is wrong, or null
+		public string? ReplaceMaps(IReadOnlyList<MapDraft> current, List<MapDraft> into)
+		{
+			Dictionary<long, MapDraft> byId = current.ToDictionary(map => map.Id);
+			for (int i = 0; i < Maps!.Count; i++)
+			{
+				MapRequest? map = Maps[i];
+				string at = "maps[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+				if (map == null) return at;
+				if (map.Id is not long id)
+				{
+					into.Add(map.ApplyTo(new MapDraft(String.Empty, String.Empty, true, 2)));
+				}
+				else if (byId.Remove(id, out MapDraft? kept))
+				{
+					into.Add(map.ApplyTo(kept));
+				}
+				else
+				{
+					// not a map of this playlist, or listed twice
+					return at + ".id";
+				}
+			}
+			return null;
+		}
 
 		public PlaylistDraft ApplyTo(PlaylistDraft current) => current with
 		{
@@ -210,7 +240,7 @@ namespace GenOnlineService.Playlists
 			(PlaylistRequest? body, Failure? bad) = await ReadAsync<PlaylistRequest>();
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			PlaylistDraft start = new(0, String.Empty, false, 2, 2, 1, false, -1, false, 0, (body!.Maps ?? []).Select(map => map.ApplyTo(new MapDraft(String.Empty, String.Empty, true, 2))).ToList());
+			PlaylistDraft start = new(0, String.Empty, false, 2, 2, 1, false, -1, false, 0, (body!.Maps ?? []).Select(map => (map ?? new MapRequest()).ApplyTo(new MapDraft(String.Empty, String.Empty, true, 2))).ToList());
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			(PlaylistDraft? created, Failure? failure) = await PlaylistStore.Create(db, body.ApplyTo(start), CallerActors.Of(User));
 			return await Answer(db, created, failure, StatusCodes.Status201Created);
@@ -228,7 +258,7 @@ namespace GenOnlineService.Playlists
 			return Ok(Describe(playlist));
 		}
 
-		[EndpointSummary("Changes the fields of one playlist and leaves its maps alone; If-Match takes its version.")]
+		[EndpointSummary("Changes the fields of one playlist, and with maps replaces its whole map list in the same version; If-Match takes its version.")]
 		[ProducesResponseType<PlaylistResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(PlaylistRequest))]
 		[HttpPut("~/api/v1/admin/playlists/{id:int}")]
@@ -240,7 +270,14 @@ namespace GenOnlineService.Playlists
 			if (bad != null) return RestResults.Fail(bad.Value);
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(PlaylistDraft? updated, Failure? failure) = await PlaylistStore.Update(db, id, expected, body!.ApplyTo, CallerActors.Of(User));
+			(PlaylistDraft? updated, Failure? failure) = body!.Maps == null
+				? await PlaylistStore.Update(db, id, expected, body.ApplyTo, CallerActors.Of(User))
+				: await PlaylistStore.Replace(db, id, expected, before =>
+				{
+					List<MapDraft> maps = [];
+					string? field = body.ReplaceMaps(before.Maps, maps);
+					return field != null ? (before, Result.Invalid(field)) : (body.ApplyTo(before) with { Maps = maps }, null);
+				}, CallerActors.Of(User));
 			return await Answer(db, updated, failure);
 		}
 
