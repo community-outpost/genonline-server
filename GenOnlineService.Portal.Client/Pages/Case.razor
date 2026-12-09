@@ -219,7 +219,8 @@ else
                     {
                         PortalCaseSignal first = group.First;
                         int count = group.Signals.Count;
-                        string? summary = SummaryOf(first);
+                        bool modules = first.Kind == "modules";
+                        string? summary = modules && count > 1 ? $"{PortalText.Count(count)} modules" : SummaryOf(first);
                         <li class="go-case-signal" data-testid="case-signal">
                             <div class="go-case-signal-row">
                                 @if (Waiting)
@@ -235,7 +236,7 @@ else
                                         <span class="bb:text-muted-foreground" title="@summary"> · @summary</span>
                                     }
                                 </span>
-                                @if (count > 1)
+                                @if (count > 1 && !modules)
                                 {
                                     <BbBadge Variant="BadgeVariant.Secondary" data-testid="case-signal-count">×@count</BbBadge>
                                 }
@@ -248,13 +249,31 @@ else
                                     {
                                         <When Value="@at" />
                                     }
-                                    @if (count == 1)
+                                    @if (count == 1 || modules)
                                     {
                                         @Links(first)
                                     }
                                 </span>
                             </div>
-                            @if (count == 1)
+                            @if (modules)
+                            {
+                                <div class="go-case-signal-body">
+                                    <table class="go-case-modules" data-testid="case-modules">
+                                        <thead><tr><th>Module</th><th>Folder</th><th>Size</th></tr></thead>
+                                        <tbody>
+                                            @foreach (PortalCaseSignal module in group.Signals)
+                                            {
+                                                <tr>
+                                                    <td class="bb:font-mono">@module.ModuleName</td>
+                                                    <td class="bb:font-mono go-case-modules-path">@module.ModulePath</td>
+                                                    <td class="go-case-modules-size">@PortalText.Bytes(module.ModuleSize)</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            else if (count == 1)
                             {
                                 @if (CaseSignalFacts.HasFacts(first.Kind))
                                 {
@@ -378,9 +397,22 @@ else
                                             <BbBadge Variant="BadgeVariant.Outline">won</BbBadge>
                                         }
                                     </div>
-                                    @foreach (PortalMatchFile file in slot.Files.Where(f => f.Url != null))
+                                    @{
+                                        List<PortalMatchFile> uploaded = slot.Files.Where(f => f.Url != null).ToList();
+                                        int shots = uploaded.Count(f => f.Type == "screenshot");
+                                    }
+                                    @if (uploaded.Count > 0)
                                     {
-                                        <a href="@file.Url" target="_blank" rel="noopener noreferrer" class="bb:mr-3 bb:text-xs">@PortalWords.FileType(file.Type)</a>
+                                        <div class="go-case-match-files">
+                                            @foreach (PortalMatchFile file in uploaded.Where(f => f.Type != "screenshot"))
+                                            {
+                                                <a href="@file.Url" target="_blank" rel="noopener noreferrer">@PortalWords.FileType(file.Type)</a>
+                                            }
+                                            @if (shots > 0)
+                                            {
+                                                <BbLink Href="@PortalRoutes.MatchPage(match.Id)">@PortalText.Count(shots) @(shots == 1 ? "screenshot" : "screenshots")</BbLink>
+                                            }
+                                        </div>
                                     }
                                 </li>
                             }

@@ -2953,6 +2953,12 @@ select.gp-input { width: auto; min-width: 240px; }
 .go-case-signal-body { display: grid; gap: var(--go-space-2); margin-top: var(--go-space-2); padding-inline-start: calc(18px + var(--go-space-2)); }
 .go-case-signal-body summary { cursor: pointer; width: fit-content; }
 .go-case-occurrences { display: grid; gap: var(--go-space-2); margin: var(--go-space-2) 0 0; padding-inline-start: var(--go-space-4); }
+.go-case-modules { width: 100%; border-collapse: collapse; font-size: var(--go-font-size-sm); }
+.go-case-modules th { text-align: start; font-weight: 500; color: var(--go-color-text-muted); padding: 2px var(--go-space-3) 2px 0; }
+.go-case-modules td { padding: 2px var(--go-space-3) 2px 0; vertical-align: top; border-top: 1px solid var(--go-color-border-default); }
+.go-case-modules-path { overflow-wrap: anywhere; color: var(--go-color-text-muted); }
+.go-case-modules-size { white-space: nowrap; text-align: end; }
+.go-case-match-files { display: flex; flex-wrap: wrap; gap: var(--go-space-1) var(--go-space-3); font-size: var(--go-font-size-sm); }
 @media (min-width: 1100px) { .go-case-side { position: sticky; top: calc(var(--go-space-12) + var(--go-space-4)); max-height: calc(100vh - var(--go-space-12) - var(--go-space-8)); overflow-y: auto; } }
 .go-standing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--go-space-3); margin-bottom: var(--go-space-4); }
 .go-standing-item { display: inline-flex; align-items: center; gap: var(--go-space-2); }

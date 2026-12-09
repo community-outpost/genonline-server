@@ -58,4 +58,17 @@ public class CaseGroupTests
 
 		Assert.Equal([2, 1], PortalCaseGroups.Of(signals).Select(g => g.Signals.Count));
 	}
+
+	[Fact]
+	public void UnrecognizedModulesGroupByTheMatchTheyWereReportedIn()
+	{
+		PortalCaseSignal[] signals =
+		[
+			new() { Kind = "modules", Id = 1, MatchId = 10, ModuleName = "a.dll" },
+			new() { Kind = "modules", Id = 2, MatchId = 10, ModuleName = "b.dll" },
+			new() { Kind = "modules", Id = 3, MatchId = 11, ModuleName = "a.dll" }
+		];
+
+		Assert.Equal([[1L, 2], [3]], PortalCaseGroups.Of(signals).Select(g => g.Signals.Select(s => s.Id).ToArray()));
+	}
 }
