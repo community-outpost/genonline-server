@@ -913,6 +913,13 @@ namespace Database
 			return winningGroup.Key > -1000 ? (winningGroup.Key, -1) : (null, winningGroup.Value[0]);
 		}
 
+		// A launch that fails at the match keys leaves within a second, so these seconds keep a real game out of the rule
+		internal static readonly TimeSpan NeverStartedWindow = TimeSpan.FromSeconds(10);
+
+		// No player saved a game duration and the match ended at once: the game never ran, so nobody won or lost
+		internal static bool NeverStarted(IReadOnlyDictionary<int, MatchdataMemberModel> members, TimeSpan ran) =>
+			ran < NeverStartedWindow && !members.Values.Any(m => m.side != Constants.OBSERVER_SIDE_VALUE && m.duration != null);
+
 		// The saved reports alone decide the winner, so who leaves the lobby later cannot change it
 		internal static bool IsDecidedByReports(IReadOnlyDictionary<int, MatchdataMemberModel> members) =>
 			members.Count > 0 && (IsConfirmedDesync(members) || ConclusiveWinner(members) is not (null, -1));
@@ -1340,9 +1347,17 @@ namespace Database
 			if (lobby.MatchID == 0)
 				return;
 
-			bool hasAi = await db.Matches.AsNoTracking().Where(m => m.Id == (long)lobby.MatchID).Select(m => m.HasAi).FirstOrDefaultAsync(cancellationToken);
+			var match = await db.Matches.AsNoTracking().Where(m => m.Id == (long)lobby.MatchID).Select(m => new { m.HasAi, m.StartedAt, m.FinishedAt }).FirstOrDefaultAsync(cancellationToken);
+			bool hasAi = match?.HasAi ?? false;
 			bool external = PublishesExternally(lobby.Game, hasAi);
 			bool finishedNow;
+			if (match != null && NeverStarted(await LoadMembersBySlot(db, (long)lobby.MatchID, cancellationToken), (match.FinishedAt ?? DateTime.UtcNow) - match.StartedAt))
+			{
+				await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
+				s_log.LogInformation("Match {MatchId} lobby {LobbyId}: the game never ran, so the match has no result and is neither rated nor published",
+					lobby.MatchID, lobby.LobbyID);
+				return;
+			}
 			// MariaDB snapshot isolation refuses even an upsert of a stats row another finishing match committed after this snapshot, read committed does not
 			await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
 			{
