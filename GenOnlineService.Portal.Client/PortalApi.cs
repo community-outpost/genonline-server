@@ -420,6 +420,8 @@ namespace GenOnlineService.Portal.Client
 			return GetAsync<PortalChatLogPage>(PortalRoutes.ChatLogs + "?" + String.Join("&", query), cancellationToken);
 		}
 
+		public Task<PortalAnswer<PortalChatConversations>> GetChatConversationsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalChatConversations>(PortalRoutes.ChatLogs + "/conversations", cancellationToken);
+
 		public Task<PortalOutcome> DeleteMessageAsync(string messageID, string? reason)
 		{
 			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Messages}/{Uri.EscapeDataString(messageID)}", new PortalReasonRequest { Reason = reason });

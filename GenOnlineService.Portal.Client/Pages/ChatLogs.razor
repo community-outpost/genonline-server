@@ -7,7 +7,7 @@
 
 <PageTitle>Chat logs · Generals Online</PageTitle>
 
-<PageHeader Description="@("The chat of public channels, lobbies and matches. " + OrderText + " Direct and group messages are never shown. Every read is written to the audit log. Times are UTC.")">
+<PageHeader Description="@("The chat of public channels, lobbies and matches, opening on the newest lines of all of them. " + OrderText + " Direct and group messages are never shown. Every read is written to the audit log. Times are UTC.")">
     <Title>Chat logs</Title>
     <Actions>
         @if (Session.Can(PortalPermissions.ChatLogs))
@@ -44,21 +44,46 @@ else
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
             <form class="go-audit-filters" @onsubmit="Apply" data-testid="chat-filters">
                 <div class="bb:space-y-2">
-                    <BbLabel For="chat-kind">Conversation</BbLabel>
-                    <BbNativeSelect TValue="string" Id="chat-kind" @bind-Value="m_kind" Class="bb:w-full">
-                        <option value="">Any public chat</option>
-                        <option value="channel">Channel</option>
-                        <option value="lobby">Lobby</option>
-                        <option value="match">Match</option>
-                    </BbNativeSelect>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="chat-id">Channel, lobby or match id</BbLabel>
-                    <BbInput Id="chat-id" @bind-Value="m_id" UpdateTiming="UpdateTiming.Immediate" Placeholder="Id…" inputmode="numeric" autocomplete="off" spellcheck="false" aria-invalid="@(m_idError != null ? "true" : null)" />
-                    @if (m_idError != null)
-                    {
-                        <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="chat-id-error">@m_idError</p>
-                    }
+                    <BbLabel For="chat-conversation">Conversation</BbLabel>
+                    <BbCombobox TValue="string" Id="chat-conversation" Value="@(m_conversation ?? "")" ValueChanged="PickConversation" @bind-SearchQuery="m_search"
+                                Placeholder="All public chat" SearchPlaceholder="Channel, lobby, match, map, host or id…" SelectedItemText="@ConversationName(m_conversation)"
+                                EmptyMessage="@(m_conversations == null ? "The list could not load. Type a lobby or match id." : "Nothing matches. Type a lobby or match id.")"
+                                Class="bb:w-full" data-testid="chat-conversation">
+                        <BbComboboxItem TValue="string" Value="@("")" Text="All public chat" />
+                        @if (SearchedID is long id)
+                        {
+                            <BbComboboxGroup Label="By id">
+                                @foreach (string kind in new[] { "lobby", "match", "channel" })
+                                {
+                                    string key = kind + ":" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    <BbComboboxItem TValue="string" Value="@key" Text="@(PortalWords.Conversation(key) + " " + m_search)" />
+                                }
+                            </BbComboboxGroup>
+                        }
+                        <BbComboboxGroup Label="Channels">
+                            @foreach (PortalChatConversation channel in m_conversations?.Channels ?? [])
+                            {
+                                <BbComboboxItem TValue="string" Value="@channel.Conversation" Text="@(channel.Name + " " + channel.Conversation)">
+                                    <span>@channel.Name</span>
+                                    @if (channel.Detail != null)
+                                    {
+                                        <span class="bb:ms-2 bb:text-xs bb:text-muted-foreground">@channel.Detail</span>
+                                    }
+                                </BbComboboxItem>
+                            }
+                        </BbComboboxGroup>
+                        <BbComboboxGroup Label="Recent lobbies and matches">
+                            @foreach (PortalChatConversation recent in m_conversations?.Recent ?? [])
+                            {
+                                <BbComboboxItem TValue="string" Value="@recent.Conversation" Text="@(PortalWords.Conversation(recent.Conversation) + " " + recent.Name + " " + recent.Detail)">
+                                    <div class="bb:flex bb:flex-col">
+                                        <span>@ConversationName(recent.Conversation)</span>
+                                        <span class="bb:text-xs bb:text-muted-foreground">@(recent.Detail == null ? "" : recent.Detail + " · ")<When Value="@recent.LastAt" /></span>
+                                    </div>
+                                </BbComboboxItem>
+                            }
+                        </BbComboboxGroup>
+                    </BbCombobox>
                 </div>
                 <div class="bb:space-y-2">
                     <BbLabel For="chat-player">Player</BbLabel>
@@ -99,17 +124,12 @@ else
                     </Icon>
                     <ChildContent>
                         <BbAlertTitle>The chat log could not load</BbAlertTitle>
-                        <BbAlertDescription>@m_error</BbAlertDescription>
+                        <BbAlertDescription>
+                            @m_error
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="RetryAsync" data-testid="chat-retry">Try again</BbButton>
+                        </BbAlertDescription>
                     </ChildContent>
                 </BbAlert>
-            }
-            else if (!m_filtered && !m_live)
-            {
-                <BbEmpty Size="EmptySize.Small" Title="Pick what to read" Description="Name a conversation, a player or both, or follow every public conversation with Live. Reading is audited.">
-                    <Icon>
-                        <LucideIcon Name="messages-square" />
-                    </Icon>
-                </BbEmpty>
             }
             else if (m_lines == null && !m_live)
             {
@@ -136,7 +156,7 @@ else
                         </BbDataTableColumn>
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => l.Conversation)" Header="Conversation" CellClass="go-nowrap" Visible="@(!ConversationView)">
                             <CellTemplate Context="line">
-                                <BbLink Href="@PortalRoutes.ChatLogsOf(line.Conversation)">@PortalWords.Conversation(line.Conversation)</BbLink>
+                                <BbLink Href="@PortalRoutes.ChatLogsOf(line.Conversation)">@ConversationName(line.Conversation)</BbLink>
                             </CellTemplate>
                         </BbDataTableColumn>
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => l.Sender.Name)" Header="Player">
@@ -219,7 +239,7 @@ else
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="@(m_live ? "Waiting for chat" : "Nothing on record")" Description="@(m_live ? "New lines show here as players send them." : "No line matches these filters. Chat is kept 30 days.")">
+                        <BbEmpty Size="EmptySize.Small" Title="@(m_live ? "Waiting for chat" : "Nothing on record")" Description="@(m_live ? "New lines show here as players send them." : m_filtered ? "No line matches these filters. Chat is kept 30 days." : "No public chat in the last 30 days.")">
                             <Icon>
                                 <LucideIcon Name="messages-square" />
                             </Icon>
@@ -258,7 +278,7 @@ else
     @if (m_sanctioning is PortalChatLogLine target)
     {
         <SanctionDialog PlayerId="@target.Sender.Id" PlayerName="@NameOf(target.Sender)" Action="@m_sanction" Reason="@PortalChatEvidence.Reason(target)" @bind-Open="m_sanctionOpen"
-                        RoomId="@RoomOf(target)" RoomName="@($"room {RoomOf(target)}")" />
+                        RoomId="@RoomOf(target)" RoomName="@ConversationName(target.Conversation)" />
     }
 }
 
@@ -277,8 +297,6 @@ else
     [SupplyParameterFromQuery(Name = "to")]
     public string? To { get; set; }
 
-    private string? m_kind;
-    private string? m_id;
     private string? m_player;
     private string? m_from;
     private string? m_to;
@@ -289,6 +307,8 @@ else
     private bool m_busy;
     private long? m_userID;
     private string? m_conversation;
+    private string? m_search;
+    private PortalChatConversations? m_conversations;
     private List<PortalChatLogLine>? m_lines;
     private bool m_scrollToNewest;
     private PortalChatLogLine? m_deleting;
@@ -317,31 +337,39 @@ else
 
     private string ShowingText => $"Showing {PortalText.Count(m_lines?.Count ?? 0)} {(m_lines?.Count == 1 ? "line" : "lines")}";
 
-    // The server needs a conversation or a player before it reads dates, and the live stream ignores them
-    private bool DatesOff => m_live || (String.IsNullOrWhiteSpace(m_player) && (String.IsNullOrEmpty(m_kind) || String.IsNullOrWhiteSpace(m_id)));
+    // The live stream ignores the dates
+    private bool DatesOff => m_live;
 
-    private string? DatesHint => m_live ? "Live ignores dates." : DatesOff ? "Pick a conversation or a player first." : null;
+    private string? DatesHint => m_live ? "Live ignores dates." : null;
 
-    private string? m_idError;
+    // A number typed in the search offers the lobby, match and channel of that id
+    private long? SearchedID => long.TryParse(m_search?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0 ? id : null;
 
     private (long Id, double Top)? m_keep;
 
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Can(PortalPermissions.ChatLogs))
+        {
+            PortalAnswer<PortalChatConversations> found = await Api.GetChatConversationsAsync();
+            m_conversations = found.Ok ? found.Value : null;
+        }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        (m_kind, m_id) = SplitConversation(Conversation);
+        m_conversation = SplitConversation(Conversation) is (string kind and not "", string id) ? kind + ":" + id : null;
         m_player = String.IsNullOrWhiteSpace(Player) ? null : Player.Trim();
         m_from = Day(From);
         m_to = Day(To);
-        m_conversation = m_kind == "" || m_id == null ? null : m_kind + ":" + m_id;
-        m_filtered = m_conversation != null || m_player != null;
+        m_filtered = m_conversation != null || m_player != null || m_from != null || m_to != null;
         m_error = null;
-        m_idError = null;
         m_lines = null;
         m_more = false;
         bool live = m_live;
         StopLive();
         m_lines = null;
-        if (Session.Can(PortalPermissions.ChatLogs) && m_filtered)
+        if (Session.Can(PortalPermissions.ChatLogs))
         {
             await LoadAsync(null);
         }
@@ -453,6 +481,17 @@ else
     private static long? RoomOf(PortalChatLogLine line) => SplitConversation(line.Conversation) is ("channel", string id) && long.TryParse(id, out long room) ? room : null;
 
     private static string? Day(string? text) => DateTime.TryParseExact(text?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _) ? text!.Trim() : null;
+
+    // The name the picker knows, such as "Match 5 · Rush hour", else the kind and id
+    private string ConversationName(string? key)
+    {
+        if (key == null)
+        {
+            return "All public chat";
+        }
+        PortalChatConversation? known = m_conversations?.Channels.FirstOrDefault(c => c.Conversation == key) ?? m_conversations?.Recent.FirstOrDefault(c => c.Conversation == key);
+        return known is { Name.Length: > 0 } ? (key.StartsWith("channel:", StringComparison.Ordinal) ? known.Name : PortalWords.Conversation(key) + " · " + known.Name) : PortalWords.Conversation(key);
+    }
 
     private static string NameOf(PortalChatLogSender sender) => sender.Tag == null ? sender.Name : sender.Name + "#" + sender.Tag;
 
@@ -572,19 +611,16 @@ else
         }
     }
 
-    private void Apply()
+    private void Apply() => Navigate(m_conversation);
+
+    private void PickConversation(string? conversation)
     {
-        string? id = String.IsNullOrWhiteSpace(m_id) ? null : m_id.Trim();
-        bool kind = !String.IsNullOrEmpty(m_kind);
-        m_idError = kind && id == null ? "Enter the id of this conversation."
-            : id != null && !kind ? "Pick a channel, lobby or match for this id."
-            : id != null && !(long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long number) && number > 0) ? "An id is a positive number."
-            : null;
-        if (m_idError != null)
-        {
-            return;
-        }
-        string? conversation = id == null ? null : m_kind + ":" + id;
+        m_search = null;
+        Navigate(String.IsNullOrEmpty(conversation) ? null : conversation);
+    }
+
+    private void Navigate(string? conversation)
+    {
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(PortalRoutes.ChatLogsPage, new Dictionary<string, object?>
         {
             ["conversation"] = conversation,
@@ -592,6 +628,13 @@ else
             ["from"] = DatesOff ? null : Day(m_from),
             ["to"] = DatesOff ? null : Day(m_to)
         }));
+    }
+
+    private async Task RetryAsync()
+    {
+        m_error = null;
+        m_lines = null;
+        await LoadAsync(null);
     }
 
     private void Clear() => Navigation.NavigateTo(PortalRoutes.ChatLogsPage);
