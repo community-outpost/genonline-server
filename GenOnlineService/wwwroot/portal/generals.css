@@ -15,6 +15,21 @@
   --sidebar-accent: var(--go-color-bg-surface);
 }
 
+/* no text below 13px: the design's xs step and Blueprint's text-xs both start there */
+:root {
+  --go-font-size-xs: 13px;
+  --bb-text-xs: 0.8125rem;
+  --bb-text-xs--line-height: calc(1.125 / 0.8125);
+}
+
+/* the monospace stack draws smaller than IBM Plex at the same size, so match its x-height */
+.dark [class~="bb:font-mono"],
+.dark code,
+.dark kbd,
+.dark samp {
+  font-size-adjust: 0.52;
+}
+
 .dark body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -437,7 +452,7 @@ html.dark {
 .go-page {
   display: flex;
   flex-direction: column;
-  gap: var(--go-space-4);
+  gap: var(--go-space-6);
   width: 100%;
   min-width: 0;
   max-width: var(--go-page-max-width);
@@ -813,7 +828,8 @@ html.dark {
 }
 
 .dark table td {
-  padding: var(--go-space-2) var(--go-space-3);
+  padding: 10px var(--go-space-3);
+  line-height: 1.45;
   border-bottom: 1px solid var(--go-color-border-subtle);
   color: var(--go-color-text-secondary);
 }
@@ -828,6 +844,13 @@ html.dark {
 
 .dark table tbody tr:hover td {
   background: var(--go-color-bg-surface);
+}
+
+/* cards and tables stacked in a tab keep the page's rhythm */
+.dark .go-page [role="tabpanel"]:not([hidden]):not([data-state="inactive"]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--go-space-6);
 }
 
 .dark .go-page [role="tablist"] {
@@ -1240,7 +1263,7 @@ table a:hover {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  font-size: 0.75rem;
+  font-size: var(--go-font-size-xs);
   color: var(--go-color-text-secondary);
 }
 
@@ -2914,9 +2937,12 @@ select.gp-input { width: auto; min-width: 240px; }
 
 .go-case { display: grid; gap: var(--go-space-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1100px) { .go-case { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); align-items: start; } }
-.go-case-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--go-space-3); margin: 0; font-size: var(--go-font-size-sm); }
-.go-case-facts dt { color: var(--go-color-text-muted); }
-.go-case-facts dd { margin: 0; }
+.go-case-facts, .go-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--go-space-3); margin: 0; font-size: var(--go-font-size-sm); }
+.go-case-facts dt, .go-facts dt { color: var(--go-color-text-muted); }
+.go-case-facts dd, .go-facts dd { margin: 0; }
+.go-facts dt { white-space: nowrap; }
+.go-facts dd { overflow-wrap: anywhere; }
+.go-facts-country { display: inline-flex; align-items: center; gap: var(--go-space-1); margin-inline-start: var(--go-space-2); }
 .go-case-signals { margin: 0; padding: 0; list-style: none; border: 1px solid var(--go-color-border-default); border-radius: var(--go-radius-md); background: var(--go-color-bg-surface); }
 .go-case-signal { padding: var(--go-space-2) var(--go-space-3); border-bottom: 1px solid var(--go-color-border-default); }
 .go-case-signal:last-child { border-bottom: 0; }

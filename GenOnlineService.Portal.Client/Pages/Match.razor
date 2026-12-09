@@ -151,27 +151,29 @@ else
                             <CellTemplate Context="slot">
                                 @if (slot.Session is PortalMatchSession session)
                                 {
-                                    foreach (PortalMatchDevice device in session.Devices)
-                                    {
-                                        <div class="bb:text-xs" data-testid="match-device">
-                                            <span class="go-muted">@PortalInvestigation.LabelOf(device.Kind)</span>
-                                            <BbLink Href="@PortalRoutes.InvestigateDevice(device.Kind, device.Key)"><span class="bb:font-mono">@device.Fingerprint</span></BbLink>
-                                        </div>
-                                    }
-                                    if (session.Devices.Count == 0)
-                                    {
-                                        <div class="bb:text-xs go-muted">No device recorded</div>
-                                    }
-                                    <div class="bb:text-xs" data-testid="match-address">
-                                        @if (session.Ip.Length > 0)
+                                    <dl class="go-facts">
+                                        @foreach (PortalMatchDevice device in session.Devices)
                                         {
-                                            <BbLink Href="@PortalRoutes.InvestigateOf("ip", session.Ip)"><span class="bb:font-mono">@session.Ip</span></BbLink>
+                                            <dt>@PortalInvestigation.LabelOf(device.Kind)</dt>
+                                            <dd data-testid="match-device"><BbLink Href="@PortalRoutes.InvestigateDevice(device.Kind, device.Key)"><span class="bb:font-mono">@device.Fingerprint</span></BbLink></dd>
                                         }
-                                        @if (session.Country != null)
+                                        @if (session.Devices.Count == 0)
                                         {
-                                            <CountryFlag Country="@session.Country" /><BbLink Href="@PortalRoutes.InvestigateOf("country", session.Country)">@session.Country</BbLink>
+                                            <dt>Device</dt>
+                                            <dd class="go-muted">None recorded</dd>
                                         }
-                                    </div>
+                                        <dt>Address</dt>
+                                        <dd data-testid="match-address">
+                                            @if (session.Ip.Length > 0)
+                                            {
+                                                <BbLink Href="@PortalRoutes.InvestigateOf("ip", session.Ip)"><span class="bb:font-mono">@session.Ip</span></BbLink>
+                                            }
+                                            @if (session.Country != null)
+                                            {
+                                                <span class="go-facts-country"><CountryFlag Country="@session.Country" /><BbLink Href="@PortalRoutes.InvestigateOf("country", session.Country)">@session.Country</BbLink></span>
+                                            }
+                                        </dd>
+                                    </dl>
                                 }
                                 else if (slot.UserId != null)
                                 {
