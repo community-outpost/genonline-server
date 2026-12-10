@@ -38,6 +38,42 @@ public class LiveControlsPortalTests
 		Assert.Equal((SanctionType.RoomMute, (long?)5), (sanction.Type, sanction.RoomId));
 	}
 
+	// MVC binds [FromBody] with its own options (Program sets no naming policy), not ApiResults.Json
+	private static readonly JsonSerializerOptions s_mvcBinding = new(new Microsoft.AspNetCore.Mvc.JsonOptions().JsonSerializerOptions) { PropertyNamingPolicy = null };
+
+	[Fact]
+	public void TheRoomRequestsBindFromThePortalBodiesThroughMvc()
+	{
+		RoomModerationRequest slow = JsonSerializer.Deserialize<RoomModerationRequest>(JsonSerializer.Serialize(new PortalRoomModeration { SlowModeS = 30 }, PortalJson.Options), s_mvcBinding)!;
+		Assert.Equal(30, slow.SlowModeS);
+
+		RoomClearRequest clear = JsonSerializer.Deserialize<RoomClearRequest>(JsonSerializer.Serialize(new PortalRoomClear { SinceS = 900, Reason = "spam" }, PortalJson.Options), s_mvcBinding)!;
+		Assert.Equal((900L, "spam"), (clear.SinceS, clear.Reason));
+
+		StaffLobbyKickRequest kick = JsonSerializer.Deserialize<StaffLobbyKickRequest>(JsonSerializer.Serialize(new PortalLobbyKick { UserId = 7, Reason = "spam" }, PortalJson.Options), s_mvcBinding)!;
+		Assert.Equal(7L, kick.UserId);
+
+		DiscordBotLinkRequest link = JsonSerializer.Deserialize<DiscordBotLinkRequest>("{\"discord_user_id\":\"123\"}", s_mvcBinding)!;
+		Assert.Equal("123", link.DiscordUserId);
+	}
+
+	// Every client sends snake_case, so a [FromBody] property whose snake_case name is not its lowercased name needs it spelled out
+	[Fact]
+	public void EveryBoundBodyNamesItsMultiWordFieldsInSnakeCase()
+	{
+		string[] unnamed = typeof(RoomControlsController).Assembly.GetTypes()
+			.Where(t => typeof(Microsoft.AspNetCore.Mvc.ControllerBase).IsAssignableFrom(t))
+			.SelectMany(t => t.GetMethods())
+			.SelectMany(m => m.GetParameters())
+			.Where(p => p.IsDefined(typeof(Microsoft.AspNetCore.Mvc.FromBodyAttribute), false) && p.ParameterType.Namespace?.StartsWith("GenOnlineService", StringComparison.Ordinal) == true)
+			.SelectMany(p => p.ParameterType.GetProperties())
+			.Where(prop => JsonNamingPolicy.SnakeCaseLower.ConvertName(prop.Name) != prop.Name.ToLowerInvariant()
+				&& !prop.IsDefined(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false))
+			.Select(prop => $"{prop.DeclaringType!.Name}.{prop.Name}")
+			.Distinct().ToArray();
+		Assert.Empty(unnamed);
+	}
+
 	[Fact]
 	public void ThePortalReadsTheLiveRooms()
 	{

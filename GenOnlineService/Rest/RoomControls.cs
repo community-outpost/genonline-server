@@ -24,20 +24,22 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
 {
-	// An omitted field keeps its value, slow_mode_s 0 turns slow mode off
+	// An omitted field keeps its value, slow_mode_s 0 turns slow mode off. MVC binds these with no naming policy, so
+	// a multi-word field names its snake_case form.
 	public sealed record RoomModerationRequest
 	{
-		public int? SlowModeS { get; init; }
+		[JsonPropertyName("slow_mode_s")] public int? SlowModeS { get; init; }
 		public bool? Locked { get; init; }
 		public string? Reason { get; init; }
 	}
 
 	public sealed record RoomClearRequest
 	{
-		public long? SinceS { get; init; }
+		[JsonPropertyName("since_s")] public long? SinceS { get; init; }
 		public string? Reason { get; init; }
 	}
 

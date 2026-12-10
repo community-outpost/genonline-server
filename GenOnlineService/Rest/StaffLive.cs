@@ -106,7 +106,7 @@ namespace GenOnlineService.Rest
 
 	public sealed record StaffLobbyKickRequest
 	{
-		public long UserId { get; init; }
+		[JsonPropertyName("user_id")] public long UserId { get; init; }
 		public string? Reason { get; init; }
 	}
 

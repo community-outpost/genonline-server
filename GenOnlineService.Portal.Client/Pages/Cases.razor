@@ -48,7 +48,7 @@ else
             }
         </BbCardHeader>
         <BbCardContent>
-            <div class="bb:mb-4 bb:flex bb:flex-wrap bb:items-center bb:gap-3">
+            <div class="go-filterbar">
                 <BbNativeSelect TValue="string" Value="@m_kind" ValueChanged="@(async (string? v) => await ShowAsync(v, m_claimed))" AriaLabel="Signal kind" Class="go-select" data-testid="case-kind">
                     <option value="">Every kind</option>
                     @foreach (string kind in Kinds)

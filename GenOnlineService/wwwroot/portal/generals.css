@@ -52,7 +52,6 @@ html.dark {
 
 /* native selects in the dark scheme on every platform (Windows draws its own light list otherwise) */
 .dark select {
-  background-color: var(--background);
   color: var(--foreground);
 }
 
@@ -574,13 +573,13 @@ html.dark {
   border-color: var(--go-color-text-muted);
 }
 
-.dark [class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"] {
+.dark :is(button, a)[class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"] {
   background: transparent;
   border-color: var(--go-color-border-default);
   color: var(--go-color-text-primary);
 }
 
-.dark [class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"]:hover {
+.dark :is(button, a)[class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"]:hover {
   background: var(--go-color-bg-raised);
 }
 
@@ -603,11 +602,11 @@ html.dark {
   box-shadow: inset 0 0 0 1px var(--go-color-status-danger-text);
 }
 
-.dark [class~="bb:disabled:cursor-not-allowed"]:active:not(:disabled) {
+.dark :is(button, a)[class~="bb:disabled:cursor-not-allowed"]:active:not(:disabled) {
   transform: translateY(1px);
 }
 
-.dark [class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"]:active,
+.dark :is(button, a)[class~="bb:disabled:cursor-not-allowed"][class~="bb:border-input"]:active,
 .dark [class~="bb:disabled:cursor-not-allowed"][class~="bb:bg-secondary"]:active {
   background: var(--go-color-bg-surface);
 }
@@ -672,7 +671,16 @@ html.dark {
   color: var(--go-color-text-primary);
 }
 
-.dark :where(input[class~="bb:border-input"]:not([type="checkbox"]):not([type="radio"]), textarea[class~="bb:border-input"], select) {
+/* One field look for text, date, select and combobox, at one height per context: forms use 40px, filter rows match their small buttons */
+.dark {
+  --go-field-height: 40px;
+}
+
+.dark :where(.go-filterbar, .go-audit-filters) {
+  --go-field-height: var(--go-space-8);
+}
+
+.dark :where(input[class~="bb:border-input"]:not([type="checkbox"]):not([type="radio"]), textarea[class~="bb:border-input"], select, button[role="combobox"][class~="bb:border-input"]) {
   background-color: var(--go-color-bg-surface);
   border: 1px solid var(--go-color-border-control);
   border-radius: var(--go-radius-md);
@@ -680,17 +688,17 @@ html.dark {
   color: var(--go-color-text-primary);
   font-family: var(--go-font-body);
   font-size: var(--go-font-size-sm);
+  font-weight: var(--go-font-weight-regular);
 }
 
-.dark :where(input[class~="bb:border-input"]:not([type="checkbox"]):not([type="radio"]), select) {
-  height: 40px;
+.dark :where(input[class~="bb:border-input"]:not([type="checkbox"]):not([type="radio"]), select, button[role="combobox"][class~="bb:border-input"]) {
+  height: var(--go-field-height);
   padding-block: 0;
   padding-inline: var(--go-space-3);
 }
 
-.dark :where(.go-filterbar input[class~="bb:border-input"], .go-filterbar select, .go-audit-filters input[class~="bb:border-input"], .go-audit-filters select, input[class~="bb:h-8"]) {
+.dark :where(input[class~="bb:h-8"]) {
   height: var(--go-space-8);
-  padding-inline: var(--go-space-2);
 }
 
 /* The chevron sits in the end padding and carries the muted text colour, as a data URI cannot read a token */
@@ -704,8 +712,20 @@ html.dark {
 
 .dark input[class~="bb:border-input"]:hover,
 .dark textarea[class~="bb:border-input"]:hover,
-.dark select:hover {
+.dark select:hover,
+.dark button[role="combobox"][class~="bb:border-input"]:hover {
   border-color: var(--go-color-text-muted);
+  background-color: var(--go-color-bg-surface);
+}
+
+/* The calendar button sits at the end edge, as the select chevron does, because the input is a flex box */
+.dark input[type="date"] {
+  color-scheme: dark;
+}
+
+.dark input[type="date"]::-webkit-calendar-picker-indicator {
+  margin-inline-start: auto;
+  cursor: pointer;
 }
 
 .dark input::placeholder,
@@ -913,7 +933,7 @@ html.dark {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dark [class~="bb:disabled:cursor-not-allowed"]:active:not(:disabled) {
+  .dark :is(button, a)[class~="bb:disabled:cursor-not-allowed"]:active:not(:disabled) {
     transform: none;
   }
 }
@@ -1118,21 +1138,33 @@ table a:hover {
   height: 16rem;
 }
 
+/* Fields share the row by kind, so a page may hold any number of them: text fields grow, dates keep one width, buttons fit */
 .go-audit-filters {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(2, minmax(9.5rem, auto)) auto;
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 0.75rem;
 }
 
-.go-audit-filter-buttons {
+.go-audit-filters > * {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.go-audit-filters > :has(input[type="date"]) {
+  flex: 0 0 10.5rem;
+}
+
+.go-audit-filters > .go-audit-filter-buttons {
   display: flex;
+  flex: 0 0 auto;
   gap: 0.5rem;
 }
 
 @media (max-width: 47.99rem) {
-  .go-audit-filters {
-    grid-template-columns: minmax(0, 1fr);
+  .go-audit-filters > *,
+  .go-audit-filters > :has(input[type="date"]) {
+    flex: 1 1 100%;
   }
 }
 
@@ -1269,6 +1301,7 @@ table a:hover {
 
 .go-date > span {
   min-width: 2.25rem;
+  font-weight: var(--go-font-weight-semibold);
 }
 
 .go-date input {

@@ -16,7 +16,7 @@ else
 {
     <BbCard>
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
-            <form class="bb:flex bb:flex-wrap bb:items-end bb:gap-4" @onsubmit="Apply" data-testid="stats-period">
+            <form class="go-audit-filters" @onsubmit="Apply" data-testid="stats-period">
                 <div class="bb:space-y-2">
                     <BbLabel For="stats-from">From (UTC)</BbLabel>
                     <BbInput Id="stats-from" Type="InputType.Date" @bind-Value="m_from" />
@@ -25,10 +25,12 @@ else
                     <BbLabel For="stats-to">To (UTC)</BbLabel>
                     <BbInput Id="stats-to" Type="InputType.Date" @bind-Value="m_to" />
                 </div>
-                <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
-                    <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
-                    Show
-                </BbButton>
+                <div class="go-audit-filter-buttons">
+                    <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
+                        <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
+                        Show
+                    </BbButton>
+                </div>
             </form>
             <p class="bb:text-xs bb:text-muted-foreground">The last 30 days unless you pick dates, at most one year. The median wait counts reports still kept, which is 30 days after their decision.</p>
 

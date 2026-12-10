@@ -21,13 +21,14 @@ using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
 {
 	public sealed record DiscordBotLinkRequest
 	{
 		// A string, so a snowflake keeps every digit in JavaScript
-		public string? DiscordUserId { get; init; }
+		[JsonPropertyName("discord_user_id")] public string? DiscordUserId { get; init; }
 	}
 
 	public sealed record DiscordBotLinkResponse
