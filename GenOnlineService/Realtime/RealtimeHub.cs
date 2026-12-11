@@ -215,8 +215,8 @@ namespace GenOnlineService.Realtime
 				ProtocolVersion = ProtocolVersion,
 				SessionType = RealtimeMembers.ClientOf(session.GetSessionType()),
 				User = RealtimeMembers.Of(userID),
-				Permissions = StaffRoles.PermissionsOf(userID).OrderBy(p => p, StringComparer.Ordinal).ToArray(),
-				Features = ClientFeatures.Of(userID),
+				Permissions = ReadyPermissions(userID),
+				Features = ReadyFeatures(userID),
 				ChatFilterRevision = TextRules.TextChecks.Current.ChatFilter.Revision,
 				Badges = RealtimeBadges.Definitions(StaffRoles.Catalog),
 				Channels = RoomCatalog.Channels(),
@@ -224,6 +224,11 @@ namespace GenOnlineService.Realtime
 				PingBeacons = GenOnlineService.PingBeacons.Current
 			};
 		}
+
+		// Ready and the permission ticket send the same lists
+		internal static string[] ReadyPermissions(Int64 userID) => StaffRoles.PermissionsOf(userID).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+
+		internal static IReadOnlyList<string> ReadyFeatures(Int64 userID) => ClientFeatures.Of(userID);
 
 		internal static Limits BuildLimits()
 		{

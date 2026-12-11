@@ -38,10 +38,12 @@ namespace GenOnlineService.Rest
 		};
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly PermissionTickets m_tickets;
 
-		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory)
+		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets)
 		{
 			m_dbFactory = dbFactory;
+			m_tickets = tickets;
 		}
 
 		private Int64 Me => RealtimeClaims.UserID(User);
@@ -69,6 +71,31 @@ namespace GenOnlineService.Rest
 				Permissions = StaffRoles.PermissionsOf(Me).Order(StringComparer.Ordinal).ToList(),
 				MutedUntil = mute == null ? null : AccessControl.MutedUntilOf(mute)
 			});
+		}
+
+		// The ready event's permissions and features, signed so the game client can use them while it is not signed in.
+		// A caller the realtime hub would refuse is refused the same way (a ban already stops at the session token).
+		[EndpointSummary("Issues a signed ticket of the caller's permissions and client features.")]
+		[ProducesResponseType<PermissionTicketResponse>(StatusCodes.Status200OK)]
+		[HttpGet("~/api/v1/me/permission-ticket")]
+		public async Task<IActionResult> GetPermissionTicket()
+		{
+			RealtimeAdmission.Refusal? refusal = await RealtimeAdmission.CheckAsync(GenOnlineService.Failover.RealtimeFailover.Serving, User, null, async () =>
+			{
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
+				return await GameSessions.LoadAsync(db, Me, RealtimeClaims.SessionType(User), HttpContext.RequestAborted);
+			});
+			if (refusal != null)
+			{
+				return RestResults.Fail(refusal.Code);
+			}
+
+			PermissionTicket? ticket = m_tickets.Issue(Me, DateTimeOffset.UtcNow, RealtimeHub.ReadyPermissions(Me), RealtimeHub.ReadyFeatures(Me));
+			if (ticket == null)
+			{
+				return RestResults.Fail(RestCodes.PermissionTicketUnavailable);
+			}
+			return RestResults.Ok(new PermissionTicketResponse { Ticket = ticket.Ticket, ExpiresAt = ticket.ExpiresAt });
 		}
 
 		[EndpointSummary("Lists the game sessions of the caller.")]

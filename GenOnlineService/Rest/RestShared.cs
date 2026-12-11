@@ -29,6 +29,9 @@ namespace GenOnlineService.Rest
 	{
 		public const string Unauthorized = "unauthorized";
 		public const string ServiceUnavailable = "service.unavailable";
+
+		// No permission ticket signing key is configured
+		public const string PermissionTicketUnavailable = "permission_ticket.unavailable";
 		public const string SessionGameRequired = "session.game_required";
 		public const string LinkedAccountInvalidProof = "linked_account.invalid_proof";
 		public const string LinkedAccountMismatch = "linked_account.mismatch";
@@ -74,6 +77,7 @@ namespace GenOnlineService.Rest
 		{
 			[RestCodes.Unauthorized] = StatusCodes.Status401Unauthorized,
 			[RestCodes.ServiceUnavailable] = StatusCodes.Status503ServiceUnavailable,
+			[RestCodes.PermissionTicketUnavailable] = StatusCodes.Status503ServiceUnavailable,
 			[RestCodes.SessionGameRequired] = StatusCodes.Status403Forbidden,
 			[RestCodes.LinkedAccountMismatch] = StatusCodes.Status403Forbidden,
 			[RestCodes.LinkedAccountInUse] = StatusCodes.Status409Conflict,

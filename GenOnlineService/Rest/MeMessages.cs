@@ -45,6 +45,13 @@ namespace GenOnlineService.Rest
 		public DateTime RegisteredAt { get; init; }
 	}
 
+	// ticket: base64url payload, a dot, base64url Ed25519 signature of the payload bytes
+	public sealed record PermissionTicketResponse
+	{
+		public string Ticket { get; init; } = "";
+		public DateTime ExpiresAt { get; init; }
+	}
+
 	[ApiFixture("get-me-sessions.response")]
 	public sealed record MeSessionsResponse
 	{

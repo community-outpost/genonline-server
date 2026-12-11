@@ -1001,6 +1001,12 @@ namespace GenOnlineService
 				return;
 			}
 
+			if (args.Length > 0 && args[0].Equals("permission-ticket-key", StringComparison.OrdinalIgnoreCase))
+			{
+				Environment.ExitCode = PermissionTickets.RunKeygen(Console.Out);
+				return;
+			}
+
 			if (args.Length > 0 && args[0].Equals("mail", StringComparison.OrdinalIgnoreCase))
 			{
 				Environment.ExitCode = await GenOnlineService.Mail.MailCli.Run(args);
@@ -1084,6 +1090,10 @@ namespace GenOnlineService
 			// the deploy environment's name; outside Development a missing or malformed one stops the service here
 			ServiceEnvironment serviceEnvironment = ServiceEnvironment.Configure(builder.Configuration, builder.Environment);
 			builder.Services.AddSingleton(serviceEnvironment);
+
+			// a malformed signing key stops the service here; a missing one only turns the ticket endpoint off
+			PermissionTickets permissionTickets = PermissionTickets.Read(builder.Configuration, serviceEnvironment);
+			builder.Services.AddSingleton(permissionTickets);
 
 			GenOnlineService.Investigation.GeoIpFiles.Configure(builder.Configuration);
 

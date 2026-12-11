@@ -22,6 +22,10 @@ To upgrade, stop the service, run `GenOnlineService migrate --yes` and start the
 
 Once it's running, the API docs are at `/api/docs`.
 
+## Permission tickets
+
+`GET /api/v1/me/permission-ticket` signs the caller's permissions and client features with Ed25519, so the game client can use them while it is not signed in. Run `GenOnlineService permission-ticket-key` to make a key pair: put the seed in `PermissionTickets:current_key` and the key id in `current_key_id`, and build the public key into the client. `next_key` and `next_key_id` hold the key that replaces it; the service signs only with the current key. Without a current key the endpoint answers 503 `permission_ticket.unavailable`.
+
 ## Legacy import
 
 Run `GenOnlineService import --yes` against a freshly migrated database. It verifies full row checksums before committing by default. For a faster import, `GenOnlineService import --yes --fast` checks table row counts and the exact legacy user IDs, without hashing and reading back every row. Identity sequence checks and rollback on verification failure still apply. The fast mode cannot detect column-level differences that keep the same counts and user IDs.
