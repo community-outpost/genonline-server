@@ -39,6 +39,9 @@ public class ChatRoomRow
 	// staff moderation of the room, which a catalog edit keeps as it is
 	public int SlowModeS { get; set; }
 	public bool Locked { get; set; }
+
+	// "generals" or "zerohour" for a room of one game, null for a room of both
+	public string? Game { get; set; }
 }
 
 public class ChatRoomConfiguration : IEntityTypeConfiguration<ChatRoomRow>
@@ -56,6 +59,7 @@ public class ChatRoomConfiguration : IEntityTypeConfiguration<ChatRoomRow>
 		builder.Property(e => e.ShowAllMatches).HasColumnName("show_all_matches");
 		builder.Property(e => e.SlowModeS).HasColumnName("slow_mode_s");
 		builder.Property(e => e.Locked).HasColumnName("locked");
+		builder.Property(e => e.Game).HasColumnName("game").HasMaxLength(16);
 	}
 }
 
@@ -79,6 +83,8 @@ namespace GenOnlineService.Catalog
 	{
 		public const int MaximumNameLength = 32;
 
+		public static readonly string[] Games = ["generals", "zerohour"];
+
 		// The field name of the first broken rule
 		public static Failure? Check(IReadOnlyList<ChatRoomRow> rows)
 		{
@@ -97,6 +103,11 @@ namespace GenOnlineService.Catalog
 				{
 					return Result.Invalid("name");
 				}
+			}
+
+			if (rows.Any(r => r.Game != null && !Games.Contains(r.Game)))
+			{
+				return Result.Invalid("game");
 			}
 
 			Dictionary<int, ChatRoomRow> byID = rows.ToDictionary(r => (int)r.ID);
@@ -179,7 +190,10 @@ namespace GenOnlineService.Catalog
 			IsDefault = r.IsDefault,
 			Position = r.Position,
 			Enabled = r.Enabled,
-			ShowAllMatches = r.ShowAllMatches
+			ShowAllMatches = r.ShowAllMatches,
+			SlowModeS = r.SlowModeS,
+			Locked = r.Locked,
+			Game = r.Game
 		}).ToList();
 
 		private static RoomEdit Done(List<ChatRoomRow> rows, int? id, int? promoted = null) =>
@@ -196,7 +210,8 @@ namespace GenOnlineService.Catalog
 			room.IsDefault = true;
 		}
 
-		public static RoomEdit Add(IReadOnlyList<ChatRoomRow> rows, string? name, int? parentID, bool isDefault, bool showAllMatches)
+		// An empty game is a room of both games
+		public static RoomEdit Add(IReadOnlyList<ChatRoomRow> rows, string? name, int? parentID, bool isDefault, bool showAllMatches, string? game = null)
 		{
 			if (parentID is < 0 or > Int16.MaxValue)
 			{
@@ -217,7 +232,8 @@ namespace GenOnlineService.Catalog
 				Name = (name ?? String.Empty).Trim(),
 				ParentID = (Int16?)parentID,
 				Position = siblings.Count == 0 ? 0 : siblings.Max(r => r.Position) + 1,
-				ShowAllMatches = showAllMatches
+				ShowAllMatches = showAllMatches,
+				Game = String.IsNullOrEmpty(game) ? null : game
 			};
 			next.Add(room);
 
@@ -233,7 +249,8 @@ namespace GenOnlineService.Catalog
 			return Done(next, id);
 		}
 
-		public static RoomEdit Update(IReadOnlyList<ChatRoomRow> rows, int id, string? name, bool? enabled, bool? isDefault, bool? showAllMatches)
+		// A null game keeps the game of the room and an empty one makes it a room of both games
+		public static RoomEdit Update(IReadOnlyList<ChatRoomRow> rows, int id, string? name, bool? enabled, bool? isDefault, bool? showAllMatches, string? game = null)
 		{
 			List<ChatRoomRow> next = Clone(rows);
 			ChatRoomRow? room = next.FirstOrDefault(r => r.ID == id);
@@ -255,6 +272,10 @@ namespace GenOnlineService.Catalog
 			if (showAllMatches != null)
 			{
 				room.ShowAllMatches = showAllMatches.Value;
+			}
+			if (game != null)
+			{
+				room.Game = game.Length == 0 ? null : game;
 			}
 
 			int? promoted = null;
@@ -328,7 +349,7 @@ namespace GenOnlineService.Catalog
 		}
 
 		public static bool Same(ChatRoomRow a, ChatRoomRow b) =>
-			a.Name == b.Name && a.ParentID == b.ParentID && a.IsDefault == b.IsDefault && a.Position == b.Position && a.Enabled == b.Enabled && a.ShowAllMatches == b.ShowAllMatches;
+			a.Name == b.Name && a.ParentID == b.ParentID && a.IsDefault == b.IsDefault && a.Position == b.Position && a.Enabled == b.Enabled && a.ShowAllMatches == b.ShowAllMatches && a.Game == b.Game;
 	}
 
 	internal sealed class RoomConfigData
@@ -338,6 +359,9 @@ namespace GenOnlineService.Catalog
 
 		[JsonPropertyName("default")]
 		public bool IsDefault { get; init; }
+
+		[JsonPropertyName("game")]
+		public string? Game { get; init; }
 
 		[JsonPropertyName("rooms")]
 		public List<RoomConfigData?> Rooms { get; init; } = [];
@@ -382,7 +406,8 @@ namespace GenOnlineService.Catalog
 					ParentID = parentID,
 					IsDefault = config.IsDefault,
 					Position = position,
-					ShowAllMatches = rows.Count == 0
+					ShowAllMatches = rows.Count == 0,
+					Game = config.Game
 				};
 				rows.Add(row);
 
@@ -448,6 +473,7 @@ namespace GenOnlineService
 		public bool ShowAllMatches { get; init; }
 		public int SlowModeS { get; init; }
 		public bool Locked { get; init; }
+		public string? Game { get; init; }
 	}
 
 	internal sealed class RoomCatalogData
@@ -492,7 +518,7 @@ namespace GenOnlineService
 					bool enabled = parentEnabled && row.Enabled;
 					if (enabled)
 					{
-						RoomCatalogEntry entry = new() { ID = row.ID, Name = row.Name, ParentID = row.ParentID, TargetRoomID = Target(row), ShowAllMatches = row.ShowAllMatches, SlowModeS = row.SlowModeS, Locked = row.Locked };
+						RoomCatalogEntry entry = new() { ID = row.ID, Name = row.Name, ParentID = row.ParentID, TargetRoomID = Target(row), ShowAllMatches = row.ShowAllMatches, SlowModeS = row.SlowModeS, Locked = row.Locked, Game = row.Game };
 						rooms.Add(entry);
 						entries.Add(entry.ID, entry);
 						descendants.Add(entry.ID, Descendants(row));
@@ -519,7 +545,8 @@ namespace GenOnlineService
 			ParentId = room.ParentID,
 			ShowAllMatches = room.ShowAllMatches,
 			SlowModeS = room.SlowModeS,
-			Locked = room.Locked
+			Locked = room.Locked,
+			Game = room.Game
 		}).ToArray();
 
 		public bool TryResolveTargetRoomID(int selectedRoomID, out Int16 targetRoomID)

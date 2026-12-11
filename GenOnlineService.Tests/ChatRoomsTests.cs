@@ -452,4 +452,39 @@ public class ChatRoomsTests
 		Assert.NotNull(typeof(IRealtimeClient).GetMethod("ChannelsUpdate"));
 		Assert.Equal("channels", CatalogResources.Channels);
 	}
+
+	[Fact]
+	public void ARoomOfOneGameCarriesItsGameToTheChannels()
+	{
+		List<ChatRoomRow> rows = ChatRoomSeed.FromJson("""
+			[{ "name": "All Games", "rooms": [{ "name": "General", "default": true }, { "name": "Generals", "game": "generals" }] }]
+			""");
+
+		Assert.Equal(new string?[] { null, null, "generals" }, rows.Select(r => r.Game).ToArray());
+		string json = JsonSerializer.Serialize(RoomCatalogData.Create(rows).Channels()[2], RealtimeJson.Create());
+		Assert.Equal("{\"id\":2,\"name\":\"Generals\",\"parent_id\":0,\"show_all_matches\":false,\"game\":\"generals\"}", json);
+	}
+
+	[Fact]
+	public void AGameIsGeneralsOrZeroHour()
+	{
+		List<ChatRoomRow> rows = [Room(0, "All"), Room(1, "General", 0, isDefault: true)];
+		rows[1].Game = "ra2";
+		Assert.Equal("game", Field(RoomRules.Check(rows)));
+		Assert.Equal("game", Field(RoomBodies.ParseUpdate(System.Text.Json.Nodes.JsonNode.Parse("""{ "game": "ra2" }""")).Failure));
+	}
+
+	[Fact]
+	public void AnUpdateSetsAndClearsTheGameAndAnOmittedGameKeepsIt()
+	{
+		List<ChatRoomRow> rows = [Room(0, "All"), Room(1, "General", 0, isDefault: true)];
+
+		RoomEdit set = RoomEdits.Update(rows, 1, null, null, null, null, RoomBodies.ParseUpdate(System.Text.Json.Nodes.JsonNode.Parse("""{ "game": "zerohour" }""")).Body!.Game);
+		Assert.Equal("zerohour", set.Rows![1].Game);
+		Assert.Equal("zerohour", RoomEdits.Update(set.Rows, 1, "Renamed", null, null, null).Rows![1].Game);
+
+		RoomEdit cleared = RoomEdits.Update(set.Rows, 1, null, null, null, null, RoomBodies.ParseUpdate(System.Text.Json.Nodes.JsonNode.Parse("""{ "game": null }""")).Body!.Game);
+		Assert.Null(cleared.Rows![1].Game);
+		Assert.Single(RoomEdits.Changes(set.Rows, cleared.Rows));
+	}
 }

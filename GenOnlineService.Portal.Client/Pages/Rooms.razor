@@ -88,6 +88,11 @@ else
                                 <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
                             </BbButton>
                         }
+                        <BbNativeSelect TValue="string" Id="@($"room-game-{shown.Id}")" Value="@(shown.Game ?? "")" ValueChanged="@((string game) => ChangeAsync(shown, new { game }))" Disabled="@m_busy" AriaLabel="@($"Game of {shown.Name}")">
+                            <option value="">Both games</option>
+                            <option value="zerohour">Zero Hour</option>
+                            <option value="generals">Generals</option>
+                        </BbNativeSelect>
                         <label class="go-room-switch">
                             <BbSwitch Id="@($"room-all-{shown.Id}")" Checked="@shown.ShowAllMatches" CheckedChanged="@((bool on) => ChangeAsync(shown, new { show_all_matches = on }))" Disabled="@m_busy" />
                             <span>All matches</span>

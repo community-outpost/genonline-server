@@ -900,6 +900,11 @@ namespace GenOnlineService.Migrations.MySql
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
+                    b.Property<string>("Game")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("game");
+
                     b.Property<bool>("IsDefault")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("is_default");

@@ -1095,6 +1095,7 @@ namespace GenOnlineService.Portal.Client
 		public int Position { get; init; }
 		public bool Enabled { get; init; }
 		public bool ShowAllMatches { get; init; }
+		public string? Game { get; init; }
 	}
 
 	// Depth first, the siblings in their order, the disabled rooms included

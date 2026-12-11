@@ -273,6 +273,9 @@ namespace GenOnlineService.Realtime
 		public int SlowModeS { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 		public bool Locked { get; init; }
+		// Absent for a room of both games
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Game { get; init; }
 	}
 
 	public sealed record ChatRate

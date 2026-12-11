@@ -33,6 +33,8 @@ namespace GenOnlineService.Rest
 		public long? ParentId { get; init; }
 		public bool IsDefault { get; init; }
 		public bool ShowAllMatches { get; init; }
+		// "generals" or "zerohour", or null or empty for a room of both games
+		public string? Game { get; init; }
 	}
 
 	// An omitted field keeps its value
@@ -42,6 +44,8 @@ namespace GenOnlineService.Rest
 		public bool? Enabled { get; init; }
 		public bool? IsDefault { get; init; }
 		public bool? ShowAllMatches { get; init; }
+		// Null or empty makes it a room of both games
+		public string? Game { get; init; }
 	}
 
 	// The ids are every sibling under the parent in their new order
@@ -60,6 +64,7 @@ namespace GenOnlineService.Rest
 		public int Position { get; init; }
 		public bool Enabled { get; init; }
 		public bool ShowAllMatches { get; init; }
+		public string? Game { get; init; }
 	}
 
 	// Depth first, the siblings in their order, the disabled rooms included
@@ -70,8 +75,8 @@ namespace GenOnlineService.Rest
 
 	public static class RoomBodies
 	{
-		private static readonly string[] s_create = ["name", "parent_id", "is_default", "show_all_matches"];
-		private static readonly string[] s_update = ["name", "enabled", "is_default", "show_all_matches"];
+		private static readonly string[] s_create = ["name", "parent_id", "is_default", "show_all_matches", "game"];
+		private static readonly string[] s_update = ["name", "enabled", "is_default", "show_all_matches", "game"];
 		private static readonly string[] s_reorder = ["parent_id", "ids"];
 
 		private static JsonObject? Fields(JsonNode? body, string[] known, out Failure? failure)
@@ -111,6 +116,22 @@ namespace GenOnlineService.Rest
 				return true;
 			}
 			return false;
+		}
+
+		// An absent game is null and a null or empty one is the empty string, a room of both games
+		private static bool TryGame(JsonObject fields, out string? game)
+		{
+			game = null;
+			if (!fields.ContainsKey("game"))
+			{
+				return true;
+			}
+			if (fields["game"] == null)
+			{
+				game = "";
+				return true;
+			}
+			return fields["game"] is JsonValue node && node.TryGetValue(out game) && (game.Length == 0 || RoomRules.Games.Contains(game));
 		}
 
 		private static bool TryInt(JsonNode? node, out int value)
@@ -155,7 +176,12 @@ namespace GenOnlineService.Rest
 				return (null, Result.Invalid("show_all_matches"));
 			}
 
-			return (new RoomCreateRequest { Name = name ?? "", ParentId = parent, IsDefault = isDefault ?? false, ShowAllMatches = showAll ?? false }, null);
+			if (!TryGame(fields, out string? game))
+			{
+				return (null, Result.Invalid("game"));
+			}
+
+			return (new RoomCreateRequest { Name = name ?? "", ParentId = parent, IsDefault = isDefault ?? false, ShowAllMatches = showAll ?? false, Game = game }, null);
 		}
 
 		public static (RoomUpdateRequest? Body, Failure? Failure) ParseUpdate(JsonNode? body)
@@ -182,7 +208,12 @@ namespace GenOnlineService.Rest
 				return (null, Result.Invalid("show_all_matches"));
 			}
 
-			return (new RoomUpdateRequest { Name = name, Enabled = enabled, IsDefault = isDefault, ShowAllMatches = showAll }, null);
+			if (!TryGame(fields, out string? game))
+			{
+				return (null, Result.Invalid("game"));
+			}
+
+			return (new RoomUpdateRequest { Name = name, Enabled = enabled, IsDefault = isDefault, ShowAllMatches = showAll, Game = game }, null);
 		}
 
 		public static (RoomReorderRequest? Body, Failure? Failure) ParseReorder(JsonNode? body)
@@ -235,7 +266,8 @@ namespace GenOnlineService.Rest
 			IsDefault = row.IsDefault,
 			Position = row.Position,
 			Enabled = row.Enabled,
-			ShowAllMatches = row.ShowAllMatches
+			ShowAllMatches = row.ShowAllMatches,
+			Game = row.Game
 		};
 
 		private static RoomsResponse Answer(IReadOnlyList<ChatRoomRow> rows) => new() { Rooms = RoomRules.Ordered(rows).Select(Describe).ToArray() };
@@ -262,7 +294,7 @@ namespace GenOnlineService.Rest
 			}
 
 			return await ChangeAsync(
-				rows => RoomEdits.Add(rows, request!.Name, (int?)request.ParentId, request.IsDefault, request.ShowAllMatches),
+				rows => RoomEdits.Add(rows, request!.Name, (int?)request.ParentId, request.IsDefault, request.ShowAllMatches, request.Game),
 				ModerationActions.RoomCreate, StatusCodes.Status201Created);
 		}
 
@@ -279,7 +311,7 @@ namespace GenOnlineService.Rest
 			}
 
 			return await ChangeAsync(
-				rows => RoomEdits.Update(rows, id, request!.Name, request.Enabled, request.IsDefault, request.ShowAllMatches),
+				rows => RoomEdits.Update(rows, id, request!.Name, request.Enabled, request.IsDefault, request.ShowAllMatches, request.Game),
 				ModerationActions.RoomUpdate, StatusCodes.Status200OK);
 		}
 
@@ -333,6 +365,7 @@ namespace GenOnlineService.Rest
 						row.Position = now.Position;
 						row.Enabled = now.Enabled;
 						row.ShowAllMatches = now.ShowAllMatches;
+						row.Game = now.Game;
 					}
 				}
 
