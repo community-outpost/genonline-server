@@ -1246,6 +1246,10 @@ namespace GenOnlineService
 
 		public bool AllowObservers { get; private set; } = false;
 
+		// true when the user who made the lobby held lobby.twelve_slots: its clients show the slots above eight and any later host may open them
+		public bool TwelveSlots { get; private set; } = false;
+		public void SetTwelveSlots(bool twelveSlots) => TwelveSlots = twelveSlots;
+
 		// false for a quick match lobby whose playlist has allow_army_selection off: every side stays random
 		public bool AllowArmySelection { get; private set; } = true;
 
@@ -2833,7 +2837,7 @@ public async Task FinalizeACChecks()
 
 		public async Task<Int64> CreateLobby(AppDbContext _db, UserSession owningSession, string strOwnerDisplayName, string strName, string strMapName, string strMapPath, bool bMapOfficial, int maxPlayers,
 			UInt16 hostPreferredPort, bool bVanillaTeams, bool bTrackStats, UInt32 starting_cash, bool bLimitSuperweapons, bool bPassworded, String strPassword, Int16 parentNetworkRoom, bool bAllowObservers,
-			UInt16 maxCamHeight, GameBuild build, ELobbyType lobbyType, ELobbyJoinability joinability = ELobbyJoinability.Public, int ownerNameTag = 0, bool requireEasyAnticheat = false)
+			UInt16 maxCamHeight, GameBuild build, ELobbyType lobbyType, ELobbyJoinability joinability = ELobbyJoinability.Public, int ownerNameTag = 0, bool requireEasyAnticheat = false, bool twelveSlots = false)
 		{
 			// the id is taken before the membership gate so a block refill never holds it, a database failure throws before anything changes
 			Int64 newLobbyID = await m_lobbyIds.NextAsync();
@@ -2852,6 +2856,7 @@ public async Task FinalizeACChecks()
 
 			Lobby newLobby = new Lobby(newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
+			newLobby.SetTwelveSlots(twelveSlots);
 			m_dictLobbies[newLobbyID] = newLobby;
 
 			newLobby.OnLobbyNeedsDestroyed += HandleLobbyNeedsDestroyed;

@@ -140,6 +140,7 @@ namespace GenOnlineService
 				Passworded = IsPassworded,
 				Password = Password,
 				AllowObservers = AllowObservers,
+				TwelveSlots = TwelveSlots,
 				AllowArmySelection = AllowArmySelection,
 				BotOpponent = IsBotOpponent,
 				PlaylistId = PlaylistID,
@@ -245,6 +246,7 @@ namespace GenOnlineService
 			lobby.IsPassworded = live.Passworded;
 			lobby.Password = live.Password ?? String.Empty;
 			lobby.AllowObservers = live.AllowObservers;
+			lobby.TwelveSlots = live.TwelveSlots;
 			lobby.AllowArmySelection = live.AllowArmySelection;
 			lobby.IsBotOpponent = live.BotOpponent;
 			lobby.PlaylistID = live.PlaylistId;

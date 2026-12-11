@@ -196,6 +196,9 @@ namespace GenOnlineService.Failover
 		public string Password { get; init; } = String.Empty;
 		public bool AllowObservers { get; init; }
 
+		// absent in a capture of an older copy, which did not record it
+		public bool TwelveSlots { get; init; }
+
 		// absent in a capture of an older copy, which never limited the side
 		public bool AllowArmySelection { get; init; } = true;
 		public bool BotOpponent { get; init; }

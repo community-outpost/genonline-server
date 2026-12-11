@@ -189,6 +189,7 @@ namespace GenOnlineService.Realtime
 				State = StageOf(lobby.State),
 				Visibility = VisibilityOf(lobby),
 				HasPassword = lobby.IsPassworded,
+				TwelveSlots = lobby.TwelveSlots,
 				Map = new MapRef { Name = lobby.MapName, Path = lobby.MapPathWire, Official = lobby.IsMapOfficial },
 				Region = lobby.Region,
 				Anticheat = AnticheatOf(lobby.AnticheatID),

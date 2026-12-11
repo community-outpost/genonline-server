@@ -227,6 +227,8 @@ namespace GenOnlineService.Realtime
 		public LobbyStage State { get; init; }
 		public LobbyVisibility Visibility { get; init; }
 		public bool HasPassword { get; init; }
+		// Whether the user who made the lobby held lobby.twelve_slots, so every client shows or hides the slots above eight alike
+		public bool TwelveSlots { get; init; }
 		public MapRef Map { get; init; } = new MapRef();
 		public string Region { get; init; } = "";
 		public AnticheatKind Anticheat { get; init; }

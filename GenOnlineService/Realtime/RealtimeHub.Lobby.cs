@@ -186,7 +186,8 @@ namespace GenOnlineService.Realtime
 					(UInt16)request.PreferredPort, settings.VanillaTeams, settings.TrackStats, (UInt32)settings.StartingCash, settings.LimitSuperweapons,
 					request.Password != null, request.Password ?? String.Empty, session.networkRoomID, settings.AllowObservers, (UInt16)settings.MaxCameraHeight,
 					GameBuild.Of(build), ELobbyType.CustomGame,
-					request.Visibility == LobbyVisibility.Friends ? ELobbyJoinability.FriendsOnly : ELobbyJoinability.Public, owner.Tag, request.RequireAnticheat);
+					request.Visibility == LobbyVisibility.Friends ? ELobbyJoinability.FriendsOnly : ELobbyJoinability.Public, owner.Tag, request.RequireAnticheat,
+					StaffRoles.PermissionsOf(UserID).Contains(Permissions.LobbyTwelveSlots));
 			}
 
 			if (lobbyID < 0)
@@ -318,7 +319,7 @@ namespace GenOnlineService.Realtime
 					await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 					if (request.Map != null)
 					{
-						await lobby.UpdateMap(db, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.Map.MaxPlayers, StaffRoles.PermissionsOf(UserID)));
+						await lobby.UpdateMap(db, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.Map.MaxPlayers, ExtraSlotPermissions(lobby)));
 					}
 					if (request.Settings?.StartingCash is int cash)
 					{
@@ -550,7 +551,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Task.FromResult<Failure?>(Result.Fail(ErrorCodes.LobbySlotOccupied, new { Index = request.Index }));
 				}
-				if (ExtraSlotFailure(request.Index, request.State, StaffRoles.PermissionsOf(UserID)) is Failure extraSlot)
+				if (ExtraSlotFailure(request.Index, request.State, ExtraSlotPermissions(lobby)) is Failure extraSlot)
 				{
 					return Task.FromResult<Failure?>(extraSlot);
 				}
@@ -1081,6 +1082,10 @@ namespace GenOnlineService.Realtime
 		// the client sends the map's player count as max_players, any map is allowed but only the lobby.twelve_slots permission opens slots above eight
 		internal static int OpenSlotsFor(int mapMaxPlayers, IReadOnlyCollection<string> permissions) =>
 			permissions.Contains(Permissions.LobbyTwelveSlots) ? mapMaxPlayers : Math.Min(mapMaxPlayers, Lobby.DefaultSlotCount);
+
+		// a lobby made by a holder of lobby.twelve_slots keeps its slots above eight for every later host
+		private static readonly string[] s_twelveSlotGrant = [Permissions.LobbyTwelveSlots];
+		private IReadOnlyCollection<string> ExtraSlotPermissions(Lobby lobby) => lobby.TwelveSlots ? s_twelveSlotGrant : StaffRoles.PermissionsOf(UserID);
 
 		// only a host with the lobby.twelve_slots permission opens the slots above the first eight
 		internal static Failure? ExtraSlotFailure(int index, SlotState state, IReadOnlyCollection<string> permissions) =>
