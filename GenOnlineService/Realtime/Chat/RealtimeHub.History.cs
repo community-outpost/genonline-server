@@ -114,6 +114,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			Dictionary<long, (string Name, int Tag)> names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
+			await SendStoredTranslationsAsync(request.ChannelId, page.Messages);
 			return Result.Success(new HistoryData { Messages = page.Messages.Select(m => ToWire(m, me, names)).ToArray(), HasMore = page.HasMore });
 		}
 
@@ -200,6 +201,33 @@ namespace GenOnlineService.Realtime
 
 			// every event of one replay carries the same has_more, it tells whether older messages exist before the replay
 			await Clients.Caller.ChannelHistory(new ChannelHistoryEvent { ChannelId = channel, Messages = chunk, HasMore = page.HasMore });
+			await SendStoredTranslationsAsync(channel, page.Messages);
+		}
+
+		// Staff who may read the chat logs get the saved English text of replayed lines, as they got it for live ones
+		private async Task SendStoredTranslationsAsync(string channel, IEnumerable<ChatMessage> rows)
+		{
+			if (!StaffRoles.HasPermission(UserID, Permissions.ChatLogs))
+			{
+				return;
+			}
+			foreach (MessageTranslationEvent translation in StoredTranslations(channel, rows))
+			{
+				await Clients.Caller.MessageTranslation(translation);
+			}
+		}
+
+		internal static IEnumerable<MessageTranslationEvent> StoredTranslations(string channel, IEnumerable<ChatMessage> rows)
+		{
+			return rows.Where(row => !String.IsNullOrEmpty(row.Translation)).Select(row => new MessageTranslationEvent
+			{
+				ChannelId = channel,
+				MessageId = row.ID.ToString(CultureInfo.InvariantCulture),
+				AuthorId = row.SenderID,
+				Content = row.Content,
+				Language = "",
+				Translation = row.Translation!
+			});
 		}
 
 		// Sent after Friends. Direct conversations with non-friends or blocked users are left out unless one side is staff; group messages of blocked members are left out.

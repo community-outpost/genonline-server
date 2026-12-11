@@ -216,6 +216,75 @@ public class ChatTranslationTests
 		Assert.Equal(new Uri("http://libretranslate:5000/"), ChatTranslator.Load(set)!.Url);
 	}
 
+	private sealed class FakeAzure(HttpStatusCode status, string answer) : HttpMessageHandler
+	{
+		public List<HttpRequestMessage> Requests { get; } = [];
+		public List<JsonElement> Bodies { get; } = [];
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Requests.Add(request);
+			Bodies.Add(JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken)).RootElement.Clone());
+			return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
+		}
+	}
+
+	private static ChatTranslator Azure(FakeAzure handler, string? region = "westeurope") =>
+		new(new ChatTranslator.Settings(new Uri("https://api.cognitive.microsofttranslator.com/"), "azure-key", ChatTranslator.Azure, region), new HttpClient(handler), null, _ => null!, () => [], TimeProvider.System);
+
+	[Fact]
+	public async Task AzureTranslatesInOneCallWithTheKeyAndRegionHeaders()
+	{
+		FakeAzure handler = new(HttpStatusCode.OK, "[{\"detectedLanguage\":{\"language\":\"fr\",\"score\":1.0},\"translations\":[{\"text\":\"Good game everyone\",\"to\":\"en\"}]}]");
+		Assert.Equal(new ChatTranslator.TranslatedText("fr", "Good game everyone"), await Azure(handler).TranslateAsync("Bien joué tout le monde"));
+
+		HttpRequestMessage request = Assert.Single(handler.Requests);
+		Assert.Equal(HttpMethod.Post, request.Method);
+		Assert.Equal("https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=en", request.RequestUri!.ToString());
+		Assert.Equal("azure-key", request.Headers.GetValues("Ocp-Apim-Subscription-Key").Single());
+		Assert.Equal("westeurope", request.Headers.GetValues("Ocp-Apim-Subscription-Region").Single());
+		JsonElement item = Assert.Single(handler.Bodies[0].EnumerateArray());
+		Assert.Equal("Bien joué tout le monde", item.GetProperty("Text").GetString());
+	}
+
+	[Fact]
+	public async Task AzureSendsNoRegionHeaderForAGlobalResourceAndDropsEnglish()
+	{
+		FakeAzure handler = new(HttpStatusCode.OK, "[{\"detectedLanguage\":{\"language\":\"en\",\"score\":1.0},\"translations\":[{\"text\":\"gg everyone\",\"to\":\"en\"}]}]");
+		Assert.Null(await Azure(handler, region: null).TranslateAsync("gg everyone"));
+		Assert.False(handler.Requests[0].Headers.Contains("Ocp-Apim-Subscription-Region"));
+	}
+
+	[Fact]
+	public async Task AnAzureErrorPausesTranslationAndAStaffRequestReportsIt()
+	{
+		FakeAzure handler = new(HttpStatusCode.Unauthorized, "{\"error\":{\"code\":401000,\"message\":\"bad key\"}}");
+		ChatTranslator translator = Azure(handler);
+
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		Assert.Null(await translator.TranslateAsync("Bonjour"));
+		Assert.Single(handler.Requests);
+		await Assert.ThrowsAsync<HttpRequestException>(() => translator.TranslateNowAsync("Bonjour"));
+	}
+
+	private static ChatTranslator.Settings? LoadTranslation(params (string Key, string Value)[] values) =>
+		ChatTranslator.Load(new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => "Translation:" + v.Key, v => (string?)v.Value)).Build());
+
+	[Fact]
+	public void TheProviderIsChosenByConfig()
+	{
+		Assert.Equal(ChatTranslator.LibreTranslate, LoadTranslation(("url", "http://libretranslate:5000"))!.Provider);
+		Assert.Equal(ChatTranslator.LibreTranslate, LoadTranslation(("provider", "libretranslate"), ("url", "http://libretranslate:5000"))!.Provider);
+
+		Assert.Null(LoadTranslation(("provider", "azure")));
+		Assert.Equal(new ChatTranslator.Settings(new Uri("https://api.cognitive.microsofttranslator.com/"), "azure-key", ChatTranslator.Azure, "westeurope"),
+			LoadTranslation(("provider", "Azure"), ("api_key", "azure-key"), ("region", "westeurope")));
+		Assert.Equal(new Uri("https://example.cognitiveservices.azure.com/"),
+			LoadTranslation(("provider", "azure"), ("api_key", "azure-key"), ("url", "https://example.cognitiveservices.azure.com"))!.Url);
+
+		Assert.Throws<InvalidOperationException>(() => LoadTranslation(("provider", "deepl"), ("url", "http://deepl")));
+	}
+
 	[Fact]
 	public void TheChatLogLineCarriesTheTranslation()
 	{
@@ -226,5 +295,19 @@ public class ChatTranslationTests
 		Assert.Equal("Good game everyone", line.Translation);
 
 		Assert.Null(StaffChatLogs.LineOf(Line(ChatMessageKinds.Channel), new Dictionary<long, (string, int)>()).Translation);
+	}
+
+	[Fact]
+	public void ReplayedLinesCarryTheirSavedTranslation()
+	{
+		ChatMessage translated = new ChatMessage { ID = 41, SenderID = 7, Content = "شو تقييم المحترف", Translation = "What is the pro rating" };
+		ChatMessage english = new ChatMessage { ID = 42, SenderID = 8, Content = "gg" };
+
+		MessageTranslationEvent only = Assert.Single(RealtimeHub.StoredTranslations("channel:3", new[] { translated, english }));
+		Assert.Equal("channel:3", only.ChannelId);
+		Assert.Equal("41", only.MessageId);
+		Assert.Equal(7, only.AuthorId);
+		Assert.Equal("شو تقييم المحترف", only.Content);
+		Assert.Equal("What is the pro rating", only.Translation);
 	}
 }

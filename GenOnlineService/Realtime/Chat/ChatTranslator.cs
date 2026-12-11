@@ -24,10 +24,14 @@ using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Realtime
 {
-	// Translates public chat to English with a self-hosted LibreTranslate after the line is delivered, so chat never waits on it
+	// Translates public chat to English with a self-hosted LibreTranslate or Azure Translator after the line is delivered, so chat never waits on it
 	public sealed class ChatTranslator
 	{
-		public sealed record Settings(Uri Url, string? ApiKey);
+		public const string LibreTranslate = "libretranslate";
+		public const string Azure = "azure";
+		public const string AzureEndpoint = "https://api.cognitive.microsofttranslator.com/";
+
+		public sealed record Settings(Uri Url, string? ApiKey, string Provider = LibreTranslate, string? Region = null);
 
 		public const string TargetLanguage = "en";
 
@@ -61,17 +65,33 @@ namespace GenOnlineService.Realtime
 			Settings? settings = Load(config);
 			if (settings == null)
 			{
-				s_log.LogInformation("Chat translation is off because Translation:url is missing");
+				s_log.LogInformation("Chat translation is off because Translation:url, or Translation:api_key for Azure, is missing");
 				return;
 			}
 			HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 			Current = new ChatTranslator(settings, http, dbFactory, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
 		}
 
+		// Translation:provider picks LibreTranslate, the default, or Azure, which is off without a key
 		public static Settings? Load(IConfiguration? config)
 		{
+			string provider = (config?.GetValue<string>("Translation:provider") ?? LibreTranslate).Trim().ToLowerInvariant();
+			if (provider != LibreTranslate && provider != Azure)
+			{
+				throw new InvalidOperationException("Translation:provider must be libretranslate or azure.");
+			}
+			string? key = config?.GetValue<string>("Translation:api_key");
+			key = String.IsNullOrWhiteSpace(key) ? null : key;
 			string? url = config?.GetValue<string>("Translation:url");
-			if (String.IsNullOrWhiteSpace(url))
+			if (provider == Azure)
+			{
+				if (key == null)
+				{
+					return null;
+				}
+				url = String.IsNullOrWhiteSpace(url) ? AzureEndpoint : url;
+			}
+			else if (String.IsNullOrWhiteSpace(url))
 			{
 				return null;
 			}
@@ -79,8 +99,8 @@ namespace GenOnlineService.Realtime
 			{
 				throw new InvalidOperationException("Translation:url must be an absolute URL, such as http://libretranslate:5000.");
 			}
-			string? key = config?.GetValue<string>("Translation:api_key");
-			return new Settings(uri, String.IsNullOrWhiteSpace(key) ? null : key);
+			string? region = config?.GetValue<string>("Translation:region");
+			return new Settings(uri, key, provider, provider == Azure && !String.IsNullOrWhiteSpace(region) ? region : null);
 		}
 
 		// Staff who may read the chat logs, limited to the audience of the line when it has one
@@ -152,7 +172,7 @@ namespace GenOnlineService.Realtime
 			catch (Exception ex) when (IsFailure(ex))
 			{
 				m_pausedUntil = m_time.GetUtcNow().UtcDateTime + FailurePause;
-				s_log.LogWarning(ex, "LibreTranslate did not answer, chat translation pauses for {Pause}", FailurePause);
+				s_log.LogWarning(ex, "The translator did not answer, chat translation pauses for {Pause}", FailurePause);
 				return null;
 			}
 		}
@@ -162,20 +182,43 @@ namespace GenOnlineService.Realtime
 		// For staff asking for one line: ignores the pause and throws what IsFailure names, so the caller can say the call failed
 		public async Task<TranslatedText?> TranslateNowAsync(string text, CancellationToken cancellationToken = default)
 		{
-			DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = text, api_key = m_settings.ApiKey }, cancellationToken);
-			string? language = detected?.OrderByDescending(d => d.Confidence).FirstOrDefault()?.Language;
-			if (String.IsNullOrEmpty(language) || language == TargetLanguage)
-			{
-				return null;
-			}
-
-			TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = text, source = language, target = TargetLanguage, format = "text", api_key = m_settings.ApiKey }, cancellationToken);
-			string? translation = response?.TranslatedText?.Trim();
-			if (String.IsNullOrEmpty(translation) || String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
+			(string? language, string? translation) = m_settings.Provider == Azure ? await AzureAsync(text, cancellationToken) : await LibreTranslateAsync(text, cancellationToken);
+			translation = translation?.Trim();
+			if (String.IsNullOrEmpty(language) || language == TargetLanguage || String.IsNullOrEmpty(translation) || String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
 			{
 				return null;
 			}
 			return new TranslatedText(language, translation.Length > Database.Chat.MaximumTranslationLength ? translation[..Database.Chat.MaximumTranslationLength] : translation);
+		}
+
+		private async Task<(string? Language, string? Translation)> LibreTranslateAsync(string text, CancellationToken cancellationToken)
+		{
+			DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = text, api_key = m_settings.ApiKey }, cancellationToken);
+			string? language = detected?.OrderByDescending(d => d.Confidence).FirstOrDefault()?.Language;
+			if (String.IsNullOrEmpty(language) || language == TargetLanguage)
+			{
+				return (language, null);
+			}
+			TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = text, source = language, target = TargetLanguage, format = "text", api_key = m_settings.ApiKey }, cancellationToken);
+			return (language, response?.TranslatedText);
+		}
+
+		// Azure detects and translates in one billed call, so English lines cost characters too
+		private async Task<(string? Language, string? Translation)> AzureAsync(string text, CancellationToken cancellationToken)
+		{
+			using HttpRequestMessage request = new(HttpMethod.Post, new Uri(m_settings.Url, "translate?api-version=3.0&to=" + TargetLanguage))
+			{
+				Content = JsonContent.Create(new[] { new { Text = text } }, options: JsonSerializerOptions.Default)
+			};
+			request.Headers.Add("Ocp-Apim-Subscription-Key", m_settings.ApiKey);
+			if (m_settings.Region != null)
+			{
+				request.Headers.Add("Ocp-Apim-Subscription-Region", m_settings.Region);
+			}
+			using HttpResponseMessage response = await m_http.SendAsync(request, cancellationToken);
+			response.EnsureSuccessStatusCode();
+			AzureResult? result = (await response.Content.ReadFromJsonAsync<AzureResult[]>(cancellationToken))?.FirstOrDefault();
+			return (result?.DetectedLanguage?.Language, result?.Translations?.FirstOrDefault()?.Text);
 		}
 
 		private async Task<T?> PostAsync<T>(string path, object body, CancellationToken cancellationToken)
@@ -184,6 +227,12 @@ namespace GenOnlineService.Realtime
 			response.EnsureSuccessStatusCode();
 			return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
 		}
+
+		private sealed record AzureResult([property: JsonPropertyName("detectedLanguage")] AzureLanguage? DetectedLanguage, [property: JsonPropertyName("translations")] AzureTranslation[]? Translations);
+
+		private sealed record AzureLanguage([property: JsonPropertyName("language")] string? Language);
+
+		private sealed record AzureTranslation([property: JsonPropertyName("text")] string? Text);
 
 		private sealed record DetectedLanguage([property: JsonPropertyName("language")] string? Language, [property: JsonPropertyName("confidence")] double Confidence);
 

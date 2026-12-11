@@ -301,7 +301,7 @@ namespace GenOnlineService.Rest
 		public async Task<IActionResult> Conversations() =>
 			RestResults.Ok(await StaffChatLogs.ConversationsAsync(m_dbFactory, HttpContext.RequestServices.GetService<LobbyManager>(), HttpContext.RequestAborted));
 
-		// The line comes back with its English translation, or without one when it is English already. 503 while translation is off or LibreTranslate fails
+		// The line comes back with its English translation, or without one when it is English already. 503 while translation is off or the translator fails
 		[AllowSignInCookie]
 		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
 		[EndpointSummary("Translates one public chat line to English and keeps the translation.")]
