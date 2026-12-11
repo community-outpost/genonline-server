@@ -6,10 +6,24 @@ using Xunit;
 namespace GenOnlineService.Tests
 {
 	// A player whose realtime connection ran out its grace may still be playing: the others keep it as an anti-cheat peer
-	public class InGameDepartureTests
+	public class InGameDepartureTests : IDisposable
 	{
-		private const long Host = 1;
-		private const long Guest = 2;
+		// Ids no other test uses: the EOS ids are kept for the whole process
+		private const long Host = 9101;
+		private const long Guest = 9102;
+
+		// Only a peer with an EOS id is registered with anti-cheat, so only such a peer is deregistered
+		public InGameDepartureTests()
+		{
+			WebSocketManager.ApplyMiddlewareIDForUser(Host, "eos-host", false);
+			WebSocketManager.ApplyMiddlewareIDForUser(Guest, "eos-guest", false);
+		}
+
+		public void Dispose()
+		{
+			WebSocketManager.ClearMiddlewareIDForUser(Host);
+			WebSocketManager.ClearMiddlewareIDForUser(Guest);
+		}
 
 		public class Recorder : DispatchProxy
 		{
@@ -47,7 +61,7 @@ namespace GenOnlineService.Tests
 				{
 					SlotIndex = index,
 					SlotState = (int)(index < 2 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_OPEN),
-					UserId = index < 2 ? index + 1 : -1,
+					UserId = index == 0 ? Host : index == 1 ? Guest : -1,
 					Side = 10 + index,
 					Color = index,
 					Team = index,

@@ -1027,11 +1027,12 @@ namespace GenOnlineService
 			};
 		}
 
-		internal static AnticheatPeerEvent AnticheatPeerFor(LobbyMember peer) => new AnticheatPeerEvent
+		// A peer without an EOS id cannot be registered with anti-cheat. NotifyMemberMiddlewareIDResolved registers it once the id arrives.
+		internal static AnticheatPeerEvent? AnticheatPeerFor(LobbyMember peer)
 		{
-			UserId = peer.UserID,
-			MiddlewareId = peer.MiddlewareUserID
-		};
+			string middlewareID = peer.MiddlewareUserID;
+			return String.IsNullOrEmpty(middlewareID) ? null : new AnticheatPeerEvent { UserId = peer.UserID, MiddlewareId = middlewareID };
+		}
 
 		public Task NotifyMemberMiddlewareIDResolved(Int64 userID)
 		{
@@ -1052,7 +1053,7 @@ namespace GenOnlineService
 					{
 						// the peer already started this attempt with an empty middleware id, so the pair restarts with one more attempt
 						RestartPairLocked(member, resolvedMember, false);
-						RealtimeOut.Fire(RealtimeLobbies.GameOf(member).AnticheatRegister(AnticheatPeerFor(resolvedMember)));
+						RealtimeOut.Fire(RealtimeLobbies.GameOf(member).AnticheatRegister(AnticheatPeerFor(resolvedMember)!));
 					}
 				}
 
@@ -1941,11 +1942,17 @@ public async Task FinalizeACChecks()
 
 				PeerStepValues values = PairValuesLocked(newMember, memberEntry);
 				RealtimeOut.Fire(joining.StartSignalling(StartSignallingFor(memberEntry, values)));
-				RealtimeOut.Fire(joining.AnticheatRegister(AnticheatPeerFor(memberEntry)));
+				if (AnticheatPeerFor(memberEntry) is AnticheatPeerEvent existingPeer)
+				{
+					RealtimeOut.Fire(joining.AnticheatRegister(existingPeer));
+				}
 
 				IRealtimeClient existing = RealtimeOut.Session(remoteSession);
 				RealtimeOut.Fire(existing.StartSignalling(StartSignallingFor(newMember, values)));
-				RealtimeOut.Fire(existing.AnticheatRegister(AnticheatPeerFor(newMember)));
+				if (AnticheatPeerFor(newMember) is AnticheatPeerEvent joiningPeer)
+				{
+					RealtimeOut.Fire(existing.AnticheatRegister(joiningPeer));
+				}
 			}
 
 			string? connectionID = RealtimeLobbies.ConnectionOf(playerSession);
@@ -1975,7 +1982,10 @@ public async Task FinalizeACChecks()
 					continue;
 				}
 
-				RealtimeOut.Fire(departing.AnticheatDeregister(AnticheatPeerFor(remoteMember)));
+				if (AnticheatPeerFor(remoteMember) is AnticheatPeerEvent remotePeer)
+				{
+					RealtimeOut.Fire(departing.AnticheatDeregister(remotePeer));
+				}
 
 				if (State != ELobbyState.INGAME)
 				{
@@ -2117,7 +2127,7 @@ public async Task FinalizeACChecks()
 			bool deregister = !(graceEnded && State == ELobbyState.INGAME);
 			s_log.LogInformation("User {UserId} left lobby {LobbyId}", member.UserID, LobbyID);
 
-			AnticheatPeerEvent anticheatPeer = AnticheatPeerFor(member);
+			AnticheatPeerEvent? anticheatPeer = AnticheatPeerFor(member);
 			DisconnectPeerEvent disconnect = new DisconnectPeerEvent { LobbyId = LobbyID, UserId = member.UserID };
 			foreach (LobbyMember remoteMember in Members)
 			{
@@ -2127,7 +2137,7 @@ public async Task FinalizeACChecks()
 				}
 
 				IRealtimeClient remote = GameClientOf(remoteMember);
-				if (deregister)
+				if (deregister && anticheatPeer != null)
 				{
 					RealtimeOut.Fire(remote.AnticheatDeregister(anticheatPeer));
 				}
