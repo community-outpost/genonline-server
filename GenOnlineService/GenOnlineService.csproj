@@ -70,7 +70,7 @@
     <!-- MJML mail templates compiled in the service, so the build and the image need no Node.js (MIT) -->
     <PackageReference Include="Mjml.Net" Version="4.15.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -79,6 +79,8 @@
     <PackageReference Include="MySqlConnector" Version="2.6.2" />
     <PackageReference Include="OpenIddict.AspNetCore" Version="7.8.0" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.8.0" />
+    <!-- Lifts Microsoft.IdentityModel.Tokens' Microsoft.Bcl.Cryptography past CVE-2026-128145 (GHSA-jhxf-6qff-p2jg) -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="OpenIddict.Client.WebIntegration" Version="7.8.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
@@ -93,7 +95,7 @@
     <PackageReference Include="BlazorBlueprint.Components" Version="4.2.0" />
     <PackageReference Include="BlazorBlueprint.Icons.Lucide" Version="2.0.2" />
     <!-- Serves the WebAssembly staff pages under /admin; no Blazor Server circuit is registered -->
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.16" />
     <!-- The OpenAPI document of /api/v1 (/api/openapi/v1.json) and its viewer at /api/docs, which serves its own assets -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
     <PackageReference Include="Scalar.AspNetCore" Version="2.18.7" />
