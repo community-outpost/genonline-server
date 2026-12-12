@@ -60,6 +60,45 @@
                     </BbNativeSelect>
                 </div>
             }
+            @if (OffersHardwareLift)
+            {
+                <div class="bb:flex bb:items-start bb:gap-2" data-testid="appeal-lift-hardware">
+                    <BbCheckbox Id="appeal-lift-hardware" Checked="@m_liftHardware" CheckedChanged="@LiftHardwareChangedAsync" AriaDescribedBy="appeal-lift-hardware-note" data-testid="appeal-lift-hardware-box" />
+                    <div class="bb:space-y-2">
+                        <BbLabel For="appeal-lift-hardware">Also remove the hardware ban</BbLabel>
+                        <p id="appeal-lift-hardware-note" class="go-muted bb:text-sm">The machine ids, volume serials and MACs of @Appeal!.Player.FullName are taken off every active ban, so the player is not banned again at the next sign-in. Other accounts stay banned: their bans only stop covering these devices, also a hardware ban staff placed on another account. Each changed ban is in the audit log.</p>
+                        @if (m_liftHardware)
+                        {
+                            @if (m_deviceBans == null)
+                            {
+                                <p class="go-muted bb:text-sm">@(m_deviceBansError ?? "Loading the bans on the player's devices…")</p>
+                            }
+                            else if (OtherDeviceBans() is { Count: > 0 } others)
+                            {
+                                <div class="bb:text-sm" data-testid="appeal-lift-hardware-bans">
+                                    <p>These bans of other accounts cover the player's devices and stay, without them:</p>
+                                    <ul class="bb:list-disc bb:pl-5">
+                                        @foreach (IGrouping<long, PortalSanctionTarget> ban in others)
+                                        {
+                                            <li>
+                                                @if (ban.First().Player is PortalMember owner)
+                                                {
+                                                    <BbLink Href="@PortalRoutes.PlayerPage(owner.Id)">@owner.FullName</BbLink>
+                                                }
+                                                ban @ban.Key: @String.Join(", ", ban.Select(t => PortalInvestigation.LabelOf(t.Kind)).Distinct())
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                            else
+                            {
+                                <p class="go-muted bb:text-sm">No ban of another account covers the player's devices.</p>
+                            }
+                        }
+                    </div>
+                </div>
+            }
             <div class="bb:space-y-2">
                 <BbLabel For="appeal-reason">Answer to the player</BbLabel>
                 <BbTextarea Id="appeal-reason" @bind-Value="m_reason" Placeholder="The player reads this…" autocomplete="off" />
@@ -95,6 +134,45 @@
     private string m_days = "7";
     private string? m_reason;
     private bool m_wasOpen;
+    private bool m_liftHardware;
+    // the active ban targets on the player's hardware devices, read when the option is ticked
+    private List<PortalSanctionTarget>? m_deviceBans;
+    private string? m_deviceBansError;
+
+    private bool OffersHardwareLift => Appeal != null && m_canChange && m_decision == "lift" && String.Equals(Appeal.SanctionType, "ban", StringComparison.OrdinalIgnoreCase);
+
+    // The other bans that hold the player's devices, one group per ban
+    private List<IGrouping<long, PortalSanctionTarget>> OtherDeviceBans() =>
+        (m_deviceBans ?? []).Where(t => t.SanctionId != Appeal?.SanctionId && t.Player?.Id != Appeal?.Player.Id).GroupBy(t => t.SanctionId).ToList();
+
+    private static readonly string[] s_hardwareKinds = ["machine_guid", "volume_serial", "mac"];
+
+    // The service takes at most 50 keys in one lookup
+    private const int MaximumLookupKeys = 50;
+
+    private async Task LiftHardwareChangedAsync(bool on)
+    {
+        m_liftHardware = on;
+        if (!on || Appeal == null || m_deviceBans != null)
+        {
+            return;
+        }
+        PortalAnswer<PortalInspection> inspection = await Api.GetInspectionAsync(Appeal.Player.Id);
+        if (!inspection.Ok)
+        {
+            m_deviceBansError = "The devices of the player could not be read: " + PortalText.Error(inspection.Error);
+            return;
+        }
+        List<string> keys = inspection.Value!.Devices.Where(d => d.Key.Length > 0 && s_hardwareKinds.Contains(d.Kind)).Select(d => d.Key).Distinct().Take(MaximumLookupKeys).ToList();
+        if (keys.Count == 0)
+        {
+            m_deviceBans = [];
+            return;
+        }
+        PortalAnswer<PortalSanctionTargets> bans = await Api.GetDeviceBansAsync(keys);
+        m_deviceBans = bans.Ok ? bans.Value!.Targets : null;
+        m_deviceBansError = bans.Ok ? null : "The bans on the player's devices could not be read: " + PortalText.Error(bans.Error);
+    }
 
     private PortalSessionInfo Session => Api.Session!;
 
@@ -108,6 +186,9 @@
             m_decision = "uphold";
             m_days = m_shortenDays.Count > 0 ? m_shortenDays[^1].ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             m_reason = null;
+            m_liftHardware = false;
+            m_deviceBans = null;
+            m_deviceBansError = null;
         }
         m_wasOpen = Open;
     }
@@ -121,7 +202,7 @@
 
         m_saving = true;
         DateTime? expiresAt = m_decision == "shorten" && int.TryParse(m_days, out int days) ? DateTime.UtcNow.AddDays(days) : null;
-        PortalOutcome outcome = await Api.DecideAppealAsync(Appeal.Id, m_decision, m_reason.Trim(), expiresAt);
+        PortalOutcome outcome = await Api.DecideAppealAsync(Appeal.Id, m_decision, m_reason.Trim(), expiresAt, OffersHardwareLift && m_liftHardware);
         m_saving = false;
         await OpenChanged.InvokeAsync(false);
 

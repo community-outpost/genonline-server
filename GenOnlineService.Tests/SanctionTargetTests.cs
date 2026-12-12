@@ -3,8 +3,13 @@ using GenOnlineService.Identity;
 using GenOnlineService.Names;
 using GenOnlineService.OpenApi;
 using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text.Json;
 using Xunit;
 
@@ -20,6 +25,17 @@ public class SanctionTargetRouteTests
 	{
 		MethodInfo method = typeof(ModerationController).GetMethod(action)!;
 		Assert.Equal([Permissions.ModerationBan], method.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+	}
+
+	// existing callers send only a reason, which keeps the old lift
+	[Fact]
+	public void TheLiftRouteTakesTheHardwareOptionNextToTheReason()
+	{
+		MethodInfo lift = typeof(ModerationController).GetMethod(nameof(ModerationController.LiftSanction))!;
+		Assert.Equal(typeof(LiftSanctionRequest), lift.GetCustomAttribute<ApiRequestBodyAttribute>()!.Type);
+		LiftSanctionRequest body = JsonSerializer.Deserialize<LiftSanctionRequest>("""{"reason":"appeal accepted","remove_hardware":true}""", ApiResults.Json)!;
+		Assert.True(body.RemoveHardware);
+		Assert.Null(JsonSerializer.Deserialize<LiftSanctionRequest>("""{"reason":"x"}""", ApiResults.Json)!.RemoveHardware);
 	}
 }
 
@@ -171,5 +187,275 @@ public class SanctionTargetProbeTests
 		Assert.True(await db.SanctionTargets.AnyAsync(t => t.ID == target));
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
 		Assert.NotNull(await EvasionCheck.RunAsync(factory, new EvasionSettings(), sibling, null, DateTime.UtcNow));
+	}
+}
+
+// A hardware ban, an alt that evasion banned with the same machine carried onto its ban, and the lift that unlocks the machine again
+[Collection(AdminAreaCollection.Name)]
+public class LiftHardwareProbeTests
+{
+	private sealed class OneContextFactory(ProbeDatabase probe) : IDbContextFactory<AppDbContext>
+	{
+		public AppDbContext CreateDbContext() => probe.Open();
+	}
+
+	private static Func<string, Task<Failure?>> Granting(params string[] permissions) =>
+		permission => Task.FromResult<Failure?>(permissions.Contains(permission) ? null : Result.Forbidden(permission));
+
+	private static byte[] Hash(byte seed) => Enumerable.Repeat(seed, Device.ValueHmacLength).ToArray();
+
+	private static async Task<long> AddUser(AppDbContext db, string name, int tag, string? role = null)
+	{
+		var user = new User { Username = name, UsernameNormalized = NameNormalizer.Normalize(name), NameTag = tag, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+		db.Users.Add(user);
+		await db.SaveChangesAsync();
+		if (role != null)
+		{
+			db.UserRoles.Add(new UserRole { UserID = user.ID, Role = role, GrantedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+		}
+		db.ChangeTracker.Clear();
+		return user.ID;
+	}
+
+	private static async Task AddDevice(AppDbContext db, long user, string kind, byte seed)
+	{
+		db.Devices.Add(new Device { UserID = user, Kind = kind, ValueHmac = Hash(seed), FirstSeenAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+	}
+
+	private static async Task<Sanction> AddBan(AppDbContext db, long user, long by, params (string Kind, byte Seed)[] targets)
+	{
+		var ban = new Sanction { UserID = user, Type = SanctionTypes.Ban, Reason = "cheating", CreatedByKind = AuditActorKinds.User, CreatedByID = by, CreatedAt = DateTime.UtcNow.AddDays(-1), ExpiresAt = DateTime.UtcNow.AddDays(30) };
+		db.Sanctions.Add(ban);
+		await db.SaveChangesAsync();
+		foreach ((string kind, byte seed) in targets)
+		{
+			db.SanctionTargets.Add(new SanctionTarget { SanctionID = ban.ID, Kind = kind, ValueHmac = Hash(seed), CreatedAt = ban.CreatedAt });
+		}
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+		return ban;
+	}
+
+	// The player was hardware banned (machine id 1, volume serial 2, an address block), the alt on the same machine signed in and was
+	// banned for evasion with both devices carried onto its own ban. The player's extra volume serial 4 is on no ban.
+	private static async Task<(long Moderator, long Player, long Alt, Sanction Ban, Sanction AltBan)> Seed(ProbeDatabase probe, AppDbContext db)
+	{
+		long admin = await AddUser(db, "Chief", 3101, StaffRoles.Admin);
+		long moderator = await AddUser(db, "Warden", 3102, StaffRoles.Moderator);
+		long player = await AddUser(db, "Wronged", 3103);
+		long alt = await AddUser(db, "Alt", 3104);
+		await StaffRoles.Reload(db);
+
+		Sanction ban = await AddBan(db, player, admin, (DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 2));
+		db.SanctionTargets.Add(new SanctionTarget { SanctionID = ban.ID, Kind = SanctionTargetKinds.Ip, Ip = "203.0.113.9", ExpiresAt = DateTime.UtcNow.AddDays(3), CreatedAt = ban.CreatedAt });
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+		foreach (long user in new[] { player, alt })
+		{
+			await AddDevice(db, user, DeviceKinds.MachineGuid, 1);
+			await AddDevice(db, user, DeviceKinds.VolumeSerial, 2);
+		}
+		await AddDevice(db, player, DeviceKinds.VolumeSerial, 4);
+
+		Assert.NotNull(await EvasionCheck.RunAsync(new OneContextFactory(probe), new EvasionSettings(), alt, null, DateTime.UtcNow));
+		Sanction altBan = await db.Sanctions.AsNoTracking().SingleAsync(s => s.UserID == alt && s.Type == SanctionTypes.Ban);
+		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID && t.ValueHmac != null));
+		return (moderator, player, alt, ban, altBan);
+	}
+
+	// The player signs in again: not refused and not banned, only one review entry for the machine they share with the banned alt.
+	// The alt keeps its account ban, so its sign-in is still refused.
+	private static async Task AssertUnlocked(ProbeDatabase probe, AppDbContext db, long player, long alt)
+	{
+		var factory = new OneContextFactory(probe);
+		Assert.Null(await EvasionCheck.RunAsync(factory, new EvasionSettings(), player, null, DateTime.UtcNow));
+		Assert.Null(await Database.Moderation.GetActivePlayBan(db, player));
+		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == player && s.Type == SanctionTypes.Ban).ToListAsync());
+		GenOnlineService.Rules.AutomatedRuleMatch review = Assert.Single(await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == player).ToListAsync());
+		Assert.Equal(alt, JsonDocument.Parse(review.Facts).RootElement.GetProperty("alt_of").GetInt64());
+		Assert.NotNull(await Database.Moderation.GetActivePlayBan(db, alt));
+		Assert.Null(await EvasionCheck.RunAsync(factory, new EvasionSettings(), alt, null, DateTime.UtcNow));
+		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == alt && s.Type == SanctionTypes.Ban && s.LiftedAt == null).ToListAsync());
+	}
+
+	private sealed class Grants(params string[] permissions) : IAuthorizationService
+	{
+		public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, IEnumerable<IAuthorizationRequirement> requirements) => Task.FromResult(AuthorizationResult.Failed());
+
+		public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName) =>
+			Task.FromResult(permissions.Select(PermissionPolicies.For).Contains(policyName) ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+	}
+
+	private static async Task<int> DecideAppeal(ProbeDatabase probe, long reviewer, long appealID, DecideAppealRequest body)
+	{
+		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, reviewer.ToString())], "test")) };
+		byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, ApiResults.Json);
+		http.Request.Body = new MemoryStream(json);
+		http.Request.ContentLength = json.Length;
+		http.Request.ContentType = "application/json";
+		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return await controller.Decide(appealID) switch
+		{
+			JsonResult result => result.StatusCode ?? 200,
+			StatusCodeResult plain => plain.StatusCode,
+			ObjectResult other => other.StatusCode ?? 200,
+			IActionResult other => throw new InvalidOperationException(other.GetType().Name)
+		};
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAppealLiftWithTheHardwareUnlocksThePlayersMachineAndTheAltStaysBanned(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, long alt, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		long appeal = (await Database.Appeals.Open(db, player, ban.ID, "that was my brother", DateTime.UtcNow)).Appeal!.ID;
+
+		// only a lift of a ban unlocks devices
+		Assert.Equal(400, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "uphold", Reason = "no", RemoveHardware = true }));
+		Assert.Equal(200, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "your brother keeps his ban", RemoveHardware = true }));
+
+		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
+		Assert.Equal(AppealStatuses.Lifted, (await db.Appeals.AsNoTracking().SingleAsync(a => a.ID == appeal)).Status);
+		Assert.Equal(0, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+		Assert.Equal(SanctionTargetKinds.Ip, Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.ID).ToListAsync()).Kind);
+		List<AuditLogEntry> rows = await db.AuditLog.AsNoTracking().Where(e => e.Action == ModerationActions.SanctionTargetRemove).ToListAsync();
+		Assert.Equal([player, alt], rows.Select(r => r.TargetID!.Value).Order());
+		Assert.All(rows, row => Assert.Equal("your brother keeps his ban", row.Reason));
+		await AssertUnlocked(probe, db, player, alt);
+
+		// a decided appeal removes nothing more
+		Assert.Equal(409, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "again", RemoveHardware = true }));
+		Assert.Equal(2, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAppealLiftWithoutTheHardwareLeavesTheCarriedDevices(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, _, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		long appeal = (await Database.Appeals.Open(db, player, ban.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+
+		Assert.Equal(200, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "fine" }));
+
+		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
+		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
+		Assert.NotNull(await EvasionCheck.RunAsync(new OneContextFactory(probe), new EvasionSettings(), player, null, DateTime.UtcNow));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task LiftingWithTheHardwareUnlocksThePlayersMachineAndTheAltStaysBanned(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, long alt, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		var factory = new OneContextFactory(probe);
+		// another account banned on an unrelated machine keeps its ban and its device
+		long other = await AddUser(db, "Stranger", 3105);
+		Sanction otherBan = await AddBan(db, other, moderator, (DeviceKinds.MachineGuid, 9));
+
+		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, " appeal accepted ", Granting(Permissions.ModerationBan), removeHardware: true);
+		Assert.True(lifted.Ok, lifted.Code);
+
+		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
+		// the alt's ban stays, without the player's devices
+		Sanction altNow = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == altBan.ID);
+		Assert.Null(altNow.LiftedAt);
+		Assert.Equal(0, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+		// the lifted ban keeps only its address block, which ended with it
+		Assert.Equal(SanctionTargetKinds.Ip, Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.ID).ToListAsync()).Kind);
+		Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == otherBan.ID).ToListAsync());
+		Assert.Empty((await SanctionActions.DeviceBansAsync(factory, [Database.StaffInspection.KeyOf(Hash(1)), Database.StaffInspection.KeyOf(Hash(2))], Granting(Permissions.ModerationBan))).Data!.Targets);
+
+		await AssertUnlocked(probe, db, player, alt);
+
+		// one audit row per changed ban next to the lift
+		List<AuditLogEntry> rows = await db.AuditLog.AsNoTracking().Where(e => e.Action == ModerationActions.SanctionTargetRemove).OrderBy(e => e.ID).ToListAsync();
+		Assert.Equal([player, alt], rows.Select(r => r.TargetID!.Value).Order());
+		Assert.All(rows, row =>
+		{
+			Assert.Equal(moderator, row.ActorID);
+			Assert.Equal("appeal accepted", row.Reason);
+			JsonElement details = JsonDocument.Parse(row.Details!).RootElement;
+			Assert.Equal(ban.ID, details.GetProperty("lifted_sanction_id").GetInt64());
+			Assert.Equal(2, details.GetProperty("removed").GetInt32());
+			Assert.Equal([DeviceKinds.MachineGuid, DeviceKinds.VolumeSerial], details.GetProperty("kinds").EnumerateArray().Select(k => k.GetString()));
+		});
+		Assert.Equal(altBan.ID, JsonDocument.Parse(rows.Single(r => r.TargetID == alt).Details!).RootElement.GetProperty("sanction_id").GetInt64());
+		Assert.Equal("appeal accepted", (await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == ModerationActions.Unban)).Reason);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task APlainLiftLeavesTheCarriedDevicesSoThePlayerIsBannedAgain(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, _, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		var factory = new OneContextFactory(probe);
+
+		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, null, Granting(Permissions.ModerationBan));
+		Assert.True(lifted.Ok, lifted.Code);
+
+		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
+		Identity.PlayBan? again = await EvasionCheck.RunAsync(factory, new EvasionSettings(), player, null, DateTime.UtcNow);
+		Assert.NotNull(again);
+		Assert.Equal(2, await db.Sanctions.CountAsync(s => s.UserID == player && s.Type == SanctionTypes.Ban));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ARefusedHardwareLiftChangesNothing(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, _, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		var factory = new OneContextFactory(probe);
+
+		async Task<string?> Refusal(long sanctionID, string? reason, params string[] permissions)
+		{
+			Result<Empty> result = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), sanctionID, reason, Granting(permissions), removeHardware: true);
+			Assert.False(result.Ok);
+			return result.Code;
+		}
+
+		// lifting a ban, and so freeing its devices, needs moderation.ban
+		Assert.Equal(ErrorCodes.Forbidden, await Refusal(ban.ID, "why", Permissions.ModerationMute, Permissions.ModerationKick));
+		// a reason for the audit rows of the other bans
+		Assert.Equal(ErrorCodes.InvalidArgument, await Refusal(ban.ID, " ", Permissions.ModerationBan));
+		Assert.Equal(ErrorCodes.InvalidArgument, await Refusal(ban.ID, null, Permissions.ModerationBan));
+
+		// only a ban has devices
+		var mute = new Sanction { UserID = player, Type = SanctionTypes.Mute, Reason = "spam", CreatedByKind = AuditActorKinds.Cli, CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1) };
+		db.Sanctions.Add(mute);
+		await db.SaveChangesAsync();
+		db.ChangeTracker.Clear();
+		Assert.Equal(ErrorCodes.InvalidArgument, await Refusal(mute.ID, "why", Permissions.ModerationMute, Permissions.ModerationBan));
+
+		// a ban of a staff member that holds the machine is only changed by someone who outranks them
+		long admin = await db.UserRoles.Where(r => r.Role == StaffRoles.Admin).Select(r => r.UserID).SingleAsync();
+		Sanction staffBan = await AddBan(db, admin, moderator, (DeviceKinds.MachineGuid, 1));
+		Assert.Equal(ErrorCodes.ModerationTargetOutranks, await Refusal(ban.ID, "why", Permissions.ModerationBan));
+
+		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
+		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mute.ID)).LiftedAt);
+		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+		Assert.Equal(1, await db.SanctionTargets.CountAsync(t => t.SanctionID == staffBan.ID));
+		Assert.Equal(3, await db.SanctionTargets.CountAsync(t => t.SanctionID == ban.ID));
+		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove || e.Action == ModerationActions.Unban || e.Action == ModerationActions.Unmute));
 	}
 }

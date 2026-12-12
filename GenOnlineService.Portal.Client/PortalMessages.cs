@@ -481,6 +481,8 @@ namespace GenOnlineService.Portal.Client
 		public string? Decision { get; init; }
 		public string? Reason { get; init; }
 		public DateTime? ExpiresAt { get; init; }
+		// lift of a ban only, as PortalLiftRequest.RemoveHardware
+		public bool? RemoveHardware { get; init; }
 	}
 
 	public sealed record PortalPlayerRow
@@ -1068,6 +1070,13 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalReasonRequest
 	{
 		public string? Reason { get; init; }
+	}
+
+	// RemoveHardware also takes the player's devices off every active ban, other accounts' bans included
+	public sealed record PortalLiftRequest
+	{
+		public string? Reason { get; init; }
+		public bool RemoveHardware { get; init; }
 	}
 
 	public sealed record PortalPasswordReset
