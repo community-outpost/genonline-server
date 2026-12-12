@@ -37,6 +37,7 @@ namespace GenOnlineService.Portal.Client
 		public const string Cases = "api/v1/admin/cases";
 		public const string AdminPlayers = "api/v1/admin/players";
 		public const string Watchlist = "api/v1/admin/watchlist";
+		public const string Lookup = "api/v1/admin/lookup";
 		public const string Notices = "api/v1/admin/notices";
 		public const string Players = "api/v1/players";
 		public const string PlayerSearch = "api/v1/players/search";
@@ -501,6 +502,32 @@ namespace GenOnlineService.Portal.Client
 
 		[JsonIgnore]
 		public string FullName => Tag == null ? Name : Name + "#" + Tag;
+	}
+
+	// A player in the top bar's lookup (GET api/v1/admin/lookup)
+	public sealed record PortalLookupPlayer
+	{
+		public long Id { get; init; }
+		public string Name { get; init; } = "";
+		public string? Tag { get; init; }
+		public string State { get; init; } = "";
+		public DateTime? LastSignInAt { get; init; }
+		public bool Online { get; init; }
+		public bool Banned { get; init; }
+		public bool Muted { get; init; }
+		public bool Flagged { get; init; }
+		public bool Watched { get; init; }
+		public int Matches { get; init; }
+		public int? Rating { get; init; }
+	}
+
+	// A number comes back as the account and the match with that id, when they exist; names start with the term
+	public sealed record PortalLookup
+	{
+		public PortalLookupPlayer? IdPlayer { get; init; }
+		public PortalMatchRow? Match { get; init; }
+		public IReadOnlyList<PortalLookupPlayer> Players { get; init; } = [];
+		public bool MorePlayers { get; init; }
 	}
 
 	public sealed record PortalLeaderboardEntry

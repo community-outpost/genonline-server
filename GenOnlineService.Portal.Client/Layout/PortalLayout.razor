@@ -15,10 +15,7 @@
         <div class="go-admin-search-slot">
             @if (Api.Session?.Staff == true)
             {
-                <form class="go-admin-search" role="search" @onsubmit="Search">
-                    <LucideIcon Name="search" Class="go-admin-search-icon bb:h-4 bb:w-4" />
-                    <BbInput Type="InputType.Search" @bind-Value="m_search" UpdateTiming="UpdateTiming.Immediate" Placeholder="Find a player by name or id…" AriaLabel="Find a player by name or id" Class="go-admin-search-input" autocomplete="off" spellcheck="false" />
-                </form>
+                <TopBarSearch />
             }
         </div>
         @if (Api.Session?.Staff == true)
@@ -412,7 +409,6 @@
 
 @code {
     private bool m_failed;
-    private string? m_search;
     private int m_playersToReview;
     private int m_openAppeals;
     private int m_escalated;
@@ -488,20 +484,6 @@
         m_crumbPath = CurrentPath();
         m_crumbText = text;
         StateHasChanged();
-    }
-
-    private void Search()
-    {
-        string term = m_search?.Trim() ?? "";
-        if (long.TryParse(term, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0)
-        {
-            Navigation.NavigateTo(PortalRoutes.PlayerPage(id));
-        }
-        else
-        {
-            Navigation.NavigateTo(term.Length == 0 ? PortalRoutes.PlayersPage : PortalRoutes.PlayersSearch(term));
-        }
-        m_search = null;
     }
 
     private string CurrentPath() => "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
