@@ -521,7 +521,8 @@ namespace GenOnlineService.Portal.Client
 		public int? Rating { get; init; }
 	}
 
-	// A number comes back as the account and the match with that id, when they exist; names start with the term
+	// A number comes back as the account and the match with that id, when they exist; names start with the term, then (3+
+	// characters) hold it further in
 	public sealed record PortalLookup
 	{
 		public PortalLookupPlayer? IdPlayer { get; init; }

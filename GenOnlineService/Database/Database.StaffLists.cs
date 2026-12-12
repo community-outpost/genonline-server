@@ -54,7 +54,8 @@ namespace Database
 
 	public sealed record StaffPlayerFacts(bool Banned, bool Muted, bool Flagged, int Matches, int? Rating, IReadOnlyList<string> Roles);
 
-	// The account with the typed id (if any), the names that start with the term without it, and whether more names do
+	// The account with the typed id (if any), the names that start with the term and then those that hold it further in
+	// without it, and whether more names match
 	public sealed record StaffPlayerLookup(StaffPlayerRow? ByID, IReadOnlyList<StaffPlayerRow> Named, bool MoreNamed, IReadOnlyDictionary<long, StaffPlayerFacts> Facts, IReadOnlySet<long> Watched);
 
 	// Total is null past the count cap; HasNext says whether another page follows
@@ -66,6 +67,9 @@ namespace Database
 
 		// Counting stops here, as for the match list, so opening the list never counts every account
 		public const int TotalCap = 10_000;
+
+		// The lookup looks inside names from this many characters on; shorter terms only match the start of a name
+		public const int MinPartialLength = 3;
 
 		public static async Task<StaffPlayerList> ListAsync(AppDbContext db, StaffPlayerQuery query, DateTime utcNow, int skip, int take, int totalCap = TotalCap, CancellationToken cancellationToken = default)
 		{
@@ -118,9 +122,10 @@ namespace Database
 			return new StaffPlayerList(counted > totalCap ? null : counted, hasNext, page, await FactsOf(db, page.Select(p => p.ID).ToArray(), query.AntiCheat, utcNow, cancellationToken));
 		}
 
-		// The top bar's lookup, run on every pause in typing, so each part is an index lookup and never a scan: an account id
-		// on the primary key, and names by prefix on ux_users_username_normalized_name_tag (Name#tag narrows the prefix to the
-		// tag). The list search above finds the term anywhere in a name and stays the full search.
+		// The top bar's lookup, run on every pause in typing: an account id on the primary key, and names by prefix on
+		// ux_users_username_normalized_name_tag (Name#tag narrows the prefix to the tag). When the prefix leaves room and the
+		// name part has MinPartialLength characters, names that hold the term further in fill it, in name order on the same
+		// index and stopping at take + 1. The player list's search matches the same names.
 		public static async Task<StaffPlayerLookup> LookupAsync(AppDbContext db, string term, bool antiCheat, DateTime utcNow, int take, CancellationToken cancellationToken = default)
 		{
 			IQueryable<User> users = db.Users.AsNoTracking();
@@ -133,24 +138,32 @@ namespace Database
 			}
 
 			IQueryable<User>? named = null;
+			string name;
 			System.Text.RegularExpressions.Match tagged = s_tagged.Match(term);
 			if (tagged.Success)
 			{
-				string name = NameNormalizer.Normalize(tagged.Groups["name"].Value.Trim());
+				name = NameNormalizer.Normalize(tagged.Groups["name"].Value.Trim());
 				int tag = Int32.Parse(tagged.Groups["tag"].Value, CultureInfo.InvariantCulture);
-				named = users.Where(u => u.UsernameNormalized.StartsWith(name) && u.NameTag == tag);
+				named = users.Where(u => u.NameTag == tag);
 			}
 			else
 			{
-				string name = NameNormalizer.Normalize(term.TrimEnd('#').Trim());
+				name = NameNormalizer.Normalize(term.TrimEnd('#').Trim());
 				if (name.Length >= GenOnlineService.Rest.StaffPlayerActions.MinSearchLength)
 				{
-					named = users.Where(u => u.UsernameNormalized.StartsWith(name));
+					named = users;
 				}
 			}
 
 			List<StaffPlayerRow> rows = named == null ? new List<StaffPlayerRow>()
-				: await Rows(named.Where(u => u.ID != id).OrderBy(u => u.UsernameNormalized).ThenBy(u => u.NameTag).Take(take + 1), cancellationToken);
+				: await Rows(named.Where(u => u.UsernameNormalized.StartsWith(name) && u.ID != id).OrderBy(u => u.UsernameNormalized).ThenBy(u => u.NameTag).Take(take + 1), cancellationToken);
+			if (named != null && rows.Count <= take && name.Length >= MinPartialLength)
+			{
+				// the prefix rows are all there are, so leaving them out by id is exact
+				long[] shown = rows.Select(r => r.ID).Append(id).ToArray();
+				rows.AddRange(await Rows(named.Where(u => u.UsernameNormalized.Contains(name) && !shown.Contains(u.ID))
+					.OrderBy(u => u.UsernameNormalized).ThenBy(u => u.NameTag).Take(take + 1 - rows.Count), cancellationToken));
+			}
 			bool more = rows.Count > take;
 			if (more)
 			{

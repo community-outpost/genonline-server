@@ -31,9 +31,9 @@
 <BbCard Class="go-filtered">
     <BbCardContent Class="bb:pt-6">
         <div class="go-filterbar" role="search" aria-label="Filter players">
-            <form class="go-filterbar-search" @onsubmit="Search">
-                <BbInput Id="player-search" Type="InputType.Search" @bind-Value="m_typed" Placeholder="Name, Name#tag or player id…" AriaLabel="Search players" AriaInvalid="@(m_shortTerm ? true : null)" autocomplete="off" spellcheck="false" />
-            </form>
+            @* the top bar's live list of players under the box; Enter without a picked row searches this list *@
+            <TopBarSearch IdPrefix="player-search" Class="go-filterbar-search" InputClass="" ShowIcon="false" Placeholder="Name, Name#tag or player id…" AriaLabel="Search players"
+                          Invalid="@(m_shortTerm ? true : null)" Value="@m_typed" OnSearch="Search" />
             <div class="go-chips" role="group" aria-label="Show only">
                 @foreach ((string filter, string label, string icon) in s_filters)
                 {
@@ -254,9 +254,9 @@
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>(query.ToAddress()) { ["page"] = null }), replace: true);
     }
 
-    private void Search()
+    private void Search(string typed)
     {
-        string term = m_typed?.Trim() ?? "";
+        string term = typed.Trim();
         Show(m_query with { Search = term.Length == 0 ? null : term });
     }
 

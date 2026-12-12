@@ -46,7 +46,8 @@ namespace GenOnlineService.Rest
 	}
 
 	// GET /api/v1/admin/lookup: a number is looked up as an account id and as a match id, any term as the start of a name
-	// (Name#tag narrows it to that tag); more_players says that more names start with it than the answer holds
+	// and, from 3 characters, anywhere in a name after those (Name#tag narrows it to that tag); more_players says that more
+	// names match than the answer holds
 	public sealed record StaffLookupResponse
 	{
 		public StaffLookupPlayer? IdPlayer { get; init; }
@@ -118,7 +119,7 @@ namespace GenOnlineService.Rest
 		// anticheat.review
 		[AllowSignInCookie]
 		[EndpointSummary("Looks up players and a match for the staff top bar.")]
-		[EndpointDescription("A number is looked up as an account id and as a match id; any term as the start of a player name, or Name#tag. At most 8 names; 180 lookups a minute per caller.")]
+		[EndpointDescription("A number is looked up as an account id and as a match id; any term as the start of a player name, or Name#tag, and from 3 characters as a part of one, names that start with it first. At most 8 names; 180 lookups a minute per caller.")]
 		[ProducesResponseType<StaffLookupResponse>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpGet("~/api/v1/admin/lookup")]

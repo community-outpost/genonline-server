@@ -1,25 +1,30 @@
 @* The top bar's search: a live preview of the account and match with a typed id and the players whose name starts with
-   the text, with the arrow keys, Enter and Escape. Enter without a highlighted row runs the full player search, as before. *@
+   the text, then from 3 characters those that hold it further in, with the arrow keys, Enter and Escape. Enter without a
+   highlighted row runs the full player search, as before. The Players page uses it for its own search box: there OnSearch
+   takes the term instead, and the box keeps it. *@
 @implements IDisposable
 @inject PortalApi Api
 @inject NavigationManager Navigation
 
-<form class="go-admin-search go-picker" role="search" @onsubmit="Submit" @onfocusin="Focused" @onfocusout="Blurred" data-testid="topbar-search">
-    <LucideIcon Name="search" Class="go-admin-search-icon bb:h-4 bb:w-4" />
-    <BbInput Id="topbar-search-input" Type="InputType.Text" Value="@m_typed" ValueChanged="@((string? v) => TypedAsync(v))" UpdateTiming="UpdateTiming.Immediate"
-             Placeholder="Find a player, id or match id…" AriaLabel="Find a player by name or id, or a match by id" Class="go-admin-search-input"
-             autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="topbar-search-list" aria-expanded="@(Showing ? "true" : "false")"
-             aria-activedescendant="@(m_active >= 0 ? "topbar-search-row-" + m_active : null)" @onkeydown="Key" data-testid="topbar-search-input" />
+<form class="@Class go-picker" role="search" @onsubmit="Submit" @onfocusin="Focused" @onfocusout="Blurred" data-testid="@IdPrefix">
+    @if (ShowIcon)
+    {
+        <LucideIcon Name="search" Class="go-admin-search-icon bb:h-4 bb:w-4" />
+    }
+    <BbInput Id="@(IdPrefix + "-input")" Type="InputType.Text" Value="@m_typed" ValueChanged="@((string? v) => TypedAsync(v))" UpdateTiming="UpdateTiming.Immediate"
+             Placeholder="@Placeholder" AriaLabel="@AriaLabel" AriaInvalid="@Invalid" Class="@InputClass"
+             autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="@(IdPrefix + "-list")" aria-expanded="@(Showing ? "true" : "false")"
+             aria-activedescendant="@(m_active >= 0 ? IdPrefix + "-row-" + m_active : null)" @onkeydown="Key" data-testid="@(IdPrefix + "-input")" />
     @if (Showing)
     {
         int index = 0;
-        <div id="topbar-search-list" class="go-picker-list go-topsearch-list" role="listbox" aria-label="Search results" data-testid="topbar-search-list">
+        <div id="@(IdPrefix + "-list")" class="go-picker-list go-topsearch-list" role="listbox" aria-label="Search results" data-testid="@(IdPrefix + "-list")">
             @if (m_found is PortalLookup found)
             {
                 @if (found.IdPlayer is PortalLookupPlayer byID)
                 {
                     <div class="go-topsearch-head" role="presentation">Player id @byID.Id</div>
-                    @PlayerRow(byID, index++, "topbar-search-id-player")
+                    @PlayerRow(byID, index++, IdPrefix + "-id-player")
                 }
                 @if (found.Match is PortalMatchRow match)
                 {
@@ -31,12 +36,12 @@
                     <div class="go-topsearch-head" role="presentation">Players</div>
                     @foreach (PortalLookupPlayer player in found.Players)
                     {
-                        @PlayerRow(player, index++, "topbar-search-player")
+                        @PlayerRow(player, index++, IdPrefix + "-player")
                     }
                 }
                 @if (m_rows.Count == 0)
                 {
-                    <div class="go-picker-empty" data-testid="topbar-search-empty">@(m_numeric ? $"No player or match with id {m_term}, and no name starts with it." : $"No player name starts with “{m_term}”.")</div>
+                    <div class="go-picker-empty" data-testid="@(IdPrefix + "-empty")">@(m_numeric ? $"No player or match with id {m_term}, and no name holds it." : $"No player name {(m_term?.Length < 3 ? "starts with" : "contains")} “{m_term}”.")</div>
                 }
             }
             else if (m_error != null)
@@ -50,13 +55,13 @@
             @if (m_term != null && !m_numeric)
             {
                 int all = m_rows.Count;
-                <button type="button" id="@("topbar-search-row-" + all)" role="option" aria-selected="@(all == m_active ? "true" : "false")"
+                <button type="button" id="@(IdPrefix + "-row-" + all)" role="option" aria-selected="@(all == m_active ? "true" : "false")"
                         class="go-picker-option go-topsearch-all @(all == m_active ? "go-picker-active" : "")"
-                        @onmousedown="() => Open(all)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = all" data-testid="topbar-search-all">
+                        @onmousedown="() => Open(all)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = all" data-testid="@(IdPrefix + "-all")">
                     <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
                     <span class="go-picker-name"><span>All players whose name contains “@m_term”</span>@if (m_found?.MorePlayers == true)
                     {
-                        <span class="go-picker-sub">more names start with it than shown here</span>
+                        <span class="go-picker-sub">more names match than shown here</span>
                     }</span>
                 </button>
             }
@@ -66,6 +71,21 @@
 
 @code {
     private const int DebounceMs = 200;
+
+    // ids and test ids start with this, so two boxes on one page stay apart
+    [Parameter] public string IdPrefix { get; set; } = "topbar-search";
+    [Parameter] public string Class { get; set; } = "go-admin-search";
+    [Parameter] public string InputClass { get; set; } = "go-admin-search-input";
+    [Parameter] public bool ShowIcon { get; set; } = true;
+    [Parameter] public string Placeholder { get; set; } = "Find a player, id or match id…";
+    [Parameter] public string AriaLabel { get; set; } = "Find a player by name or id, or a match by id";
+    [Parameter] public bool? Invalid { get; set; }
+    // the text the box shows when the page sets it, e.g. from the address
+    [Parameter] public string? Value { get; set; }
+    // set: Enter without a highlighted row and the "all players" row hand the term here, and the box keeps it
+    [Parameter] public EventCallback<string> OnSearch { get; set; }
+
+    private string? m_value;
 
     private string? m_typed;
     // the term of the shown answer, the rows in keyboard order (the "search all" row comes last)
@@ -84,7 +104,7 @@
 
     private RenderFragment PlayerRow(PortalLookupPlayer player, int index, string testID) => __builder =>
     {
-        <button type="button" id="@("topbar-search-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
+        <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
                 class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
                 @onmousedown="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@testID" data-id="@player.Id">
             <span class="go-picker-avatar" aria-hidden="true">@PortalText.Initials(player.Name)</span>
@@ -115,9 +135,9 @@
 
     private RenderFragment MatchRow(PortalMatchRow match, int index) => __builder =>
     {
-        <button type="button" id="@("topbar-search-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
+        <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
                 class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
-                @onmousedown="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="topbar-search-match" data-id="@match.Id">
+                @onmousedown="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@(IdPrefix + "-match")" data-id="@match.Id">
             <span class="go-picker-avatar go-topsearch-match-icon" aria-hidden="true"><LucideIcon Name="swords" Class="bb:h-4 bb:w-4" /></span>
             <span class="go-picker-name">
                 <span class="go-picker-title">@(match.Map.Name.Length > 0 ? match.Map.Name : "Unknown map")</span>
@@ -228,15 +248,30 @@
             : (m_active <= 0 ? count - 1 : m_active - 1);
     }
 
+    protected override void OnParametersSet()
+    {
+        if (Value != m_value)
+        {
+            m_value = Value;
+            m_typed = Value;
+        }
+    }
+
     // Enter submits the form: the highlighted row when there is one, else the search the top bar always ran
-    private void Submit()
+    private async Task Submit()
     {
         if (Showing && m_active >= 0 && m_active < RowCount)
         {
-            Open(m_active);
+            await Open(m_active);
             return;
         }
         string term = m_typed?.Trim() ?? "";
+        if (OnSearch.HasDelegate)
+        {
+            Close();
+            await OnSearch.InvokeAsync(term);
+            return;
+        }
         if (long.TryParse(term, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0)
         {
             Navigation.NavigateTo(PortalRoutes.PlayerPage(id));
@@ -248,8 +283,15 @@
         Reset();
     }
 
-    private void Open(int index)
+    private async Task Open(int index)
     {
+        if (index >= m_rows.Count && m_term != null && OnSearch.HasDelegate)
+        {
+            string term = m_term;
+            Close();
+            await OnSearch.InvokeAsync(term);
+            return;
+        }
         string? target = index < m_rows.Count ? m_rows[index] : m_term != null ? PortalRoutes.PlayersSearch(m_term) : null;
         Reset();
         if (target != null)
@@ -260,8 +302,14 @@
 
     private void Reset()
     {
-        m_search?.Cancel();
+        Close();
         m_typed = null;
+    }
+
+    // the list goes, the typed text stays
+    private void Close()
+    {
+        m_search?.Cancel();
         m_open = false;
         Clear();
     }
