@@ -808,9 +808,10 @@ namespace GenOnlineService.Realtime
 
 			public static async Task<HardwareUnlock> FindAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(sanction, await HardwareTargetsOfAsync(db, sanction, now));
 
-			// a ban of a staff member is only changed by someone who outranks them, as when removing one device
+			// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
+			// unlocked player too: an appeal decision checks no rank, and the player's other active bans lose targets here
 			public Failure? Refusal(Int64 me) =>
-				m_targets.Select(t => t.Owner).Distinct().Any(owner => owner != m_sanction.UserID && !StaffRoles.CanModerate(me, owner))
+				m_targets.Select(t => t.Owner).Append(m_sanction.UserID).Distinct().Any(owner => !StaffRoles.CanModerate(me, owner))
 					? Result.Fail(ErrorCodes.ModerationTargetOutranks)
 					: null;
 

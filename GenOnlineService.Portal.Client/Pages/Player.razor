@@ -1444,6 +1444,8 @@ else
     private PortalSanctionTarget? m_removingTarget;
     // the active ban targets on this player's hardware devices, null without moderation.ban
     private List<PortalSanctionTarget>? m_deviceBans;
+    // m_deviceBans covers only some of the player's devices
+    private bool m_deviceBansPartial;
     private PortalDevice? m_freeing;
     private PortalSanction? m_editing;
     private bool m_editOpen;
@@ -1466,10 +1468,11 @@ else
 
     private bool ReasonRequired => m_action is "delete_sanction" or "password_reset" or "two_factor_reset" or "remove_target" or "free_device" || (m_action == "lift" && m_liftHardware);
 
-    // A ban whose devices, or the player's devices on other bans, would ban the player again; without the device list (no
-    // players.inspect) the choice shows for every ban
+    // A ban whose devices, or the player's devices on other bans, would ban the player again; without the whole device list (no
+    // players.inspect, or more devices than the inspection or one lookup holds) the choice shows for every ban, as the host
+    // checks every stored device
     private bool OffersHardwareLift => m_action == "lift" && m_lifting?.Type == "ban" && Session.Can(PortalPermissions.Ban)
-        && (m_lifting.Hardware || m_deviceBans == null || m_deviceBans.Count > 0);
+        && (m_lifting.Hardware || m_deviceBans == null || m_deviceBansPartial || m_deviceBans.Count > 0);
 
     // The other bans that hold the player's devices, one group per ban
     private List<IGrouping<long, PortalSanctionTarget>> OtherDeviceBans() =>
@@ -1499,6 +1502,7 @@ else
         m_devicesRevealed = false;
         m_targets.Clear();
         m_deviceBans = null;
+        m_deviceBansPartial = false;
         m_cases = null;
         m_filed = null;
         m_casesError = null;
@@ -1862,7 +1866,9 @@ else
         {
             return;
         }
-        List<string> keys = m_inspection.Devices.Where(d => d.Key.Length > 0 && s_hardwareKinds.Contains(d.Kind)).Select(d => d.Key).Distinct().Take(MaximumLookupKeys).ToList();
+        List<string> all = m_inspection.Devices.Where(d => d.Key.Length > 0 && s_hardwareKinds.Contains(d.Kind)).Select(d => d.Key).Distinct().ToList();
+        List<string> keys = all.Take(MaximumLookupKeys).ToList();
+        m_deviceBansPartial = keys.Count < all.Count || m_inspection.Devices.Count >= PortalLimits.InspectionRows;
         if (keys.Count == 0)
         {
             m_deviceBans = [];

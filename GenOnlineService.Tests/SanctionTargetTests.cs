@@ -458,4 +458,32 @@ public class LiftHardwareProbeTests
 		Assert.Equal(3, await db.SanctionTargets.CountAsync(t => t.SanctionID == ban.ID));
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove || e.Action == ModerationActions.Unban || e.Action == ModerationActions.Unmute));
 	}
+
+	// An appeal decision checks no rank, but the unlock also changes the player's other active bans, so a reviewer who does not
+	// outrank the player is refused it, as when removing one device. The plain lift of the appeal stays as it was.
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAppealLiftWithTheHardwareNeedsAReviewerWhoOutranksThePlayer(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, _, _, _, _) = await Seed(probe, db);
+		long admin = await db.UserRoles.Where(r => r.Role == StaffRoles.Admin).Select(r => r.UserID).SingleAsync();
+		await AddDevice(db, admin, DeviceKinds.MachineGuid, 7);
+		Sanction appealed = await AddBan(db, admin, moderator, (DeviceKinds.MachineGuid, 7));
+		Sanction other = await AddBan(db, admin, moderator, (DeviceKinds.MachineGuid, 7));
+		long appeal = (await Database.Appeals.Open(db, admin, appealed.ID, "not me", DateTime.UtcNow)).Appeal!.ID;
+
+		Assert.Equal(403, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "fine", RemoveHardware = true }));
+		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == appealed.ID)).LiftedAt);
+		Assert.Equal(AppealStatuses.Open, (await db.Appeals.AsNoTracking().SingleAsync(a => a.ID == appeal)).Status);
+		Assert.Equal(1, await db.SanctionTargets.CountAsync(t => t.SanctionID == other.ID));
+		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
+
+		Assert.Equal(200, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "fine" }));
+		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == appealed.ID)).LiftedAt);
+		Assert.Equal(1, await db.SanctionTargets.CountAsync(t => t.SanctionID == other.ID));
+	}
 }
+
