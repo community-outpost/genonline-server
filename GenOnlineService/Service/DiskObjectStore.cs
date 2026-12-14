@@ -23,10 +23,14 @@ namespace GenOnlineService.Service
 	public sealed class DiskObjectStore : IMatchDataStore
 	{
 		private readonly string m_root;
+		// m_root with exactly one separator at the end, which every object path starts with
+		private readonly string m_prefix;
 
 		public DiskObjectStore(string root)
 		{
-			m_root = Path.GetFullPath(root);
+			// a configured folder may end in a separator ("/var/lib/go/media/"); a drive or file system root keeps its own
+			m_root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+			m_prefix = Path.EndsInDirectorySeparator(m_root) ? m_root : m_root + Path.DirectorySeparatorChar;
 			Directory.CreateDirectory(m_root);
 		}
 
@@ -39,7 +43,7 @@ namespace GenOnlineService.Service
 				throw new ArgumentException("Not a valid object key", nameof(key));
 			}
 			string path = Path.GetFullPath(Path.Combine(m_root, key));
-			if (!path.StartsWith(m_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+			if (!path.StartsWith(m_prefix, StringComparison.Ordinal))
 			{
 				throw new ArgumentException("Not a valid object key", nameof(key));
 			}

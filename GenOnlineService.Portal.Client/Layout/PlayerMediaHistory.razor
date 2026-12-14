@@ -233,6 +233,9 @@
     private List<PortalPlayerMediaItem> m_items = [];
     private IReadOnlyList<PortalLightboxItem> m_lightbox = [];
     private int? m_total;
+    // where the next page starts on the host: the shown list drops a row a newer upload pushed onto the next page again, so it can
+    // be shorter than what was read
+    private int m_next;
     private bool m_hasNext;
     private bool m_loading;
     private string? m_error;
@@ -273,6 +276,7 @@
         }
         m_loadedFor = (UserId, Version);
         m_items = [];
+        m_next = 0;
         m_total = null;
         m_error = null;
         await LoadMoreAsync();
@@ -428,13 +432,14 @@
     private async Task LoadMoreAsync()
     {
         m_loading = true;
-        PortalAnswer<PortalPage<PortalPlayerMediaItem>> answer = await Api.GetPlayerMediaAsync(UserId, Kind, m_items.Count, PageSize);
+        PortalAnswer<PortalPage<PortalPlayerMediaItem>> answer = await Api.GetPlayerMediaAsync(UserId, Kind, m_next, PageSize);
         m_loading = false;
         if (answer.Value is not PortalPage<PortalPlayerMediaItem> page)
         {
             m_error = answer.Error ?? "unavailable";
             return;
         }
+        m_next += PageSize;
         m_items.AddRange(page.Items.Where(item => m_items.All(seen => seen.Media.Id != item.Media.Id)));
         m_total = page.Total;
         m_hasNext = page.HasNext;

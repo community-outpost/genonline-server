@@ -342,14 +342,28 @@ namespace GenOnlineService.Rest
 			return found.OrderByDescending(s => s.At).Take(MaxSignalsListed).ToList();
 		}
 
-		// Links a media of the player only to a signal of the player; the caller checked the permission for the signal kind
-		public static async Task<bool> LinkAsync(AppDbContext db, CaseMedia media, string signalKind, long signalID, long? caseID, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
+		// The case that decided the signal, read under the player's lock of Cases.Close: a close that ran meanwhile has set it, and a close
+		// that comes later waits and then finds the media row. Runs inside the caller's transaction.
+		private static async Task<long?> LockedCaseOfAsync(AppDbContext db, long userID, string signalKind, long signalID, CancellationToken cancellationToken)
 		{
-			int linked = await db.CaseMedia.Where(m => m.ID == media.ID && m.SignalKind == null)
-				.ExecuteUpdateAsync(s => s.SetProperty(m => m.SignalKind, signalKind).SetProperty(m => m.SignalID, signalID).SetProperty(m => m.CaseID, caseID), cancellationToken);
-			if (linked == 0)
+			await Database.Cases.LockPlayer(db, userID, cancellationToken);
+			return (await SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID)?.CaseID;
+		}
+
+		// Links a media of the player only to a signal of the player; the caller checked the permission for the signal kind
+		public static async Task<bool> LinkAsync(AppDbContext db, CaseMedia media, string signalKind, long signalID, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
+		{
+			long? caseID;
+			await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
 			{
-				return false;
+				caseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken);
+				int linked = await db.CaseMedia.Where(m => m.ID == media.ID && m.SignalKind == null)
+					.ExecuteUpdateAsync(s => s.SetProperty(m => m.SignalKind, signalKind).SetProperty(m => m.SignalID, signalID).SetProperty(m => m.CaseID, caseID), cancellationToken);
+				if (linked == 0)
+				{
+					return false;
+				}
+				await transaction.CommitAsync(cancellationToken);
 			}
 			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaLink, AuditTargetKinds.User, media.UserID, null, new
 			{
@@ -394,8 +408,15 @@ namespace GenOnlineService.Rest
 			await store.PutAsync(media.ObjectKey, new StoredObject(bytes, media.ContentType), cancellationToken);
 			try
 			{
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				if (media.SignalKind is string signalKind && media.SignalID is long signalID)
+				{
+					// the case may have closed while the file was written
+					media.CaseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken) ?? media.CaseID;
+				}
 				db.CaseMedia.Add(media);
 				await db.SaveChangesAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
 				db.ChangeTracker.Clear();
 			}
 			catch
@@ -793,7 +814,7 @@ namespace GenOnlineService.Rest
 			{
 				return TooLarge("signal", Database.CaseMediaStore.MaxPerSignal);
 			}
-			if (!await CaseMediaActions.LinkAsync(db, media, request.SignalKind!, signalID, signal.CaseID, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken))
+			if (!await CaseMediaActions.LinkAsync(db, media, request.SignalKind!, signalID, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken))
 			{
 				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
 			}

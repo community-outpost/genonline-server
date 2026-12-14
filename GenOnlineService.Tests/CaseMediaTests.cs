@@ -86,6 +86,31 @@ public class CaseMediaFileTests
 		}
 	}
 
+	// a folder set with a separator at the end, as in disk_path "/var/lib/go/media/", works as without one
+	[Fact]
+	public async Task TheDiskStoreTakesAFolderWithASeparatorAtTheEnd()
+	{
+		string root = Path.Combine(Path.GetTempPath(), "go-case-media-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			foreach (string configured in new[] { root + Path.DirectorySeparatorChar, root + Path.DirectorySeparatorChar + Path.DirectorySeparatorChar, root + "/" })
+			{
+				var store = new DiskObjectStore(configured);
+				await store.PutAsync("case-media/7/a.png", new StoredObject(Png(), "image/png"));
+				Assert.Equal(Png(), (await store.GetAsync("case-media/7/a.png"))!.Bytes);
+				Assert.NotNull(await store.HeadAsync("case-media/7/a.png"));
+				Assert.Equal(["case-media/7/a.png"], await store.ListAsync("case-media/"));
+				await Assert.ThrowsAsync<ArgumentException>(() => store.GetAsync("../outside.png"));
+				await store.DeleteAsync("case-media/7/a.png");
+				Assert.Null(await store.GetAsync("case-media/7/a.png"));
+			}
+		}
+		finally
+		{
+			Directory.Delete(root, recursive: true);
+		}
+	}
+
 	[Theory]
 	[InlineData("", null)]
 	[InlineData("75", 75.0)]
@@ -519,6 +544,65 @@ public class CaseMediaTests
 			await using (AppDbContext db = probe.Open())
 			{
 				Assert.Equal(2, await db.CaseMedia.CountAsync(m => m.UserID == staff.Player.ID && m.CaseID != null));
+			}
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ACaseCloseLinksOnlyTheMediaOfTheSignalsItDecidedAndALateUploadFindsTheCase(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			CaseMediaSettings settings = DiskSettings(root);
+			Staff staff = await SetUpAsync(probe, settings);
+			Dictionary<string, string> csrf = await staff.Admin.Csrf();
+			long adminID = (await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID;
+			long elsewhereID;
+			await using (AppDbContext db = probe.Open())
+			{
+				var elsewhere = new PlayerReport
+				{
+					ReporterID = staff.Other.ID, ReportedUserID = staff.Player.ID, Category = PlayerReportCategories.Other,
+					Evidence = "{\"messages\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = DateTime.UtcNow.AddMinutes(-1)
+				};
+				db.PlayerReports.Add(elsewhere);
+				await db.SaveChangesAsync();
+				elsewhereID = elsewhere.ID;
+			}
+			long shotID = Json(await UploadAsync(staff.Admin, staff.Player.ID, "report", staff.ReportID, "screenshot", CaseMediaFileTests.Png(), csrf)).GetProperty("id").GetInt64();
+			long elsewhereShotID = Json(await UploadAsync(staff.Admin, staff.Player.ID, "report", elsewhereID, "screenshot", CaseMediaFileTests.Png(), csrf)).GetProperty("id").GetInt64();
+
+			// one selected report is resolved outside the case while the page is open; the close skips it and leaves its media alone
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.True(await Database.Chat.ResolveReport(db, elsewhereID, PlayerReportStatuses.Dismissed, null, AuditActorKinds.User, adminID));
+			}
+			Assert.Equal(200, (await staff.Admin.SendJson("PUT", $"/api/v1/admin/players/{staff.Player.ID}/case/claim", new { }, csrf)).Status);
+			Assert.Equal(200, (await staff.Admin.SendJson("POST", $"/api/v1/admin/players/{staff.Player.ID}/case/close",
+				new { signals = new[] { new { kind = "report", id = staff.ReportID }, new { kind = "report", id = elsewhereID } }, outcome = "no_action" }, csrf)).Status);
+			await using (AppDbContext db = probe.Open())
+			{
+				long caseID = (await db.PlayerReports.AsNoTracking().SingleAsync(r => r.ID == staff.ReportID)).CaseID!.Value;
+				Assert.Equal(caseID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == shotID)).CaseID);
+				Assert.Null((await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == elsewhereShotID)).CaseID);
+
+				// an upload that read the signal before the close stores its row after it: the row still gets the case
+				var late = new CaseMedia
+				{
+					UserID = staff.Player.ID, SignalKind = CaseSignalKinds.Report, SignalID = staff.ReportID, Kind = CaseMediaKinds.Screenshot,
+					ObjectKey = $"{CaseMediaSettings.Prefix}{staff.Player.ID}/{Guid.NewGuid():N}.png", ContentType = "image/png", SizeBytes = CaseMediaFileTests.Png().LongLength,
+					Source = CaseMediaSources.Staff, CaseID = null, AddedAt = DateTime.UtcNow, AddedByKind = AuditActorKinds.User, AddedByID = adminID
+				};
+				await CaseMediaActions.AddAsync(db, settings.Store!, late, CaseMediaFileTests.Png(), GenOnlineService.Realtime.SanctionActions.ApiActorOf(adminID), CancellationToken.None);
+				Assert.Equal(caseID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == late.ID)).CaseID);
 			}
 		}
 		finally
