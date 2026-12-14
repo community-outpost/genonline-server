@@ -87,6 +87,22 @@ namespace GenOnlineService.Api
 			return ApiResults.Answer(await MatchChat.SendAsync(m_dbFactory, m_lobbyManager, m_accounts.Agreements, Me, matchID, body ?? new SendMatchChatRequest()));
 		}
 
+		// 128 events fit in about 16 KB, larger bodies are refused before parsing
+		[EndpointSummary("Reports what the caller saw happen in a match it plays in: removals, disconnect votes and a desync.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ApiRequestBody(typeof(MatchEventsRequest))]
+		[HttpPost("~/api/v1/matches/{matchID:long}/events")]
+		[RequestSizeLimit(32768)]
+		public async Task<IActionResult> ReportEvents(long matchID)
+		{
+			(MatchEventsRequest? body, Failure? malformed) = await ReadBodyAsync<MatchEventsRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.NoContent(await MatchEventActions.SubmitAsync(m_dbFactory, Me, matchID, body ?? new MatchEventsRequest()));
+		}
+
 		// A repeated report changes nothing, and only the storage can make a file uploaded
 		[EndpointSummary("Reports how the upload of one match file of the caller ended.")]
 		[ProducesResponseType<GenOnlineService.Service.MatchFileReportResponse>(StatusCodes.Status200OK)]

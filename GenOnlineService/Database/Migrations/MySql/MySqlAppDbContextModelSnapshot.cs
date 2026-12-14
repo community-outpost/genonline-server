@@ -2148,6 +2148,72 @@ namespace GenOnlineService.Migrations.MySql
                     b.ToTable("matches", (string)null);
                 });
 
+            modelBuilder.Entity("MatchEvent", b =>
+                {
+                    b.Property<long>("ID")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ID"));
+
+                    b.Property<long?>("ActorUserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("Frame")
+                        .HasColumnType("bigint")
+                        .HasColumnName("frame");
+
+                    b.Property<long>("MatchID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("match_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("reason");
+
+                    b.Property<long>("ReporterID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reporter_id");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("int")
+                        .HasColumnName("seq");
+
+                    b.Property<long?>("SubjectUserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("subject_user_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("type");
+
+                    b.HasKey("ID");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_match_events_created_at");
+
+                    b.HasIndex("ReporterID")
+                        .HasDatabaseName("ix_match_events_reporter_id");
+
+                    b.HasIndex("SubjectUserID")
+                        .HasDatabaseName("ix_match_events_subject_user_id");
+
+                    b.HasIndex("MatchID", "ReporterID", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ux_match_events_match_reporter_seq");
+
+                    b.ToTable("match_events", (string)null);
+                });
+
             modelBuilder.Entity("MatchIdWorker", b =>
                 {
                     b.Property<int>("WorkerID")

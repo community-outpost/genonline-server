@@ -442,6 +442,26 @@ namespace GenOnlineService.Api
 		public string MessageId { get; init; } = "";
 	}
 
+	// subject_user_id is the removed player or the player voted against, actor_user_id the voter, reason belongs to player_removed
+	public sealed record MatchEventItem
+	{
+		public int? Seq { get; init; }
+		public string? Type { get; init; }
+		public long? Frame { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? SubjectUserId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? ActorUserId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Reason { get; init; }
+	}
+
+	[ApiFixture("post-matches-events.request")]
+	public sealed record MatchEventsRequest
+	{
+		public IReadOnlyList<MatchEventItem>? Events { get; init; }
+	}
+
 	[ApiFixture("get-matchmaking-playlists.response")]
 	public sealed record PlaylistsResponse
 	{
