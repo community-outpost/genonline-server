@@ -33,7 +33,7 @@
         <div class="go-filterbar" role="search" aria-label="Filter players">
             @* the top bar's live list of players under the box; Enter without a picked row searches this list *@
             <TopBarSearch IdPrefix="player-search" Class="go-filterbar-search" InputClass="" ShowIcon="false" Placeholder="Name, Name#tag or player id…" AriaLabel="Search players"
-                          Invalid="@(m_shortTerm ? true : null)" Value="@m_typed" OnSearch="Search" />
+                          Invalid="@(m_shortTerm ? true : null)" @bind-Value="m_typed" OnSearch="Search" />
             <div class="go-chips" role="group" aria-label="Show only">
                 @foreach ((string filter, string label, string icon) in s_filters)
                 {

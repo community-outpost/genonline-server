@@ -57,7 +57,7 @@
                 int all = m_rows.Count;
                 <button type="button" id="@(IdPrefix + "-row-" + all)" role="option" aria-selected="@(all == m_active ? "true" : "false")"
                         class="go-picker-option go-topsearch-all @(all == m_active ? "go-picker-active" : "")"
-                        @onmousedown="() => Open(all)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = all" data-testid="@(IdPrefix + "-all")">
+                        @onclick="() => Open(all)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = all" data-testid="@(IdPrefix + "-all")">
                     <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
                     <span class="go-picker-name"><span>All players whose name contains “@m_term”</span>@if (m_found?.MorePlayers == true)
                     {
@@ -82,6 +82,8 @@
     [Parameter] public bool? Invalid { get; set; }
     // the text the box shows when the page sets it, e.g. from the address
     [Parameter] public string? Value { get; set; }
+    // set: every edit goes back to the page (@bind-Value), so the page can empty the box even when its Value was null before and after
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
     // set: Enter without a highlighted row and the "all players" row hand the term here, and the box keeps it
     [Parameter] public EventCallback<string> OnSearch { get; set; }
 
@@ -97,8 +99,10 @@
     private bool m_open;
     private int m_active = -1;
     private CancellationTokenSource? m_search;
+    // a lookup for the text now in the box is on its way; the list then shows "Searching…" and no rows
+    private bool m_searching;
 
-    private bool Showing => m_open && m_term != null;
+    private bool Showing => m_open && (m_term != null || m_searching);
 
     private int RowCount => m_rows.Count + (m_term != null && !m_numeric ? 1 : 0);
 
@@ -106,7 +110,7 @@
     {
         <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
                 class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
-                @onmousedown="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@testID" data-id="@player.Id">
+                @onclick="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@testID" data-id="@player.Id">
             <span class="go-picker-avatar" aria-hidden="true">@PortalText.Initials(player.Name)</span>
             <span class="go-picker-name">
                 <span class="go-picker-title"><bdi>@player.Name</bdi><span class="go-muted">@(player.Tag != null ? "#" + player.Tag : "")</span></span>
@@ -137,7 +141,7 @@
     {
         <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
                 class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
-                @onmousedown="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@(IdPrefix + "-match")" data-id="@match.Id">
+                @onclick="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@(IdPrefix + "-match")" data-id="@match.Id">
             <span class="go-picker-avatar go-topsearch-match-icon" aria-hidden="true"><LucideIcon Name="swords" Class="bb:h-4 bb:w-4" /></span>
             <span class="go-picker-name">
                 <span class="go-picker-title">@(match.Map.Name.Length > 0 ? match.Map.Name : "Unknown map")</span>
@@ -167,17 +171,25 @@
         m_search?.Cancel();
         m_search?.Dispose();
         m_search = null;
+        // the rows, the highlight and the term belong to the old text: drop them now, so Enter or a click during the
+        // pause and the lookup cannot open an old row or search the old term
+        Clear();
+        if (ValueChanged.HasDelegate)
+        {
+            m_value = value;
+            await ValueChanged.InvokeAsync(value);
+        }
 
         string term = value?.Trim() ?? "";
         bool numeric = long.TryParse(term, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0;
         if (term.Length == 0 || (!numeric && term.Length < 2))
         {
-            Clear();
             return;
         }
 
         var cts = new CancellationTokenSource();
         m_search = cts;
+        m_searching = true;
         m_open = true;
         try
         {
@@ -188,6 +200,7 @@
             {
                 return;
             }
+            m_searching = false;
             m_term = term;
             m_numeric = numeric;
             m_found = answer.Value;
@@ -214,6 +227,7 @@
 
     private void Clear()
     {
+        m_searching = false;
         m_term = null;
         m_found = null;
         m_error = null;
@@ -252,8 +266,10 @@
     {
         if (Value != m_value)
         {
+            // the page set other text, e.g. its Clear button: the list of the old text goes too
             m_value = Value;
             m_typed = Value;
+            Close();
         }
     }
 
