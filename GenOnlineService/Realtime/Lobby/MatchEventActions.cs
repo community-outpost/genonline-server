@@ -40,7 +40,8 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.Invalid("events");
 				}
-				if (e.Seq is not int seq || seq < 1 || !seqs.Add(seq))
+				// A seq above the cap is refused, so the unique index bounds the rows of a reporter whatever the timing of its requests
+				if (e.Seq is not int seq || seq < 1 || seq > global::Database.MatchEvents.MaximumEvents || !seqs.Add(seq))
 				{
 					return Result.Invalid("seq");
 				}

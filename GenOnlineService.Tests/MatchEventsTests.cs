@@ -96,6 +96,13 @@ public class MatchEventsTests
 	}
 
 	[Fact]
+	public void RefusesASeqAboveTheCapSoConcurrentRequestsCannotStoreMore()
+	{
+		Assert.True(Check(Removed(seq: Database.MatchEvents.MaximumEvents)).Ok);
+		Assert.Equal("seq", FieldOf(Check(Removed(seq: Database.MatchEvents.MaximumEvents + 1))));
+	}
+
+	[Fact]
 	public void RefusesAFrameOutsideTheCounterOfTheClient()
 	{
 		Assert.Equal("frame", FieldOf(Check(Removed(frame: -1))));
