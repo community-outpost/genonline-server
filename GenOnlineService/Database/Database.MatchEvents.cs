@@ -94,7 +94,7 @@ namespace Database
 {
 	public static class MatchEvents
 	{
-		// The client sends at most this many per match
+		// The client sends at most this many per match and numbers them from 1
 		public const int MaximumEvents = 128;
 
 		// Long enough to look into a disputed match
