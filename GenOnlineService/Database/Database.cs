@@ -132,6 +132,7 @@ public abstract partial class AppDbContext : DbContext
 	public DbSet<ChatGroupInvite> ChatGroupInvites => Set<ChatGroupInvite>();
 
 	public DbSet<ConnectionReport> ConnectionReports => Set<ConnectionReport>();
+	public DbSet<MatchEvent> MatchEvents => Set<MatchEvent>();
 	public DbSet<LobbyIdCounter> LobbyIdCounters => Set<LobbyIdCounter>();
 	public DbSet<MatchIdWorker> MatchIdWorkers => Set<MatchIdWorker>();
 	public DbSet<RealtimeLease> RealtimeLeases => Set<RealtimeLease>();
@@ -290,6 +291,7 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new ChatGroupRoleConfiguration());
 		modelBuilder.ApplyConfiguration(new ChatGroupInviteConfiguration());
 		modelBuilder.ApplyConfiguration(new ConnectionReportConfiguration());
+		modelBuilder.ApplyConfiguration(new MatchEventConfiguration());
 		modelBuilder.ApplyConfiguration(new LobbyIdCounterConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchIdWorkerConfiguration());
 		modelBuilder.ApplyConfiguration(new RealtimeLeaseConfiguration());

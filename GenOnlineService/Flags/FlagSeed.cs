@@ -79,6 +79,7 @@ namespace GenOnlineService.Flags
 				"screenshot_probes": true,
 				"replay_upload": true,
 				"stats_upload": true,
+				"match_events": false,
 				"screenshot_width": 960,
 				"screenshot_height": 540,
 				"screenshot_upload_bytes_per_sec": 131072,
