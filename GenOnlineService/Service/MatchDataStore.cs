@@ -39,6 +39,9 @@ namespace GenOnlineService.Service
 
 		// The public match links need every uploaded file readable without a signature, and OVH Object Storage has no bucket policy to grant that
 		Task MakePublicAsync(string key, CancellationToken cancellationToken = default);
+
+		// A short-lived signed link that reads one private object, null when the store cannot sign links (the caller then sends the bytes itself)
+		Task<string?> SignedReadUrlAsync(string key, string contentType, TimeSpan lifetime, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 	}
 
 	public sealed class S3MatchDataStore : IMatchDataStore
@@ -110,6 +113,15 @@ namespace GenOnlineService.Service
 		public async Task MakePublicAsync(string key, CancellationToken cancellationToken = default)
 		{
 			await m_client.PutObjectAclAsync(new PutObjectAclRequest { BucketName = m_bucket, Key = key, ACL = S3CannedACL.PublicRead }, cancellationToken);
+		}
+
+		public async Task<string?> SignedReadUrlAsync(string key, string contentType, TimeSpan lifetime, CancellationToken cancellationToken = default)
+		{
+			var request = new GetPreSignedUrlRequest { BucketName = m_bucket, Key = key, Verb = HttpVerb.GET, Expires = DateTime.UtcNow.Add(lifetime) };
+			// the stored type and inline, whatever the object's own headers say
+			request.ResponseHeaderOverrides.ContentType = contentType;
+			request.ResponseHeaderOverrides.ContentDisposition = "inline";
+			return await m_client.GetPreSignedURLAsync(request);
 		}
 	}
 }

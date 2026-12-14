@@ -253,6 +253,7 @@ else
             @if (CanSeeCases)
             {
                 <BbTabsTrigger Value="cases" data-testid="tab-cases">Cases</BbTabsTrigger>
+                <BbTabsTrigger Value="proof" data-testid="tab-proof">Proof</BbTabsTrigger>
             }
             <BbTabsTrigger Value="matches">Matches (@PortalText.Count(player.Matches))</BbTabsTrigger>
             @if (Session.Can(PortalPermissions.PlayersInspect))
@@ -709,6 +710,16 @@ else
                 </BbCard>
             }
         </BbTabsContent>
+
+        @if (CanSeeCases && shownTab == "proof")
+        {
+            <BbTabsContent Value="proof" Class="bb:mt-4">
+                <div class="bb:space-y-6" data-testid="player-proof">
+                    <PlayerMediaHistory Kind="@PortalCaseMediaKinds.Video" UserId="@player.Id" CanEdit="true" Version="@m_proofVersion" OnChanged="@(() => m_proofVersion++)" />
+                    <PlayerMediaHistory Kind="@PortalCaseMediaKinds.Screenshot" UserId="@player.Id" CanEdit="true" Version="@m_proofVersion" OnChanged="@(() => m_proofVersion++)" />
+                </div>
+            </BbTabsContent>
+        }
 
         <BbTabsContent Value="roles" Class="bb:mt-4">
             <BbCard>
@@ -1383,6 +1394,7 @@ else
         if (CanSeeCases)
         {
             yield return "cases";
+            yield return "proof";
         }
         yield return "matches";
         if (Session.Can(PortalPermissions.PlayersInspect))
@@ -1597,6 +1609,9 @@ else
 
     // the Cases tab loads on first open; the host audits that read
     private List<PortalCaseSummary>? m_cases;
+
+    // bumped after an upload, link or removal on the Proof tab, so both of its sections reload
+    private int m_proofVersion;
     private string? m_casesError;
     private PortalReporterScore? m_filed;
     private List<PortalCaseSignal> m_eac = [];

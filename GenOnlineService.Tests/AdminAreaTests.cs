@@ -128,7 +128,10 @@ internal sealed class AdminBrowser
 
 	public Task<PageResponse> SendJson(string method, string path, object json, Dictionary<string, string>? headers = null) => Send(method, path, null, json, headers);
 
-	private async Task<PageResponse> Send(string method, string pathAndQuery, Dictionary<string, string>? form, object? json, Dictionary<string, string>? headers)
+	// a body of any type, such as a multipart upload
+	public Task<PageResponse> SendBody(string method, string path, byte[] body, string contentType, Dictionary<string, string>? headers = null) => Send(method, path, null, null, headers, (body, contentType));
+
+	private async Task<PageResponse> Send(string method, string pathAndQuery, Dictionary<string, string>? form, object? json, Dictionary<string, string>? headers, (byte[] Bytes, string Type)? raw = null)
 	{
 		using IServiceScope scope = m_services.CreateScope();
 		var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -159,6 +162,11 @@ internal sealed class AdminBrowser
 			body = JsonSerializer.SerializeToUtf8Bytes(json);
 			context.Request.ContentType = "application/json";
 		}
+		else if (raw is (byte[] bytes, string type))
+		{
+			body = bytes;
+			context.Request.ContentType = type;
+		}
 		if (body != null)
 		{
 			context.Request.ContentLength = body.Length;
@@ -186,7 +194,7 @@ internal sealed class AdminBrowser
 			}
 		}
 
-		return new PageResponse(context.Response.StatusCode, Encoding.UTF8.GetString(responseBody.ToArray()), context.Response.Headers.Location.ToString() is { Length: > 0 } l ? l : null, setCookies, context.Response.Headers.XFrameOptions.ToString()) { Headers = context.Response.Headers };
+		return new PageResponse(context.Response.StatusCode, Encoding.UTF8.GetString(responseBody.ToArray()), context.Response.Headers.Location.ToString() is { Length: > 0 } l ? l : null, setCookies, context.Response.Headers.XFrameOptions.ToString()) { Headers = context.Response.Headers, Raw = responseBody.ToArray() };
 	}
 
 	// What the service itself fetches over HTTP (its OAuth client's discovery and code exchange), answered by this pipeline: no cookies

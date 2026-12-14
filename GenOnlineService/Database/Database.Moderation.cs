@@ -129,6 +129,11 @@ public static class ModerationActions
 	public const string DeviceReveal = "device_reveal";
 	public const string InvestigateSearch = "investigate_search";
 	public const string AnticheatReview = "anticheat_review";
+	// a video or screenshot added to or removed from a signal of a case
+	public const string CaseMediaAdd = "case_media_add";
+	public const string CaseMediaDelete = "case_media_delete";
+	public const string CaseMediaLink = "case_media_link";
+
 	public const string SanctionEvidence = "sanction_evidence";
 
 	public const string AppealOpen = "appeal_open";

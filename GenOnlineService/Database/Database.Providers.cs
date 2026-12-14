@@ -75,6 +75,9 @@ public class MySqlAppDbContext : AppDbContext
 		// a listed word is told apart exactly, as on PostgreSQL: the lists hold Arabic letter variants and accented forms
 		modelBuilder.Entity<GenOnlineService.TextRules.TextRuleTerm>(e => e.Property(x => x.Term).UseCollation("utf8mb4_bin"));
 		modelBuilder.Entity<GenOnlineService.TextRules.TextRuleException>(e => e.Property(x => x.Term).UseCollation("utf8mb4_bin"));
+
+		// an API client's media id is compared exactly, as on PostgreSQL
+		modelBuilder.Entity<CaseMedia>(e => e.Property(x => x.ExternalMediaID).UseCollation("utf8mb4_bin"));
 	}
 }
 

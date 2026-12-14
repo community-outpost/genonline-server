@@ -41,6 +41,9 @@ namespace GenOnlineService.Rest
 		public const string Conflict = "conflict";
 		public const string MethodNotAllowed = "method_not_allowed";
 
+		// A file or list over its limit, with the field and the limit
+		public const string TooLarge = "payload_too_large";
+
 		// Appeals: the sanction cannot be appealed (a kick, one of a provider, or ended over 30 days ago), the sanction has an appeal
 		// already, the appeal is decided already
 		public const string AppealNotAllowed = "appeal.not_allowed";
@@ -89,6 +92,7 @@ namespace GenOnlineService.Rest
 			[MatchFeedCodes.FilterRequiresPlayer] = StatusCodes.Status400BadRequest,
 			[MatchFeedCodes.FilterRequiresGame] = StatusCodes.Status400BadRequest,
 			[RestCodes.MethodNotAllowed] = StatusCodes.Status405MethodNotAllowed,
+			[RestCodes.TooLarge] = StatusCodes.Status413PayloadTooLarge,
 			[RestCodes.AppealExists] = StatusCodes.Status409Conflict,
 			[RestCodes.AppealDecided] = StatusCodes.Status409Conflict,
 			[RestCodes.RoleRank] = StatusCodes.Status403Forbidden,

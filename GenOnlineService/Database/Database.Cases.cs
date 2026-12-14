@@ -494,6 +494,8 @@ namespace Database
 							.SetProperty(m => m.CaseID, caseID), cancellationToken),
 					_ => await AntiCheatReviews.Decide(db, kind.Key, ids, userID, staffID, caseID, now, cancellationToken)
 				};
+				// the media stay listed on the player with this case after the signal rows are gone
+				await CaseMediaStore.LinkToCase(db, userID, kind.Key, ids, caseID, cancellationToken);
 			}
 
 			// a sanction keeps its case even when every signal was decided meanwhile
