@@ -1,0 +1,273 @@
+@page "/admin/feedback"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+@using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
+
+<PageTitle>Feedback · Generals Online</PageTitle>
+
+<PageHeader Description="Bug reports, balance notes, feature requests and feedback players send from the feedback screen of the game, newest first. Reports are kept for a year.">
+    <Title>Feedback</Title>
+    <Actions>
+        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+            Refresh
+        </BbButton>
+    </Actions>
+</PageHeader>
+
+@if (!Session.Can(PortalPermissions.FeedbackRead))
+{
+    <Refusal Title="Feedback" Description="Reading player feedback needs the feedback.read permission." Icon="lock" />
+}
+else
+{
+    <BbCard Class="go-filtered">
+        <BbCardContent Class="bb:pt-6 bb:space-y-4">
+            <form class="go-audit-filters" @onsubmit="Apply" data-testid="feedback-filters">
+                <div class="bb:space-y-2">
+                    <BbLabel For="feedback-search">Search</BbLabel>
+                    <BbInput Id="feedback-search" @bind-Value="m_search" Placeholder="Words in the report or map…" autocomplete="off" maxlength="100" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="feedback-category">Type</BbLabel>
+                    <BbNativeSelect TValue="string" Id="feedback-category" @bind-Value="m_category" Class="bb:w-full" data-testid="feedback-category">
+                        <option value="">Any type</option>
+                        @foreach ((string key, string label) in PortalFeedback.Categories)
+                        {
+                            <option value="@key">@label</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="feedback-faction">Faction</BbLabel>
+                    <BbNativeSelect TValue="string" Id="feedback-faction" @bind-Value="m_faction" Class="bb:w-full">
+                        <option value="">Any faction</option>
+                        @foreach ((string key, string label) in PortalFeedback.Factions)
+                        {
+                            <option value="@key">@label</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="feedback-game">Game</BbLabel>
+                    <BbNativeSelect TValue="string" Id="feedback-game" @bind-Value="m_game" Class="bb:w-full">
+                        <option value="">Any game</option>
+                        @foreach ((string key, string label) in PortalFeedback.Games)
+                        {
+                            <option value="@key">@label</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="feedback-version">Client version</BbLabel>
+                    <BbNativeSelect TValue="string" Id="feedback-version" @bind-Value="m_version" Class="bb:w-full">
+                        <option value="">Any version</option>
+                        @foreach (string version in m_versions)
+                        {
+                            <option value="@version">@version</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                <div class="go-audit-filter-buttons">
+                    <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small" data-testid="feedback-apply">
+                        <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
+                        Filter
+                    </BbButton>
+                    @if (m_query.IsFiltered)
+                    {
+                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="Clear">Clear</BbButton>
+                    }
+                </div>
+            </form>
+
+            @if (m_query.Player is long player)
+            {
+                <p class="bb:text-sm" data-testid="feedback-player-filter">
+                    Only the reports of player <BbLink Href="@PortalRoutes.PlayerPage(player)">@player</BbLink>.
+                </p>
+            }
+
+            @if (m_error != null)
+            {
+                <BbAlert Variant="AlertVariant.Danger">
+                    <Icon>
+                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+                    </Icon>
+                    <ChildContent>
+                        <BbAlertTitle>The feedback could not load</BbAlertTitle>
+                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+                    </ChildContent>
+                </BbAlert>
+            }
+            else
+            {
+                <div @key="m_viewKey">
+                <PortalGridCount Paging="m_rows" One="report" Many="reports" />
+                <BbDataGrid @ref="m_rows.Grid" TData="PortalFeedbackReport" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(r => r.Id)" AriaLabel="Feedback">
+                    <Columns>
+                        <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Sent" CellClass="go-nowrap">
+                            <ChildContent Context="row">
+                                <BbLink Href="@PortalRoutes.FeedbackReportPage(row.Id)" data-testid="feedback-open"><When Value="@row.CreatedAt" /></BbLink>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                        <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Type" CellClass="go-nowrap">
+                            <ChildContent Context="row">
+                                <BbBadge Variant="@VariantOf(row.Category)" data-testid="feedback-category-badge">@PortalFeedback.CategoryLabel(row.Category)</BbBadge>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                        <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Player">
+                            <ChildContent Context="row">
+                                <BbLink Href="@PortalRoutes.PlayerPage(row.Reporter.Id)">@row.Reporter.FullName</BbLink>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                        <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Report">
+                            <ChildContent Context="row">
+                                <span style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-text">@Preview(row.Description)</span>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                        <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Context">
+                            <ChildContent Context="row">
+                                <div class="bb:text-xs bb:text-muted-foreground bb:space-y-1">
+                                    <div class="go-nowrap">@PortalFeedback.GameLabel(row.Game) @row.ClientVersion</div>
+                                    @if (row.Faction != "none")
+                                    {
+                                        <div>@PortalFeedback.FactionLabel(row.Faction)@(row.Army != null ? " · " + row.Army : "")</div>
+                                    }
+                                    @if (row.MatchId is long match)
+                                    {
+                                        <div class="go-nowrap"><BbLink Href="@PortalRoutes.MatchPage(match)">Match @match</BbLink>@(row.Map != null ? " · " + row.Map : "")</div>
+                                    }
+                                </div>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                    </Columns>
+                    <EmptyTemplate>
+                        <BbEmpty Size="EmptySize.Small" Title="No feedback" Description="@(m_query.IsFiltered ? "No report matches these filters." : "No player has sent feedback yet.")">
+                            <Icon>
+                                <LucideIcon Name="inbox" />
+                            </Icon>
+                        </BbEmpty>
+                    </EmptyTemplate>
+                    <LoadingTemplate>
+                        <FeedSkeleton />
+                    </LoadingTemplate>
+                </BbDataGrid>
+                <PortalPager Paging="m_rows" Label="Feedback pages" />
+                </div>
+            }
+        </BbCardContent>
+    </BbCard>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "category")]
+    public string? Category { get; set; }
+
+    [SupplyParameterFromQuery(Name = "faction")]
+    public string? Faction { get; set; }
+
+    [SupplyParameterFromQuery(Name = "game")]
+    public string? Game { get; set; }
+
+    [SupplyParameterFromQuery(Name = "client_version")]
+    public string? ClientVersion { get; set; }
+
+    [SupplyParameterFromQuery(Name = "player")]
+    public long? Player { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Search { get; set; }
+
+    private const int PreviewLength = 400;
+
+    private PortalFeedbackQuery m_query = new();
+    private string m_viewKey = "";
+    private PortalPaging<PortalFeedbackReport> m_rows = default!;
+    private string? m_error;
+    private IReadOnlyList<string> m_versions = [];
+
+    private string m_search = "";
+    private string m_category = "";
+    private string m_faction = "";
+    private string m_game = "";
+    private string m_version = "";
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        m_rows = new PortalPaging<PortalFeedbackReport>(Navigation);
+        if (Session.Can(PortalPermissions.FeedbackRead))
+        {
+            m_versions = (await Api.GetFeedbackVersionsAsync()).Value?.ClientVersions ?? [];
+        }
+    }
+
+    // The pager also writes the address, so the grid is keyed again only when a filter itself changes
+    protected override void OnParametersSet()
+    {
+        var query = new PortalFeedbackQuery
+        {
+            Category = PortalFeedback.Categories.Any(c => c.Key == Category) ? Category : null,
+            Faction = PortalFeedback.Factions.Any(f => f.Key == Faction) ? Faction : null,
+            Game = PortalFeedback.Games.Any(g => g.Key == Game) ? Game : null,
+            ClientVersion = String.IsNullOrWhiteSpace(ClientVersion) ? null : ClientVersion.Trim(),
+            Player = Player is > 0 ? Player : null,
+            Search = String.IsNullOrWhiteSpace(Search) ? null : Search.Trim()
+        };
+        if (query != m_query)
+        {
+            m_query = query;
+            m_viewKey = query.ToQuery();
+        }
+        m_search = m_query.Search ?? "";
+        m_category = m_query.Category ?? "";
+        m_faction = m_query.Faction ?? "";
+        m_game = m_query.Game ?? "";
+        m_version = m_query.ClientVersion ?? "";
+    }
+
+    private void Apply() => Show(new PortalFeedbackQuery
+    {
+        Category = Blank(m_category),
+        Faction = Blank(m_faction),
+        Game = Blank(m_game),
+        ClientVersion = Blank(m_version),
+        Player = m_query.Player,
+        Search = Blank(m_search)
+    });
+
+    private void Clear() => Show(new PortalFeedbackQuery());
+
+    private void Show(PortalFeedbackQuery query)
+    {
+        m_rows.Reset();
+        string arguments = query.ToQuery();
+        Navigation.NavigateTo(PortalRoutes.FeedbackPage + (arguments.Length > 0 ? "?" + arguments : ""));
+    }
+
+    private void Refresh() => m_viewKey = m_query.ToQuery() + "#" + DateTime.UtcNow.Ticks;
+
+    private static string? Blank(string value) => String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Preview(string text) => text.Length <= PreviewLength ? text : text[..PreviewLength] + "…";
+
+    private static BadgeVariant VariantOf(string category) => category switch
+    {
+        "bug" => BadgeVariant.SoftDestructive,
+        "balance" => BadgeVariant.Warning,
+        "feature" => BadgeVariant.Soft,
+        _ => BadgeVariant.Secondary
+    };
+
+    private async ValueTask<BlazorBlueprint.Primitives.DataGrid.DataGridResult<PortalFeedbackReport>> LoadAsync(DataGridRequest request)
+    {
+        PortalAnswer<PortalPage<PortalFeedbackReport>> answer = await Api.ListFeedbackAsync(m_query, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken);
+        if (answer.Error != m_error)
+        {
+            m_error = answer.Error;
+            StateHasChanged();
+        }
+        return m_rows.Take(request, answer.Value);
+    }
+}

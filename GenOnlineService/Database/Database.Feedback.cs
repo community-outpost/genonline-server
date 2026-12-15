@@ -118,6 +118,59 @@ namespace Database
 			}
 		}
 
+		// What the staff list filters on; null leaves a field unfiltered
+		public sealed record Filter(string? Category = null, string? Game = null, string? Faction = null, string? ClientVersion = null, long? ReporterID = null, long? MatchID = null, string? Search = null);
+
+		private static IQueryable<FeedbackReport> Where(AppDbContext db, Filter filter)
+		{
+			IQueryable<FeedbackReport> query = db.FeedbackReports.AsNoTracking();
+			if (filter.Category != null)
+			{
+				query = query.Where(r => r.Category == filter.Category);
+			}
+			if (filter.Game != null)
+			{
+				query = query.Where(r => r.Game == filter.Game);
+			}
+			if (filter.Faction != null)
+			{
+				query = query.Where(r => r.Faction == filter.Faction);
+			}
+			if (filter.ClientVersion != null)
+			{
+				query = query.Where(r => r.ClientVersion == filter.ClientVersion);
+			}
+			if (filter.ReporterID is long reporter)
+			{
+				query = query.Where(r => r.ReporterID == reporter);
+			}
+			if (filter.MatchID is long match)
+			{
+				query = query.Where(r => r.MatchID == match);
+			}
+			if (filter.Search != null)
+			{
+				string search = filter.Search.ToLowerInvariant();
+				query = query.Where(r => r.Description.ToLower().Contains(search) || (r.Map != null && r.Map.ToLower().Contains(search)));
+			}
+			return query;
+		}
+
+		// Newest first
+		public static Task<List<FeedbackReport>> List(AppDbContext db, Filter filter, int skip, int take, CancellationToken cancellationToken = default) =>
+			Where(db, filter).OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
+
+		public static Task<int> Count(AppDbContext db, Filter filter, CancellationToken cancellationToken = default) =>
+			Where(db, filter).CountAsync(cancellationToken);
+
+		public static Task<FeedbackReport?> Get(AppDbContext db, long id, CancellationToken cancellationToken = default) =>
+			db.FeedbackReports.AsNoTracking().FirstOrDefaultAsync(r => r.ID == id, cancellationToken);
+
+		// The client versions reports came from, newest first, for the version filter
+		public static Task<List<string>> ClientVersions(AppDbContext db, int take = 30, CancellationToken cancellationToken = default) =>
+			db.FeedbackReports.AsNoTracking().Where(r => r.ClientVersion != "").GroupBy(r => r.ClientVersion)
+				.Select(g => new { Version = g.Key, Last = g.Max(r => r.CreatedAt) }).OrderByDescending(v => v.Last).Take(take).Select(v => v.Version).ToListAsync(cancellationToken);
+
 		public static async Task<int> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
 			DateTime cutoff = utcNow - Retention;

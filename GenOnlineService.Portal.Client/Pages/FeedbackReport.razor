@@ -1,0 +1,119 @@
+@page "/admin/feedback/{Id:long}"
+@inject PortalApi Api
+
+<PageTitle>Feedback @Id · Generals Online</PageTitle>
+
+<PageHeader Description="@(m_report == null ? "Loading…" : $"{PortalFeedback.CategoryLabel(m_report.Category)} from {m_report.Reporter.FullName}.")">
+    <Title>Feedback @Id</Title>
+    <Actions>
+        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.FeedbackPage">
+            <LucideIcon Name="arrow-left" Class="bb:h-4 bb:w-4" />
+            All feedback
+        </BbButton>
+        @if (m_report != null)
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@($"{PortalRoutes.FeedbackPage}?player={m_report.Reporter.Id}")" data-testid="feedback-from-player">
+                <LucideIcon Name="list" Class="bb:h-4 bb:w-4" />
+                More from this player
+            </BbButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (!Api.Session!.Can(PortalPermissions.FeedbackRead))
+{
+    <Refusal Title="Feedback" Description="Reading player feedback needs the feedback.read permission." Icon="lock" />
+}
+else if (m_error != null)
+{
+    <BbAlert Variant="AlertVariant.Danger">
+        <Icon>
+            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+        </Icon>
+        <ChildContent>
+            <BbAlertTitle>The report could not load</BbAlertTitle>
+            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+        </ChildContent>
+    </BbAlert>
+}
+else if (m_report is PortalFeedbackReport report)
+{
+    <div class="bb:grid bb:gap-4 lg:bb:grid-cols-3">
+        <BbCard Class="lg:bb:col-span-2">
+            <BbCardHeader>
+                <BbCardTitle As="h2">@PortalFeedback.CategoryLabel(report.Category)</BbCardTitle>
+                <BbCardDescription>Sent <When Value="@report.CreatedAt" Exact="true" /></BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                <p style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-description">@report.Description</p>
+            </BbCardContent>
+        </BbCard>
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Context</BbCardTitle>
+            </BbCardHeader>
+            <BbCardContent>
+                <dl class="go-facts" data-testid="feedback-facts">
+                    <dt>Player</dt>
+                    <dd><BbLink Href="@PortalRoutes.PlayerPage(report.Reporter.Id)">@report.Reporter.FullName</BbLink></dd>
+                    <dt>Faction</dt>
+                    <dd>@PortalFeedback.FactionLabel(report.Faction)</dd>
+                    <dt>Game</dt>
+                    <dd>@PortalFeedback.GameLabel(report.Game)</dd>
+                    <dt>Client</dt>
+                    <dd>@(report.ClientVersion.Length > 0 ? report.ClientVersion : "Not sent")</dd>
+                    <dt>Executable</dt>
+                    <dd class="bb:font-mono">@PortalFeedback.Crc(report.ExeCrc)</dd>
+                    <dt>Game data</dt>
+                    <dd class="bb:font-mono">@PortalFeedback.Crc(report.IniCrc)</dd>
+                    @if (report.MatchId is long match)
+                    {
+                        <dt>Match</dt>
+                        <dd><BbLink Href="@PortalRoutes.MatchPage(match)">@match</BbLink></dd>
+                        @if (report.Map != null)
+                        {
+                            <dt>Map</dt>
+                            <dd>@report.Map</dd>
+                        }
+                        @if (report.Army != null)
+                        {
+                            <dt>Army</dt>
+                            <dd>@report.Army</dd>
+                        }
+                        @if (report.Frame is long frame)
+                        {
+                            <dt>In the match</dt>
+                            <dd title="@($"Frame {frame}")">@PortalFeedback.FrameTime(frame)</dd>
+                        }
+                    }
+                    else
+                    {
+                        <dt>Match</dt>
+                        <dd class="go-muted">Sent outside a match</dd>
+                    }
+                </dl>
+            </BbCardContent>
+        </BbCard>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private PortalFeedbackReport? m_report;
+    private string? m_error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        m_report = null;
+        m_error = null;
+        if (!Api.Session!.Can(PortalPermissions.FeedbackRead))
+        {
+            return;
+        }
+        PortalAnswer<PortalFeedbackReport> answer = await Api.GetFeedbackReportAsync(Id);
+        m_report = answer.Value;
+        m_error = answer.Error;
+    }
+}

@@ -34,6 +34,7 @@ namespace GenOnlineService.Portal.Client
 	{
 		public const string Overview = "api/v1/admin/overview";
 		public const string Appeals = "api/v1/appeals";
+		public const string FeedbackReports = "api/v1/feedback_reports";
 		public const string Cases = "api/v1/admin/cases";
 		public const string AdminPlayers = "api/v1/admin/players";
 		public const string Watchlist = "api/v1/admin/watchlist";
@@ -73,6 +74,7 @@ namespace GenOnlineService.Portal.Client
 		public const string AdminPages = "/admin";
 		public const string OverviewPage = AdminPages;
 		public const string AppealsPage = "/admin/appeals";
+		public const string FeedbackPage = "/admin/feedback";
 		public const string CasesPage = "/admin/cases";
 		public const string WatchlistPage = "/admin/watchlist";
 		public const string PlayersPage = "/admin/players";
@@ -142,6 +144,8 @@ namespace GenOnlineService.Portal.Client
 
 		public static string MatchPage(long id) => MatchesPage + "/" + id;
 
+		public static string FeedbackReportPage(long id) => FeedbackPage + "/" + id;
+
 		public static string IntegrationPage(long id) => IntegrationsPage + "/" + id;
 
 		public static string LobbyPage(long id) => LivePage + "/" + id;
@@ -174,6 +178,7 @@ namespace GenOnlineService.Portal.Client
 		public const string Stats = "moderation.stats";
 		public const string AnticheatReview = "anticheat.review";
 		public const string AppealsReview = "appeals.review";
+		public const string FeedbackRead = "feedback.read";
 		public const string PlayersInspect = "players.inspect";
 		public const string RolesManage = "roles.manage";
 		public const string AuditRead = "audit.read";
@@ -496,6 +501,87 @@ namespace GenOnlineService.Portal.Client
 		public DateTime From { get; init; }
 		public DateTime To { get; init; }
 		public IReadOnlyList<PortalModeratorStatsRow> Staff { get; init; } = [];
+	}
+
+	public sealed record PortalFeedbackReport
+	{
+		public long Id { get; init; }
+		public PortalMember Reporter { get; init; } = new PortalMember();
+		public string Category { get; init; } = "";
+		public string Faction { get; init; } = "";
+		public string Description { get; init; } = "";
+		public string ClientVersion { get; init; } = "";
+		public string Game { get; init; } = "";
+		public long ExeCrc { get; init; }
+		public long IniCrc { get; init; }
+		public long? MatchId { get; init; }
+		public string? Map { get; init; }
+		public string? Army { get; init; }
+		public long? Frame { get; init; }
+		public DateTime CreatedAt { get; init; }
+	}
+
+	public sealed record PortalFeedbackReports
+	{
+		public IReadOnlyList<PortalFeedbackReport> Reports { get; init; } = [];
+	}
+
+	public sealed record PortalFeedbackVersions
+	{
+		public IReadOnlyList<string> ClientVersions { get; init; } = [];
+	}
+
+	// The filters of the feedback list, as they appear in its address
+	public sealed record PortalFeedbackQuery
+	{
+		public string? Category { get; init; }
+		public string? Game { get; init; }
+		public string? Faction { get; init; }
+		public string? ClientVersion { get; init; }
+		public long? Player { get; init; }
+		public string? Search { get; init; }
+
+		public bool IsFiltered => Category != null || Game != null || Faction != null || ClientVersion != null || Player != null || Search != null;
+
+		public string ToQuery()
+		{
+			var parts = new List<string>();
+			void Add(string name, string? value)
+			{
+				if (!String.IsNullOrEmpty(value))
+				{
+					parts.Add(name + "=" + Uri.EscapeDataString(value));
+				}
+			}
+			Add("category", Category);
+			Add("game", Game);
+			Add("faction", Faction);
+			Add("client_version", ClientVersion);
+			Add("player", Player?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			Add("q", Search);
+			return String.Join("&", parts);
+		}
+	}
+
+	public static class PortalFeedback
+	{
+		public static readonly IReadOnlyList<(string Key, string Label)> Categories = [("bug", "Bug"), ("balance", "Balance"), ("feature", "Feature request"), ("feedback", "Feedback")];
+		public static readonly IReadOnlyList<(string Key, string Label)> Factions = [("usa", "USA"), ("china", "China"), ("gla", "GLA"), ("none", "No faction")];
+		public static readonly IReadOnlyList<(string Key, string Label)> Games = [("zerohour", "Zero Hour"), ("generals", "Generals")];
+
+		public static string CategoryLabel(string key) => Categories.FirstOrDefault(c => c.Key == key).Label ?? key;
+		public static string FactionLabel(string key) => Factions.FirstOrDefault(f => f.Key == key).Label ?? key;
+		public static string GameLabel(string key) => Games.FirstOrDefault(g => g.Key == key).Label ?? key;
+
+		// The checksums as the game and the patch notes write them
+		public static string Crc(long value) => "0x" + value.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+
+		// The Generals Online client runs its logic at 60 frames a second
+		public static string FrameTime(long frame)
+		{
+			TimeSpan at = TimeSpan.FromSeconds(frame / 60.0);
+			return at.TotalHours >= 1 ? at.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture) : at.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture);
+		}
 	}
 
 	public sealed record PortalAppealList

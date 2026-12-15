@@ -51,11 +51,16 @@ namespace GenOnlineService.Migrations.Postgres
                 name: "ix_feedback_reports_reporter_id",
                 table: "feedback_reports",
                 column: "reporter_id");
+
+            // the roles that read the whole audit log may also read the feedback players send
+            migrationBuilder.Sql("INSERT INTO role_permissions (role, permission) SELECT role, 'feedback.read' FROM role_permissions WHERE permission = 'audit.read' ON CONFLICT DO NOTHING");
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("DELETE FROM role_permissions WHERE permission = 'feedback.read'");
+
             migrationBuilder.DropTable(
                 name: "feedback_reports");
         }

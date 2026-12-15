@@ -393,7 +393,8 @@ public class IntegrationProbeTests
 		await migrator.MigrateAsync();
 		db.ChangeTracker.Clear();
 
-		Assert.Equal([Permissions.AuditRead, Permissions.IntegrationsDelete], (await db.StoredRolePermissions.AsNoTracking().Where(p => p.Role == "closer").Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
+		// later migrations may grant the audit reader more (feedback.read), so only the two this one touches are compared
+		Assert.Equal([Permissions.AuditRead, Permissions.IntegrationsDelete], (await db.StoredRolePermissions.AsNoTracking().Where(p => p.Role == "closer" && (p.Permission == Permissions.AuditRead || p.Permission == "partners.delete" || p.Permission == Permissions.IntegrationsDelete)).Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
 		Assert.Equal([Permissions.IntegrationsDelete, Permissions.LobbiesRead], (await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == account.ID).Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
 		Dictionary<string, string> scopes = await db.ApiTokens.AsNoTracking().ToDictionaryAsync(t => t.Name, t => t.Scopes);
 		Assert.Equal($"{Permissions.LobbiesRead} {Permissions.IntegrationsDelete}", scopes["spaced"]);
