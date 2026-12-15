@@ -71,6 +71,9 @@ namespace Database
 		// The lookup looks inside names from this many characters on; shorter terms only match the start of a name
 		public const int MinPartialLength = 3;
 
+		// The name of a Name#tag term, else the whole term: what the length limit of a lookup term counts
+		public static string NamePart(string term) => s_tagged.Match(term) is { Success: true } tagged ? tagged.Groups["name"].Value : term;
+
 		public static async Task<StaffPlayerList> ListAsync(AppDbContext db, StaffPlayerQuery query, DateTime utcNow, int skip, int take, int totalCap = TotalCap, CancellationToken cancellationToken = default)
 		{
 			IQueryable<User> users = db.Users.AsNoTracking();
@@ -124,8 +127,11 @@ namespace Database
 
 		// The top bar's lookup, run on every pause in typing: an account id on the primary key, and names by prefix on
 		// ux_users_username_normalized_name_tag (Name#tag narrows the prefix to the tag). When the prefix leaves room and the
-		// name part has MinPartialLength characters, names that hold the term further in fill it, in name order on the same
-		// index and stopping at take + 1. The player list's search matches the same names.
+		// name part has MinPartialLength characters, names that hold the term further in fill it, in name order. The player
+		// list's search matches the same names. That second part cannot seek: a term in the middle of a name has no place in
+		// the index, so the database reads names until take + 1 of them match, and every name when fewer do. Accepted, as
+		// the box waits for a pause in typing, the next keystroke cancels the request and the query with it, and the route
+		// gives each caller a limited number of lookups a minute.
 		public static async Task<StaffPlayerLookup> LookupAsync(AppDbContext db, string term, bool antiCheat, DateTime utcNow, int take, CancellationToken cancellationToken = default)
 		{
 			IQueryable<User> users = db.Users.AsNoTracking();

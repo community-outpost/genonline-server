@@ -223,6 +223,19 @@
         catch (OperationCanceledException)
         {
         }
+        catch (HttpRequestException)
+        {
+            // the connection dropped: without this the list would say "Searching…" until the next keystroke
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+            m_searching = false;
+            m_term = term;
+            m_numeric = numeric;
+            // no code from the host, which PortalText.Error words as a failed request
+            m_error = "";
+        }
     }
 
     private void Clear()
