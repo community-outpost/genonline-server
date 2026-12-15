@@ -74,6 +74,31 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
+		public void ALimitedLobbyRefusesAGeneral()
+		{
+			Lobby lobby = NewLobby(China, 2, Usa, 3, vanillaTeams: true);
+
+			Assert.NotNull(RealtimeLobbies.RefuseLimitedArmy(lobby, [ChinaTank], "side"));
+			Assert.NotNull(RealtimeLobbies.RefuseLimitedArmy(lobby, [null, GlaToxin], "slots.side"));
+		}
+
+		[Fact]
+		public void ALimitedLobbyTakesRandomABaseArmyAndTheObserverSeat()
+		{
+			Lobby lobby = NewLobby(China, 2, Usa, 3, vanillaTeams: true);
+
+			Assert.Null(RealtimeLobbies.RefuseLimitedArmy(lobby, [-1, Usa, China, Observer, null], "side"));
+		}
+
+		[Fact]
+		public void AnUnlimitedLobbyTakesAGeneral()
+		{
+			Lobby lobby = NewLobby(China, 2, Usa, 3);
+
+			Assert.Null(RealtimeLobbies.RefuseLimitedArmy(lobby, [ChinaTank, GlaToxin], "side"));
+		}
+
+		[Fact]
 		public void LimitingArmiesMovesAGeneralToTheFavouriteBaseArmy()
 		{
 			Lobby lobby = NewLobby(ChinaTank, 2, GlaToxin, 3);

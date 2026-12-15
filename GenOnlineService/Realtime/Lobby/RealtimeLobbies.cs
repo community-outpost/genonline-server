@@ -41,6 +41,10 @@ namespace GenOnlineService.Realtime
 			return null;
 		}
 
+		// Limit Armies leaves random and the three base armies; the observer seat has its own check
+		public static Failure? RefuseLimitedArmy(Lobby lobby, IEnumerable<int?> sides, string field) =>
+			sides.Any(side => side is int chosen && chosen != ClientFeatures.ObserverSide && !lobby.IsAllowedSide(chosen)) ? Result.Invalid(field) : null;
+
 		// The bot runner of a bot match keeps the general the service gave it
 		public static Failure? RefuseBotArmy(Lobby lobby, Int64 userID, int? side)
 		{

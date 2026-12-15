@@ -426,6 +426,10 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.Invalid("side");
 				}
+				if (RealtimeLobbies.RefuseLimitedArmy(lobby, [request.Side], "side") is Failure limited)
+				{
+					return limited;
+				}
 				// a colour another player or AI holds is refused, so it never becomes the favourite either
 				if (request.Color is int wanted && Lobby.IsColorTaken(wanted, lobby.Members.Where(m => m != member && (m.IsHuman() || m.IsAI())).Select(m => m.Color)))
 				{
@@ -581,6 +585,10 @@ namespace GenOnlineService.Realtime
 				{
 					await ReportIllegalRequestAsync(lobby, nameof(UpdateSlots), detail);
 					return locked;
+				}
+				if (RealtimeLobbies.RefuseLimitedArmy(lobby, request.Slots.Select(patch => patch.Side), "slots.side") is Failure limited)
+				{
+					return limited;
 				}
 				foreach (SlotPatch patch in request.Slots.Where(p => p.Side == ClientFeatures.ObserverSide))
 				{
