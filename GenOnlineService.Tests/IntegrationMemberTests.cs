@@ -837,31 +837,24 @@ public class IntegrationPagesProbeTests
 		}
 	}
 
-	// The pages were under /profile/partners before the rename: a bookmark lands on the same page, a form never posts there
+	// The pages were under /profile/partners before the rename; those addresses are gone, not redirected
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task TheOldAddressesOfTheProfilePagesRedirectToTheNewOnes(string provider)
+	public async Task TheOldAddressesOfTheProfilePagesAreGone(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		(AccountsBrowser browser, _) = await SignUp(probe, "Bookmark");
 
-		foreach ((string from, string to) in new[]
-		{
-			("/profile/partners", AccountsController.IntegrationsPath),
-			("/profile/partners/12", AccountsController.IntegrationsPath + "/12"),
-			("/profile/partners/12?answer=revoked", AccountsController.IntegrationsPath + "/12?answer=revoked"),
-			("/profile/partners/12/tokens", AccountsController.IntegrationsPath + "/12/tokens")
-		})
+		foreach (string from in new[] { "/profile/partners", "/profile/partners/12", "/profile/partners/12/tokens" })
 		{
 			PageResponse old = await browser.Get(from);
-			Assert.Equal(301, old.Status);
-			Assert.Equal(to, old.Location);
+			Assert.Equal(404, old.Status);
+			Assert.Null(old.Location);
 		}
 
 		PageResponse own = await browser.Get(AccountsController.IntegrationsPath);
 		PageResponse post = await PostToken(browser, "/profile/partners/12/tokens", own, ("token_name", "mine"), ("scope", "lobbies.read"), ("days", "30"));
-		Assert.NotEqual(301, post.Status);
-		Assert.Null(post.Location);
+		Assert.Equal(404, post.Status);
 	}
 }

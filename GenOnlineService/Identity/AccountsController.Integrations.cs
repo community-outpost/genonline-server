@@ -33,7 +33,6 @@ namespace GenOnlineService.Identity
 	public sealed partial class AccountsController
 	{
 		public const string IntegrationsPath = "/profile/integrations";
-		public const string OldIntegrationsPath = "/profile/partners";
 		private const string IntegrationTokenField = "token_id";
 		private const string IntegrationTokenNameField = "token_name";
 		private const string IntegrationScopeField = "scope";
@@ -94,12 +93,6 @@ namespace GenOnlineService.Identity
 			(User? user, IActionResult? redirect) = await SocialUser(IntegrationPath(id));
 			return user == null ? redirect! : await IntegrationView(200, user, id, answer, null);
 		}
-
-		// The pages were called partners before: a bookmark or an old link lands on the same page under the new name.
-		// Only GET, as the forms post to the new paths.
-		[HttpGet("~" + OldIntegrationsPath + "/{**rest}")]
-		public IActionResult OldIntegrationsPage(string? rest)
-			=> LocalRedirectPermanent(IntegrationsPath + (String.IsNullOrEmpty(rest) ? String.Empty : "/" + rest) + Request.QueryString);
 
 		private async Task<IActionResult> IntegrationPost(long id, Func<User, AppDbContext, Task<IActionResult>> act)
 		{

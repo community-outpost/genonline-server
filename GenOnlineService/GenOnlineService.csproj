@@ -138,7 +138,8 @@
       HEAD 20 commits after v1.2.3     1.2.3+20.<8-char sha>
       no vX.Y.Z tag reachable          0.0.0+<8-char sha>
       no git                           0.0.0+unknown
-    Only plain vX.Y.Z tags count; any other tag is ignored. It is always computed here, there is no override, so
+    vX.Y.Z and vX.Y.Z-rc.N tags count; any other tag is ignored. A release tag on the same commit as a release candidate
+    wins, so the release built from it is X.Y.Z, not X.Y.Z-rc.N. It is always computed here, there is no override, so
     builds (Docker included) need the .git directory. The value is also written to version.txt in the publish output.
     Version, AssemblyVersion and FileVersion get the numeric X.Y.Z part.
   -->
@@ -149,12 +150,20 @@
           StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ConsoleOutput" PropertyName="_GoDescribe" />
     </Exec>
+    <!-- A release candidate and its release share a commit; git describe may name either, so a release tag on HEAD itself
+         is asked for on its own and, when there is one, used instead. -->
+    <Exec Command="git -C &quot;$(MSBuildProjectDirectory)&quot; describe --tags --exact-match --match &quot;v[0-9]*.[0-9]*.[0-9]*&quot; --exclude &quot;v*-rc.*&quot; --long --abbrev=8"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GoRelease" />
+    </Exec>
 
     <PropertyGroup>
       <!-- vX.Y.Z[-rc.N]-<commits since tag>-g<sha> -->
       <_GoTagPattern>^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)-(\d+)-g([0-9a-f]+)$</_GoTagPattern>
       <_GoShaPattern>^([0-9a-f]{7,40})$</_GoShaPattern>
       <_GoVersion>0.0.0+unknown</_GoVersion>
+      <_GoDescribe Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_GoRelease)', '^v\d+\.\d+\.\d+-0-g[0-9a-f]+$'))">$(_GoRelease)</_GoDescribe>
     </PropertyGroup>
     <!-- On the tag itself the distance is 0 and left out, so a release is told apart from the commits after it. -->
     <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_GoDescribe)', '$(_GoTagPattern)'))">
