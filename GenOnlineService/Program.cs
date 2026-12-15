@@ -395,7 +395,7 @@ namespace GenOnlineService
 		public static IConfiguration? g_Config = null;
 		public static DiscordBot? g_Discord = null;
 
-		// PostgreSQL is the only database the service runs on. The import alone still reads MariaDB/MySQL, as its source (Import:db_provider).
+		// PostgreSQL is the only database the service runs on
 		internal static void RequirePostgres(IConfiguration config)
 		{
 			string? value = config.GetSection("Database").GetValue<string>("db_provider");
@@ -627,56 +627,6 @@ namespace GenOnlineService
 			}
 		}
 
-		private static async Task<int> RunImportCommand(string[] args)
-		{
-			var flags = args.Skip(1).Select(a => a.ToLowerInvariant()).ToList();
-			string? unknown = flags.FirstOrDefault(f => f != "--dry-run" && f != "--yes" && f != "--fast");
-
-			if (unknown != null)
-			{
-				Console.Error.WriteLine($"Unknown option \"{unknown}\". Usage: GenOnlineService import [--dry-run] [--yes] [--fast]");
-				return 1;
-			}
-
-			bool assumeYes = flags.Contains("--yes");
-
-			try
-			{
-				var config = WebApplication.CreateBuilder(Array.Empty<string>()).Configuration;
-
-				Database.ImportSettings settings = Database.Import.ReadSettings(config);
-
-				await using var db = CreateDbContext(BuildDbConnectionString(config));
-
-				string keyPath = DeviceHasher.GetKeyPath(config);
-				if (DeviceHasher.Initialize(keyPath))
-				{
-					Console.WriteLine($"Created the device HMAC key at {keyPath}. Back it up with the database and give the service the same key.");
-				}
-
-				var options = new Database.ImportOptions
-				{
-					DryRun = flags.Contains("--dry-run"),
-					FastVerification = flags.Contains("--fast"),
-					Confirm = (prompt, hint) => Confirm(assumeYes, prompt, hint)
-				};
-
-				return await Database.Import.Execute(db, settings, options);
-			}
-			catch (Database.ImportException ex)
-			{
-				Console.Error.WriteLine($"Import failed: {ex.Message}");
-				return 1;
-			}
-			catch (Exception ex)
-			{
-				// Message only: the full exception text can carry connection details
-				Console.Error.WriteLine($"Import failed: {ex.GetType().Name}: {ex.Message}");
-				Console.Error.WriteLine("The import runs in one transaction, so nothing was written to the target.");
-				return 1;
-			}
-		}
-
 		private static CorsPolicy BuildCorsPolicy(IConfiguration configuration)
 		{
 			string[] configuredOrigins = configuration
@@ -846,6 +796,8 @@ namespace GenOnlineService
 			}
 		}
 
+		internal const string LastReleaseWithImport = "v2026.12.12";
+
 		public static async Task Main(string[] args)
 		{
 			if (args.Length > 0 && args[0].Equals("migrate", StringComparison.OrdinalIgnoreCase))
@@ -856,7 +808,9 @@ namespace GenOnlineService
 
 			if (args.Length > 0 && args[0].Equals("import", StringComparison.OrdinalIgnoreCase))
 			{
-				Environment.ExitCode = await RunImportCommand(args);
+				// refused here, so an old runbook does not start the service instead
+				Console.Error.WriteLine($"The import of the old database was removed after {LastReleaseWithImport}. Run \"import\" with that release against a freshly migrated database, then upgrade and run \"migrate\".");
+				Environment.ExitCode = 1;
 				return;
 			}
 
