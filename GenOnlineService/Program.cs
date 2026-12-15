@@ -584,6 +584,9 @@ namespace GenOnlineService
 			return true;
 		}
 
+		// Inside the 15 minutes the chart's migrate Job allows
+		private static readonly TimeSpan MigrateCommandTimeout = TimeSpan.FromMinutes(14);
+
 		private static async Task<int> RunMigrateCommand(string[] args)
 		{
 			bool assumeYes = args.Skip(1).Any(a => a.Equals("--yes", StringComparison.OrdinalIgnoreCase));
@@ -616,6 +619,9 @@ namespace GenOnlineService
 					return 1;
 				}
 
+				// a migration may build an index on a large table, so the service's short command timeout does not apply here; the
+				// chart's migrate Job gives the whole run 15 minutes
+				db.Database.SetCommandTimeout(MigrateCommandTimeout);
 				await db.Database.MigrateAsync();
 				Console.WriteLine($"Applied {pending.Count} migration(s) successfully.");
 				return 0;
@@ -1704,6 +1710,15 @@ namespace GenOnlineService
 				});
 			}
 
+			// The OAuth token prune, apart from the 5 second reload loop so a long prune never holds the reloads. Its first tick is an
+			// hour after start, out of the handover of a rollout; PruneDaily then runs it once a day.
+			{
+				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "OAuth prune timer failed", async () =>
+				{
+					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping);
+				});
+			}
+
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(5000, stopping, app.Logger, "Access control reload timer failed", async () =>
 				{
@@ -1768,7 +1783,6 @@ namespace GenOnlineService
 						await GenOnlineService.TextRules.TextChecks.ReloadAsync(db);
 					}, stopping);
 
-					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping);
 				});
 			}
 

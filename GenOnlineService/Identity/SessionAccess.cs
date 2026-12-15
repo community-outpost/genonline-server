@@ -277,8 +277,9 @@ namespace GenOnlineService.Identity
 					&& ((a.CreationDate < threshold && (a.Status != valid || a.Type == OpenIddictConstants.AuthorizationTypes.AdHoc))
 						|| a.CreationDate < emptyThreshold));
 
-			long tokens = await DeleteInBatches(deadTokens.Select(t => t.Id!), ids => db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken>().Where(t => ids.Contains(t.Id!)).ExecuteDeleteAsync());
-			long authorizations = await DeleteInBatches(deadAuthorizations.Select(a => a.Id!), ids => db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization>().Where(a => ids.Contains(a.Id!)).ExecuteDeleteAsync());
+			// oldest first, so each batch reads the creation date index from its start instead of the whole table
+			long tokens = await DeleteInBatches(deadTokens.OrderBy(t => t.CreationDate).ThenBy(t => t.Id).Select(t => t.Id!), ids => db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken>().Where(t => ids.Contains(t.Id!)).ExecuteDeleteAsync());
+			long authorizations = await DeleteInBatches(deadAuthorizations.OrderBy(a => a.Id).Select(a => a.Id!), ids => db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization>().Where(a => ids.Contains(a.Id!)).ExecuteDeleteAsync());
 			return (tokens, authorizations);
 		}
 
@@ -287,8 +288,8 @@ namespace GenOnlineService.Identity
 			long total = 0;
 			while (true)
 			{
-				// any batch is fine, the loop repeats until nothing is left; the order only keeps EF's 10102 warning out of the log
-				List<string> batch = await ids.OrderBy(id => id).Take(BatchSize).ToListAsync();
+				// the callers order the ids, which also keeps EF's 10102 warning out of the log; the loop repeats until nothing is left
+				List<string> batch = await ids.Take(BatchSize).ToListAsync();
 				if (batch.Count == 0)
 				{
 					return total;

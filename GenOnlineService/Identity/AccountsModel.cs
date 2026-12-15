@@ -51,6 +51,9 @@ public static class OpenIddictModel
 	{
 		modelBuilder.UseOpenIddict();
 
+		// the daily prune finds old tokens by creation date; without it every batch read the whole table (Identity/SessionAccess.cs)
+		modelBuilder.Entity<OpenIddictEntityFrameworkCoreToken>().HasIndex(e => e.CreationDate);
+
 		Rename(modelBuilder.Entity<OpenIddictEntityFrameworkCoreApplication>().Metadata, "oauth_applications");
 		Rename(modelBuilder.Entity<OpenIddictEntityFrameworkCoreAuthorization>().Metadata, "oauth_authorizations");
 		Rename(modelBuilder.Entity<OpenIddictEntityFrameworkCoreScope>().Metadata, "oauth_scopes");

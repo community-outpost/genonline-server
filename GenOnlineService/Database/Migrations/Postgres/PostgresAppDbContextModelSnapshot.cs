@@ -3133,6 +3133,9 @@ namespace GenOnlineService.Migrations.Postgres
                     b.HasIndex("AuthorizationId")
                         .HasDatabaseName("ix_oauth_tokens_authorization_id");
 
+                    b.HasIndex("CreationDate")
+                        .HasDatabaseName("ix_oauth_tokens_creation_date");
+
                     b.HasIndex("ReferenceId")
                         .IsUnique()
                         .HasDatabaseName("ix_oauth_tokens_reference_id");
