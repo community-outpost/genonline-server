@@ -259,7 +259,7 @@ namespace GenOnlineService.Rest
 
 		[AllowSignInCookie]
 		[EndpointSummary("Decides an open appeal.")]
-		[EndpointDescription("uphold keeps the sanction, lift ends it, shorten ends it at expires_at. reason is the answer the player reads. remove_hardware with lift of a ban also removes the player's own machine ids, volume serials and MACs from every active ban, other accounts' bans included, in the same step; those bans stay.")]
+		[EndpointDescription("uphold keeps the sanction, lift ends it, shorten ends it at expires_at. reason is the answer the player reads. remove_hardware with lift of a ban also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step; those bans stay, and the player's other active bans keep their devices.")]
 		[ProducesResponseType<StaffAppealResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(DecideAppealRequest))]
 		[ApiPermission(Permissions.AppealsReview)]

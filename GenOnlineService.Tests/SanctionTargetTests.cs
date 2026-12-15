@@ -396,6 +396,40 @@ public class LiftHardwareProbeTests
 		Assert.Equal("appeal accepted", (await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == ModerationActions.Unban)).Reason);
 	}
 
+	// Bans stack. The player's own bans never match the player, so freeing the devices of the one that stays would only let
+	// the next alt on that machine through.
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task LiftingOneOfTwoBansWithTheHardwareLeavesTheDevicesOfThePlayersOtherBan(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long moderator, long player, long alt, Sanction ban, Sanction altBan) = await Seed(probe, db);
+		var factory = new OneContextFactory(probe);
+		Sanction second = await AddBan(db, player, moderator, (DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 4));
+
+		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, "appeal accepted", Granting(Permissions.ModerationBan), removeHardware: true);
+		Assert.True(lifted.Ok, lifted.Code);
+
+		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
+		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == second.ID)).LiftedAt);
+		Assert.Equal([DeviceKinds.MachineGuid, DeviceKinds.VolumeSerial], (await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == second.ID).ToListAsync()).Select(t => t.Kind).Order(StringComparer.Ordinal));
+		// the lifted ban and the alt's ban lose the player's devices as before
+		Assert.Equal(SanctionTargetKinds.Ip, Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.ID).ToListAsync()).Kind);
+		Assert.Equal(0, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
+
+		List<AuditLogEntry> rows = await db.AuditLog.AsNoTracking().Where(e => e.Action == ModerationActions.SanctionTargetRemove).ToListAsync();
+		Assert.Equal(new[] { ban.ID, altBan.ID }.Order(), rows.Select(r => JsonDocument.Parse(r.Details!).RootElement.GetProperty("sanction_id").GetInt64()).Order());
+		Assert.Equal([player, alt], rows.Select(r => r.TargetID!.Value).Order());
+
+		// the player stays banned, and the ban that stays still catches a new account on the machine
+		Assert.Equal(second.ID, (await Database.Moderation.GetActivePlayBan(db, player))!.ID);
+		long next = await AddUser(db, "NextAlt", 3106);
+		await AddDevice(db, next, DeviceKinds.MachineGuid, 1);
+		Assert.NotNull(await EvasionCheck.RunAsync(factory, new EvasionSettings(), next, null, DateTime.UtcNow));
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task APlainLiftLeavesTheCarriedDevicesSoThePlayerIsBannedAgain(string provider)
@@ -459,8 +493,8 @@ public class LiftHardwareProbeTests
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove || e.Action == ModerationActions.Unban || e.Action == ModerationActions.Unmute));
 	}
 
-	// An appeal decision checks no rank, but the unlock also changes the player's other active bans, so a reviewer who does not
-	// outrank the player is refused it, as when removing one device. The plain lift of the appeal stays as it was.
+	// An appeal decision checks no rank, but the unlock also removes the device targets of the lifted ban, so a reviewer who does
+	// not outrank the player is refused it, as when removing one device. The plain lift of the appeal stays as it was.
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AnAppealLiftWithTheHardwareNeedsAReviewerWhoOutranksThePlayer(string provider)

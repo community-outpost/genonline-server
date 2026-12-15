@@ -1272,7 +1272,7 @@ else
                         <BbCheckbox Id="lift-hardware" Checked="@m_liftHardware" CheckedChanged="@((bool on) => m_liftHardware = on)" AriaDescribedBy="lift-hardware-note" data-testid="lift-hardware-box" />
                         <div class="bb:space-y-2">
                             <BbLabel For="lift-hardware">Also remove the hardware ban</BbLabel>
-                            <p id="lift-hardware-note" class="go-muted bb:text-sm">The machine ids, volume serials and MACs of @player.FullName are taken off every active ban, so the player is not banned again at the next sign-in. Other accounts stay banned: their bans only stop covering these devices, also a hardware ban staff placed on another account. Each changed ban is in the audit log.</p>
+                            <p id="lift-hardware-note" class="go-muted bb:text-sm">The machine ids, volume serials and MACs of @player.FullName are taken off this ban and every active ban of another account, so the player is not banned again at the next sign-in. Other accounts stay banned: their bans only stop covering these devices, also a hardware ban staff placed on another account. Other active bans of @player.FullName keep their devices. Each changed ban is in the audit log.</p>
                             @if (OtherDeviceBans() is { Count: > 0 } others)
                             {
                                 <div class="bb:text-sm" data-testid="lift-hardware-bans">
@@ -1290,6 +1290,14 @@ else
                                         }
                                     </ul>
                                 </div>
+                            }
+                            @if (m_deviceBans == null)
+                            {
+                                <p class="go-muted bb:text-sm" data-testid="lift-hardware-unknown">Bans of other accounts on the player's devices are not listed here. The service checks every stored device.</p>
+                            }
+                            else if (m_deviceBansPartial)
+                            {
+                                <p class="go-muted bb:text-sm" data-testid="lift-hardware-partial">Bans of other accounts may be missing here: the player has more devices than one lookup covers. The service checks every stored device.</p>
                             }
                         </div>
                     </div>

@@ -1072,7 +1072,7 @@ namespace GenOnlineService.Portal.Client
 		public string? Reason { get; init; }
 	}
 
-	// RemoveHardware also takes the player's devices off every active ban, other accounts' bans included
+	// RemoveHardware also takes the player's devices off this ban and every active ban of another account
 	public sealed record PortalLiftRequest
 	{
 		public string? Reason { get; init; }

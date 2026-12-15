@@ -809,7 +809,7 @@ namespace GenOnlineService.Realtime
 			public static async Task<HardwareUnlock> FindAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(sanction, await HardwareTargetsOfAsync(db, sanction, now));
 
 			// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
-			// unlocked player too: an appeal decision checks no rank, and the player's other active bans lose targets here
+			// unlocked player too: an appeal decision checks no rank, and the lifted ban loses its device targets here
 			public Failure? Refusal(Int64 me) =>
 				m_targets.Select(t => t.Owner).Append(m_sanction.UserID).Distinct().Any(owner => !StaffRoles.CanModerate(me, owner))
 					? Result.Fail(ErrorCodes.ModerationTargetOutranks)
@@ -843,9 +843,10 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		// The device targets that stop the player from signing in once the ban ends: those on every active ban that match one of the
-		// player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner of each
-		// ban, and every device target of the ban itself, which ends with the lift anyway
+		// The device targets that stop the player from signing in once the ban ends: those on another account's active ban that match
+		// one of the player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner
+		// of each ban, and every device target of the ban itself, which ends with the lift anyway. The player's other active bans keep
+		// theirs: a ban never matches its own player, so removing them would only let the next account on that machine through
 		private static async Task<List<(SanctionTarget Target, Int64 Owner)>> HardwareTargetsOfAsync(AppDbContext db, Sanction sanction, DateTime now)
 		{
 			List<(string Kind, byte[] ValueHmac)> mine = (await db.Devices.AsNoTracking().Where(d => d.UserID == sanction.UserID).Select(d => new { d.Kind, d.ValueHmac }).ToListAsync())
@@ -856,14 +857,14 @@ namespace GenOnlineService.Realtime
 			{
 				var matched = await (from t in Database.Moderation.ActiveDeviceTargets(db, now)
 					join s in db.Sanctions on t.SanctionID equals s.ID
-					where hashes.Contains(t.ValueHmac!)
+					where s.UserID != sanction.UserID && hashes.Contains(t.ValueHmac!)
 					select new { Target = t, s.UserID }).ToListAsync();
 				// the same hash under another kind is another identifier
 				found.AddRange(matched.Where(m => mine.Any(d => d.Kind == m.Target.Kind && d.ValueHmac.AsSpan().SequenceEqual(m.Target.ValueHmac)))
 					.Select(m => (m.Target, m.UserID)));
 			}
 			List<SanctionTarget> own = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanction.ID && t.ValueHmac != null).ToListAsync();
-			found.AddRange(own.Where(t => !found.Any(f => f.Target.ID == t.ID)).Select(t => (t, sanction.UserID)));
+			found.AddRange(own.Select(t => (t, sanction.UserID)));
 			return found;
 		}
 

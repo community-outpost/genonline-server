@@ -138,7 +138,7 @@ namespace GenOnlineService.Api
 
 		[AllowSignInCookie]
 		[EndpointSummary("Lifts a mute or a ban.")]
-		[EndpointDescription("remove_hardware (bans only, needs a reason) also removes the player's own machine ids, volume serials and MACs from every active ban, other accounts' bans included, in the same step. Those bans stay; one audit row per changed ban.")]
+		[EndpointDescription("remove_hardware (bans only, needs a reason) also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step. Those bans stay, and the player's other active bans keep their devices; one audit row per changed ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(LiftSanctionRequest))]
 		[ApiPermission(Permissions.ModerationMute, Permissions.ModerationBan)]
