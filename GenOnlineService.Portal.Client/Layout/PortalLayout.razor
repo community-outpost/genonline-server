@@ -546,8 +546,6 @@
                     yield return (Named("Lobby " + item), null);
                 }
                 break;
-            // partners is the old address of the integration pages
-            case "partners":
             case "integrations":
                 yield return ("Integrations", item == null ? null : PortalRoutes.IntegrationsPage);
                 if (item != null)
