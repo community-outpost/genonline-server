@@ -71,7 +71,7 @@ namespace GenOnlineService.Rest
 				Clan = member.Clan,
 				Activity = ActivityOf(lobbyID, lobby),
 				LobbyType = lobby == null ? null : lobby.LobbyType == ELobbyType.QuickMatch ? LobbyType.QuickMatch : LobbyType.Custom,
-				LobbyName = lobby != null && RealtimeLobbies.IsPublicListed(lobby) ? lobby.Name : null,
+				LobbyName = lobby != null && RealtimeLobbies.IsNamePublic(lobby) ? lobby.Name : null,
 				// the session takes its time from the local clock
 				ConnectedAt = sessions.Min(session => session.GetCreationTime()).ToUniversalTime()
 			};
@@ -97,7 +97,7 @@ namespace GenOnlineService.Rest
 	{
 		private const string TokenDescription = "A `gopat-` token with `players.read` reads the connected players only: `online=true` is required, and a name search alone is refused. "
 			+ "Its answer is the second form: each player also has `activity` (`menus`, `lobby` or `match`), `lobby_type` when in a lobby, "
-			+ "`lobby_name` when the lobby is one the public lobby list shows, and `connected_at`. It may ask for up to 1000 players per page.\n\n"
+			+ "`lobby_name` when the lobby is a custom game that is not friends-only (also while its match runs; never for quick match), and `connected_at`. It may ask for up to 1000 players per page.\n\n"
 			+ "Players who appear invisible are left out for every caller. The paging headers are `X-Total`, `X-Page`, `X-Per-Page`, `X-Next-Page` and `Link`.";
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

@@ -51,7 +51,8 @@ namespace GenOnlineService.Rest
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public LobbyType? LobbyType { get; init; }
 
-		// Only of a lobby the public lobby list shows (RealtimeLobbies.IsPublicListed), so never of a quick match or friends-only lobby
+		// Only of a custom game that is not friends-only (RealtimeLobbies.IsNamePublic), in setup as in a running match;
+		// never of a quick match or friends-only lobby
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? LobbyName { get; init; }
 

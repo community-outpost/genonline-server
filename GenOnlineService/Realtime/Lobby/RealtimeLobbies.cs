@@ -247,14 +247,20 @@ namespace GenOnlineService.Realtime
 			};
 		}
 
-		// What a caller without a session sees (GET /api/v1/lobbies with a token): no viewer to be a friend of the host, so never a friends-only lobby.
-		// The connected players list names a lobby under the same rule.
+		// Whether anyone may read the name of the lobby: a custom game that is not friends-only, in any state, so also while its match runs.
+		// The visibility is the one the lobby has now. The connected players list (players.read) names a lobby under this rule
+		public static bool IsNamePublic(Lobby lobby)
+		{
+			return lobby.LobbyType == ELobbyType.CustomGame && lobby.LobbyJoinability != ELobbyJoinability.FriendsOnly;
+		}
+
+		// What a caller without a session sees (GET /api/v1/lobbies with a token): no viewer to be a friend of the host, so never a friends-only lobby,
+		// and as for a player only a lobby that is still open
 		public static bool IsPublicListed(Lobby lobby)
 		{
-			return lobby.LobbyType == ELobbyType.CustomGame
+			return IsNamePublic(lobby)
 				&& (lobby.State == ELobbyState.GAME_SETUP || lobby.State == ELobbyState.COUNTDOWN)
-				&& lobby.GetNumberOfHumans() > 0
-				&& lobby.LobbyJoinability != ELobbyJoinability.FriendsOnly;
+				&& lobby.GetNumberOfHumans() > 0;
 		}
 
 		// joins of another build are refused at join

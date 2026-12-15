@@ -170,21 +170,24 @@ public class PlayerListTests
 		using IDisposable playing = AgreementGateTests.Connected(9303, "Zqtokenc");
 		using IDisposable matched = AgreementGateTests.Connected(9304, "Zqtokend");
 		using IDisposable withFriends = AgreementGateTests.Connected(9305, "Zqtokene");
+		using IDisposable playingWithFriends = AgreementGateTests.Connected(9306, "Zqtokenf");
 		GameSessionOf(9302).currentLobbyID = 930002;
 		GameSessionOf(9303).currentLobbyID = 930003;
 		GameSessionOf(9304).currentLobbyID = 930004;
 		GameSessionOf(9305).currentLobbyID = 930005;
+		GameSessionOf(9306).currentLobbyID = 930006;
 		DateTime before = DateTime.UtcNow.AddSeconds(-2);
 
 		Answer answer = await List(s_playersRead, "?online=true&search=zqtoken",
 			LobbyOf(930002, 9302, "Open 2v2", ELobbyState.GAME_SETUP),
 			LobbyOf(930003, 9303, "Started game", ELobbyState.INGAME),
 			LobbyOf(930004, 9304, "Quick match lobby", ELobbyState.INGAME, ELobbyType.QuickMatch),
-			LobbyOf(930005, 9305, "Friends night", ELobbyState.GAME_SETUP, joinability: ELobbyJoinability.FriendsOnly));
+			LobbyOf(930005, 9305, "Friends night", ELobbyState.GAME_SETUP, joinability: ELobbyJoinability.FriendsOnly),
+			LobbyOf(930006, 9306, "Friends match", ELobbyState.INGAME, joinability: ELobbyJoinability.FriendsOnly));
 
 		Assert.Equal(200, answer.Status);
 		Assert.IsType<OnlinePlayerListResponse>(answer.Value);
-		Assert.Equal(new long[] { 9301, 9302, 9303, 9304, 9305 }, answer.Body.GetProperty("players").EnumerateArray().Select(player => player.GetProperty("id").GetInt64()));
+		Assert.Equal(new long[] { 9301, 9302, 9303, 9304, 9305, 9306 }, answer.Body.GetProperty("players").EnumerateArray().Select(player => player.GetProperty("id").GetInt64()));
 
 		JsonElement inMenus = PlayerOf(answer, 9301);
 		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "connected_at"], KeysOf(inMenus));
@@ -202,11 +205,12 @@ public class PlayerListTests
 		Assert.Equal("custom", inLobby.GetProperty("lobby_type").GetString());
 		Assert.Equal("Open 2v2", inLobby.GetProperty("lobby_name").GetString());
 
-		// the public list shows no started lobby, so its name is not sent either
+		// a public custom game keeps its name while the match runs
 		JsonElement inMatch = PlayerOf(answer, 9303);
+		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "lobby_type", "lobby_name", "connected_at"], KeysOf(inMatch));
 		Assert.Equal("match", inMatch.GetProperty("activity").GetString());
 		Assert.Equal("custom", inMatch.GetProperty("lobby_type").GetString());
-		Assert.False(inMatch.TryGetProperty("lobby_name", out _));
+		Assert.Equal("Started game", inMatch.GetProperty("lobby_name").GetString());
 
 		JsonElement inQuickMatch = PlayerOf(answer, 9304);
 		Assert.Equal("match", inQuickMatch.GetProperty("activity").GetString());
@@ -218,9 +222,14 @@ public class PlayerListTests
 		Assert.Equal("custom", amongFriends.GetProperty("lobby_type").GetString());
 		Assert.False(amongFriends.TryGetProperty("lobby_name", out _));
 
-		Assert.DoesNotContain("Started game", answer.Json);
+		JsonElement playingAmongFriends = PlayerOf(answer, 9306);
+		Assert.Equal("match", playingAmongFriends.GetProperty("activity").GetString());
+		Assert.Equal("custom", playingAmongFriends.GetProperty("lobby_type").GetString());
+		Assert.False(playingAmongFriends.TryGetProperty("lobby_name", out _));
+
 		Assert.DoesNotContain("Quick match lobby", answer.Json);
 		Assert.DoesNotContain("Friends night", answer.Json);
+		Assert.DoesNotContain("Friends match", answer.Json);
 	}
 
 	[Theory]
@@ -363,21 +372,25 @@ public class PlayerListTests
 
 		Assert.Equal(activity, view.Activity);
 		Assert.Equal(LobbyType.Custom, view.LobbyType);
-		// only a lobby the public list shows is named
-		Assert.Equal(activity == PlayerActivity.Lobby ? "Open 2v2" : null, view.LobbyName);
+		// a public custom game is named in every state
+		Assert.Equal("Open 2v2", view.LobbyName);
 	}
 
 	[Theory]
 	[InlineData(ELobbyType.QuickMatch, ELobbyJoinability.Public, ELobbyState.GAME_SETUP)]
+	[InlineData(ELobbyType.QuickMatch, ELobbyJoinability.Public, ELobbyState.COUNTDOWN)]
 	[InlineData(ELobbyType.QuickMatch, ELobbyJoinability.Public, ELobbyState.INGAME)]
+	[InlineData(ELobbyType.QuickMatch, ELobbyJoinability.Public, ELobbyState.COMPLETE)]
 	[InlineData(ELobbyType.CustomGame, ELobbyJoinability.FriendsOnly, ELobbyState.GAME_SETUP)]
 	[InlineData(ELobbyType.CustomGame, ELobbyJoinability.FriendsOnly, ELobbyState.COUNTDOWN)]
 	[InlineData(ELobbyType.CustomGame, ELobbyJoinability.FriendsOnly, ELobbyState.INGAME)]
-	[InlineData(ELobbyType.CustomGame, ELobbyJoinability.Public, ELobbyState.INGAME)]
-	public void ALobbyThePublicListLeavesOutIsNeverNamed(ELobbyType type, ELobbyJoinability joinability, ELobbyState state)
+	[InlineData(ELobbyType.CustomGame, ELobbyJoinability.FriendsOnly, ELobbyState.COMPLETE)]
+	public void AQuickMatchOrFriendsOnlyLobbyIsNeverNamed(ELobbyType type, ELobbyJoinability joinability, ELobbyState state)
 	{
 		UserSession session = new UserSession(9352, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0) { currentLobbyID = 935002 };
 		Lobby lobby = LobbyOf(935002, 9352, "Secret name", state, type, joinability);
+		Assert.Equal(state, lobby.State);
+		Assert.False(RealtimeLobbies.IsNamePublic(lobby));
 		Assert.False(RealtimeLobbies.IsPublicListed(lobby));
 
 		OnlinePlayer view = OnlinePlayers.ViewOf(SomeMember(9352), [session], _ => lobby)!;
@@ -388,15 +401,37 @@ public class PlayerListTests
 		Assert.DoesNotContain("lobby_name", JsonSerializer.Serialize(view, ApiResults.Json));
 	}
 
-	[Fact]
-	public void TheNamedLobbiesAreTheOnesOfThePublicLobbyList()
+	[Theory]
+	[InlineData(ELobbyState.GAME_SETUP, true)]
+	[InlineData(ELobbyState.COUNTDOWN, true)]
+	[InlineData(ELobbyState.INGAME, false)]
+	[InlineData(ELobbyState.COMPLETE, false)]
+	public void TheLobbyListStillShowsOnlyOpenLobbiesWhileTheNameIsPublicInEveryState(ELobbyState state, bool listed)
 	{
-		Assert.True(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.GAME_SETUP)));
-		Assert.True(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.COUNTDOWN)));
-		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.INGAME)));
-		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.COMPLETE)));
-		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.GAME_SETUP, ELobbyType.QuickMatch)));
-		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", ELobbyState.GAME_SETUP, joinability: ELobbyJoinability.FriendsOnly)));
+		Lobby open = LobbyOf(935003, 9353, "Open", state);
+		Assert.Equal(listed, RealtimeLobbies.IsPublicListed(open));
+		Assert.True(RealtimeLobbies.IsNamePublic(open));
+
+		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", state, ELobbyType.QuickMatch)));
+		Assert.False(RealtimeLobbies.IsNamePublic(LobbyOf(935003, 9353, "Open", state, ELobbyType.QuickMatch)));
+		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", state, joinability: ELobbyJoinability.FriendsOnly)));
+		Assert.False(RealtimeLobbies.IsNamePublic(LobbyOf(935003, 9353, "Open", state, joinability: ELobbyJoinability.FriendsOnly)));
+	}
+
+	[Theory]
+	[InlineData(ELobbyState.GAME_SETUP)]
+	[InlineData(ELobbyState.INGAME)]
+	public void TheNameFollowsTheVisibilityTheLobbyHasNow(ELobbyState state)
+	{
+		UserSession session = new UserSession(9358, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0) { currentLobbyID = 935008 };
+		Lobby lobby = LobbyOf(935008, 9358, "Open 2v2", state);
+		Assert.Equal("Open 2v2", OnlinePlayers.ViewOf(SomeMember(9358), [session], _ => lobby)!.LobbyName);
+
+		lobby.UpdateJoinability(ELobbyJoinability.FriendsOnly);
+		Assert.Null(OnlinePlayers.ViewOf(SomeMember(9358), [session], _ => lobby)!.LobbyName);
+
+		lobby.UpdateJoinability(ELobbyJoinability.Public);
+		Assert.Equal("Open 2v2", OnlinePlayers.ViewOf(SomeMember(9358), [session], _ => lobby)!.LobbyName);
 	}
 
 	[Fact]
@@ -583,7 +618,8 @@ public class PlayerListTests
 		using IDisposable hosting = AgreementGateTests.Connected(9361, "Zqroutea");
 		using IDisposable other = AgreementGateTests.Connected(9362, "Zqrouteb");
 		GameSessionOf(9361).currentLobbyID = 936001;
-		Host host = new Host(LobbyOf(936001, 9361, "Open 2v2", ELobbyState.GAME_SETUP));
+		GameSessionOf(9362).currentLobbyID = 936002;
+		Host host = new Host(LobbyOf(936001, 9361, "Open 2v2", ELobbyState.GAME_SETUP), LobbyOf(936002, 9362, "Running game", ELobbyState.INGAME));
 
 		(int status, string body, IHeaderDictionary headers) = await host.Get(s_playersRead, "/api/v1/players?online=true&search=zqroute&per_page=1000");
 		Assert.Equal(200, status);
@@ -593,7 +629,9 @@ public class PlayerListTests
 		Assert.Equal("lobby", players[0].GetProperty("activity").GetString());
 		Assert.Equal("custom", players[0].GetProperty("lobby_type").GetString());
 		Assert.Equal("Open 2v2", players[0].GetProperty("lobby_name").GetString());
-		Assert.Equal("menus", players[1].GetProperty("activity").GetString());
+		Assert.Equal("match", players[1].GetProperty("activity").GetString());
+		Assert.Equal("custom", players[1].GetProperty("lobby_type").GetString());
+		Assert.Equal("Running game", players[1].GetProperty("lobby_name").GetString());
 		Assert.True(players[1].TryGetProperty("connected_at", out _));
 
 		// the name search and every other route of a player answer the token as they did before
@@ -623,6 +661,9 @@ public class PlayerListTests
 		(int lobbiesStatus, string lobbiesBody, _) = await host.Get(Token(Permissions.LobbiesRead), "/api/v1/lobbies");
 		Assert.Equal(200, lobbiesStatus);
 		Assert.Contains("\"name\":\"Open 2v2\"", lobbiesBody);
+		// the lobby list shows what it showed: a running game is named for the players list only
+		Assert.DoesNotContain("Running game", lobbiesBody);
+		Assert.Equal(1, JsonDocument.Parse(lobbiesBody).RootElement.GetProperty("lobbies").GetArrayLength());
 	}
 
 	[Fact]
@@ -637,6 +678,7 @@ public class PlayerListTests
 		string description = list.GetProperty("description").GetString()!;
 		Assert.Contains("or a `gopat-` token with `players.read`.", description);
 		Assert.Contains("`online=true` is required", description);
+		Assert.Contains("`lobby_name` when the lobby is a custom game that is not friends-only (also while its match runs; never for quick match)", description);
 		Assert.Contains(list.GetProperty("security").EnumerateArray(), requirement => requirement.TryGetProperty("personal_access_token", out _));
 
 		JsonElement[] answers = list.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray().ToArray();
