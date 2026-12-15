@@ -1039,7 +1039,7 @@
     <value>Pick only the permissions this token needs.</value>
   </data>
   <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
-    <value>Staff have not granted this partner a permission yet, so there is nothing a token could carry.</value>
+    <value>This partner holds no permission you can put on a token here. A token with a staff permission is made by staff.</value>
   </data>
   <data name="Partners.Tokens.New.Name" xml:space="preserve">
     <value>Name</value>
@@ -1214,5 +1214,17 @@
   </data>
   <data name="Partners.Error.TooMany" xml:space="preserve">
     <value>Too many changes at once. Wait a little and try again.</value>
+  </data>
+  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+    <value>A token with a staff permission is made by staff, not here.</value>
+  </data>
+  <data name="Partners.Error.Banned" xml:space="preserve">
+    <value>While your account is banned or not active, you cannot create or change anything here. You can still revoke tokens.</value>
+  </data>
+  <data name="Partners.Error.StaffOff" xml:space="preserve">
+    <value>Staff turned this app off. Ask a staff member to change it or turn it back on.</value>
+  </data>
+  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+    <value>Turned off by staff</value>
   </data>
 </root>

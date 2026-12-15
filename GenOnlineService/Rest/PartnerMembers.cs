@@ -127,8 +127,10 @@ namespace GenOnlineService.Rest
 	}
 
 	// What a linked player may do for the partner. The rules of the staff pages apply (a token never carries more than the partner
-	// holds, privileged scopes stay on the host), and on top of them: a disabled partner is read only, an app is always third party
-	// with the default scopes, and first party, scopes and permissions stay with staff. The caller reloads the token or client cache
+	// holds, privileged scopes stay on the host), and on top of them: a token carries machine permissions only, as a role permission
+	// on a token works on the staff routes and the player is not staff; a banned or inactive player and a disabled partner change
+	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
+	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The caller reloads the token or client cache
 	public static class PartnerSelfService
 	{
 		// the field names the rule that refused, for the message the profile page shows
@@ -141,12 +143,31 @@ namespace GenOnlineService.Rest
 		private static async Task<ServiceAccount> WritableAsync(AppDbContext db, long partnerID, long userID)
 		{
 			ServiceAccount account = await FindAsync(db, partnerID, userID) ?? throw new ApiTokenAdminException("service_account", Result.NotFound("service_account"));
+			// a ban does not end the sign-in to the profile pages, so it is checked here
+			string? state = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.State).FirstOrDefaultAsync();
+			if (state != UserStates.Active || await Database.Moderation.GetActivePlayBan(db, userID) != null)
+			{
+				throw Refused("banned");
+			}
 			return account.DisabledAt == null ? account : throw Refused("disabled");
+		}
+
+		// A role permission on a partner's token acts on the staff routes, so only staff put one there
+		public static bool IsMintable(string permission) => Permissions.IsMachine(permission) && !Permissions.IsPrivileged(permission);
+
+		private static void RequireMintable(IEnumerable<string> scopes)
+		{
+			// a privileged scope is refused by Mint and Rotate themselves
+			if (scopes.Any(s => Permissions.IsKnown(s) && !Permissions.IsMachine(s)))
+			{
+				throw Refused("staff_permission");
+			}
 		}
 
 		public static async Task<(ApiToken Token, string Secret)> MintAsync(AppDbContext db, ApiTokenSettings settings, long partnerID, long userID, string name, List<string> scopes, string? allowedIPs, DateTime expiresAt)
 		{
 			ServiceAccount account = await WritableAsync(db, partnerID, userID);
+			RequireMintable(scopes);
 			return await ApiTokenAdmin.Mint(db, settings, ApiTokenActor.User(userID), ApiTokenOwner.Service(account), name, scopes, allowedIPs, () => expiresAt, bFromHost: false);
 		}
 
@@ -158,6 +179,8 @@ namespace GenOnlineService.Rest
 		{
 			await WritableAsync(db, partnerID, userID);
 			ApiToken old = await TokenAsync(db, partnerID, tokenID);
+			// a token staff made with a role permission is renewed by staff, else the player would hold it for good
+			RequireMintable(ApiTokenFormat.ParseScopes(old.Scopes));
 			return await ApiTokenAdmin.Rotate(db, settings, ApiTokenActor.User(userID), old, () => overlapMinutes, () => null, bFromHost: false);
 		}
 
@@ -204,8 +227,62 @@ namespace GenOnlineService.Rest
 			{
 				throw Refused("first_party");
 			}
+			// an app staff switched off stays as staff left it, so it cannot be pointed elsewhere and then switched back on by them unawares
+			if ((await TurnedOffByStaffAsync(db, partnerID, [clientID])).Count > 0)
+			{
+				throw Refused("staff_off");
+			}
 			var body = new UpdatePartnerClientRequest { Name = name, RedirectUris = redirectUris, Enabled = bEnabled, RotateSecret = bRotateSecret ? true : null };
 			return await PartnerAdmin.UpdateClient(services, ApiTokenActor.User(userID), partnerID, clientID, body);
+		}
+
+		// The switched-off apps of the partner that someone other than its linked players switched off: staff, the CLI, or a turn-off
+		// the audit log no longer holds. Read from the last audit row that switched each one off, so it needs no column of its own
+		public static async Task<HashSet<string>> TurnedOffByStaffAsync(AppDbContext db, long partnerID, IReadOnlyCollection<string> clientIDs)
+		{
+			var off = await db.Clients.AsNoTracking().Where(c => c.PartnerID == partnerID && !c.Enabled && clientIDs.Contains(c.ClientID)).Select(c => new { c.ID, c.ClientID }).ToListAsync();
+			var byStaff = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var client in off)
+			{
+				// the details are read here, not in the query: the column is jsonb on PostgreSQL
+				List<AuditLogEntry> changes = await db.AuditLog.AsNoTracking()
+					.Where(e => e.TargetKind == AuditTargetKinds.Client && e.TargetID == client.ID && (e.Action == "client_disable" || e.Action == "client_update"))
+					.OrderByDescending(e => e.ID)
+					.Take(TurnOffLookback)
+					.ToListAsync();
+				AuditLogEntry? last = changes.FirstOrDefault(e => e.Action == "client_disable" || SwitchesOff(e.Details));
+				bool bByMember = last != null && last.ActorKind == AuditActorKinds.User && last.ActorID is long actor && await PartnerMembers.IsMemberAsync(db, partnerID, actor);
+				if (!bByMember)
+				{
+					byStaff.Add(client.ClientID);
+				}
+			}
+			return byStaff;
+		}
+
+		// how far back the audit log is read for the last switch-off; an older one counts as staff's
+		private const int TurnOffLookback = 50;
+
+		// a client_update row whose changes set enabled to false, as PartnerAdmin and the clients CLI write it
+		private static bool SwitchesOff(string? details)
+		{
+			if (details == null)
+			{
+				return false;
+			}
+			try
+			{
+				using System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(details);
+				return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+					&& document.RootElement.TryGetProperty("changes", out System.Text.Json.JsonElement changed)
+					&& changed.ValueKind == System.Text.Json.JsonValueKind.Object
+					&& changed.TryGetProperty("enabled", out System.Text.Json.JsonElement enabled)
+					&& enabled.ValueKind == System.Text.Json.JsonValueKind.False;
+			}
+			catch (System.Text.Json.JsonException)
+			{
+				return false;
+			}
 		}
 	}
 

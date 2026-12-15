@@ -266,6 +266,99 @@ public class PartnerMemberProbeTests
 		Assert.Equal("apps", FieldOf(await Refusal(() => PartnerSelfService.CreateAppAsync(services, db, partner.ID, member, "one_more", "One more", false, ["https://strata.example.com/more"]))));
 	}
 
+	// A role permission on a partner's token acts on the staff routes, and a linked player is not staff
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ALinkedPlayerPutsOnlyMachinePermissionsOnATokenAndLeavesStaffTokensToStaff(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		ServiceAccount partner = await AddPartner(db, "strata-team", Permissions.LobbiesRead, Permissions.PlayersInspect);
+		long member = await AddUser(db, "Owner", 1234);
+		await PartnerMembers.AddAsync(db, Staff, partner, "Owner#1234");
+		DateTime expiresAt = DateTime.UtcNow.AddDays(30);
+
+		Assert.True(PartnerSelfService.IsMintable(Permissions.LobbiesRead));
+		Assert.False(PartnerSelfService.IsMintable(Permissions.PlayersInspect));
+		Assert.False(PartnerSelfService.IsMintable(Permissions.OpsDatabase));
+		Assert.Equal("staff_permission", FieldOf(await Refusal(() => PartnerSelfService.MintAsync(db, Settings, partner.ID, member, "inspect", [Permissions.PlayersInspect], null, expiresAt))));
+		Assert.Equal("staff_permission", FieldOf(await Refusal(() => PartnerSelfService.MintAsync(db, Settings, partner.ID, member, "both", [Permissions.LobbiesRead, Permissions.PlayersInspect], null, expiresAt))));
+		Assert.Empty(await db.ApiTokens.AsNoTracking().ToListAsync());
+
+		// staff may still make one; the player cannot renew it for good, but may take it away
+		(ApiToken staffToken, _) = await ApiTokenAdmin.Mint(db, Settings, Staff, ApiTokenOwner.Service(partner), "site-admin", [Permissions.PlayersInspect], null, () => expiresAt, bFromHost: false);
+		Assert.Equal("staff_permission", FieldOf(await Refusal(() => PartnerSelfService.RotateAsync(db, Settings, partner.ID, member, staffToken.ID, 0))));
+		Assert.True(await PartnerSelfService.RevokeAsync(db, partner.ID, member, staffToken.ID));
+
+		(ApiToken mine, _) = await PartnerSelfService.MintAsync(db, Settings, partner.ID, member, "website", [Permissions.LobbiesRead], null, expiresAt);
+		Assert.Equal(Permissions.LobbiesRead, mine.Scopes);
+	}
+
+	// A ban does not end the sign-in to the profile pages, so the rules check it themselves
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ABannedOrInactivePlayerChangesNothingButMayStillRevoke(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		await using ServiceProvider services = Services(probe);
+		ServiceAccount partner = await AddPartner(db, "strata-team", Permissions.LobbiesRead);
+		long banned = await AddUser(db, "Banned", 1111);
+		long gone = await AddUser(db, "Gone", 2222);
+		await PartnerMembers.AddAsync(db, Staff, partner, "Banned#1111");
+		await PartnerMembers.AddAsync(db, Staff, partner, "Gone#2222");
+		DateTime expiresAt = DateTime.UtcNow.AddDays(30);
+		(ApiToken token, _) = await PartnerSelfService.MintAsync(db, Settings, partner.ID, banned, "website", [Permissions.LobbiesRead], null, expiresAt);
+		await PartnerSelfService.CreateAppAsync(services, db, partner.ID, banned, "strata", "Strata", true, ["https://strata.example.com/callback"]);
+
+		db.Sanctions.Add(new Sanction { UserID = banned, Type = SanctionTypes.Ban, Reason = "cheating", CreatedAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
+		await db.Users.Where(u => u.ID == gone).ExecuteUpdateAsync(s => s.SetProperty(u => u.State, UserStates.Deactivated));
+
+		foreach (long player in new[] { banned, gone })
+		{
+			Assert.Equal("banned", FieldOf(await Refusal(() => PartnerSelfService.MintAsync(db, Settings, partner.ID, player, "again", [Permissions.LobbiesRead], null, expiresAt))));
+			Assert.Equal("banned", FieldOf(await Refusal(() => PartnerSelfService.RotateAsync(db, Settings, partner.ID, player, token.ID, 0))));
+			Assert.Equal("banned", FieldOf(await Refusal(() => PartnerSelfService.CreateAppAsync(services, db, partner.ID, player, "other", "Other", false, ["https://strata.example.com/other"]))));
+			Assert.Equal("banned", FieldOf(await Refusal(() => PartnerSelfService.UpdateAppAsync(services, db, partner.ID, player, "strata", redirectUris: ["https://elsewhere.example.com/callback"]))));
+		}
+		Assert.True(await PartnerSelfService.RevokeAsync(db, partner.ID, banned, token.ID));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAppStaffTurnedOffStaysAsStaffLeftIt(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		await using ServiceProvider services = Services(probe);
+		ServiceAccount partner = await AddPartner(db, "strata-team");
+		long member = await AddUser(db, "Owner", 1234);
+		await PartnerMembers.AddAsync(db, Staff, partner, "Owner#1234");
+		await PartnerSelfService.CreateAppAsync(services, db, partner.ID, member, "strata", "Strata", true, ["https://strata.example.com/callback"]);
+		await PartnerSelfService.CreateAppAsync(services, db, partner.ID, member, "second", "Second", true, ["https://strata.example.com/second"]);
+
+		// switched off by staff alone, and together with another change
+		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { Enabled = false });
+		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "second", new UpdatePartnerClientRequest { Enabled = false, Name = "Second (paused)" });
+		Assert.Equal(["second", "strata"], (await PartnerSelfService.TurnedOffByStaffAsync(db, partner.ID, ["strata", "second"])).Order(StringComparer.Ordinal));
+		foreach (string app in new[] { "strata", "second" })
+		{
+			Assert.Equal("staff_off", FieldOf(await Refusal(() => PartnerSelfService.UpdateAppAsync(services, db, partner.ID, member, app, bEnabled: true))));
+			Assert.Equal("staff_off", FieldOf(await Refusal(() => PartnerSelfService.UpdateAppAsync(services, db, partner.ID, member, app, redirectUris: ["https://elsewhere.example.com/callback"]))));
+		}
+		Assert.False((await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).Enabled);
+
+		// once staff switch it back on, the player's own switch-off is the player's to undo
+		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { Enabled = true });
+		Assert.False((await PartnerSelfService.UpdateAppAsync(services, db, partner.ID, member, "strata", bEnabled: false)).Client.Enabled);
+		Assert.Empty(await PartnerSelfService.TurnedOffByStaffAsync(db, partner.ID, ["strata"]));
+		Assert.True((await PartnerSelfService.UpdateAppAsync(services, db, partner.ID, member, "strata", bEnabled: true)).Client.Enabled);
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheLinksGoWithThePartner(string provider)
@@ -333,7 +426,7 @@ public class PartnerPagesProbeTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		(AccountsBrowser browser, long userID) = await SignUp(probe, "Keyholder");
-		ServiceAccount partner = await AddPartner(probe, "strata-team", Permissions.LobbiesRead);
+		ServiceAccount partner = await AddPartner(probe, "strata-team", Permissions.LobbiesRead, Permissions.PlayersInspect);
 		string path = AccountsController.PartnersPath + "/" + partner.ID;
 
 		// before the link the profile has no partners section and the partner looks missing
@@ -355,6 +448,9 @@ public class PartnerPagesProbeTests
 		Assert.Equal(200, page.Status);
 		Assert.Contains("name=\"token_name\"", page.Body);
 		Assert.Contains("name=\"scope\" value=\"lobbies.read\"", page.Body);
+		// a role permission is listed as staff only and never offered for a token
+		Assert.DoesNotContain("name=\"scope\" value=\"players.inspect\"", page.Body);
+		Assert.Contains("players.inspect (staff only)", page.Body);
 		Assert.Contains("name=\"redirect_uris\"", page.Body);
 
 		// a form without the antiforgery token changes nothing

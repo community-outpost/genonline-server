@@ -1140,7 +1140,7 @@
     <value>Wähle nur die Berechtigungen, die dieses Token braucht.</value>
   </data>
   <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
-    <value>Das Team hat diesem Partner noch keine Berechtigung erteilt, ein Token hätte also nichts, was es tragen könnte.</value>
+    <value>Dieser Partner hat keine Berechtigung, die du hier auf ein Token setzen kannst. Ein Token mit einer Team-Berechtigung erstellt das Team.</value>
   </data>
   <data name="Partners.Tokens.New.Name" xml:space="preserve">
     <value>Name</value>
@@ -1315,5 +1315,17 @@
   </data>
   <data name="Partners.Error.TooMany" xml:space="preserve">
     <value>Zu viele Änderungen auf einmal. Warte kurz und versuche es erneut.</value>
+  </data>
+  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+    <value>Ein Token mit einer Team-Berechtigung erstellt das Team, nicht diese Seite.</value>
+  </data>
+  <data name="Partners.Error.Banned" xml:space="preserve">
+    <value>Solange dein Konto gesperrt oder nicht aktiv ist, kannst du hier nichts erstellen oder ändern. Tokens widerrufen kannst du weiterhin.</value>
+  </data>
+  <data name="Partners.Error.StaffOff" xml:space="preserve">
+    <value>Das Team hat diese App ausgeschaltet. Bitte ein Teammitglied, sie zu ändern oder wieder einzuschalten.</value>
+  </data>
+  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+    <value>Vom Team ausgeschaltet</value>
   </data>
 </root>

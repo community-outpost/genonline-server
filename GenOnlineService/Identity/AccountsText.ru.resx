@@ -1140,7 +1140,7 @@
     <value>Выберите только те разрешения, которые нужны этому токену.</value>
   </data>
   <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
-    <value>Команда ещё не выдала этому партнёру ни одного разрешения, поэтому токену нечего передавать.</value>
+    <value>У этого партнёра нет разрешений, которые здесь можно выдать токену. Токен с разрешением команды создаёт команда.</value>
   </data>
   <data name="Partners.Tokens.New.Name" xml:space="preserve">
     <value>Название</value>
@@ -1315,5 +1315,17 @@
   </data>
   <data name="Partners.Error.TooMany" xml:space="preserve">
     <value>Слишком много изменений подряд. Подождите немного и попробуйте снова.</value>
+  </data>
+  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+    <value>Токен с разрешением команды создаёт команда, а не эта страница.</value>
+  </data>
+  <data name="Partners.Error.Banned" xml:space="preserve">
+    <value>Пока ваш аккаунт заблокирован или неактивен, здесь ничего нельзя создать или изменить. Отзывать токены по-прежнему можно.</value>
+  </data>
+  <data name="Partners.Error.StaffOff" xml:space="preserve">
+    <value>Это приложение выключила команда. Чтобы изменить его или включить снова, обратитесь к сотруднику команды.</value>
+  </data>
+  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+    <value>Выключено командой</value>
   </data>
 </root>

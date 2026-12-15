@@ -1140,7 +1140,7 @@
     <value>اختر فقط الصلاحيات التي يحتاجها هذا الرمز.</value>
   </data>
   <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
-    <value>لم يمنح الفريق هذا الشريك أي صلاحية بعد، فلا يوجد ما يمكن أن يحمله الرمز.</value>
+    <value>لا يملك هذا الشريك أي صلاحية يمكنك وضعها على رمز هنا. الرمز الذي يحمل صلاحية من صلاحيات الفريق ينشئه الفريق.</value>
   </data>
   <data name="Partners.Tokens.New.Name" xml:space="preserve">
     <value>الاسم</value>
@@ -1315,5 +1315,17 @@
   </data>
   <data name="Partners.Error.TooMany" xml:space="preserve">
     <value>تغييرات كثيرة دفعة واحدة. انتظر قليلًا ثم حاول مجددًا.</value>
+  </data>
+  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+    <value>الرمز الذي يحمل صلاحية من صلاحيات الفريق ينشئه الفريق، لا هذه الصفحة.</value>
+  </data>
+  <data name="Partners.Error.Banned" xml:space="preserve">
+    <value>ما دام حسابك محظورًا أو غير نشط، لا يمكنك إنشاء أي شيء هنا أو تغييره. لا يزال بإمكانك إلغاء الرموز.</value>
+  </data>
+  <data name="Partners.Error.StaffOff" xml:space="preserve">
+    <value>أوقف الفريق هذا التطبيق. اطلب من أحد أعضاء الفريق تغييره أو تشغيله مجددًا.</value>
+  </data>
+  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+    <value>أوقفه الفريق</value>
   </data>
 </root>

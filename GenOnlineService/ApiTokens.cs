@@ -51,7 +51,8 @@ public class ServiceAccountPermission
 }
 
 // A player who manages the tokens and sign-in apps of a partner from /profile/partners. Membership gives the player no
-// permission: what the partner's tokens may carry stays with the grants staff make
+// permission of their own, and their tokens carry only the partner's machine permissions: a role permission on a token acts on
+// the staff routes, so only staff create such a token (PartnerSelfService)
 public class ServiceAccountMember
 {
 	public Int64 ServiceAccountID { get; set; }

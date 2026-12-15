@@ -147,6 +147,9 @@ namespace GenOnlineService.Identity
 					"client_id" => T("Partners.Error.ClientId"),
 					"redirect_uris" => T("Partners.Error.RedirectUris"),
 					"first_party" => T("Partners.Error.StaffManaged"),
+					"staff_permission" => T("Partners.Error.StaffPermission"),
+					"banned" => T("Partners.Error.Banned"),
+					"staff_off" => T("Partners.Error.StaffOff"),
 					_ => T("Partners.Error.Refused")
 				},
 				_ => T("Partners.Error.Refused")
@@ -276,7 +279,12 @@ namespace GenOnlineService.Identity
 			List<PartnerClientInfo> apps = await PartnerAdmin.ListClients(HttpContext.RequestServices, id);
 			ApiTokenSettings settings = PartnerTokenSettings;
 			bool writable = partner.DisabledAt == null;
-			List<string> mintable = permissions.Where(p => !Permissions.IsPrivileged(p)).ToList();
+			List<string> mintable = permissions.Where(PartnerSelfService.IsMintable).ToList();
+			HashSet<string> offByStaff;
+			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			{
+				offByStaff = await PartnerSelfService.TurnedOffByStaffAsync(db, id, apps.Select(a => a.ClientId).ToList());
+			}
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.WayOn(PartnersPath, T("Partners.Back")));
@@ -301,7 +309,7 @@ namespace GenOnlineService.Identity
 			}
 			about.Append(PortalLook.Row(T("Partners.About.Permissions"), permissions.Count == 0
 				? PortalLook.Badge(T("Partners.About.NoPermissions"), muted: true)
-				: $"<span class=\"gp-badges\">{String.Concat(permissions.Select(p => Permissions.IsPrivileged(p) ? PortalLook.Badge(T("Partners.About.StaffOnly", p), muted: true) : PermissionChip(p)))}</span>"));
+				: $"<span class=\"gp-badges\">{String.Concat(permissions.Select(p => PartnerSelfService.IsMintable(p) ? PermissionChip(p) : PortalLook.Badge(T("Partners.About.StaffOnly", p), muted: true)))}</span>"));
 			body.Append(PortalLook.Card(T("Partners.About.Title"), T("Partners.About.Description"), about.ToString()));
 
 			var tokenRows = new StringBuilder();
@@ -315,7 +323,7 @@ namespace GenOnlineService.Identity
 					+ " · " + (token.LastUsedAt is DateTime used ? T("Partners.Tokens.LastUsed", Day(used)) : T("Partners.Tokens.NeverUsed"));
 				string actions = scopes.Any(Permissions.IsPrivileged)
 					? PortalLook.Badge(T("Partners.StaffManaged"), muted: true)
-					: (writable && !rotated ? PartnerRowForm(id, "/tokens/rotate", PartnerTokenField, tokenID, PortalLook.ActionButton(T("Partners.Tokens.Rotate"), "outline")) : String.Empty)
+					: (writable && !rotated && scopes.All(PartnerSelfService.IsMintable) ? PartnerRowForm(id, "/tokens/rotate", PartnerTokenField, tokenID, PortalLook.ActionButton(T("Partners.Tokens.Rotate"), "outline")) : String.Empty)
 						+ PartnerRowForm(id, "/tokens/revoke", PartnerTokenField, tokenID, PortalLook.ActionButton(T("Partners.Tokens.Revoke"), "ghost"));
 				tokenRows.Append(PortalLook.Row(token.Name,
 					$"<span class=\"gp-badges\">{String.Concat(scopes.Select(PermissionChip))}</span><span class=\"gp-hint\"><bdi>{Encode(meta)}</bdi></span><span class=\"gp-row-actions\">{actions}</span>"));
@@ -356,10 +364,10 @@ namespace GenOnlineService.Identity
 			{
 				bool bConfidential = app.Type == OpenIddictConstants.ClientTypes.Confidential;
 				string badges = PortalLook.Badge(T(bConfidential ? "Partners.Apps.Type.Confidential" : "Partners.Apps.Type.Public"), muted: true)
-					+ (app.Enabled ? String.Empty : PortalLook.Badge(T("Partners.Apps.Off"), muted: true));
+					+ (app.Enabled ? String.Empty : PortalLook.Badge(T(offByStaff.Contains(app.ClientId) ? "Partners.Apps.OffByStaff" : "Partners.Apps.Off"), muted: true));
 				string actions = String.Empty;
 				string edit = String.Empty;
-				if (app.FirstParty)
+				if (app.FirstParty || offByStaff.Contains(app.ClientId))
 				{
 					actions = PortalLook.Badge(T("Partners.StaffManaged"), muted: true);
 				}
