@@ -179,9 +179,9 @@ namespace Database
 		private static Task<List<StaffPlayerRow>> Rows(IQueryable<User> users, CancellationToken cancellationToken) =>
 			users.Select(u => new StaffPlayerRow(u.ID, u.Username, u.NameTag, u.State, u.CreatedAt, u.LastSignInAt)).ToListAsync(cancellationToken);
 
-		// Last seen in two parts, so ix_users_last_sign_in_at (last_sign_in_at DESC, id DESC) serves each page on both databases:
+		// Last seen in two parts, so ix_users_last_sign_in_at (last_sign_in_at DESC, id DESC) serves each page:
 		// the accounts that signed in by time and id, then those that never did by id, last both ways. One ORDER BY with the
-		// nulls last would need NULLS LAST on PostgreSQL and an expression on MariaDB, which no plain index serves.
+		// nulls last would need NULLS LAST, which this plain index does not serve.
 		private static async Task<List<StaffPlayerRow>> BySignInAsync(IQueryable<User> users, bool descending, int skip, int take, CancellationToken cancellationToken)
 		{
 			IQueryable<User> signedIn = users.Where(u => u.LastSignInAt != null);
@@ -360,16 +360,13 @@ namespace Database
 		// Counting stops here, as GitLab stops counting a long list, so a page of a long history never counts it to the end
 		public const int TotalCap = 10_000;
 
-		// A desynced player's details contain this, asked by JSON containment on every provider: MySQL 8 stores its json
-		// column normalized ("desynced": true, with a space), so the text MariaDB keeps verbatim cannot be matched as text
+		// A desynced player's details contain this, asked by JSON containment: jsonb does not keep the text it was given
 		private const string DesyncedJson = "{\"desynced\":true}";
 
 		public static async Task<StaffMatchList> ListAsync(AppDbContext db, StaffMatchQuery query, int skip, int take, int totalCap = TotalCap, CancellationToken cancellationToken = default)
 		{
 			IQueryable<global::Match> matches = db.Matches.AsNoTracking();
-			Expression<Func<MatchPlayer, bool>> desynced = db.Database.IsNpgsql()
-				? p => p.Details != null && NpgsqlJsonDbFunctionsExtensions.JsonContains(EF.Functions, p.Details, DesyncedJson)
-				: p => p.Details != null && MySqlJsonDbFunctionsExtensions.JsonContains(EF.Functions, p.Details, DesyncedJson);
+			Expression<Func<MatchPlayer, bool>> desynced = p => p.Details != null && NpgsqlJsonDbFunctionsExtensions.JsonContains(EF.Functions, p.Details, DesyncedJson);
 			if (query.Type is ELobbyType type)
 			{
 				matches = matches.Where(m => m.LobbyType == type);

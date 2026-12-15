@@ -197,14 +197,6 @@ public sealed class LobbyTypeConverter : ValueConverter<ELobbyType, string>
 
 public class MatchConfiguration : IEntityTypeConfiguration<Match>
 {
-	private readonly bool m_partialIndexes;
-
-	// PostgreSQL keeps the desync index partial, MySQL has no partial indexes
-	public MatchConfiguration(bool partialIndexes = false)
-	{
-		m_partialIndexes = partialIndexes;
-	}
-
 	public void Configure(EntityTypeBuilder<Match> entity)
 	{
 		entity.ToTable("matches");
@@ -218,16 +210,13 @@ public class MatchConfiguration : IEntityTypeConfiguration<Match>
 		entity.HasIndex(e => new { e.TrackStats, e.FinishedAt, e.Id }).HasDatabaseName("ix_matches_rated_finished");
 		entity.HasIndex(e => new { e.TeamSize, e.FinishedAt, e.Id }).HasDatabaseName("ix_matches_team_size_finished");
 		entity.HasIndex(e => new { e.Game, e.FinishedAt, e.Id }).HasDatabaseName("ix_matches_game_finished");
-		IndexBuilder<Match> desync = entity.HasIndex(e => new { e.Desynced, e.FinishedAt, e.Id }).HasDatabaseName("ix_matches_desync_finished");
-		if (m_partialIndexes)
-		{
-			desync.HasFilter("desynced");
-		}
+		// partial: only the desynced matches are listed by it
+		entity.HasIndex(e => new { e.Desynced, e.FinishedAt, e.Id }).HasDatabaseName("ix_matches_desync_finished").HasFilter("desynced");
 
 		entity.HasMany(e => e.Players).WithOne().HasForeignKey(p => p.MatchId).OnDelete(DeleteBehavior.Cascade);
 
 		// The service sets every new id itself (snowflake ids from MatchIdGenerator), older matches keep their sequential ids.
-		// The column has no identity / AUTO_INCREMENT: an insert without an id fails instead of taking a value next to a snowflake.
+		// The column has no identity: an insert without an id fails instead of taking a value next to a snowflake.
 		entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
 		entity.Property(e => e.OwnerUserId).HasColumnName("owner_user_id");
 		entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(Match.NameMaxLength);
@@ -1298,7 +1287,7 @@ namespace Database
 			}
 
 			List<Func<MatchFeedRow, bool>> residuals = new();
-			// MySQL collations compare case and accent insensitive, so the map always checks again as exact ordinal text
+			// the map always checks again as exact ordinal text, whatever collation the database compares it with
 			if (filter.Map is string residualMap)
 			{
 				residuals.Add(r => String.Equals(r.MapName, residualMap, StringComparison.Ordinal));
@@ -1358,7 +1347,7 @@ namespace Database
 					lobby.MatchID, lobby.LobbyID);
 				return;
 			}
-			// MariaDB snapshot isolation refuses even an upsert of a stats row another finishing match committed after this snapshot, read committed does not
+			// Read committed: under a snapshot the database refuses an upsert of a stats row another finishing match committed after it
 			await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
 			{
 				finishedNow = await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
@@ -1398,7 +1387,7 @@ namespace Database
 			if (matchID == 0)
 				return false;
 
-			// Whole microseconds, the precision both providers store, so a page cursor equals the stored value
+			// Whole microseconds, the precision PostgreSQL stores, so a page cursor equals the stored value
 			DateTime now = DateTime.UtcNow;
 			now = now.AddTicks(-(now.Ticks % 10));
 

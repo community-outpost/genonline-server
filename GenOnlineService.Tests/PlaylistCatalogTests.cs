@@ -365,7 +365,7 @@ public class QuickMatchOfficialMapTests
 	}
 }
 
-// Runs against a real database when GENONLINE_PROBE_POSTGRES, GENONLINE_PROBE_MARIADB or GENONLINE_PROBE_MYSQL names a server
+// Runs against a real database when GENONLINE_PROBE_POSTGRES names a server
 [Collection(PlaylistCatalogCollection.Name)]
 public class PlaylistStoreProbeTests
 {

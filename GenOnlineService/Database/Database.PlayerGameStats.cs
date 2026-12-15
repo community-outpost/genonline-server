@@ -227,19 +227,17 @@ public static class PlayerStatColumns
 	}
 
 	// Adds the given amounts to one per general row, creating it when missing, in one statement so concurrent matches never lose a count
-	public static string AddSql(bool postgres, IReadOnlyList<string> columns)
+	public static string AddSql(IReadOnlyList<string> columns)
 	{
 		string names = String.Join(", ", columns);
 		string values = String.Join(", ", columns.Select((_, i) => "{" + (i + 3) + "}"));
 		string head = $"INSERT INTO player_general_stats (user_id, game, general, {names}) VALUES ({{0}}, {{1}}, {{2}}, {values})";
-		return postgres
-			? head + " ON CONFLICT (user_id, game, general) DO UPDATE SET " + String.Join(", ", columns.Select(c => $"{c} = player_general_stats.{c} + EXCLUDED.{c}"))
-			: head + " ON DUPLICATE KEY UPDATE " + String.Join(", ", columns.Select(c => $"{c} = {c} + VALUES({c})"));
+		return head + " ON CONFLICT (user_id, game, general) DO UPDATE SET " + String.Join(", ", columns.Select(c => $"{c} = player_general_stats.{c} + EXCLUDED.{c}"));
 	}
 
 	// Extends the streak of the outcome and ends the others as the retail score screen did, in one statement so concurrent matches never lose a game
 	// Only a quick match moves the quick match win streak
-	public static string StreakSql(bool postgres, MatchOutcome outcome, bool quickMatch)
+	public static string StreakSql(MatchOutcome outcome, bool quickMatch)
 	{
 		string own = outcome switch
 		{
@@ -257,24 +255,20 @@ public static class PlayerStatColumns
 
 		List<string> inserted = grown.Concat(grown.Select(c => "max_" + c)).ToList();
 		string head = $"INSERT INTO player_game_stats (user_id, game, {String.Join(", ", inserted)}) VALUES ({{0}}, {{1}}, {String.Join(", ", inserted.Select(_ => "1"))})";
-		string Old(string column) => postgres ? $"player_game_stats.{column}" : column;
-		// MariaDB assigns left to right and later assignments read the new values, so each maximum comes before its streak
+		string Old(string column) => $"player_game_stats.{column}";
+		// every assignment reads the row as it was before the statement, so their order does not matter
 		IEnumerable<string> sets = grown.SelectMany(c => new[] { $"max_{c} = GREATEST({Old("max_" + c)}, {Old(c)} + 1)", $"{c} = {Old(c)} + 1" })
 			.Concat(ended.Select(c => $"{c} = 0"));
-		return head + (postgres ? " ON CONFLICT (user_id, game) DO UPDATE SET " : " ON DUPLICATE KEY UPDATE ") + String.Join(", ", sets);
+		return head + " ON CONFLICT (user_id, game) DO UPDATE SET " + String.Join(", ", sets);
 	}
 
 	// Copies every player_stats document into Zero Hour rows; the PlayerGameStats migration runs it once, so it must keep reading the same keys
-	public static string ConvertDocumentsSql(bool postgres)
+	public static string ConvertDocumentsSql()
 	{
-		string Value(string key) => postgres
-			? $"COALESCE((s.stats ->> ({key})::text)::int, 0)"
-			: $"COALESCE(CAST(JSON_EXTRACT(s.stats, CONCAT('$.\"', {key}, '\"')) AS SIGNED), 0)";
+		string Value(string key) => $"COALESCE((s.stats ->> ({key})::text)::int, 0)";
 		string AnyValue(IEnumerable<StatColumn> columns) => String.Join(" OR ", columns.Select(c => $"t.{c.Column} <> 0"));
 
-		string generalNumbers = postgres
-			? "generate_series(0, 14) AS g(n)"
-			: "(" + String.Join(" UNION ALL ", Enumerable.Range(0, GeneralsPerBlock).Select(n => $"SELECT {n} AS n")) + ") g";
+		string generalNumbers = "generate_series(0, 14) AS g(n)";
 		string generalValues = String.Join(", ", General.Select(c => $"{Value($"{(int)c.Stat} + g.n")} AS {c.Column}"));
 		string generalSql =
 			$"INSERT INTO player_general_stats (user_id, game, general, {String.Join(", ", General.Select(c => c.Column))}) " +

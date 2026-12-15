@@ -205,8 +205,7 @@ namespace GenOnlineService.Rest
 			StaffRealtimeLease? lease = null;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
-				// more than one service copy runs on PostgreSQL only, as realtime status says
-				if (db.Database.IsNpgsql() && await Database.Lease.Read(db, cancellationToken) is RealtimeLease row)
+				if (await Database.Lease.Read(db, cancellationToken) is RealtimeLease row)
 				{
 					lease = StaffRealtimeLease.Of(row, await Database.Lease.DatabaseNow(db, cancellationToken));
 				}

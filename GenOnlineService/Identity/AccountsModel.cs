@@ -56,7 +56,7 @@ public static class OpenIddictModel
 		Rename(modelBuilder.Entity<OpenIddictEntityFrameworkCoreScope>().Metadata, "oauth_scopes");
 		Rename(modelBuilder.Entity<OpenIddictEntityFrameworkCoreToken>().Metadata, "oauth_tokens");
 
-		// the subject is a user id; the default 400 characters push OpenIddict's composite indexes past MySQL's 3072 byte key limit
+		// the subject is a user id, so 64 characters hold it; the limit dates from MySQL, where the default 400 pushed OpenIddict's composite indexes past the key limit
 		modelBuilder.Entity<OpenIddictEntityFrameworkCoreAuthorization>().Property(e => e.Subject).HasMaxLength(64);
 		modelBuilder.Entity<OpenIddictEntityFrameworkCoreToken>().Property(e => e.Subject).HasMaxLength(64);
 	}

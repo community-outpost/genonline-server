@@ -136,7 +136,7 @@ namespace Database
 				.FirstOrDefaultAsync();
 		}
 
-		// Case-insensitive prefix match on the normalized name; StartsWith becomes an escaped LIKE on Postgres and MariaDB
+		// Case-insensitive prefix match on the normalized name; StartsWith becomes an escaped LIKE
 		public static async Task<(int Total, List<PublicPlayer> Page)> Search(AppDbContext db, string prefix, int skip, int take)
 		{
 			string normalized = NameNormalizer.Normalize(prefix);

@@ -19,7 +19,6 @@
 using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Storage;
 using MySqlConnector;
 using Npgsql;
 using System.Globalization;
@@ -150,7 +149,7 @@ namespace Database
 			DateTime now = Micro(DateTime.UtcNow);
 
 			report.Line($"GenOnlineService import, {(options.DryRun ? "dry run" : "real run")}, started {now:O}");
-			report.Line($"Target: {(target.Database.IsNpgsql() ? "PostgreSQL" : "MySQL/MariaDB")}");
+			report.Line("Target: PostgreSQL");
 			report.Line($"Legacy bans: {(settings.LegacyBansAsLocal ? "imported as local play bans" : "skipped")}");
 			report.Line($"Waived findings: {(settings.Waivers.Count == 0 ? "none" : string.Join(", ", settings.Waivers.OrderBy(w => w)))}");
 
@@ -224,9 +223,9 @@ namespace Database
 			return 0;
 		}
 
-		internal static string QuoteTable(AppDbContext db, string table)
+		internal static string QuoteTable(string table)
 		{
-			return db.Database.IsNpgsql() ? "\"" + table.Replace("\"", "\"\"") + "\"" : "`" + table.Replace("`", "``") + "`";
+			return "\"" + table.Replace("\"", "\"\"") + "\"";
 		}
 
 		private static async Task CheckMigrated(AppDbContext target)
@@ -294,14 +293,9 @@ namespace Database
 
 		private static string IdentityColumn(string table) => table.StartsWith("anticheat_", StringComparison.Ordinal) ? "report_id" : "id";
 
-		// PostgreSQL identities do not follow explicit ids; MySQL AUTO_INCREMENT already moved past them on insert
+		// PostgreSQL identities do not follow explicit ids
 		private static async Task ResetSequences(AppDbContext db)
 		{
-			if (!db.Database.IsNpgsql())
-			{
-				return;
-			}
-
 			foreach (string table in IdentityTables)
 			{
 				string column = IdentityColumn(table);
@@ -319,23 +313,13 @@ namespace Database
 			foreach (string table in IdentityTables)
 			{
 				string column = IdentityColumn(table);
-				string quoted = QuoteTable(db, table);
-				string alias = db.Database.IsNpgsql() ? "\"Value\"" : "`Value`";
+				string quoted = QuoteTable(table);
 
-				long max = await db.Database.SqlQueryRaw<long>($"SELECT COALESCE(MAX({column}), 0) AS {alias} FROM {quoted}").SingleAsync();
+				long max = await db.Database.SqlQueryRaw<long>($"SELECT COALESCE(MAX({column}), 0) AS \"Value\" FROM {quoted}").SingleAsync();
 
-				long next;
-				if (db.Database.IsNpgsql())
-				{
-					string sequence = await db.Database.SqlQueryRaw<string>($"SELECT pg_get_serial_sequence('{table}', '{column}') AS \"Value\"").SingleAsync();
-					next = await db.Database.SqlQueryRaw<long>(
-						$"SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END AS \"Value\" FROM {sequence}").SingleAsync();
-				}
-				else
-				{
-					// An insert with an explicit id moves AUTO_INCREMENT past it; SHOW TABLE STATUS reads the live counter
-					next = await NextAutoIncrement(db, table);
-				}
+				string sequence = await db.Database.SqlQueryRaw<string>($"SELECT pg_get_serial_sequence('{table}', '{column}') AS \"Value\"").SingleAsync();
+				long next = await db.Database.SqlQueryRaw<long>(
+					$"SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END AS \"Value\" FROM {sequence}").SingleAsync();
 
 				bool tableOk = next >= max + 1;
 				ok &= tableOk;
@@ -343,23 +327,6 @@ namespace Database
 			}
 
 			return ok;
-		}
-
-		private static async Task<long> NextAutoIncrement(AppDbContext db, string table)
-		{
-			var connection = db.Database.GetDbConnection();
-			await using var command = connection.CreateCommand();
-			command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-			command.CommandText = $"SHOW TABLE STATUS LIKE '{table}'";
-
-			await using var reader = await command.ExecuteReaderAsync();
-			if (!await reader.ReadAsync())
-			{
-				return 0;
-			}
-
-			object value = reader["Auto_increment"];
-			return value is DBNull ? 1 : Convert.ToInt64(value, CultureInfo.InvariantCulture);
 		}
 
 		internal static async Task<bool> Verify(AppDbContext db, TargetWriter writer, ImportReport report, IReadOnlyDictionary<string, TableHash> baseline)
@@ -411,7 +378,7 @@ namespace Database
 
 		private static async Task<long> CountTable(AppDbContext db, string table)
 		{
-			string sql = $"SELECT COUNT(*) AS {QuoteTable(db, "Value")} FROM {QuoteTable(db, table)}";
+			string sql = $"SELECT COUNT(*) AS {QuoteTable("Value")} FROM {QuoteTable(table)}";
 			return (await db.Database.SqlQueryRaw<long>(sql).ToListAsync()).Single();
 		}
 
@@ -551,7 +518,6 @@ namespace Database
 			private readonly ImportReport _report;
 			private readonly DateTime _now;
 			private readonly TargetWriter? _writer;
-			private readonly bool _postgresTarget;
 			private readonly List<MappingLine> _lines = new();
 			private readonly HashSet<long> _importedMatches = new();
 			private readonly NoteCounter _notes;
@@ -564,7 +530,6 @@ namespace Database
 				_report = report;
 				_now = now;
 				_writer = writer;
-				_postgresTarget = writer?.IsPostgres ?? false;
 				_notes = new NoteCounter(plan.Notes);
 			}
 
@@ -645,10 +610,10 @@ namespace Database
 				return string.IsNullOrEmpty(value) ? null : Clamp(value, maxLength, table, column);
 			}
 
-			// jsonb refuses \u0000; it can only come from a NUL that no reader needs
+			// jsonb refuses \u0000; it can only come from a NUL that no reader needs. Only a run that writes removes it
 			private string? CleanJson(string? json)
 			{
-				if (json == null || !_postgresTarget || !json.Contains("\\u0000", StringComparison.Ordinal))
+				if (json == null || _writer == null || !json.Contains("\\u0000", StringComparison.Ordinal))
 				{
 					return json;
 				}
@@ -1389,7 +1354,7 @@ namespace Database
 	// Turns the old display names into imported usernames and their name tags
 	public static class ImportUsernames
 	{
-		// MySQL compares with PAD SPACE, so outer whitespace would let "Bob " and "Bob" meet in the unique indexes
+		// Outer whitespace goes: MySQL compares with PAD SPACE, so the old database already held "Bob " and "Bob" as one name
 		public static (string? Name, UsernameCleaning Kind) Clean(string? raw)
 		{
 			if (raw == null)
@@ -1955,8 +1920,6 @@ namespace Database
 			_db.ChangeTracker.AutoDetectChangesEnabled = false;
 		}
 
-		public bool IsPostgres => _db.Database.IsNpgsql();
-
 		public void Add(object entity)
 		{
 			_pending.Add(entity);
@@ -1990,7 +1953,7 @@ namespace Database
 
 		private async Task WriteBatch(List<object> batch)
 		{
-			if (IsPostgres && UseCopy)
+			if (UseCopy)
 			{
 				// Group users and identities before their dependent rows to avoid a write command per player.
 				if (batch.Any(row => CopyWriteOrder(row) != 0))
@@ -2092,7 +2055,7 @@ namespace Database
 				.ToList();
 
 			var connection = (NpgsqlConnection)_db.Database.GetDbConnection();
-			string sql = $"COPY {Import.QuoteTable(_db, entityType.GetTableName()!)} ({string.Join(", ", columns.Select(c => $"\"{c.Name}\""))}) FROM STDIN (FORMAT BINARY)";
+			string sql = $"COPY {Import.QuoteTable(entityType.GetTableName()!)} ({string.Join(", ", columns.Select(c => $"\"{c.Name}\""))}) FROM STDIN (FORMAT BINARY)";
 			await using NpgsqlBinaryImporter importer = await connection.BeginBinaryImportAsync(sql);
 
 			foreach (object row in rows)
@@ -2134,7 +2097,7 @@ namespace Database
 		public TableHash Expected(string table) => _expected.TryGetValue(table, out TableHash? hash) ? hash : new TableHash();
 	}
 
-	// SHA-256 of a row's column values in column-name order, formatted so a value reads back identically on both providers
+	// SHA-256 of a row's column values in column-name order, formatted so a value reads back identically
 	internal static class RowHash
 	{
 		public static byte[] Of(IEntityType entityType, object entity)
