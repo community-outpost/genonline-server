@@ -63,18 +63,9 @@ namespace GenOnlineService.Rest
 		// per staff member: a lookup runs on each pause in typing, so this leaves room for fast typing and stops a script
 		public static readonly KeyedRateLimiter Limiter = new(180, TimeSpan.FromMinutes(1));
 
-		// As StaffPlayerActions.ReadSearch reads the list's search, which the "all players" row of the suggestions opens: the
-		// name is no longer than the list takes, and only the #tag of a Name#tag term comes on top of that
-		public static (string? Term, Failure? Failure) ReadTerm(string? text)
-		{
-			string term = text?.Trim() ?? String.Empty;
-			bool id = long.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out long value) && value > 0;
-			if (Database.StaffPlayerLists.NamePart(term).Length > StaffPlayerActions.MaxSearchLength || (term.Length < StaffPlayerActions.MinSearchLength && !id))
-			{
-				return (null, Result.Invalid("query"));
-			}
-			return (term, null);
-		}
+		// One rule with the list's search, which the "all players" row of the suggestions opens: a term the lookup takes is one
+		// the list takes too
+		public static (string? Term, Failure? Failure) ReadTerm(string? text) => StaffPlayerActions.ReadSearch(text);
 
 		public static async Task<StaffLookupResponse> LookupAsync(IDbContextFactory<AppDbContext> dbFactory, string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
 		{

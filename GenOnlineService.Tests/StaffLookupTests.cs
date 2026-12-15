@@ -147,6 +147,10 @@ public class StaffLookupTests
 
 		Assert.Equal(longest + "#1", StaffLookupActions.ReadTerm(longest + "#1").Term);
 		Assert.Equal(longest + "#1234", StaffLookupActions.ReadTerm(longest + "#1234").Term);
+		// the list takes the same terms, so the row that opens it from the suggestions never leads to a refusal
+		Assert.Equal(longest + "#1234", StaffPlayerActions.ReadSearch(longest + "#1234").Search);
+		Assert.Equal(ErrorCodes.InvalidArgument, StaffPlayerActions.ReadSearch(longest + "a#1234").Failure?.Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, StaffPlayerActions.ReadSearch(longest + "#12345").Failure?.Code);
 		Assert.Equal(ErrorCodes.InvalidArgument, StaffLookupActions.ReadTerm(longest + "a#1234").Failure?.Code);
 		// not a tag, so all of it is the name
 		Assert.Equal(ErrorCodes.InvalidArgument, StaffLookupActions.ReadTerm(longest + "#12345").Failure?.Code);
@@ -249,6 +253,8 @@ public class StaffLookupRouteTests
 		Assert.Equal(200, tagged.Status);
 		Assert.Equal([longest], Names(tagged));
 		Assert.Empty(Names(await moderator.Get(Lookup(longest + "#4002"))));
+		Assert.Equal(200, (await moderator.Get(Search(longest + "#4001"))).Status);
+		AssertInvalidQuery(await moderator.Get(Search(longest + "x#4001")));
 		AssertInvalidQuery(await moderator.Get(Lookup(longest + "x#4001")));
 		AssertInvalidQuery(await moderator.Get(Lookup(longest + "#40011")));
 	}

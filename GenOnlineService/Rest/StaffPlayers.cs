@@ -112,11 +112,12 @@ namespace GenOnlineService.Rest
 			(EUserSessionType.ChatClient, "chat")
 		};
 
+		// The limit counts the name: the #tag of a Name#tag search comes on top, so the longest stored name is found with its tag too
 		public static (string? Search, Failure? Failure) ReadSearch(string? text)
 		{
 			string search = text?.Trim() ?? String.Empty;
 			bool id = long.TryParse(search, NumberStyles.None, CultureInfo.InvariantCulture, out long value) && value > 0;
-			if (search.Length > MaxSearchLength || (search.Length < MinSearchLength && !id))
+			if (Database.StaffPlayerLists.NamePart(search).Length > MaxSearchLength || (search.Length < MinSearchLength && !id))
 			{
 				return (null, Result.Invalid("query"));
 			}
