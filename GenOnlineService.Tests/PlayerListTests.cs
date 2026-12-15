@@ -681,7 +681,10 @@ public class PlayerListTests
 		Assert.Contains("`lobby_name` when the lobby is a custom game that is not friends-only (also while its match runs; never for quick match)", description);
 		Assert.Contains(list.GetProperty("security").EnumerateArray(), requirement => requirement.TryGetProperty("personal_access_token", out _));
 
-		JsonElement[] answers = list.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray().ToArray();
+		// an empty list is a valid answer of both kinds, so the contract says anyOf: oneOf would refuse it
+		JsonElement listed = list.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+		Assert.False(listed.TryGetProperty("oneOf", out _));
+		JsonElement[] answers = listed.GetProperty("anyOf").EnumerateArray().ToArray();
 		Assert.Equal(["#/components/schemas/PlayerListResponse", "#/components/schemas/OnlinePlayerListResponse"], answers.Select(answer => answer.GetProperty("$ref").GetString()));
 
 		JsonElement schemas = document.GetProperty("components").GetProperty("schemas");

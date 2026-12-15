@@ -68,7 +68,8 @@ namespace GenOnlineService.OpenApi
 				{
 					if (media.Schema is IOpenApiSchema first)
 					{
-						media.Schema = new OpenApiSchema { OneOf = [first, second] };
+						// anyOf, not oneOf: the two answers can be the same JSON (an empty list is both), which oneOf would refuse
+						media.Schema = new OpenApiSchema { AnyOf = [first, second] };
 					}
 				}
 			}
