@@ -87,6 +87,22 @@ namespace GenOnlineService.Api
 			return ApiResults.Answer(await MatchChat.SendAsync(m_dbFactory, m_lobbyManager, m_accounts.Agreements, Me, matchID, body ?? new SendMatchChatRequest()));
 		}
 
+		// A description of 2000 characters with its context fits in about 8 KB, larger bodies are refused before parsing
+		[EndpointSummary("Takes a bug report, balance note, feature request or other feedback from the feedback screen of the game.")]
+		[ProducesResponseType<FeedbackResponse>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(FeedbackRequest))]
+		[HttpPost("~/api/v1/feedback")]
+		[RequestSizeLimit(16384)]
+		public async Task<IActionResult> SendFeedback()
+		{
+			(FeedbackRequest? body, Failure? malformed) = await ReadBodyAsync<FeedbackRequest>();
+			if (malformed != null)
+			{
+				return ApiResults.Fail(malformed.Value);
+			}
+			return ApiResults.Answer(await FeedbackActions.SubmitAsync(m_dbFactory, Me, body ?? new FeedbackRequest()));
+		}
+
 		// 128 events fit in about 16 KB, larger bodies are refused before parsing
 		[EndpointSummary("Reports what the caller saw happen in a match it plays in: removals, disconnect votes and a desync.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]

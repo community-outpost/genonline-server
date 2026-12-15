@@ -22,5 +22,6 @@ public class FlagSeedTests
 		var config = (JsonObject)JsonNode.Parse(FlagSeed.ServiceConfig)!;
 		var flags = FlagSeed.FromGroupedConfig(config).ToDictionary(flag => flag.Key);
 		Assert.False(flags["client.telemetry.match_events"].Value.GetBoolean());
+		Assert.False(flags["client.feedback.enabled"].Value.GetBoolean());
 	}
 }

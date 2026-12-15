@@ -473,6 +473,37 @@ namespace GenOnlineService.Api
 		public IReadOnlyList<MatchEventItem>? Events { get; init; }
 	}
 
+	[ApiFixture("post-feedback.request")]
+	public sealed record FeedbackRequest
+	{
+		// FeedbackCategories, and FeedbackFactions where none is the default
+		public string? Category { get; init; }
+		public string? Faction { get; init; }
+		public string? Description { get; init; }
+		public string? ClientVersion { get; init; }
+
+		// zerohour or generals
+		public string? Game { get; init; }
+		public long? ExeCrc { get; init; }
+		public long? IniCrc { get; init; }
+
+		// Sent in or after a match; frame only counts with a match
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? MatchId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Map { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Army { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? Frame { get; init; }
+	}
+
+	[ApiFixture("post-feedback.response")]
+	public sealed record FeedbackResponse
+	{
+		public long FeedbackId { get; init; }
+	}
+
 	[ApiFixture("get-matchmaking-playlists.response")]
 	public sealed record PlaylistsResponse
 	{
