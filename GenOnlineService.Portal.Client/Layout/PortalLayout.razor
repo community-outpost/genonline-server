@@ -266,7 +266,7 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PortalPermissions.FlagsManage) || staff.Can(PortalPermissions.PlaylistsManage))
+                    @if (staff.Can(PortalPermissions.FlagsManage) || staff.Can(PortalPermissions.PlaylistsManage) || staff.Can(PortalPermissions.FeedbackRead))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Game</BbSidebarGroupLabel>
@@ -286,6 +286,15 @@
                                         <BbSidebarMenuButton Href="@PortalRoutes.PlaylistsPage" Tooltip="Playlists">
                                             <LucideIcon Name="list-ordered" Class="bb:h-4 bb:w-4" />
                                             <span>Playlists</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (staff.Can(PortalPermissions.FeedbackRead))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalRoutes.FeedbackPage" Tooltip="Player feedback">
+                                            <LucideIcon Name="message-square-warning" Class="bb:h-4 bb:w-4" />
+                                            <span>Feedback</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }

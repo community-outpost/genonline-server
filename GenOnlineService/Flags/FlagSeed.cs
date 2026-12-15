@@ -75,6 +75,9 @@ namespace GenOnlineService.Flags
 			"lobby": {
 				"host_migration": true
 			},
+			"feedback": {
+				"enabled": false
+			},
 			"telemetry": {
 				"screenshot_probes": true,
 				"replay_upload": true,

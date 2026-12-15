@@ -234,6 +234,16 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalAppeal>> GetAppealAsync(long appealID) => GetAsync<PortalAppeal>($"{PortalRoutes.Appeals}/{appealID}");
 
+		public Task<PortalAnswer<PortalPage<PortalFeedbackReport>>> ListFeedbackAsync(PortalFeedbackQuery query, int start, int count, CancellationToken cancellationToken = default)
+		{
+			string arguments = query.ToQuery();
+			return GetListAsync<PortalFeedbackReports, PortalFeedbackReport>(PortalRoutes.FeedbackReports + (arguments.Length > 0 ? "?" + arguments : ""), start, count, list => list.Reports, cancellationToken);
+		}
+
+		public Task<PortalAnswer<PortalFeedbackReport>> GetFeedbackReportAsync(long reportID) => GetAsync<PortalFeedbackReport>($"{PortalRoutes.FeedbackReports}/{reportID}");
+
+		public Task<PortalAnswer<PortalFeedbackVersions>> GetFeedbackVersionsAsync() => GetAsync<PortalFeedbackVersions>($"{PortalRoutes.FeedbackReports}/client_versions");
+
 		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt, bool removeHardware = false)
 		{
 			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt, RemoveHardware = removeHardware ? true : null });

@@ -348,7 +348,7 @@ namespace Database
 		Duplicate
 	}
 
-	public sealed record ChatPurgeCounts(int Messages, int ReadMarkers, int Reports, int ConnectionReports, int Invites = 0, int MatchEvents = 0);
+	public sealed record ChatPurgeCounts(int Messages, int ReadMarkers, int Reports, int ConnectionReports, int Invites = 0, int MatchEvents = 0, int Feedback = 0);
 
 	// Block filtering stays with the caller; the queries only take ids to leave out.
 	public static class Chat
@@ -979,7 +979,9 @@ namespace Database
 
 			int matchEvents = await MatchEvents.PurgeExpired(db, utcNow, cancellationToken);
 
-			return new ChatPurgeCounts(messages, markers, reports, connectionReports, invites, matchEvents);
+			int feedback = await Feedback.PurgeExpired(db, utcNow, cancellationToken);
+
+			return new ChatPurgeCounts(messages, markers, reports, connectionReports, invites, matchEvents, feedback);
 		}
 
 		// Account deletion removes rows instead of anonymising: sent messages, read markers, resolved reports filed, group memberships and connection reports
@@ -997,6 +999,7 @@ namespace Database
 			removed += await db.PlayerReports.Where(r => r.ReporterID == userId && r.Status != PlayerReportStatuses.Open).ExecuteDeleteAsync(cancellationToken);
 			removed += await ConnectionReports.DeleteUserData(db, userId, cancellationToken);
 			removed += await MatchEvents.DeleteUserData(db, userId, cancellationToken);
+			removed += await Feedback.DeleteUserData(db, userId, cancellationToken);
 			removed += await db.ChatGroupInvites.Where(i => i.UserID == userId || i.InvitedBy == userId).ExecuteDeleteAsync(cancellationToken);
 
 			List<long> groups = await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userId).Select(m => m.GroupID).ToListAsync(cancellationToken);

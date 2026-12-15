@@ -131,6 +131,7 @@ namespace GenOnlineService.Rest
 			(Permissions.IntegrationsDelete, "Access", "Delete integrations", "Remove an integration for good, with its tokens, clients and sign-ins."),
 			(Permissions.AuditRead, "Server", "Read the audit log", "Read every audited staff action."),
 			(Permissions.ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
+			(Permissions.FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
 			(Permissions.SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
 			(Permissions.FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
 			(Permissions.PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),
