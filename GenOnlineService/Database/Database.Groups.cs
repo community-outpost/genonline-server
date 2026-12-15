@@ -193,12 +193,12 @@ namespace Database
 			return rows.FirstOrDefault();
 		}
 
-		// Walks the inner exceptions for the unique key error of either provider
+		// Walks the inner exceptions for the unique key error
 		internal static bool IsUniqueViolation(Exception exception)
 		{
 			for (Exception? e = exception; e != null; e = e.InnerException)
 			{
-				if (e is Npgsql.PostgresException { SqlState: "23505" } || e is MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.DuplicateKeyEntry })
+				if (e is Npgsql.PostgresException { SqlState: "23505" })
 				{
 					return true;
 				}
@@ -316,7 +316,7 @@ namespace Database
 				}
 				await db.SaveChangesAsync(cancellationToken);
 
-				// one save per member keeps the ids in join order on both providers
+				// one save per member keeps the ids in join order
 				foreach (long userId in userIds.Distinct())
 				{
 					db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = group.ID, UserID = userId, JoinedAt = now });
@@ -478,7 +478,7 @@ namespace Database
 			return await db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupId).Select(i => i.UserID).ToListAsync(cancellationToken);
 		}
 
-		// Both providers store microseconds
+		// PostgreSQL stores microseconds
 		private static DateTime TruncateToMicroseconds(DateTime value) => new(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
 
 		// The reconcile tick announces and deletes an invite when it runs out, the purge only sweeps what it left after this grace

@@ -320,6 +320,17 @@ namespace GenOnlineService.Api
 		public string? Reason { get; init; }
 	}
 
+	// remove_hardware only for a ban: the player's own machine ids, volume serials and MACs leave every active ban of another
+	// account too, so a ban that evasion carried onto an alt no longer bans the player at the next sign-in. Those bans stay, and
+	// the player's other active bans keep their devices. It needs a reason, like removing a device from a ban.
+	public sealed record LiftSanctionRequest
+	{
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Reason { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public bool? RemoveHardware { get; init; }
+	}
+
 	// Exactly one of message_id and user_id
 	[ApiFixture("post-reports.request")]
 	public sealed record CreateReportRequest
@@ -440,6 +451,26 @@ namespace GenOnlineService.Api
 	public sealed record SendMatchChatResponse
 	{
 		public string MessageId { get; init; } = "";
+	}
+
+	// subject_user_id is the removed player or the player voted against, actor_user_id the voter, reason belongs to player_removed
+	public sealed record MatchEventItem
+	{
+		public int? Seq { get; init; }
+		public string? Type { get; init; }
+		public long? Frame { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? SubjectUserId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public long? ActorUserId { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Reason { get; init; }
+	}
+
+	[ApiFixture("post-matches-events.request")]
+	public sealed record MatchEventsRequest
+	{
+		public IReadOnlyList<MatchEventItem>? Events { get; init; }
 	}
 
 	[ApiFixture("get-matchmaking-playlists.response")]

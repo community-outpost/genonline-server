@@ -116,7 +116,7 @@ public class ApiTokenConfiguration : IEntityTypeConfiguration<ApiToken>
 		builder.HasIndex(e => e.TokenHash).IsUnique().HasDatabaseName("ux_api_tokens_token_hash");
 		builder.HasIndex(e => new { e.OwnerUserID, e.Name }).HasDatabaseName("ix_api_tokens_owner_user");
 		builder.HasIndex(e => new { e.OwnerServiceID, e.Name }).HasDatabaseName("ix_api_tokens_owner_service");
-		// no referential action: MySQL refuses a check constraint on columns a cascading key uses
+		// no referential action: chosen when the model also ran on MySQL, which refuses a check constraint on columns a cascading key uses
 		builder.HasOne<User>().WithMany().HasForeignKey(e => e.OwnerUserID).OnDelete(DeleteBehavior.Restrict);
 		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.OwnerServiceID).OnDelete(DeleteBehavior.Restrict);
 

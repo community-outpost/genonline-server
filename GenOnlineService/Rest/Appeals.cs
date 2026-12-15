@@ -103,6 +103,8 @@ namespace GenOnlineService.Rest
 		public string? Decision { get; init; }
 		public string? Reason { get; init; }
 		public DateTime? ExpiresAt { get; init; }
+		// lift of a ban only, as remove_hardware of a lift (LiftSanctionRequest)
+		public bool? RemoveHardware { get; init; }
 	}
 
 	// A banned player may use these routes; the realtime hub and the rest stay closed to them
@@ -257,7 +259,7 @@ namespace GenOnlineService.Rest
 
 		[AllowSignInCookie]
 		[EndpointSummary("Decides an open appeal.")]
-		[EndpointDescription("uphold keeps the sanction, lift ends it, shorten ends it at expires_at. reason is the answer the player reads.")]
+		[EndpointDescription("uphold keeps the sanction, lift ends it, shorten ends it at expires_at. reason is the answer the player reads. remove_hardware with lift of a ban also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step; those bans stay, and the player's other active bans keep their devices.")]
 		[ProducesResponseType<StaffAppealResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(DecideAppealRequest))]
 		[ApiPermission(Permissions.AppealsReview)]
@@ -303,8 +305,30 @@ namespace GenOnlineService.Rest
 				return ApiResults.Fail(missing);
 			}
 
+			// the devices are found before the decision and removed in its transaction, so a refused or lost claim removes nothing
+			SanctionActions.HardwareUnlock? unlock = null;
+			if (body.RemoveHardware == true)
+			{
+				if (status != AppealStatuses.Lifted || sanction.Type != SanctionTypes.Ban || sanction.Source != AuthoritySources.Local)
+				{
+					return RestResults.Invalid("remove_hardware");
+				}
+				unlock = await SanctionActions.HardwareUnlock.FindAsync(db, sanction, DateTime.UtcNow);
+				if (unlock.Refusal(Me) is Failure refused)
+				{
+					return ApiResults.Fail(refused);
+				}
+			}
+
+			Database.ModerationActor actor = SanctionActions.ApiActorOf(Me);
+			await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = unlock == null ? null : await db.Database.BeginTransactionAsync(HttpContext.RequestAborted);
 			AppealOutcome outcome = await Database.Appeals.Decide(db, appealID, status, reason, status == AppealStatuses.Shortened ? body.ExpiresAt?.ToUniversalTime() : null,
-				SanctionActions.ApiActorOf(Me), DateTime.UtcNow, HttpContext.RequestAborted);
+				actor, DateTime.UtcNow, HttpContext.RequestAborted);
+			if (outcome == AppealOutcome.Done && unlock != null)
+			{
+				await unlock.RemoveAsync(db, reason, actor);
+				await transaction!.CommitAsync();
+			}
 			switch (outcome)
 			{
 				case AppealOutcome.Done:

@@ -50,7 +50,7 @@ namespace Database
 		// Lobby ids stay JSON safe integers
 		public const long MaximumID = (1L << 53) - 1;
 
-		// An UPDATE inside a transaction row locks the counter on both providers, so the following read sees only this caller's bump
+		// An UPDATE inside a transaction row locks the counter, so the following read sees only this caller's bump
 		public static async Task<long> ReserveBlock(AppDbContext db, int size, CancellationToken cancellationToken = default)
 		{
 			if (size < 1)

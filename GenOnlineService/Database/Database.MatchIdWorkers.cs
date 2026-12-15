@@ -53,7 +53,7 @@ public class MatchIdWorkerConfiguration : IEntityTypeConfiguration<MatchIdWorker
 
 namespace Database
 {
-	// Each change is one UPDATE conditioned on the generation the caller read, so the statements need no database clock and run on both providers
+	// Each change is one UPDATE conditioned on the generation the caller read, so the statements need no database clock
 	public static class MatchIdWorkers
 	{
 		public const int HolderMaxLength = 128;

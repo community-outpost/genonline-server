@@ -91,20 +91,10 @@ namespace Database
 				// One idempotent insert per period, so an existing row in one period cannot stop the others
 				foreach ((string period, DateOnly start) in Periods(now))
 				{
-					if (db.Database.IsNpgsql())
-					{
-						await db.Database.ExecuteSqlInterpolatedAsync($@"
+					await db.Database.ExecuteSqlInterpolatedAsync($@"
 							INSERT INTO leaderboard_entries (game, period, period_start, user_id, points, wins, losses)
 							VALUES ({game}, {period}, {start}, {playerId}, {basePoints}, 0, 0)
 							ON CONFLICT (game, period, period_start, user_id) DO NOTHING");
-					}
-					else
-					{
-						await db.Database.ExecuteSqlInterpolatedAsync($@"
-							INSERT INTO leaderboard_entries (game, period, period_start, user_id, points, wins, losses)
-							VALUES ({game}, {period}, {start}, {playerId}, {basePoints}, 0, 0)
-							ON DUPLICATE KEY UPDATE user_id = user_id");
-					}
 				}
 			}
 			catch (Exception ex)

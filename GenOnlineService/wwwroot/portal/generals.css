@@ -3156,3 +3156,21 @@ select.gp-input { width: auto; min-width: 240px; }
 .go-lightbox-prev { left: var(--go-space-4); }
 .go-lightbox-next { right: var(--go-space-4); }
 .go-lightbox-close { top: var(--go-space-4); right: var(--go-space-4); width: 36px; height: 36px; }
+/* the top bar search and the player search: a text box with a live list of matches under it */
+.go-picker { position: relative; }
+.go-picker-list { position: absolute; z-index: 30; inset-inline: 0; top: calc(100% + 4px); max-height: 22rem; overflow-y: auto; padding: 4px; border: 1px solid var(--go-color-border-default); border-radius: var(--go-radius-md); background: var(--go-color-bg-raised); box-shadow: 0 10px 30px rgb(0 0 0 / .35); }
+.go-picker-option { display: flex; align-items: center; gap: var(--go-space-3); width: 100%; padding: 6px 8px; border: 0; border-radius: var(--go-radius-sm); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.go-picker-active { background: var(--go-color-bg-surface); }
+.go-picker-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--go-color-accent-tint-14); color: var(--go-color-accent-default); font-size: var(--go-font-size-xs); font-weight: var(--go-font-weight-bold); }
+.go-picker-name { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.go-picker-title { font-weight: var(--go-font-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go-picker-sub { font-size: var(--go-font-size-xs); color: var(--go-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.go-picker-empty { padding: 8px; font-size: var(--go-font-size-sm); color: var(--go-color-text-muted); }
+.go-topsearch-list { z-index: 60; inset-inline-end: auto; width: max(100%, min(36rem, calc(100vw - 2rem))); max-height: min(32rem, calc(100vh - 4rem)); }
+.go-topsearch-list .go-picker-active { background: var(--go-color-accent-tint-14); box-shadow: inset 2px 0 0 var(--go-color-accent-default); }
+.go-topsearch-wrap { white-space: normal; }
+@media (max-width: 47.99rem) { .go-topsearch-list { position: fixed; top: var(--go-space-12); inset-inline: var(--go-space-2); width: auto; } }
+.go-topsearch-head { padding: 6px 8px 2px; font-size: var(--go-font-size-xs); font-weight: var(--go-font-weight-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--go-color-text-muted); }
+.go-topsearch-head:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--go-color-border-subtle); padding-top: 8px; }
+.go-topsearch-match-icon { border-radius: var(--go-radius-sm); }
+.go-topsearch-all { margin-top: 4px; border-top: 1px solid var(--go-color-border-subtle); border-radius: 0 0 var(--go-radius-sm) var(--go-radius-sm); color: var(--go-color-text-muted); font-size: var(--go-font-size-sm); }

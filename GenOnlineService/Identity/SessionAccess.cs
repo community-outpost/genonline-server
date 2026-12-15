@@ -232,7 +232,7 @@ namespace GenOnlineService.Identity
 		}
 	}
 
-	// OpenIddict's own PruneAsync puts LIMIT inside an IN subquery, which MariaDB refuses, so the same rules run as plain batched deletes
+	// The rules of OpenIddict's own PruneAsync as plain batched deletes; written while the service also ran on MariaDB, which refuses its LIMIT inside an IN subquery
 	public static class OAuthMaintenance
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(OAuthMaintenance));

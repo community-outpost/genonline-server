@@ -21,10 +21,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using MySqlConnector;
 using Npgsql;
 
-// All timestamps are UTC. MySQL hands back Unspecified and timestamptz refuses anything but Utc on write.
+// All timestamps are UTC: timestamptz refuses anything but Utc on write.
 // Unspecified values are assumed to already be UTC, which is how the service has always used them.
 public sealed class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
 {
@@ -54,11 +53,6 @@ public static class DbHelpers
 			{
 				return true;
 			}
-
-			if (current is MySqlException mySqlEx && mySqlEx.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
-			{
-				return true;
-			}
 		}
 
 		return false;
@@ -73,19 +67,14 @@ public static class DbHelpers
 			{
 				return true;
 			}
-
-			if (current is MySqlException mySqlEx && mySqlEx.ErrorCode == MySqlErrorCode.LockDeadlock)
-			{
-				return true;
-			}
 		}
 
 		return false;
 	}
 }
 
-// One model for both providers; provider differences live in Database.Providers.cs.
-// Every model change needs a migration for BOTH contexts.
+// The model of the PostgreSQL database; PostgresAppDbContext in Database.Providers.cs adds the column types.
+// Every model change needs a migration.
 public abstract partial class AppDbContext : DbContext
 {
 	public DbSet<User> Users => Set<User>();
@@ -132,6 +121,7 @@ public abstract partial class AppDbContext : DbContext
 	public DbSet<ChatGroupInvite> ChatGroupInvites => Set<ChatGroupInvite>();
 
 	public DbSet<ConnectionReport> ConnectionReports => Set<ConnectionReport>();
+	public DbSet<MatchEvent> MatchEvents => Set<MatchEvent>();
 	public DbSet<LobbyIdCounter> LobbyIdCounters => Set<LobbyIdCounter>();
 	public DbSet<MatchIdWorker> MatchIdWorkers => Set<MatchIdWorker>();
 	public DbSet<RealtimeLease> RealtimeLeases => Set<RealtimeLease>();
@@ -191,7 +181,7 @@ public abstract partial class AppDbContext : DbContext
 		return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
 	}
 
-	// A new user or a changed name gets its key here, so sign-up, rename, upstream copy and import never write a stale one
+	// A new user or a changed name gets its key here, so sign-up, rename and upstream copy never write a stale one
 	private void WriteNameKeys()
 	{
 		foreach (EntityEntry<User> entry in ChangeTracker.Entries<User>())
@@ -216,7 +206,7 @@ public abstract partial class AppDbContext : DbContext
 
 		configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
 
-		// Unsigned types are never stored; each widens to the next signed type on both providers.
+		// Unsigned types are never stored; each widens to the next signed type.
 		configurationBuilder.Properties<ulong>().HaveConversion<long>();
 		configurationBuilder.Properties<uint>().HaveConversion<long>();
 		configurationBuilder.Properties<ushort>().HaveConversion<int>();
@@ -244,18 +234,9 @@ public abstract partial class AppDbContext : DbContext
 		// Fluent configuration here
 		base.OnModelCreating(modelBuilder);
 
-		modelBuilder.ApplyConfiguration(new UserConfiguration(this is PostgresAppDbContext));
-		if (this is MySqlAppDbContext)
-		{
-			// the look-alike key compares exactly, as on PostgreSQL, where the default MySQL collations ignore case and accents
-			modelBuilder.Entity<User>().Property(u => u.NameKey).UseCollation("utf8mb4_bin");
-		}
+		modelBuilder.ApplyConfiguration(new UserConfiguration());
 		modelBuilder.ApplyConfiguration(new UserUsernameHistoryConfiguration());
 		modelBuilder.ApplyConfiguration(new NameReservationConfiguration());
-		if (this is MySqlAppDbContext)
-		{
-			modelBuilder.Entity<NameReservation>().Property(r => r.NameKey).UseCollation("utf8mb4_bin");
-		}
 		modelBuilder.ApplyConfiguration(new UserIdentityConfiguration());
 		modelBuilder.ApplyConfiguration(new UserRecoveryCodeConfiguration());
 		modelBuilder.ApplyConfiguration(new UserPasskeyConfiguration());
@@ -291,6 +272,7 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new ChatGroupRoleConfiguration());
 		modelBuilder.ApplyConfiguration(new ChatGroupInviteConfiguration());
 		modelBuilder.ApplyConfiguration(new ConnectionReportConfiguration());
+		modelBuilder.ApplyConfiguration(new MatchEventConfiguration());
 		modelBuilder.ApplyConfiguration(new LobbyIdCounterConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchIdWorkerConfiguration());
 		modelBuilder.ApplyConfiguration(new RealtimeLeaseConfiguration());
@@ -305,7 +287,7 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new MachineConfiguration());
 		modelBuilder.ApplyConfiguration(new MachineAddressConfiguration());
 		modelBuilder.ApplyConfiguration(new SessionEventConfiguration());
-		modelBuilder.ApplyConfiguration(new MatchConfiguration(this is PostgresAppDbContext));
+		modelBuilder.ApplyConfiguration(new MatchConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchPlayerConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchPublicationConfiguration());
 		modelBuilder.ApplyConfiguration(new LeaderboardEntryConfiguration());

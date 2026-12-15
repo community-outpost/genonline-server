@@ -47,8 +47,6 @@ namespace GenOnlineService.Failover
 		public const int ForcedMoveConcurrency = 8;
 		public const int ForcedMoveRounds = 4;
 
-		public const string PostgresOnly = "Realtime:failover:enabled is true, but more than one service copy (failover and handover) is supported on PostgreSQL only. Set Database:db_provider to postgres or Realtime:failover:enabled to false.";
-
 		// Refuses values that would let a paused copy outlive its lease, checked only when failover is on
 		public static FailoverSettings Read(IConfiguration configuration)
 		{
@@ -68,10 +66,6 @@ namespace GenOnlineService.Failover
 			if (!settings.Enabled)
 			{
 				return settings;
-			}
-			if (!Program.UsesPostgres(configuration))
-			{
-				throw new InvalidOperationException(PostgresOnly);
 			}
 			if (settings.RenewIntervalMs < 50 || settings.LeaseMs < settings.RenewIntervalMs * 3)
 			{

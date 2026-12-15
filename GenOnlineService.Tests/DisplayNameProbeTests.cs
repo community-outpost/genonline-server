@@ -7,16 +7,15 @@ using Xunit;
 
 namespace GenOnlineService.Tests;
 
-// Runs only when GENONLINE_PROBE_POSTGRES / GENONLINE_PROBE_MARIADB / GENONLINE_PROBE_MYSQL hold a server connection string (no database name);
-// each test migrates its own new database on that server and drops it afterwards. MySQL and MariaDB share the MySqlAppDbContext.
+// Runs only when GENONLINE_PROBE_POSTGRES holds a server connection string (no database name);
+// each test migrates its own new database on that server and drops it afterwards.
 public sealed class ProbeTheoryAttribute : TheoryAttribute
 {
 	public ProbeTheoryAttribute()
 	{
-		if (Environment.GetEnvironmentVariable(ProbeDatabase.PostgresVariable) == null && Environment.GetEnvironmentVariable(ProbeDatabase.MariaDbVariable) == null
-			&& Environment.GetEnvironmentVariable(ProbeDatabase.MySqlVariable) == null)
+		if (Environment.GetEnvironmentVariable(ProbeDatabase.PostgresVariable) == null)
 		{
-			Skip = $"Set {ProbeDatabase.PostgresVariable}, {ProbeDatabase.MariaDbVariable} and/or {ProbeDatabase.MySqlVariable} to run the database probes";
+			Skip = $"Set {ProbeDatabase.PostgresVariable} to run the database probes";
 		}
 	}
 }
@@ -24,14 +23,11 @@ public sealed class ProbeTheoryAttribute : TheoryAttribute
 public sealed class ProbeDatabase : IAsyncDisposable
 {
 	public const string PostgresVariable = "GENONLINE_PROBE_POSTGRES";
-	public const string MariaDbVariable = "GENONLINE_PROBE_MARIADB";
-	public const string MySqlVariable = "GENONLINE_PROBE_MYSQL";
 
+	// PostgreSQL is the only database; the probes stay theories over this one provider
 	public static IEnumerable<object[]> Providers()
 	{
 		yield return new object[] { "postgres" };
-		yield return new object[] { "mariadb" };
-		yield return new object[] { "mysql" };
 	}
 
 	private readonly Func<AppDbContext> m_create;
@@ -45,13 +41,11 @@ public sealed class ProbeDatabase : IAsyncDisposable
 
 	public static async Task<ProbeDatabase?> Create(string provider, bool migrate = true)
 	{
-		string? server = Environment.GetEnvironmentVariable(provider switch
+		if (provider != "postgres")
 		{
-			"postgres" => PostgresVariable,
-			"mariadb" => MariaDbVariable,
-			"mysql" => MySqlVariable,
-			_ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "postgres, mariadb or mysql"),
-		});
+			throw new ArgumentOutOfRangeException(nameof(provider), provider, "postgres");
+		}
+		string? server = Environment.GetEnvironmentVariable(PostgresVariable);
 		if (server == null)
 		{
 			return null;
@@ -60,18 +54,8 @@ public sealed class ProbeDatabase : IAsyncDisposable
 		string name = "gn_probe_" + Guid.NewGuid().ToString("N").Substring(0, 12);
 		// queries do not track, as the service configures every context (Program.ConfigureDbContextOptions), so a probe catches
 		// a write that changes a loaded entity without tracking it
-		Func<AppDbContext> create;
-		if (provider == "postgres")
-		{
-			string connection = $"{server};Database={name}";
-			create = () => new PostgresAppDbContext(new DbContextOptionsBuilder<PostgresAppDbContext>().UseNpgsql(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
-		}
-		else
-		{
-			string connection = $"{server};Database={name}";
-			ServerVersion version = ServerVersion.AutoDetect(server);
-			create = () => new MySqlAppDbContext(new DbContextOptionsBuilder<MySqlAppDbContext>().UseMySql(connection, version).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
-		}
+		string connection = $"{server};Database={name}";
+		Func<AppDbContext> create = () => new PostgresAppDbContext(new DbContextOptionsBuilder<PostgresAppDbContext>().UseNpgsql(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options);
 
 		var probe = new ProbeDatabase(provider, create);
 		if (migrate)
@@ -109,11 +93,9 @@ public class DisplayNameProbeTests
 		return Convert.ToInt64(await command.ExecuteScalarAsync());
 	}
 
-	private static Task<long> UniqueKeyIndexColumns(AppDbContext db, string provider)
+	private static Task<long> UniqueKeyIndexColumns(AppDbContext db)
 	{
-		return Scalar(db, provider == "postgres"
-			? "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'users' AND indexname = 'ux_users_name_key_name_tag' AND indexdef LIKE 'CREATE UNIQUE INDEX%(name_key, name_tag)'"
-			: "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'ux_users_name_key_name_tag' AND non_unique = 0");
+		return Scalar(db, "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'users' AND indexname = 'ux_users_name_key_name_tag' AND indexdef LIKE 'CREATE UNIQUE INDEX%(name_key, name_tag)'");
 	}
 
 }

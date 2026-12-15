@@ -290,8 +290,6 @@ public static class DeviceHasher
 		string cleaned = TextSanitizer.Clean(rawValue!.Trim().ToUpperInvariant(), Device.ValueRawLength);
 		return cleaned.Length == 0 ? null : cleaned;
 	}
-
-	public static readonly string NoneMd5 = Helpers.ComputeMD5Hash("NONE").ToUpperInvariant();
 }
 
 namespace Database
