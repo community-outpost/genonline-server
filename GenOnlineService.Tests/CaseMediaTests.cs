@@ -18,6 +18,7 @@
 
 using System.Text;
 using System.Text.Json;
+using GenOnlineService.Identity;
 using GenOnlineService.Portal.Client;
 using GenOnlineService.Rest;
 using GenOnlineService.Service;
@@ -76,8 +77,19 @@ public class CaseMediaFileTests
 			{
 				await Assert.ThrowsAsync<ArgumentException>(() => store.GetAsync(key));
 			}
+			// the file as a stream that seeks, for range requests
+			await using (Stream? stream = await store.OpenReadAsync("case-media/7/a.png"))
+			{
+				Assert.True(stream!.CanSeek);
+				Assert.Equal(Png().Length, stream.Length);
+				stream.Position = 1;
+				Assert.Equal((int)'P', stream.ReadByte());
+			}
+			await Assert.ThrowsAsync<ArgumentException>(() => store.OpenReadAsync("../outside.png"));
 			await store.DeleteAsync("case-media/7/a.png");
 			Assert.Null(await store.GetAsync("case-media/7/a.png"));
+			Assert.Null(await store.OpenReadAsync("case-media/7/a.png"));
+			Assert.Null(await store.OpenReadAsync("case-media/8/none.png"));
 			await Assert.ThrowsAsync<NotSupportedException>(() => store.MakePublicAsync("case-media/7/a.png"));
 		}
 		finally
@@ -131,6 +143,22 @@ public class CaseMediaFileTests
 	public void ATimeThatIsNoTimeIsRefused(string text)
 	{
 		Assert.False(PortalCaseMediaText.TryParseInGame(text, out _));
+	}
+
+	[Fact]
+	public void TheRemoveControlShowsForTheAdderAndForWhoMayDeleteSanctionRecords()
+	{
+		var media = new PortalCaseMedia { Id = 1, AddedByKind = "user", AddedBy = new PortalMember { Id = 7, Name = "Warden" } };
+		var adder = new PortalSessionInfo { UserId = 7, Staff = true, Permissions = [PortalPermissions.Kick] };
+		var colleague = new PortalSessionInfo { UserId = 8, Staff = true, Permissions = [PortalPermissions.Kick] };
+		var senior = new PortalSessionInfo { UserId = 9, Staff = true, Permissions = [PortalPermissions.SanctionsDelete] };
+		Assert.True(PortalCaseMediaText.MayRemove(media, adder));
+		Assert.False(PortalCaseMediaText.MayRemove(media, colleague));
+		Assert.True(PortalCaseMediaText.MayRemove(media, senior));
+		Assert.False(PortalCaseMediaText.MayRemove(media, null));
+		// a service account's media has no adder among staff
+		Assert.False(PortalCaseMediaText.MayRemove(new PortalCaseMedia { Id = 2, AddedByKind = "service_account" }, adder));
+		Assert.Contains("90 days", PortalCaseMediaText.Retention);
 	}
 
 	[Fact]
@@ -511,7 +539,8 @@ public class CaseMediaTests
 			}
 			Assert.Equal("lifted", ItemOf(await staff.Admin.Get(history), shotID).GetProperty("case").GetProperty("sanction_state").GetString());
 
-			// the purges remove the resolved report, the ended targets and then the lifted sanction; the media and their files stay
+			// the purges of resolved reports, ended targets and ended sanctions take no media with them: only the case media purge deletes
+			// one, 90 days after what holds it ended (tested below)
 			await using (AppDbContext db = probe.Open())
 			{
 				await Database.Chat.PurgeExpired(db, DateTime.UtcNow.AddDays(60));
@@ -698,7 +727,8 @@ public class CaseMediaTests
 
 			// a second player-only item is removed again
 			long clipID = Json(await UploadAsync(staff.Admin, staff.Player.ID, "", 0, "video", CaseMediaFileTests.Webm(), csrf)).GetProperty("id").GetInt64();
-			Assert.Equal(204, (await staff.Moderator.SendJson("DELETE", $"/api/v1/admin/case-media/{clipID}", new { }, moderatorCsrf)).Status);
+			Assert.Equal(403, (await staff.Moderator.SendJson("DELETE", $"/api/v1/admin/case-media/{clipID}", new { }, moderatorCsrf)).Status);
+			Assert.Equal(204, (await staff.Admin.SendJson("DELETE", $"/api/v1/admin/case-media/{clipID}", new { }, csrf)).Status);
 			Assert.Single(HistoryOf(await staff.Admin.Get(history)));
 
 			await using AppDbContext db = probe.Open();
@@ -742,6 +772,474 @@ public class CaseMediaTests
 		finally
 		{
 			if (Directory.Exists(root)) Directory.Delete(root, true);
+		}
+	}
+
+	// a store whose deletes fail for some keys, as a bucket that is down
+	private sealed class FailingDeletes(IMatchDataStore inner, Func<string, bool> fails) : IMatchDataStore
+	{
+		public Task<IReadOnlyList<string>> ListAsync(string prefix, CancellationToken cancellationToken = default) => inner.ListAsync(prefix, cancellationToken);
+		public Task<StoredObjectInfo?> HeadAsync(string key, CancellationToken cancellationToken = default) => inner.HeadAsync(key, cancellationToken);
+		public Task<StoredObject?> GetAsync(string key, CancellationToken cancellationToken = default) => inner.GetAsync(key, cancellationToken);
+		public Task PutAsync(string key, StoredObject value, CancellationToken cancellationToken = default) => inner.PutAsync(key, value, cancellationToken);
+		public Task DeleteAsync(string key, CancellationToken cancellationToken = default) => fails(key) ? throw new IOException("the bucket is down") : inner.DeleteAsync(key, cancellationToken);
+		public Task MakePublicAsync(string key, CancellationToken cancellationToken = default) => throw new InvalidOperationException("case media is never public");
+	}
+
+	private static readonly Database.ModerationActor Operator = new() { Kind = AuditActorKinds.Cli, Name = "cli:operator", Source = ModerationSources.Cli };
+
+	// A media row with its file, as an upload leaves them, added at a chosen time
+	private static async Task<CaseMedia> SeedMediaAsync(ProbeDatabase probe, IMatchDataStore store, long userID, DateTime addedAt, long? caseID = null, string? signalKind = null, long? signalID = null, long? addedBy = null)
+	{
+		var media = new CaseMedia
+		{
+			UserID = userID, SignalKind = signalKind, SignalID = signalID, Kind = CaseMediaKinds.Screenshot,
+			ObjectKey = $"{CaseMediaSettings.Prefix}{userID}/{Guid.NewGuid():N}.png", ContentType = "image/png", SizeBytes = CaseMediaFileTests.Png().LongLength,
+			Source = CaseMediaSources.Staff, CaseID = caseID, AddedAt = addedAt, AddedByKind = AuditActorKinds.User, AddedByID = addedBy
+		};
+		await store.PutAsync(media.ObjectKey, new StoredObject(CaseMediaFileTests.Png(), media.ContentType));
+		await using AppDbContext db = probe.Open();
+		db.CaseMedia.Add(media);
+		await db.SaveChangesAsync();
+		return media;
+	}
+
+	private static async Task<long> SeedSanctionAsync(ProbeDatabase probe, long userID, string type, DateTime createdAt, DateTime? expiresAt, DateTime? liftedAt = null, long? replacesID = null)
+	{
+		await using AppDbContext db = probe.Open();
+		var sanction = new Sanction { UserID = userID, Type = type, Reason = "cheating", CreatedAt = createdAt, ExpiresAt = expiresAt, LiftedAt = liftedAt, ReplacesID = replacesID };
+		db.Sanctions.Add(sanction);
+		await db.SaveChangesAsync();
+		return sanction.ID;
+	}
+
+	private static async Task<long> SeedClosedCaseAsync(ProbeDatabase probe, long userID, DateTime closedAt, string outcome, long? sanctionID)
+	{
+		await using AppDbContext db = probe.Open();
+		var decided = new ModerationCase { UserID = userID, Status = ModerationCaseStatuses.Closed, OpenedAt = closedAt.AddHours(-1), ClosedAt = closedAt, Outcome = outcome, SanctionID = sanctionID };
+		db.ModerationCases.Add(decided);
+		await db.SaveChangesAsync();
+		return decided.ID;
+	}
+
+	private static async Task AssertKeptAsync(ProbeDatabase probe, string root, params CaseMedia[] media)
+	{
+		await using AppDbContext db = probe.Open();
+		foreach (CaseMedia kept in media)
+		{
+			Assert.True(await db.CaseMedia.AnyAsync(m => m.ID == kept.ID), $"media {kept.ID} lost its row");
+			Assert.True(File.Exists(Path.Combine(root, kept.ObjectKey)), $"media {kept.ID} lost its file");
+		}
+	}
+
+	private static async Task AssertGoneAsync(ProbeDatabase probe, string root, params CaseMedia[] media)
+	{
+		await using AppDbContext db = probe.Open();
+		foreach (CaseMedia gone in media)
+		{
+			Assert.False(await db.CaseMedia.AnyAsync(m => m.ID == gone.ID), $"media {gone.ID} kept its row");
+			Assert.False(File.Exists(Path.Combine(root, gone.ObjectKey)), $"media {gone.ID} kept its file");
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ErasingAPlayerRemovesTheirMediaWithTheFilesAndLeavesTheMediaOfOtherPlayers(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			CaseMediaSettings settings = DiskSettings(root);
+			Staff staff = await SetUpAsync(probe, settings);
+			Dictionary<string, string> csrf = await staff.Admin.Csrf();
+			long onReport = Json(await UploadAsync(staff.Admin, staff.Player.ID, "report", staff.ReportID, "screenshot", CaseMediaFileTests.Png(), csrf)).GetProperty("id").GetInt64();
+			long playerOnly = Json(await UploadAsync(staff.Admin, staff.Player.ID, "", 0, "video", CaseMediaFileTests.Mp4(), csrf)).GetProperty("id").GetInt64();
+			// about another player, added by the moderator, who is erased below
+			long ofOther = Json(await UploadAsync(staff.Moderator, staff.Other.ID, "report", staff.OtherReportID, "screenshot", CaseMediaFileTests.Png(), await staff.Moderator.Csrf())).GetProperty("id").GetInt64();
+			long moderatorID = (await PasswordPagesTests.UserByEmail(probe, "warden@example.org"))!.ID;
+			string[] erasedKeys;
+			string otherKey;
+			await using (AppDbContext db = probe.Open())
+			{
+				erasedKeys = await db.CaseMedia.Where(m => m.UserID == staff.Player.ID).Select(m => m.ObjectKey).ToArrayAsync();
+				otherKey = (await db.CaseMedia.SingleAsync(m => m.ID == ofOther)).ObjectKey;
+			}
+			Assert.Equal(2, erasedKeys.Length);
+			Assert.All(erasedKeys, key => Assert.True(File.Exists(Path.Combine(root, key))));
+
+			await using (AppDbContext db = probe.Open())
+			{
+				ErasureResult erased = await AccountErasure.Erase(db, staff.Player.ID, Operator, "request", live: false, settings.Store);
+				Assert.True(erased.Found);
+				Assert.False(erased.AlreadyErased);
+			}
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.False(await db.CaseMedia.AnyAsync(m => m.ID == onReport || m.ID == playerOnly));
+				Assert.False(await db.CaseMedia.AnyAsync(m => m.UserID == staff.Player.ID));
+				Assert.Equal(ofOther, (await db.CaseMedia.SingleAsync()).ID);
+				AuditLogEntry audit = await db.AuditLog.SingleAsync(a => a.Action == AccountErasure.Action && a.TargetID == staff.Player.ID);
+				Assert.Equal(2, JsonDocument.Parse(audit.Details!).RootElement.GetProperty("case_media").GetInt32());
+			}
+			Assert.All(erasedKeys, key => Assert.False(File.Exists(Path.Combine(root, key))));
+			Assert.True(File.Exists(Path.Combine(root, otherKey)));
+			Assert.Empty(HistoryOf(await staff.Admin.Get($"/api/v1/admin/players/{staff.Player.ID}/media")));
+
+			// erasing the staff member who added a media keeps it: it lists under the name the erased account is left with
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.True((await AccountErasure.Erase(db, moderatorID, Operator, "request", live: false, settings.Store)).Found);
+			}
+			JsonElement kept = ItemOf(await staff.Admin.Get($"/api/v1/admin/players/{staff.Other.ID}/media"), ofOther).GetProperty("media");
+			Assert.Equal(moderatorID, kept.GetProperty("added_by").GetProperty("id").GetInt64());
+			Assert.StartsWith("Deleted", kept.GetProperty("added_by").GetProperty("name").GetString());
+			Assert.True(File.Exists(Path.Combine(root, otherKey)));
+			Assert.Equal(200, (await staff.Admin.Get($"/api/v1/admin/case-media/{ofOther}/file")).Status);
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnErasureStandsWhenAFileCannotBeDeletedOrNoStoreIsConfigured(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, null);
+			var disk = new DiskObjectStore(root);
+			DateTime now = DateTime.UtcNow;
+			CaseMedia stuck = await SeedMediaAsync(probe, disk, staff.Player.ID, now);
+			CaseMedia deleted = await SeedMediaAsync(probe, disk, staff.Player.ID, now);
+			CaseMedia withoutStore = await SeedMediaAsync(probe, disk, staff.Other.ID, now);
+
+			await using (AppDbContext db = probe.Open())
+			{
+				ErasureResult erased = await AccountErasure.Erase(db, staff.Player.ID, Operator, "request", live: false, new FailingDeletes(disk, key => key == stuck.ObjectKey));
+				Assert.True(erased.Found);
+			}
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.False(await db.CaseMedia.AnyAsync(m => m.UserID == staff.Player.ID));
+				Assert.True(await db.ErasedAccounts.AnyAsync(e => e.UserID == staff.Player.ID));
+			}
+			// the file that failed is left, the next one still went
+			Assert.True(File.Exists(Path.Combine(root, stuck.ObjectKey)));
+			Assert.False(File.Exists(Path.Combine(root, deleted.ObjectKey)));
+
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.True((await AccountErasure.Erase(db, staff.Other.ID, Operator, "request", live: false, caseMediaStore: null)).Found);
+				Assert.False(await db.CaseMedia.AnyAsync(m => m.UserID == staff.Other.ID));
+			}
+			Assert.True(File.Exists(Path.Combine(root, withoutStore.ObjectKey)));
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task MediaOfASanctionedCaseGoes90DaysAfterTheSanctionEnded(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, null);
+			var store = new DiskObjectStore(root);
+			long player = staff.Player.ID;
+			DateTime now = DateTime.UtcNow;
+			DateTime old = now.AddDays(-400);
+
+			async Task<CaseMedia> OfSanctionAsync(long? sanctionID) =>
+				await SeedMediaAsync(probe, store, player, old, await SeedClosedCaseAsync(probe, player, old, ModerationCaseOutcomes.Sanctioned, sanctionID));
+
+			// active: a permanent ban, and a mute that still runs
+			CaseMedia permanentBan = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Ban, old, expiresAt: null));
+			CaseMedia runningMute = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Mute, old, expiresAt: now.AddDays(5)));
+			// ended less than 90 days ago
+			CaseMedia expiredLately = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Mute, old, expiresAt: now.AddDays(-89)));
+			CaseMedia liftedLately = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Ban, old, expiresAt: null, liftedAt: now.AddDays(-10)));
+			// a mute an escalation lifted long ago, whose ban still runs
+			long escalatedMute = await SeedSanctionAsync(probe, player, SanctionTypes.Mute, old, expiresAt: old.AddDays(7), liftedAt: old.AddDays(1));
+			await SeedSanctionAsync(probe, player, SanctionTypes.Ban, old.AddDays(1), expiresAt: null, replacesID: escalatedMute);
+			CaseMedia escalated = await OfSanctionAsync(escalatedMute);
+			// a media whose row never got the case follows the case of its signal
+			long decidedReport;
+			await using (AppDbContext db = probe.Open())
+			{
+				var report = new PlayerReport
+				{
+					ReporterID = staff.Other.ID, ReportedUserID = player, Category = PlayerReportCategories.Cheating, Evidence = "{\"messages\":[]}",
+					Status = PlayerReportStatuses.Actioned, CreatedAt = old, ResolvedAt = old, CaseID = permanentBan.CaseID
+				};
+				db.PlayerReports.Add(report);
+				await db.SaveChangesAsync();
+				decidedReport = report.ID;
+			}
+			CaseMedia notLinked = await SeedMediaAsync(probe, store, player, old, signalKind: CaseSignalKinds.Report, signalID: decidedReport);
+
+			// ended more than 90 days ago: expired, lifted, a kick (which ends as it starts), and a sanction row the sanction purge removed
+			CaseMedia expired = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Mute, old, expiresAt: now.AddDays(-91)));
+			CaseMedia lifted = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Ban, old, expiresAt: null, liftedAt: now.AddDays(-91)));
+			CaseMedia kick = await OfSanctionAsync(await SeedSanctionAsync(probe, player, SanctionTypes.Kick, old, expiresAt: old));
+			CaseMedia purgedSanction = await OfSanctionAsync(987654321);
+
+			await using (AppDbContext db = probe.Open())
+			{
+				// without the store nothing is deleted
+				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, null, now));
+				Assert.Equal(10, await db.CaseMedia.CountAsync());
+				Assert.Equal(4, await Database.CaseMediaStore.PurgeExpired(db, store, now));
+				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, store, now));
+			}
+			await AssertKeptAsync(probe, root, permanentBan, runningMute, expiredLately, liftedLately, escalated, notLinked);
+			await AssertGoneAsync(probe, root, expired, lifted, kick, purgedSanction);
+
+			// two days later the mute that expired 89 days ago is past its 90 days
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(2)));
+			}
+			await AssertGoneAsync(probe, root, expiredLately);
+			await AssertKeptAsync(probe, root, permanentBan, runningMute, liftedLately, escalated, notLinked);
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task MediaOfACaseWithoutASanctionGoes90DaysAfterTheCaseClosed(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, null);
+			var store = new DiskObjectStore(root);
+			long player = staff.Player.ID;
+			DateTime now = DateTime.UtcNow;
+
+			CaseMedia closedLongAgo = await SeedMediaAsync(probe, store, player, now.AddDays(-120), await SeedClosedCaseAsync(probe, player, now.AddDays(-91), ModerationCaseOutcomes.NoAction, null));
+			CaseMedia closedLately = await SeedMediaAsync(probe, store, player, now.AddDays(-120), await SeedClosedCaseAsync(probe, player, now.AddDays(-89), ModerationCaseOutcomes.NoAction, null));
+			// a sanction record that was deleted leaves the case without one
+			CaseMedia sanctionDeleted = await SeedMediaAsync(probe, store, player, now.AddDays(-120), await SeedClosedCaseAsync(probe, player, now.AddDays(-91), ModerationCaseOutcomes.Sanctioned, null));
+			// added to a signal of an old case only five days ago: no media goes before it is 90 days old
+			CaseMedia addedLate = await SeedMediaAsync(probe, store, player, now.AddDays(-5), await SeedClosedCaseAsync(probe, player, now.AddDays(-300), ModerationCaseOutcomes.NoAction, null));
+
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(2, await Database.CaseMediaStore.PurgeExpired(db, store, now));
+			}
+			await AssertGoneAsync(probe, root, closedLongAgo, sanctionDeleted);
+			await AssertKeptAsync(probe, root, closedLately, addedLate);
+
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(2)));
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(86)));
+				Assert.Equal(0, await db.CaseMedia.CountAsync());
+			}
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task MediaOfNoCaseGoes90DaysAfterItWasAddedUnlessItsSignalStillWaits(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, null);
+			var disk = new DiskObjectStore(root);
+			long player = staff.Player.ID;
+			DateTime now = DateTime.UtcNow;
+			long dismissedID;
+			await using (AppDbContext db = probe.Open())
+			{
+				// a report decided outside a case
+				var dismissed = new PlayerReport
+				{
+					ReporterID = staff.Other.ID, ReportedUserID = player, Category = PlayerReportCategories.Other, Evidence = "{\"messages\":[]}",
+					Status = PlayerReportStatuses.Dismissed, CreatedAt = now.AddDays(-100), ResolvedAt = now.AddDays(-1)
+				};
+				db.PlayerReports.Add(dismissed);
+				await db.SaveChangesAsync();
+				dismissedID = dismissed.ID;
+			}
+
+			CaseMedia playerOnlyOld = await SeedMediaAsync(probe, disk, player, now.AddDays(-91));
+			CaseMedia playerOnlyNew = await SeedMediaAsync(probe, disk, player, now.AddDays(-89));
+			// the report and the module row still wait for a decision
+			CaseMedia onOpenReport = await SeedMediaAsync(probe, disk, player, now.AddDays(-200), signalKind: CaseSignalKinds.Report, signalID: staff.ReportID);
+			CaseMedia onWaitingModule = await SeedMediaAsync(probe, disk, player, now.AddDays(-200), signalKind: AntiCheatReviewKinds.Modules, signalID: staff.ModuleID);
+			CaseMedia onDismissedReport = await SeedMediaAsync(probe, disk, player, now.AddDays(-91), signalKind: CaseSignalKinds.Report, signalID: dismissedID);
+			CaseMedia onPurgedReport = await SeedMediaAsync(probe, disk, player, now.AddDays(-91), signalKind: CaseSignalKinds.Report, signalID: 987654321);
+
+			// a file the store cannot delete keeps its row, so the next run tries again
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(2, await Database.CaseMediaStore.PurgeExpired(db, new FailingDeletes(disk, key => key == playerOnlyOld.ObjectKey), now));
+			}
+			await AssertGoneAsync(probe, root, onDismissedReport, onPurgedReport);
+			await AssertKeptAsync(probe, root, playerOnlyOld, playerOnlyNew, onOpenReport, onWaitingModule);
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now));
+			}
+			await AssertGoneAsync(probe, root, playerOnlyOld);
+			await AssertKeptAsync(probe, root, playerOnlyNew, onOpenReport, onWaitingModule);
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(2)));
+			}
+			await AssertGoneAsync(probe, root, playerOnlyNew);
+
+			// a case then decides the report with no action: its media follows the case, the module's still waits
+			await using (AppDbContext db = probe.Open())
+			{
+				long adminID = (await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID;
+				(Database.CaseCloseResult result, ModerationCase? decided, _) = await Database.Cases.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, staff.ReportID)], adminID,
+					AuditActorKinds.User, ModerationCaseOutcomes.NoAction, null, null, now);
+				Assert.Equal(Database.CaseCloseResult.Closed, result);
+				Assert.Equal(decided!.ID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == onOpenReport.ID)).CaseID);
+				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(89)));
+				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(91)));
+			}
+			await AssertGoneAsync(probe, root, onOpenReport);
+			await AssertKeptAsync(probe, root, onWaitingModule);
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task EveryReadOfThePlayerMediaListAndOfTheSignalsListIsAudited(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, DiskSettings(root));
+			long shotID = Json(await UploadAsync(staff.Admin, staff.Player.ID, "report", staff.ReportID, "screenshot", CaseMediaFileTests.Png(), await staff.Admin.Csrf())).GetProperty("id").GetInt64();
+			long adminID = (await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID;
+			long moderatorID = (await PasswordPagesTests.UserByEmail(probe, "warden@example.org"))!.ID;
+			string history = $"/api/v1/admin/players/{staff.Player.ID}/media";
+
+			Assert.Equal(200, (await staff.Admin.Get(history + "?kind=screenshot&per_page=5")).Status);
+			Assert.Equal(200, (await staff.Moderator.Get(history + "/signals")).Status);
+			// refused reads and the file itself write no row
+			Assert.Equal(403, (await staff.PlayerBrowser.Get(history)).Status);
+			Assert.Equal(403, (await staff.PlayerBrowser.Get(history + "/signals")).Status);
+			Assert.Equal(400, (await staff.Admin.Get(history + "?kind=gif")).Status);
+			Assert.Equal(404, (await staff.Admin.Get("/api/v1/admin/players/999999999/media")).Status);
+			Assert.Equal(200, (await staff.Admin.Get($"/api/v1/admin/case-media/{shotID}/file")).Status);
+
+			await using (AppDbContext db = probe.Open())
+			{
+				List<AuditLogEntry> reads = await db.AuditLog.AsNoTracking().Where(a => a.Action == ModerationActions.CaseMediaView).OrderBy(a => a.ID).ToListAsync();
+				Assert.Equal(2, reads.Count);
+				Assert.All(reads, a =>
+				{
+					Assert.Equal(AuditTargetKinds.User, a.TargetKind);
+					Assert.Equal(staff.Player.ID, a.TargetID);
+					Assert.Equal(AuditActorKinds.User, a.ActorKind);
+				});
+				Assert.Equal(adminID, reads[0].ActorID);
+				JsonElement media = JsonDocument.Parse(reads[0].Details!).RootElement;
+				Assert.Equal("media", media.GetProperty("list").GetString());
+				Assert.Equal("screenshot", media.GetProperty("kind").GetString());
+				Assert.Equal(1, media.GetProperty("page").GetInt32());
+				Assert.Equal(5, media.GetProperty("per_page").GetInt32());
+				Assert.Equal(1, media.GetProperty("shown").GetInt32());
+				Assert.Contains(CaseSignalKinds.Report, media.GetProperty("signal_kinds").EnumerateArray().Select(k => k.GetString()));
+				Assert.Equal(moderatorID, reads[1].ActorID);
+				JsonElement signals = JsonDocument.Parse(reads[1].Details!).RootElement;
+				Assert.Equal("signals", signals.GetProperty("list").GetString());
+				Assert.Equal([CaseSignalKinds.Report], signals.GetProperty("signal_kinds").EnumerateArray().Select(k => k.GetString()!).ToArray());
+			}
+
+			// one row per call, as a case read
+			Assert.Equal(200, (await staff.Admin.Get(history)).Status);
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(3, await db.AuditLog.CountAsync(a => a.Action == ModerationActions.CaseMediaView && a.TargetID == staff.Player.ID));
+			}
+			Assert.NotEqual(ModerationActions.CaseMediaView, PortalAuditActions.LabelOf(ModerationActions.CaseMediaView));
+			Assert.Contains(ModerationActions.CaseMediaView, PortalAuditActions.All);
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyWhoAddedAMediaOrMayDeleteSanctionRecordsRemovesIt(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		string root = TempRoot();
+		try
+		{
+			Staff staff = await SetUpAsync(probe, DiskSettings(root));
+			Dictionary<string, string> csrf = await staff.Admin.Csrf();
+			Dictionary<string, string> moderatorCsrf = await staff.Moderator.Csrf();
+			long ofAdmin = Json(await UploadAsync(staff.Admin, staff.Player.ID, "report", staff.ReportID, "screenshot", CaseMediaFileTests.Png(), csrf)).GetProperty("id").GetInt64();
+			long ofModerator = Json(await UploadAsync(staff.Moderator, staff.Player.ID, "report", staff.ReportID, "screenshot", CaseMediaFileTests.Png(), moderatorCsrf)).GetProperty("id").GetInt64();
+			long alsoOfModerator = Json(await UploadAsync(staff.Moderator, staff.Player.ID, "", 0, "video", CaseMediaFileTests.Webm(), moderatorCsrf)).GetProperty("id").GetInt64();
+
+			// a moderator works reports, but did not add this one and holds no sanctions.delete
+			PageResponse refused = await staff.Moderator.SendJson("DELETE", $"/api/v1/admin/case-media/{ofAdmin}", new { }, moderatorCsrf);
+			Assert.Equal(403, refused.Status);
+			Assert.Equal(Permissions.SanctionsDelete, Json(refused).GetProperty("params").GetProperty("permission").GetString());
+			await using (AppDbContext db = probe.Open())
+			{
+				CaseMedia kept = await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == ofAdmin);
+				Assert.True(File.Exists(Path.Combine(root, kept.ObjectKey)));
+				Assert.False(await db.AuditLog.AnyAsync(a => a.Action == ModerationActions.CaseMediaDelete));
+			}
+
+			// the moderator removes their own, the admin (sanctions.delete) one a colleague added
+			Assert.Equal(204, (await staff.Moderator.SendJson("DELETE", $"/api/v1/admin/case-media/{ofModerator}", new { }, moderatorCsrf)).Status);
+			Assert.Equal(204, (await staff.Admin.SendJson("DELETE", $"/api/v1/admin/case-media/{alsoOfModerator}", new { }, csrf)).Status);
+			Assert.Equal(204, (await staff.Admin.SendJson("DELETE", $"/api/v1/admin/case-media/{ofAdmin}", new { }, csrf)).Status);
+			await using (AppDbContext db = probe.Open())
+			{
+				Assert.Equal(0, await db.CaseMedia.CountAsync());
+				Assert.Equal(3, await db.AuditLog.CountAsync(a => a.Action == ModerationActions.CaseMediaDelete && a.TargetID == staff.Player.ID));
+			}
+			Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
+		}
+		finally
+		{
+			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
 		}
 	}
 

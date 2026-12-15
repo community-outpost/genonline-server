@@ -90,6 +90,19 @@ namespace GenOnlineService.Service
 			return new StoredObject(await File.ReadAllBytesAsync(path, cancellationToken), TypeOf(key));
 		}
 
+		// The file itself, so a range request of a video reads only that range; a delete or a new upload goes through while it is read
+		public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				return Task.FromResult<Stream?>(new FileStream(PathOf(key), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous));
+			}
+			catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+			{
+				return Task.FromResult<Stream?>(null);
+			}
+		}
+
 		// Written next to the target and moved over it, so a reader never sees half a file
 		public async Task PutAsync(string key, StoredObject value, CancellationToken cancellationToken = default)
 		{

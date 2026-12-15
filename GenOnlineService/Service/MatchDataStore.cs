@@ -40,6 +40,9 @@ namespace GenOnlineService.Service
 		// The public match links need every uploaded file readable without a signature, and OVH Object Storage has no bucket policy to grant that
 		Task MakePublicAsync(string key, CancellationToken cancellationToken = default);
 
+		// The object as a seekable stream the caller disposes, null when the store has no such read or no object has the key (the caller then uses GetAsync)
+		Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult<Stream?>(null);
+
 		// A short-lived signed link that reads one private object, null when the store cannot sign links (the caller then sends the bytes itself)
 		Task<string?> SignedReadUrlAsync(string key, string contentType, TimeSpan lifetime, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 	}

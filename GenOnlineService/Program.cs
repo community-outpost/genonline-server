@@ -1832,6 +1832,19 @@ namespace GenOnlineService
 						{
 							app.Logger.LogError(ex, "Sanction evidence retention purge failed");
 						}
+
+						try
+						{
+							int caseMedia = await Database.CaseMediaStore.PurgeExpired(db, scope.ServiceProvider.GetService<GenOnlineService.Rest.CaseMediaSettings>()?.Store, DateTime.UtcNow);
+							if (caseMedia > 0)
+							{
+								app.Logger.LogInformation("Retention purge removed {CaseMediaCount} case videos and screenshots", caseMedia);
+							}
+						}
+						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
+						{
+							app.Logger.LogError(ex, "Case media retention purge failed");
+						}
 					}, stopping);
 				});
 			}

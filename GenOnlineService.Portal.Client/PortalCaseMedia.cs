@@ -194,6 +194,13 @@ namespace GenOnlineService.Portal.Client
 
 		public static string AddedBy(PortalCaseMedia media) => media.AddedBy?.FullName ?? (media.AddedByKind == "service_account" ? "a service account" : "the service");
 
+		// How long a media is kept, in one sentence for the profile list and the case upload dialog
+		public const string Retention = "A video or screenshot is deleted 90 days after the sanction of its case ended; without a sanction 90 days after the case closed, and without a case 90 days after it was added.";
+
+		// The host's rule for a delete: the staff member who added the media, or anyone who may delete sanction records
+		public static bool MayRemove(PortalCaseMedia media, PortalSessionInfo? session) =>
+			session != null && (session.Can(PortalPermissions.SanctionsDelete) || (media.AddedByKind == "user" && media.AddedBy?.Id == session.UserId));
+
 		// The host's refusal of an upload as a sentence
 		public static string UploadError(PortalError failure, string kind)
 		{

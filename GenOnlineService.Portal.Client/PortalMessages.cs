@@ -245,6 +245,7 @@ namespace GenOnlineService.Portal.Client
 			"case_media_add" => "Case media added",
 			"case_media_delete" => "Case media removed",
 			"case_media_link" => "Case media linked to a signal",
+			"case_media_view" => "Case media listed",
 			"player_inspect" => "Personal data read",
 			"device_reveal" => "Device values revealed",
 			"connection_lookup" => "Connections looked up",
@@ -329,7 +330,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly IReadOnlyList<string> All =
 		[
 			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "room_mute", "room_unmute", "ban", "unban", "rename", "name_reset",
-			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "case_takeover", "case_escalate", "case_return", "player_note_add", "player_note_delete", "player_watch", "player_unwatch", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "case_media_add", "case_media_delete", "case_media_link", "player_inspect",
+			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "case_takeover", "case_escalate", "case_return", "player_note_add", "player_note_delete", "player_watch", "player_unwatch", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "case_media_add", "case_media_delete", "case_media_link", "case_media_view", "player_inspect",
 			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "room_moderation", "room_clear", "lobby_kick", "lobby_close", "token_mint", "token_rotate",
 			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_disable", "sa_enable", "password_reset",
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",

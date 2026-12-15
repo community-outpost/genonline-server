@@ -133,6 +133,8 @@ public static class ModerationActions
 	public const string CaseMediaAdd = "case_media_add";
 	public const string CaseMediaDelete = "case_media_delete";
 	public const string CaseMediaLink = "case_media_link";
+	// a read of the list of a player's media, or of the signals a media can be linked to
+	public const string CaseMediaView = "case_media_view";
 
 	public const string SanctionEvidence = "sanction_evidence";
 

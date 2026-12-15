@@ -55,7 +55,7 @@
                             {
                                 <span title="Time in the game">at @PortalCaseMediaText.InGame(at)</span>
                             }
-                            @if (CanEdit)
+                            @if (CanEdit && PortalCaseMediaText.MayRemove(item, Api.Session))
                             {
                                 <button type="button" class="go-proof-remove" aria-label="@($"Remove {PortalCaseMediaText.Title(item)}")" title="Remove" @onclick="@(() => m_removing = item)" data-testid="case-media-remove">
                                     <LucideIcon Name="trash-2" Class="bb:h-3 bb:w-3" />
@@ -83,7 +83,7 @@
     <BbDialogContent>
         <BbDialogHeader>
             <BbDialogTitle>Add @(Video ? "a video" : "a screenshot")</BbDialogTitle>
-            <BbDialogDescription>@(Video ? "An MP4 or WebM file." : "A PNG, JPEG or WebP image.") Only staff can see it. Adding and removing it is in the audit log.</BbDialogDescription>
+            <BbDialogDescription>@(Video ? "An MP4 or WebM file." : "A PNG, JPEG or WebP image.") Only staff can see it. @PortalCaseMediaText.Retention Adding and removing it is in the audit log.</BbDialogDescription>
         </BbDialogHeader>
         <div class="bb:space-y-4" data-testid="@($"{testId}-dialog")">
             @if (Signals.Count > 1)

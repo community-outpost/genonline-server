@@ -121,7 +121,7 @@ public class MachineTests
 		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
 		await UserDevices.RegisterUserDevice(db, other, Guid, Mac, Volume, "192.0.2.9");
 
-		await AccountErasure.Erase(db, id, Operator, "request", live: false);
+		await AccountErasure.Erase(db, id, Operator, "request", live: false, caseMediaStore: null);
 
 		Assert.Equal("192.0.2.9", Assert.Single(await db.MachineAddresses.ToListAsync()).Ip);
 		Assert.Equal(other, Assert.Single(await db.Machines.ToListAsync()).UserID);

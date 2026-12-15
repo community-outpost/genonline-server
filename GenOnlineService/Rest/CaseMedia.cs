@@ -74,7 +74,7 @@ namespace GenOnlineService.Rest
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? SanctionType { get; init; }
 
-		// active, lifted, expired or deleted (the sanction record was removed or purged; the media stay)
+		// active, lifted, expired or deleted (the sanction record was removed or purged)
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? SanctionState { get; init; }
 	}
@@ -247,8 +247,9 @@ namespace GenOnlineService.Rest
 				.ToDictionaryAsync(r => r.ReportID, r => new SignalState(r.UserID, r.CaseID, r.ReviewedAt == null), cancellationToken)
 		};
 
-		// Every media of the player on signals of the kinds, newest first, with the state of its signal and case. The rows stay when a case
-		// closes, a sanction is lifted or deleted, or the signal row is purged.
+		// Every media of the player on signals of the kinds, newest first, with the state of its signal and case. The rows outlive the case
+		// close, the lift of the sanction and the purge of the signal row, until CaseMediaStore.PurgeExpired deletes them 90 days after what
+		// holds them ended.
 		public static async Task<(int Total, List<PlayerMediaItem> Items)> HistoryAsync(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken)
 		{
 			IQueryable<CaseMedia> query = db.CaseMedia.AsNoTracking().Where(m => m.UserID == userID && (m.SignalKind == null || signalKinds.Contains(m.SignalKind)));
@@ -664,6 +665,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/case-media/{mediaID:long}/file")]
 		public async Task<IActionResult> File(long mediaID)
 		{
+			// not audited: a page loads up to 24 thumbnails and a video player sends range requests; the list read that led here is (case_media_view, case_view)
 			CancellationToken cancellationToken = HttpContext.RequestAborted;
 			if (!await MayWorkAnyAsync())
 			{
@@ -694,20 +696,23 @@ namespace GenOnlineService.Rest
 				Response.Headers.CacheControl = "private, no-store";
 				return Redirect(link);
 			}
-			StoredObject? stored = await store.GetAsync(media.ObjectKey, cancellationToken);
-			if (stored == null)
+			// a store that reads as a stream sends only the range asked for, the others hand over the whole file
+			Stream? stream = await store.OpenReadAsync(media.ObjectKey, cancellationToken);
+			StoredObject? stored = stream == null ? await store.GetAsync(media.ObjectKey, cancellationToken) : null;
+			if (stream == null && stored == null)
 			{
 				return RestResults.NotFound("file");
 			}
 			Response.Headers.CacheControl = "private, max-age=600";
 			Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
 			Response.Headers.ContentDisposition = "inline";
-			return File(stored.Bytes, media.ContentType, enableRangeProcessing: true);
+			return stream != null ? File(stream, media.ContentType, enableRangeProcessing: true) : File(stored!.Bytes, media.ContentType, enableRangeProcessing: true);
 		}
 
-		[EndpointSummary("Lists every video and screenshot ever added to the player's signals, newest first, with the state of the case that holds it.")]
-		[EndpointDescription("kind narrows to video or screenshot. Paged (page, per_page up to 100, X-Total). Closing a case, lifting or deleting a sanction and the purge of resolved reports keep the media listed. "
-			+ "A report's media is listed for any staff member, the other kinds for anticheat.review.")]
+		[EndpointSummary("Lists the videos and screenshots kept about the player, newest first, with the state of the case that holds each.")]
+		[EndpointDescription("kind narrows to video or screenshot. Paged (page, per_page up to 100, X-Total). A media is deleted 90 days after the sanction of its case ended; without a sanction 90 days after the case closed, "
+			+ "and without a case 90 days after it was added, unless its signal still waits. Until then closing a case, lifting a sanction and the purge of resolved reports keep it listed. "
+			+ "A report's media is listed for any staff member, the other kinds for anticheat.review. Every call is in the audit log (case_media_view).")]
 		[ProducesResponseType<PlayerMediaResponse>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[ApiQueryParameter("kind", "string", "video or screenshot", Enum = ["video", "screenshot"])]
@@ -735,12 +740,17 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("user");
 			}
 			(int total, List<PlayerMediaItem> items) = await CaseMediaActions.HistoryAsync(db, userID, kinds, kind, page.Skip, page.PerPage, cancellationToken);
+			// the list hands out the evidence, so every read is audited, as a case read is
+			await Database.Moderation.LogAction(db, CallerActors.Of(User), ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
+			{
+				list = "media", kind, page = page.Page, per_page = page.PerPage, signal_kinds = kinds, shown = items.Count, token_id = ApiTokenPrincipals.TokenID(User)
+			});
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(new PlayerMediaResponse { Media = items });
 		}
 
 		[EndpointSummary("Lists the player's open and past signals that a media can be linked to, newest first.")]
-		[EndpointDescription("At most 100. Only the signal kinds the caller works: reports for any staff member, the other kinds for anticheat.review.")]
+		[EndpointDescription("At most 100. Only the signal kinds the caller works: reports for any staff member, the other kinds for anticheat.review. Every call is in the audit log (case_media_view).")]
 		[ProducesResponseType<PlayerSignalsResponse>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/media/signals")]
@@ -757,7 +767,12 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.NotFound("user");
 			}
-			return RestResults.Ok(new PlayerSignalsResponse { Signals = await CaseMediaActions.SignalsOfAsync(db, userID, kinds, cancellationToken) });
+			List<CaseMediaActions.PlayerSignal> signals = await CaseMediaActions.SignalsOfAsync(db, userID, kinds, cancellationToken);
+			await Database.Moderation.LogAction(db, CallerActors.Of(User), ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
+			{
+				list = "signals", signal_kinds = kinds, shown = signals.Count, token_id = ApiTokenPrincipals.TokenID(User)
+			});
+			return RestResults.Ok(new PlayerSignalsResponse { Signals = signals });
 		}
 
 		[EndpointSummary("Links a video or screenshot of the player only to one of the player's signals.")]
@@ -824,6 +839,7 @@ namespace GenOnlineService.Rest
 		}
 
 		[EndpointSummary("Removes a video or screenshot from a case, with its file.")]
+		[EndpointDescription("The staff member who added the media removes it; anyone else also needs sanctions.delete (403 with that permission).")]
 		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
 		[HttpDelete("~/api/v1/admin/case-media/{mediaID:long}")]
 		public async Task<IActionResult> Delete(long mediaID)
@@ -842,6 +858,12 @@ namespace GenOnlineService.Rest
 			if (!await MayWorkOnAsync(media.SignalKind))
 			{
 				return Forbidden(media.SignalKind);
+			}
+			// evidence goes for good: the one who added it takes it back, anyone else needs the right to delete sanction records
+			bool own = media.AddedByKind == AuditActorKinds.User && media.AddedByID != null && media.AddedByID == Account;
+			if (!own && !(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.SanctionsDelete))).Succeeded)
+			{
+				return RestResults.Fail(Result.Forbidden(Permissions.SanctionsDelete));
 			}
 			await CaseMediaActions.DeleteAsync(db, m_settings.Store, media, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken);
 			return NoContent();

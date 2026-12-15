@@ -1,4 +1,4 @@
-@* Every video or every screenshot ever added to the player's cases, newest first, with the case it came from and how that case ended *@
+@* The videos or the screenshots kept about the player, newest first, with the case each came from and how that case ended *@
 @using Microsoft.AspNetCore.Components.Forms
 @inject PortalApi Api
 @inject ToastService Toasts
@@ -11,7 +11,7 @@
     <div class="go-case-media-head">
         <div>
             <h2 class="bb:text-lg bb:font-semibold"><span>@plural</span> <span data-testid="@($"{testId}-count")">(@(m_total ?? m_items.Count))</span></h2>
-            <p class="bb:text-sm bb:text-muted-foreground">@(Video ? "Every clip staff added about this player, the newest first." : "Every screenshot staff added about this player, the newest first.") Closing a case or lifting a sanction keeps them here.</p>
+            <p class="bb:text-sm bb:text-muted-foreground">@(Video ? "The clips staff added about this player, the newest first." : "The screenshots staff added about this player, the newest first.") @PortalCaseMediaText.Retention</p>
         </div>
         @if (CanEdit)
         {
@@ -87,7 +87,7 @@
                             {
                                 <span title="Time in the game">at @PortalCaseMediaText.InGame(at)</span>
                             }
-                            @if (CanEdit)
+                            @if (CanEdit && PortalCaseMediaText.MayRemove(item, Api.Session))
                             {
                                 <button type="button" class="go-proof-remove" aria-label="@($"Remove {PortalCaseMediaText.Title(item)}")" title="Remove" @onclick="@(() => m_removing = item)" data-testid="player-media-remove">
                                     <LucideIcon Name="trash-2" Class="bb:h-3 bb:w-3" />
