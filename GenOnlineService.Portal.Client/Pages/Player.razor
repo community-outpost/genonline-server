@@ -1008,7 +1008,7 @@ else
                     <BbCard>
                         <BbCardHeader>
                             <BbCardTitle As="h2">Devices</BbCardTitle>
-                            <BbCardDescription>Identifiers the game sent together at one sign-in form one device, listed with every address that device signed in from. A fingerprint is the start of the keyed hash the service stores. Open one to find every account that used it. Show values reveals what the clients sent, and every reveal is in the audit log.</BbCardDescription>
+                            <BbCardDescription>Identifiers the game sent together at one sign-in form one device, listed with every address that device signed in from. Browsers lists the browser fingerprints of sign-ins on the account site. A fingerprint is the start of the keyed hash the service stores. Open one to find every account that used it. Show values reveals what the clients sent, and every reveal is in the audit log.</BbCardDescription>
                             @if (m_devicesRevealed)
                             {
                                 <p class="bb:text-sm go-muted" data-testid="devices-revealed">The values the clients sent are shown; this reveal is in the audit log.</p>
@@ -1027,7 +1027,7 @@ else
                             @if (inspection.Devices.Count == 0)
                             {
                                 <div class="go-table-frame">
-                                    <BbEmpty Size="EmptySize.Small" Title="No device on record" Description="The game has not sent identifiers at a sign-in of this player." />
+                                    <BbEmpty Size="EmptySize.Small" Title="No device on record" Description="The game has not sent identifiers and no browser fingerprint was recorded at a sign-in of this player." />
                                 </div>
                             }
                             @for (int i = 0; i < inspection.Machines.Count; i++)
@@ -1085,6 +1085,14 @@ else
                                             }
                                         </p>
                                     }
+                                </section>
+                            }
+                            @if (Browsers(inspection).Count > 0)
+                            {
+                                <section class="go-machine" aria-label="Browsers" data-testid="device-browsers">
+                                    <h3 class="go-machine-title">Browsers</h3>
+                                    <p class="go-muted bb:text-sm">Browser fingerprints the account site recorded at a sign-in or sign-up. Weaker than the game's identifiers: browsers on similar computers can share one.</p>
+                                    @IdentifierTable(Browsers(inspection))
                                 </section>
                             }
                             @if (Ungrouped(inspection).Count > 0)
@@ -1545,8 +1553,12 @@ else
     private static List<PortalDevice> Ungrouped(PortalInspection inspection)
     {
         var grouped = inspection.Machines.SelectMany(m => m.Keys).ToHashSet();
-        return inspection.Devices.Where(d => !grouped.Contains(d.Key)).ToList();
+        return inspection.Devices.Where(d => d.Kind != BrowserKind && !grouped.Contains(d.Key)).ToList();
     }
+
+    private const string BrowserKind = "browser_fp";
+
+    private static List<PortalDevice> Browsers(PortalInspection inspection) => inspection.Devices.Where(d => d.Kind == BrowserKind).ToList();
 
     private RenderFragment IdentifierTable(IReadOnlyList<PortalDevice> devices) =>
         @<BbDataTable TData="PortalDevice" Data="@devices" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Identifiers">

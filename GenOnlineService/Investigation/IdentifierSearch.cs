@@ -28,14 +28,16 @@ namespace GenOnlineService.Investigation
 		public const string Mac = DeviceKinds.Mac;
 		public const string MachineGuid = DeviceKinds.MachineGuid;
 		public const string VolumeSerial = DeviceKinds.VolumeSerial;
+		// the FingerprintJS visitor id the account site recorded at a sign-in; a weak signal with no game device behind it
+		public const string BrowserFingerprint = DeviceKinds.BrowserFingerprint;
 		public const string Ip = "ip";
 		public const string IpRange = "ip_range";
 		public const string Country = "country";
 		public const string Fingerprint = "fingerprint";
 
-		public static readonly IReadOnlyList<string> All = [Mac, MachineGuid, VolumeSerial, Ip, IpRange, Country, Fingerprint];
+		public static readonly IReadOnlyList<string> All = [Mac, MachineGuid, VolumeSerial, BrowserFingerprint, Ip, IpRange, Country, Fingerprint];
 
-		public static bool IsDevice(string kind) => kind is Mac or MachineGuid or VolumeSerial;
+		public static bool IsDevice(string kind) => kind is Mac or MachineGuid or VolumeSerial or BrowserFingerprint;
 	}
 
 	public sealed record IdentifierQuery
@@ -91,6 +93,7 @@ namespace GenOnlineService.Investigation
 				IdentifierKinds.Mac => Mac(text),
 				IdentifierKinds.MachineGuid => MachineGuid(text),
 				IdentifierKinds.VolumeSerial => VolumeSerial(text),
+				IdentifierKinds.BrowserFingerprint => BrowserFingerprint(text),
 				IdentifierKinds.Ip => Address(text),
 				IdentifierKinds.IpRange => Range(text),
 				IdentifierKinds.Fingerprint => Fingerprint(text),
@@ -145,6 +148,15 @@ namespace GenOnlineService.Investigation
 			string lower = guid.ToString("D");
 			string upper = lower.ToUpperInvariant();
 			return (new IdentifierQuery { Kind = IdentifierKinds.MachineGuid, Value = lower, Hashes = HashesOf(text, lower + GuidMarker, upper + GuidMarker, lower, upper) }, null);
+		}
+
+		// Stored lower case, as the account site recorded it
+		private static (IdentifierQuery?, Failure?) BrowserFingerprint(string text)
+		{
+			string? id = GenOnlineService.Identity.BrowserFingerprints.Clean(text);
+			return id == null
+				? (null, Result.Invalid("value"))
+				: (new IdentifierQuery { Kind = IdentifierKinds.BrowserFingerprint, Value = id, Hashes = [DeviceHasher.HashRaw(id)] }, null);
 		}
 
 		// Also typed as 1234-ABCD like the vol command shows it

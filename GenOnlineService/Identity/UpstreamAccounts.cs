@@ -47,7 +47,8 @@ namespace GenOnlineService.Identity
 			m_dbFactory = dbFactory;
 		}
 
-		public async Task<UpstreamSignInResult> SignIn(UpstreamProviderSettings provider, ClaimsPrincipal external)
+		// visitorId: the browser fingerprint the sign-in page left, carried through the provider; recorded before the evasion check reads it
+		public async Task<UpstreamSignInResult> SignIn(UpstreamProviderSettings provider, ClaimsPrincipal external, string? visitorId = null)
 		{
 			UpstreamProfile profile = ReadProfile(provider, external);
 			string? subject = profile.Subject;
@@ -61,14 +62,14 @@ namespace GenOnlineService.Identity
 
 			try
 			{
-				return await SignInOnce(provider, external, subject, externName);
+				return await SignInOnce(provider, external, subject, externName, visitorId);
 			}
 			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
 			{
 				// a concurrent first sign-in created the identity or took the name; the second attempt finds it
 				try
 				{
-					return await SignInOnce(provider, external, subject, externName);
+					return await SignInOnce(provider, external, subject, externName, visitorId);
 				}
 				catch (DbUpdateException again) when (DbHelpers.IsUniqueViolation(again))
 				{
@@ -79,7 +80,7 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		private async Task<UpstreamSignInResult> SignInOnce(UpstreamProviderSettings provider, ClaimsPrincipal external, string subject, string? externName)
+		private async Task<UpstreamSignInResult> SignInOnce(UpstreamProviderSettings provider, ClaimsPrincipal external, string subject, string? externName, string? visitorId)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
@@ -151,6 +152,7 @@ namespace GenOnlineService.Identity
 			user.LastSignInAt = now;
 			await db.SaveChangesAsync();
 
+			await Database.UserDevices.RegisterBrowserFingerprint(db, user.ID, visitorId);
 			await EvasionCheck.CheckAsync(user.ID);
 			return new UpstreamSignInResult(user, null, user.NameRequiredAt != null ? Suggestion(externName) : null);
 		}
