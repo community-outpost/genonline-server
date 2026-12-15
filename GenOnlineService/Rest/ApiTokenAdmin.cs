@@ -185,6 +185,18 @@ namespace GenOnlineService.Rest
 			}
 		}
 
+		// Every permission a service account may hold, each with whether CheckHttpGrant lets this caller grant it
+		public static List<ServiceAccountPermissionInfo> PermissionCatalog(IReadOnlyCollection<string> callerPermissions)
+		{
+			return Permissions.All.Where(p => !Permissions.IsStaffOnly(p)).OrderBy(p => p, StringComparer.Ordinal).Select(p => new ServiceAccountPermissionInfo
+			{
+				Name = p,
+				Kind = Permissions.IsMachine(p) ? ServiceAccountPermissionKinds.Machine : ServiceAccountPermissionKinds.Role,
+				Privileged = Permissions.IsPrivileged(p),
+				Grantable = !Permissions.IsPrivileged(p) && (Permissions.IsMachine(p) || callerPermissions.Contains(p))
+			}).ToList();
+		}
+
 		public static void CheckAllowedIPs(string? allowedIPs)
 		{
 			try

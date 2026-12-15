@@ -151,6 +151,7 @@ public abstract partial class AppDbContext : DbContext
 
 	public DbSet<ServiceAccount> ServiceAccounts => Set<ServiceAccount>();
 	public DbSet<ServiceAccountPermission> ServiceAccountPermissions => Set<ServiceAccountPermission>();
+	public DbSet<ServiceAccountMember> ServiceAccountMembers => Set<ServiceAccountMember>();
 	public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
 
 	public DbSet<GenOnlineService.TextRules.TextRuleTerm> TextRuleTerms => Set<GenOnlineService.TextRules.TextRuleTerm>();
@@ -297,6 +298,7 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new AnticheatEacWitnessConfiguration());
 		modelBuilder.ApplyConfiguration(new ServiceAccountConfiguration());
 		modelBuilder.ApplyConfiguration(new ServiceAccountPermissionConfiguration());
+		modelBuilder.ApplyConfiguration(new ServiceAccountMemberConfiguration());
 		modelBuilder.ApplyConfiguration(new ApiTokenConfiguration());
 		modelBuilder.ApplyConfiguration(new GenOnlineService.TextRules.TextRuleTermConfiguration());
 		modelBuilder.ApplyConfiguration(new GenOnlineService.TextRules.TextRuleExceptionConfiguration());

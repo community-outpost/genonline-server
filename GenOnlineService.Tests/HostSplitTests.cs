@@ -244,6 +244,7 @@ public class HostSplitTests
 	[InlineData("/portal/theme.css", SiteHosts.Login | SiteHosts.Portal)]
 	[InlineData("/_content/Bit.Blow/x.js", SiteHosts.Login | SiteHosts.Portal)]
 	[InlineData("/profile/friends", SiteHosts.Portal)]
+	[InlineData("/profile/partners/12/tokens", SiteHosts.Portal)]
 	[InlineData("/admin", SiteHosts.Portal)]
 	[InlineData("/_framework/blazor.web.js", SiteHosts.Portal)]
 	[InlineData("/session/callback", SiteHosts.Portal)]

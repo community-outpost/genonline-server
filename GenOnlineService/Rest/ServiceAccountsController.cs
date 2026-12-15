@@ -63,6 +63,21 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(new ServiceAccountsResponse { ServiceAccounts = accounts.Select(a => InfoOf(a, grants[a.ID], summaries.GetValueOrDefault(a.ID))).ToList() });
 		}
 
+		// Privileged ones are listed and never grantable here; a role permission is grantable while the caller holds it
+		[AllowSignInCookie]
+		[EndpointSummary("Lists the permissions a service account may hold and which of them the caller may grant.")]
+		[ProducesResponseType<ServiceAccountPermissionsResponse>(StatusCodes.Status200OK)]
+		[HttpGet("~/api/v1/service_accounts/permissions")]
+		public IActionResult ListPermissions()
+		{
+			if (RequireWebSession() is IActionResult denied)
+			{
+				return denied;
+			}
+
+			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(StaffRoles.PermissionsOf(Me)) });
+		}
+
 		[AllowSignInCookie]
 		[EndpointSummary("Reads one service account.")]
 		[ProducesResponseType<ServiceAccountInfo>(StatusCodes.Status200OK)]

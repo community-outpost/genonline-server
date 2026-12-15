@@ -176,19 +176,26 @@ namespace GenOnlineService.Identity
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);
 
 			int requests;
+			bool partner;
 			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
 			{
 				requests = await db.FriendRequests.AsNoTracking().CountAsync(r => r.ToUserId == user.ID && db.Users.Any(u => u.ID == r.FromUserId));
+				partner = await db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.UserID == user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)) };
 
-			(string, string, string)[] sections =
+			// only a player linked to a partner sees its section
+			List<(string, string, string)> sections =
 			[
 				(AccountPath, T("Account.Profile.Title"), "user"),
 				(FriendsPath, T("Social.Friends.Title"), "users"),
 				(BlockedPath, T("Social.Blocked.Title"), "ban"),
 				(ReportsPath, T("Reports.Title"), "flag")
 			];
+			if (partner)
+			{
+				sections.Add((PartnersPath, T("Partners.Title"), "handshake"));
+			}
 			return new ContentResult
 			{
 				StatusCode = status,

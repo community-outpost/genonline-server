@@ -1043,4 +1043,277 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>Другое</value>
   </data>
+  <data name="Partners.Title" xml:space="preserve">
+    <value>Партнёры</value>
+  </data>
+  <data name="Partners.Intro" xml:space="preserve">
+    <value>Партнёры, которыми вы управляете. Здесь вы создаёте их API-токены и приложения для входа. Что разрешено токенам партнёра, определяет команда Generals Online.</value>
+  </data>
+  <data name="Partners.EmptyTitle" xml:space="preserve">
+    <value>Нет партнёров</value>
+  </data>
+  <data name="Partners.EmptyBody" xml:space="preserve">
+    <value>Вы не привязаны ни к одному партнёру. Игроков, которые управляют партнёром, привязывает сотрудник команды.</value>
+  </data>
+  <data name="Partners.List.Title" xml:space="preserve">
+    <value>Ваши партнёры</value>
+  </data>
+  <data name="Partners.List.Description" xml:space="preserve">
+    <value>Откройте партнёра, чтобы управлять его токенами и приложениями.</value>
+  </data>
+  <data name="Partners.Open" xml:space="preserve">
+    <value>Управлять</value>
+  </data>
+  <data name="Partners.Back" xml:space="preserve">
+    <value>Все партнёры</value>
+  </data>
+  <data name="Partners.Disabled" xml:space="preserve">
+    <value>Отключён</value>
+  </data>
+  <data name="Partners.Disabled.Note" xml:space="preserve">
+    <value>Этот партнёр отключён командой. Его токены не работают, и ничего нельзя создать или изменить, пока команда не включит его снова.</value>
+  </data>
+  <data name="Partners.StaffManaged" xml:space="preserve">
+    <value>Управляется командой</value>
+  </data>
+  <data name="Partners.Missing.Title" xml:space="preserve">
+    <value>Партнёр не найден</value>
+  </data>
+  <data name="Partners.Missing.Body" xml:space="preserve">
+    <value>Такого партнёра нет, или вы к нему не привязаны.</value>
+  </data>
+  <data name="Partners.About.Title" xml:space="preserve">
+    <value>О партнёре</value>
+  </data>
+  <data name="Partners.About.Description" xml:space="preserve">
+    <value>Задаётся командой. Чтобы изменить описание или разрешения, обратитесь к сотруднику команды.</value>
+  </data>
+  <data name="Partners.About.Name" xml:space="preserve">
+    <value>Название</value>
+  </data>
+  <data name="Partners.About.DescriptionLabel" xml:space="preserve">
+    <value>Описание</value>
+  </data>
+  <data name="Partners.About.Permissions" xml:space="preserve">
+    <value>Разрешения</value>
+  </data>
+  <data name="Partners.About.NoPermissions" xml:space="preserve">
+    <value>Пока нет</value>
+  </data>
+  <data name="Partners.About.StaffOnly" xml:space="preserve">
+    <value>{0} (только команда)</value>
+  </data>
+  <data name="Partners.Tokens.Title" xml:space="preserve">
+    <value>API-токены</value>
+  </data>
+  <data name="Partners.Tokens.Description" xml:space="preserve">
+    <value>Активных токенов: {0} из {1}. Токен показывается один раз — при создании или замене. После замены старый токен работает ещё {2} мин.</value>
+  </data>
+  <data name="Partners.Tokens.EmptyTitle" xml:space="preserve">
+    <value>Нет активных токенов</value>
+  </data>
+  <data name="Partners.Tokens.EmptyBody" xml:space="preserve">
+    <value>Создайте токен ниже, чтобы обращаться к API.</value>
+  </data>
+  <data name="Partners.Tokens.Meta" xml:space="preserve">
+    <value>оканчивается на {0} · истекает {1}</value>
+  </data>
+  <data name="Partners.Tokens.MetaStops" xml:space="preserve">
+    <value>оканчивается на {0} · заменён, перестанет работать {1}</value>
+  </data>
+  <data name="Partners.Tokens.LastUsed" xml:space="preserve">
+    <value>последнее использование {0}</value>
+  </data>
+  <data name="Partners.Tokens.NeverUsed" xml:space="preserve">
+    <value>не использовался</value>
+  </data>
+  <data name="Partners.Tokens.Rotate" xml:space="preserve">
+    <value>Заменить</value>
+  </data>
+  <data name="Partners.Tokens.Revoke" xml:space="preserve">
+    <value>Отозвать</value>
+  </data>
+  <data name="Partners.Tokens.New.Title" xml:space="preserve">
+    <value>Новый токен</value>
+  </data>
+  <data name="Partners.Tokens.New.Description" xml:space="preserve">
+    <value>Выберите только те разрешения, которые нужны этому токену.</value>
+  </data>
+  <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
+    <value>Команда ещё не выдала этому партнёру ни одного разрешения, поэтому токену нечего передавать.</value>
+  </data>
+  <data name="Partners.Tokens.New.Name" xml:space="preserve">
+    <value>Название</value>
+  </data>
+  <data name="Partners.Tokens.New.NameHint" xml:space="preserve">
+    <value>Для чего используется токен, например «сайт».</value>
+  </data>
+  <data name="Partners.Tokens.New.Permissions" xml:space="preserve">
+    <value>Разрешения</value>
+  </data>
+  <data name="Partners.Tokens.New.Days" xml:space="preserve">
+    <value>Срок действия (дней)</value>
+  </data>
+  <data name="Partners.Tokens.New.DaysHint" xml:space="preserve">
+    <value>От 1 до {0} дней.</value>
+  </data>
+  <data name="Partners.Tokens.New.AllowedIps" xml:space="preserve">
+    <value>Разрешённые IP-адреса (необязательно)</value>
+  </data>
+  <data name="Partners.Tokens.New.AllowedIpsHint" xml:space="preserve">
+    <value>Адреса или диапазоны, например 203.0.113.7 или 203.0.113.0/24, через запятую. Пустое поле разрешает любой адрес.</value>
+  </data>
+  <data name="Partners.Tokens.New.Submit" xml:space="preserve">
+    <value>Создать токен</value>
+  </data>
+  <data name="Partners.Apps.Title" xml:space="preserve">
+    <value>Приложения для входа</value>
+  </data>
+  <data name="Partners.Apps.Description" xml:space="preserve">
+    <value>Приложения, в которые игроки входят через аккаунт Generals Online. В первый раз игроки видят страницу согласия. Приложений: {0} из {1}.</value>
+  </data>
+  <data name="Partners.Apps.EmptyTitle" xml:space="preserve">
+    <value>Нет приложений</value>
+  </data>
+  <data name="Partners.Apps.EmptyBody" xml:space="preserve">
+    <value>Зарегистрируйте приложение ниже, чтобы добавить на сайт «Войти через Generals Online».</value>
+  </data>
+  <data name="Partners.Apps.Type.Public" xml:space="preserve">
+    <value>Публичное</value>
+  </data>
+  <data name="Partners.Apps.Type.Confidential" xml:space="preserve">
+    <value>Конфиденциальное</value>
+  </data>
+  <data name="Partners.Apps.Off" xml:space="preserve">
+    <value>Выключено</value>
+  </data>
+  <data name="Partners.Apps.RedirectUris" xml:space="preserve">
+    <value>URI перенаправления</value>
+  </data>
+  <data name="Partners.Apps.Edit" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="Partners.Apps.Save" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="Partners.Apps.Disable" xml:space="preserve">
+    <value>Выключить</value>
+  </data>
+  <data name="Partners.Apps.Enable" xml:space="preserve">
+    <value>Включить</value>
+  </data>
+  <data name="Partners.Apps.NewSecret" xml:space="preserve">
+    <value>Новый секрет</value>
+  </data>
+  <data name="Partners.Apps.New.Title" xml:space="preserve">
+    <value>Зарегистрировать приложение</value>
+  </data>
+  <data name="Partners.Apps.New.Description" xml:space="preserve">
+    <value>Для приложения, зарегистрированного здесь, игроки всегда видят страницу согласия.</value>
+  </data>
+  <data name="Partners.Apps.New.ClientId" xml:space="preserve">
+    <value>ID клиента</value>
+  </data>
+  <data name="Partners.Apps.New.ClientIdHint" xml:space="preserve">
+    <value>От 3 до 32 символов: a-z, 0-9 и _. Позже изменить нельзя.</value>
+  </data>
+  <data name="Partners.Apps.New.Name" xml:space="preserve">
+    <value>Название</value>
+  </data>
+  <data name="Partners.Apps.New.NameHint" xml:space="preserve">
+    <value>Показывается игрокам на странице согласия.</value>
+  </data>
+  <data name="Partners.Apps.New.Type" xml:space="preserve">
+    <value>Тип</value>
+  </data>
+  <data name="Partners.Apps.New.TypeHint" xml:space="preserve">
+    <value>Конфиденциальное — для сервера, который может хранить секрет; публичное — для приложения в браузере или на устройстве.</value>
+  </data>
+  <data name="Partners.Apps.New.RedirectUrisHint" xml:space="preserve">
+    <value>По одному в строке. Только https или http на localhost.</value>
+  </data>
+  <data name="Partners.Apps.New.Submit" xml:space="preserve">
+    <value>Зарегистрировать</value>
+  </data>
+  <data name="Partners.Secret.Token.Title" xml:space="preserve">
+    <value>Скопируйте токен сейчас</value>
+  </data>
+  <data name="Partners.Secret.App.Title" xml:space="preserve">
+    <value>Скопируйте секрет клиента сейчас</value>
+  </data>
+  <data name="Partners.Secret.Body" xml:space="preserve">
+    <value>Он показывается только один раз. Сохраните его в надёжном месте.</value>
+  </data>
+  <data name="Partners.Secret.Description" xml:space="preserve">
+    <value>Если он потерян, создайте новый или замените существующий.</value>
+  </data>
+  <data name="Partners.Secret.Rotated" xml:space="preserve">
+    <value>Старый токен работает ещё {0} мин. Отзовите его раньше, если он был раскрыт.</value>
+  </data>
+  <data name="Partners.Secret.Token" xml:space="preserve">
+    <value>Токен</value>
+  </data>
+  <data name="Partners.Secret.ClientId" xml:space="preserve">
+    <value>ID клиента</value>
+  </data>
+  <data name="Partners.Secret.ClientSecret" xml:space="preserve">
+    <value>Секрет клиента</value>
+  </data>
+  <data name="Partners.Secret.Done" xml:space="preserve">
+    <value>Скопировано</value>
+  </data>
+  <data name="Partners.Done.revoked" xml:space="preserve">
+    <value>Токен отозван.</value>
+  </data>
+  <data name="Partners.Done.app_added" xml:space="preserve">
+    <value>Приложение зарегистрировано.</value>
+  </data>
+  <data name="Partners.Done.app_saved" xml:space="preserve">
+    <value>Приложение сохранено.</value>
+  </data>
+  <data name="Partners.Done.app_off" xml:space="preserve">
+    <value>Приложение выключено.</value>
+  </data>
+  <data name="Partners.Done.app_on" xml:space="preserve">
+    <value>Приложение включено.</value>
+  </data>
+  <data name="Partners.Error.Name" xml:space="preserve">
+    <value>Введите не слишком длинное название.</value>
+  </data>
+  <data name="Partners.Error.Scopes" xml:space="preserve">
+    <value>Выберите хотя бы одно разрешение, которое есть у партнёра.</value>
+  </data>
+  <data name="Partners.Error.AllowedIps" xml:space="preserve">
+    <value>Разрешённые IP-адреса указаны неверно.</value>
+  </data>
+  <data name="Partners.Error.Lifetime" xml:space="preserve">
+    <value>Срок действия токена — от 1 до {0} дней.</value>
+  </data>
+  <data name="Partners.Error.TokenLimit" xml:space="preserve">
+    <value>У партнёра уже {0} активных токенов. Сначала отзовите один из них.</value>
+  </data>
+  <data name="Partners.Error.Disabled" xml:space="preserve">
+    <value>Этот партнёр отключён, поэтому ничего нельзя создать или изменить.</value>
+  </data>
+  <data name="Partners.Error.AppLimit" xml:space="preserve">
+    <value>Здесь партнёр может зарегистрировать не более {0} приложений. Если нужно больше, обратитесь к команде.</value>
+  </data>
+  <data name="Partners.Error.ClientId" xml:space="preserve">
+    <value>ID клиента — от 3 до 32 символов: a-z, 0-9 и _.</value>
+  </data>
+  <data name="Partners.Error.RedirectUris" xml:space="preserve">
+    <value>Проверьте URI перенаправления: нужен хотя бы один, каждый — полный адрес https или http на localhost.</value>
+  </data>
+  <data name="Partners.Error.StaffManaged" xml:space="preserve">
+    <value>Этим приложением управляет команда. Чтобы изменить его, обратитесь к сотруднику команды.</value>
+  </data>
+  <data name="Partners.Error.Conflict" xml:space="preserve">
+    <value>Не получилось: этот ID уже занят, или данные тем временем изменились.</value>
+  </data>
+  <data name="Partners.Error.Refused" xml:space="preserve">
+    <value>Действие отклонено.</value>
+  </data>
+  <data name="Partners.Error.TooMany" xml:space="preserve">
+    <value>Слишком много изменений подряд. Подождите немного и попробуйте снова.</value>
+  </data>
 </root>

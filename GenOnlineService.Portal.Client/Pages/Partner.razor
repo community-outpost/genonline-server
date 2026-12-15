@@ -95,7 +95,7 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">Permissions</BbCardTitle>
-            <BbCardDescription>What the partner's tokens may carry. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
+            <BbCardDescription>What the partner's tokens may carry. You can grant the machine permissions and any role permission you hold yourself. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent Class="bb:space-y-4">
             <BbDataTable TData="string" Data="@partner.Permissions" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Permissions">
@@ -116,7 +116,7 @@ else
                             }
                             else
                             {
-                                <BbBadge Variant="BadgeVariant.Outline">machine</BbBadge>
+                                <BbBadge Variant="BadgeVariant.Outline">@KindOf(permission)</BbBadge>
                             }
                         </CellTemplate>
                     </BbDataTableColumn>
@@ -139,7 +139,9 @@ else
             </BbDataTable>
 
             @{
-                string[] grantable = PortalPartnerPermissions.Grantable.Where(p => !partner.Permissions.Contains(p)).ToArray();
+                string[] grantable = Grantable(partner);
+                string[] grantableMachine = grantable.Where(p => KindOf(p) == PortalPartnerPermissions.Machine).ToArray();
+                string[] grantableRole = grantable.Except(grantableMachine).ToArray();
             }
             @if (grantable.Length > 0)
             {
@@ -147,9 +149,23 @@ else
                     <div class="bb:space-y-2">
                         <BbLabel For="grant-permission">Grant a permission</BbLabel>
                         <BbNativeSelect TValue="string" Id="grant-permission" Value="@GrantChoice(grantable)" ValueChanged="@((string value) => m_grantPermission = value)" Class="bb:w-full">
-                            @foreach (string permission in grantable)
+                            @if (grantableMachine.Length > 0)
                             {
-                                <option value="@permission">@permission</option>
+                                <optgroup label="Machine">
+                                    @foreach (string permission in grantableMachine)
+                                    {
+                                        <option value="@permission">@permission</option>
+                                    }
+                                </optgroup>
+                            }
+                            @if (grantableRole.Length > 0)
+                            {
+                                <optgroup label="Role permissions you hold">
+                                    @foreach (string permission in grantableRole)
+                                    {
+                                        <option value="@permission">@permission</option>
+                                    }
+                                </optgroup>
                             }
                         </BbNativeSelect>
                     </div>
@@ -362,6 +378,55 @@ else
                     </EmptyTemplate>
                 </BbDataTable>
             }
+        </BbCardContent>
+    </BbCard>
+
+    <BbCard>
+        <BbCardHeader>
+            <BbCardTitle As="h2">People</BbCardTitle>
+            <BbCardDescription>Players who run this partner. On their profile pages they create, rotate and revoke its tokens within the permissions above, and manage its sign-in clients. They cannot change the permissions, and a link gives the player no permission of their own.</BbCardDescription>
+        </BbCardHeader>
+        <BbCardContent Class="bb:space-y-4">
+            @if (m_membersError != null)
+            {
+                <BbAlert Variant="AlertVariant.Danger">
+                    <BbAlertDescription>@PortalText.Error(m_membersError)</BbAlertDescription>
+                </BbAlert>
+            }
+            <BbDataTable TData="PortalPartnerMember" Data="@(m_members ?? [])" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="People">
+                <Columns>
+                    <BbDataTableColumn TData="PortalPartnerMember" TValue="string" Property="@(m => m.Name)" Header="Player">
+                        <CellTemplate Context="member">
+                            <BbLink Href="@PortalRoutes.PlayerPage(member.UserId)" data-testid="member-row"><bdi>@(member.Name.Length > 0 ? member.Name : "Player " + member.UserId)</bdi><span class="go-muted">@(member.Tag != null ? "#" + member.Tag : "")</span></BbLink>
+                        </CellTemplate>
+                    </BbDataTableColumn>
+                    <BbDataTableColumn TData="PortalPartnerMember" TValue="DateTime" Property="@(m => m.AddedAt)" Header="Linked">
+                        <CellTemplate Context="member">@PortalText.Day(member.AddedAt)</CellTemplate>
+                    </BbDataTableColumn>
+                    <BbDataTableColumn TData="PortalPartnerMember" TValue="string" Property="@(m => m.Name)" Header="Actions" HeaderClass="go-sr-header">
+                        <CellTemplate Context="member">
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RemoveMemberAsync(member))" Disabled="@m_linking" data-testid="remove-member">Remove</BbButton>
+                        </CellTemplate>
+                    </BbDataTableColumn>
+                </Columns>
+                <EmptyTemplate>
+                    <BbEmpty Size="EmptySize.Small" Title="Nobody is linked" Description="Link the players who run this partner, so they manage its tokens and sign-in clients themselves.">
+                        <Icon>
+                            <LucideIcon Name="users" />
+                        </Icon>
+                    </BbEmpty>
+                </EmptyTemplate>
+            </BbDataTable>
+            <form class="bb:flex bb:flex-wrap bb:items-end bb:gap-2" @onsubmit="AddMemberAsync">
+                <div class="bb:space-y-2">
+                    <BbLabel For="member-player">Link a player</BbLabel>
+                    <BbInput Id="member-player" @bind-Value="m_memberPlayer" Placeholder="Name#tag or player id" autocomplete="off" spellcheck="false" />
+                </div>
+                <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small" Loading="@m_linking" data-testid="add-member">
+                    <LucideIcon Name="user-plus" Class="bb:h-4 bb:w-4" />
+                    Link
+                </BbButton>
+            </form>
         </BbCardContent>
     </BbCard>
 
@@ -696,6 +761,10 @@ else
 
     private List<PortalPartnerClient>? m_clients;
     private string? m_clientsError;
+    private List<PortalPartnerMember>? m_members;
+    private string? m_membersError;
+    private string? m_memberPlayer;
+    private bool m_linking;
     private string? m_auditError;
     private long m_auditKey;
     private PortalPaging<PortalAuditEvent> m_audit = default!;
@@ -735,6 +804,7 @@ else
     private PortalPartnerToken? m_token;
     private string m_overlap = "0";
     private string? m_grantPermission;
+    private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
 
     private string? m_tokenName;
     private readonly HashSet<string> m_scopes = new(StringComparer.Ordinal);
@@ -773,9 +843,17 @@ else
         m_tokens = tokens.Value;
         Shell?.SetCrumb(m_partner?.Name);
 
+        // without the catalog nothing is offered to grant; the server checks every grant either way
+        PortalAnswer<PortalPartnerPermissionPage> catalog = await Api.ListPartnerPermissionsAsync();
+        m_catalog = catalog.Value?.Permissions ?? [];
+
         PortalAnswer<PortalPartnerClientPage> clients = await Api.ListPartnerClientsAsync(Id);
         m_clientsError = clients.Ok ? null : clients.Error;
         m_clients = clients.Value?.Clients.ToList();
+
+        PortalAnswer<PortalPartnerMemberPage> members = await Api.ListPartnerMembersAsync(Id);
+        m_membersError = members.Ok ? null : members.Error;
+        m_members = members.Value?.Members.ToList();
         m_auditKey = DateTime.UtcNow.Ticks;
     }
 
@@ -799,11 +877,15 @@ else
     // A token's scopes come from the partner's permissions; privileged ones are minted with the CLI only
     private static string[] Mintable(PortalPartner partner) => partner.Permissions.Where(p => !PortalPartnerPermissions.IsPrivileged(p)).ToArray();
 
+    private string[] Grantable(PortalPartner partner) => PortalPartnerPermissions.Grantable(m_catalog, partner.Permissions).Select(p => p.Name).ToArray();
+
+    private string KindOf(string permission) => m_catalog.FirstOrDefault(p => p.Name == permission)?.Kind ?? PortalPartnerPermissions.Machine;
+
     private string GrantChoice(string[] grantable) => m_grantPermission != null && grantable.Contains(m_grantPermission) ? m_grantPermission : grantable[0];
 
     private async Task GrantAsync()
     {
-        string[] grantable = m_partner == null ? [] : PortalPartnerPermissions.Grantable.Where(p => !m_partner.Permissions.Contains(p)).ToArray();
+        string[] grantable = m_partner == null ? [] : Grantable(m_partner);
         if (grantable.Length == 0)
         {
             return;
@@ -1133,6 +1215,34 @@ else
         {
             Toasts.Error("The browser did not allow the clipboard. Select the token and copy it by hand.", "Not copied");
         }
+    }
+
+    private async Task AddMemberAsync()
+    {
+        string player = m_memberPlayer?.Trim() ?? "";
+        if (player.Length == 0)
+        {
+            return;
+        }
+
+        m_linking = true;
+        PortalAnswer<PortalPartnerMember> answer = await Api.AddPartnerMemberAsync(Id, player);
+        m_linking = false;
+        if (answer.Ok)
+        {
+            m_memberPlayer = null;
+        }
+        Report(answer.Ok, answer.Error, $"{answer.Value?.Name} is linked and in the audit log.");
+        await LoadAsync();
+    }
+
+    private async Task RemoveMemberAsync(PortalPartnerMember member)
+    {
+        m_linking = true;
+        PortalOutcome outcome = await Api.RemovePartnerMemberAsync(Id, member.UserId);
+        m_linking = false;
+        Report(outcome.Ok, outcome.Error, $"{member.Name} is no longer linked.");
+        await LoadAsync();
     }
 
     private void Report(bool ok, string? error, string done)

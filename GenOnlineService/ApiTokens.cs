@@ -50,6 +50,16 @@ public class ServiceAccountPermission
 	public DateTime GrantedAt { get; set; } = DateTime.UnixEpoch;
 }
 
+// A player who manages the tokens and sign-in apps of a partner from /profile/partners. Membership gives the player no
+// permission: what the partner's tokens may carry stays with the grants staff make
+public class ServiceAccountMember
+{
+	public Int64 ServiceAccountID { get; set; }
+	public Int64 UserID { get; set; }
+	public string AddedBy { get; set; } = String.Empty;
+	public DateTime AddedAt { get; set; } = DateTime.UnixEpoch;
+}
+
 // Only the SHA-256 of the full token string is stored; revoked_at in the future is the end of a rotation overlap
 public class ApiToken
 {
@@ -103,6 +113,24 @@ public class ServiceAccountPermissionConfiguration : IEntityTypeConfiguration<Se
 		builder.Property(e => e.Permission).HasColumnName("permission").HasMaxLength(64);
 		builder.Property(e => e.GrantedBy).HasColumnName("granted_by").HasMaxLength(128);
 		builder.Property(e => e.GrantedAt).HasColumnName("granted_at");
+	}
+}
+
+public class ServiceAccountMemberConfiguration : IEntityTypeConfiguration<ServiceAccountMember>
+{
+	public void Configure(EntityTypeBuilder<ServiceAccountMember> builder)
+	{
+		builder.ToTable("service_account_members");
+
+		builder.HasKey(e => new { e.ServiceAccountID, e.UserID });
+		builder.HasIndex(e => e.UserID).HasDatabaseName("ix_service_account_members_user");
+		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.ServiceAccountID).OnDelete(DeleteBehavior.Cascade);
+		builder.HasOne<User>().WithMany().HasForeignKey(e => e.UserID).OnDelete(DeleteBehavior.Cascade);
+
+		builder.Property(e => e.ServiceAccountID).HasColumnName("service_account_id");
+		builder.Property(e => e.UserID).HasColumnName("user_id");
+		builder.Property(e => e.AddedBy).HasColumnName("added_by").HasMaxLength(128);
+		builder.Property(e => e.AddedAt).HasColumnName("added_at");
 	}
 }
 
