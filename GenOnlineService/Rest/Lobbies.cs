@@ -59,7 +59,7 @@ namespace GenOnlineService.Rest
 						lobbies.Add(RealtimeLobbies.SummaryOf(lobby, viewer));
 					}
 				}
-				else if (IsPublicListed(lobby))
+				else if (RealtimeLobbies.IsPublicListed(lobby))
 				{
 					lobbies.Add(RealtimeLobbies.SummaryOf(lobby, null));
 				}
@@ -72,14 +72,6 @@ namespace GenOnlineService.Rest
 			EUserSessionType sessionType = RealtimeClaims.SessionType(user);
 			long userID = RealtimeClaims.UserID(user);
 			return sessionType == EUserSessionType.None || userID == -1 ? null : WebSocketManager.GetSessionFromUser(userID, sessionType);
-		}
-
-		private static bool IsPublicListed(Lobby lobby)
-		{
-			return lobby.LobbyType == ELobbyType.CustomGame
-				&& (lobby.State == ELobbyState.GAME_SETUP || lobby.State == ELobbyState.COUNTDOWN)
-				&& lobby.GetNumberOfHumans() > 0
-				&& lobby.LobbyJoinability != ELobbyJoinability.FriendsOnly;
 		}
 	}
 }

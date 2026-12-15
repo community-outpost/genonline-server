@@ -60,6 +60,19 @@ namespace GenOnlineService.OpenApi
 				ok.Headers["Link"] = new OpenApiHeader { Description = "rel=\"next\" and rel=\"prev\" as `?cursor=...&per_page=n`.", Schema = new OpenApiSchema { Type = JsonSchemaType.String } };
 			}
 
+			if (metadata.OfType<ApiAlternateResponseAttribute>().FirstOrDefault() is ApiAlternateResponseAttribute alternate
+				&& operation.Responses?.TryGetValue("200", out IOpenApiResponse? found) == true && found is OpenApiResponse answer && answer.Content != null)
+			{
+				IOpenApiSchema second = await ComponentAsync(context, document, alternate.Type, cancellationToken);
+				foreach (OpenApiMediaType media in answer.Content.Values)
+				{
+					if (media.Schema is IOpenApiSchema first)
+					{
+						media.Schema = new OpenApiSchema { OneOf = [first, second] };
+					}
+				}
+			}
+
 			OpenApiSchemaReference error = await ErrorAsync(context, document, cancellationToken);
 			operation.Responses ??= new OpenApiResponses();
 			operation.Responses.TryAdd("default", ErrorResponse(error, "A failure: the status and the error code say which."));
@@ -175,8 +188,8 @@ namespace GenOnlineService.OpenApi
 
 		public bool GameSession { get; private init; }
 
-		// a game session, or a gopat- token with lobbies.read (AuthPolicies.PlayerSessionOrLobbiesRead)
-		public bool GameSessionOrLobbiesRead { get; private init; }
+		// a game session, or a gopat- token with this machine permission (AuthPolicies.PlayerSessionOrLobbiesRead and PlayerSessionOrPlayersRead)
+		public string? GameSessionOrTokenWith { get; private init; }
 
 		public bool WebSession { get; private init; }
 
@@ -194,7 +207,7 @@ namespace GenOnlineService.OpenApi
 			}
 
 			bool gameSession = authorize.Any(a => !String.IsNullOrEmpty(a.Roles) || a.Policy == ApiAuthentication.GameSessionOrSignInCookie);
-			bool lobbiesRead = authorize.Any(a => a.Policy == AuthPolicies.PlayerSessionOrLobbiesRead);
+			string? tokenPermission = authorize.Select(a => TokenPermissionOf(a.Policy)).FirstOrDefault(permission => permission != null);
 			bool sessionOnly = authorize.Any(a => a.AuthenticationSchemes == Identity.SessionTokenHandler.SchemeName);
 			bool webSession = action is ControllerActionDescriptor controller && typeof(ApiTokenAdminControllerBase).IsAssignableFrom(controller.ControllerTypeInfo);
 
@@ -211,12 +224,19 @@ namespace GenOnlineService.OpenApi
 				PersonalAccessToken = !gameSession && !sessionOnly && !webSession,
 				SignInCookie = !sessionOnly && metadata.OfType<AllowSignInCookieAttribute>().Any(),
 				GameSession = gameSession,
-				GameSessionOrLobbiesRead = lobbiesRead,
+				GameSessionOrTokenWith = tokenPermission,
 				WebSession = webSession,
 				Permissions = permissions,
 				PermissionsAnyOf = fromPolicies.Count == 0 && inCode.Count > 1
 			};
 		}
+
+		private static string? TokenPermissionOf(string? policy) => policy switch
+		{
+			AuthPolicies.PlayerSessionOrLobbiesRead => GenOnlineService.Permissions.LobbiesRead,
+			AuthPolicies.PlayerSessionOrPlayersRead => GenOnlineService.Permissions.PlayersRead,
+			_ => null
+		};
 
 		public string Describe(string? httpMethod)
 		{
@@ -226,9 +246,9 @@ namespace GenOnlineService.OpenApi
 			{
 				lines.Add("Callers: a staff web session (an access token of the website client" + (SignInCookie ? " or the staff pages' sign-in cookie" : "") + "); a `gopat-` token or a game client session is refused.");
 			}
-			else if (GameSessionOrLobbiesRead)
+			else if (GameSessionOrTokenWith != null)
 			{
-				lines.Add("Callers: an access token of a game client, chat client or launcher session, or a `gopat-` token with `lobbies.read`" + cookie + ".");
+				lines.Add($"Callers: an access token of a game client, chat client or launcher session, or a `gopat-` token with `{GameSessionOrTokenWith}`" + cookie + ".");
 			}
 			else if (GameSession)
 			{

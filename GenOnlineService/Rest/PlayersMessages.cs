@@ -28,6 +28,43 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<Member> Players { get; init; } = [];
 	}
 
+	public enum PlayerActivity { Menus, Lobby, Match }
+
+	// A connected player as a players.read token reads it: the fields of Member, then where the player is.
+	// A session of a player gets PlayerListResponse, which has none of these
+	public sealed record OnlinePlayer
+	{
+		public long Id { get; init; }
+		public string Name { get; init; } = "";
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Tag { get; init; }
+		public IReadOnlyList<string> Badges { get; init; } = [];
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public ClientType? Client { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public ClanRef? Clan { get; init; }
+
+		// lobby while the lobby is in setup or countdown, match once the game runs or has just finished
+		public PlayerActivity Activity { get; init; }
+
+		// Left out in the menus
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public LobbyType? LobbyType { get; init; }
+
+		// Only of a lobby the public lobby list shows (RealtimeLobbies.IsPublicListed), so never of a quick match or friends-only lobby
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? LobbyName { get; init; }
+
+		// When the earliest of the player's current sessions began
+		public DateTime ConnectedAt { get; init; }
+	}
+
+	[ApiFixture("get-players-online.response")]
+	public sealed record OnlinePlayerListResponse
+	{
+		public IReadOnlyList<OnlinePlayer> Players { get; init; } = [];
+	}
+
 	[ApiFixture("get-players-item.response")]
 	public sealed record PlayerProfileResponse
 	{

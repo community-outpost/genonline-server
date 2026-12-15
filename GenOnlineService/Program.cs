@@ -1251,15 +1251,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 			builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PermissionHandler>();
 
-			builder.Services.AddAuthorization(options =>
-			{
-				options.AddPolicy(AuthPolicies.PlayerSessionOrLobbiesRead, policy =>
-					policy.RequireAssertion(context =>
-						context.User.IsInRole("GameClient")
-						|| context.User.IsInRole("ChatClient")
-						|| context.User.IsInRole("GameLauncher")
-						|| ApiTokenPrincipals.HasPermission(context.User, Permissions.LobbiesRead)));
-			});
+			builder.Services.AddAuthorization(AuthPolicies.Register);
 
 			// OpenIddict stores cache entries without a size, so the cache has no size limit
 			builder.Services.AddMemoryCache();

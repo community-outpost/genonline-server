@@ -196,7 +196,7 @@ namespace GenOnlineService.Portal.Client
 
 	public static class PortalPartnerPermissions
 	{
-		public static readonly IReadOnlyList<string> Grantable = ["lobbies.read", "match_history.read"];
+		public static readonly IReadOnlyList<string> Grantable = ["lobbies.read", "match_history.read", "players.read"];
 
 		public static readonly IReadOnlyList<string> Privileged = ["ops.database", "users.revoke"];
 
