@@ -589,7 +589,7 @@ namespace Database
 			return sizes.Length == 0 ? null : (short)sizes.Max();
 		}
 
-		// The import and the catch up store from the players what FinishMatch stores, a desync counting before the finish too
+		// The catch up stores from the players what FinishMatch stores, a desync counting before the finish too
 		internal static void FillFinish(Match match)
 		{
 			match.Desynced = match.Desynced || match.Players.Any(p => ReadDetails(p.Details).desynced);

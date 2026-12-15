@@ -180,7 +180,7 @@ public abstract partial class AppDbContext : DbContext
 		return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
 	}
 
-	// A new user or a changed name gets its key here, so sign-up, rename, upstream copy and import never write a stale one
+	// A new user or a changed name gets its key here, so sign-up, rename and upstream copy never write a stale one
 	private void WriteNameKeys()
 	{
 		foreach (EntityEntry<User> entry in ChangeTracker.Entries<User>())

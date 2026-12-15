@@ -33,33 +33,6 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void ImportedFilesGetTheOldKeyAndTheLegacyStore()
-		{
-			var files = new List<MemberMetadataModel>
-			{
-				new MemberMetadataModel { file_name = "match_1234_user_3a0cffdbb6de80ef365cb88fb9eb22e8_replay.rep", file_type = EMetadataFileType.FILE_TYPE_REPLAY },
-				new MemberMetadataModel { file_name = "screenshot_loadscreen_23_59.jpg", file_type = EMetadataFileType.FILE_TYPE_SCREENSHOT }
-			};
-
-			List<MemberMetadataModel> imported = Import.LegacyFiles(files, 1234, 42, new DateTime(2025, 3, 7, 23, 59, 0, DateTimeKind.Utc));
-
-			Assert.Equal("replays/2025/3/7/match_1234/user_3a0cffdbb6de80ef365cb88fb9eb22e8/match_1234_user_3a0cffdbb6de80ef365cb88fb9eb22e8_replay.rep", imported[0].file_key);
-			Assert.Equal("screenshots/2025/3/7/match_1234/user_3a0cffdbb6de80ef365cb88fb9eb22e8/screenshot_loadscreen_23_59.jpg", imported[1].file_key);
-			Assert.All(imported, file => Assert.Equal("legacy", file.file_store));
-		}
-
-		[Fact]
-		public void FilesOfSlotsWithoutAUserGetNoKey()
-		{
-			var files = new List<MemberMetadataModel> { new MemberMetadataModel { file_name = "screenshot_gameplay_1_2.jpg", file_type = EMetadataFileType.FILE_TYPE_SCREENSHOT } };
-
-			MemberMetadataModel imported = Import.LegacyFiles(files, 1234, -1, new DateTime(2025, 3, 7, 0, 0, 0, DateTimeKind.Utc)).Single();
-
-			Assert.Null(imported.file_key);
-			Assert.Null(imported.file_store);
-		}
-
-		[Fact]
 		public void LegacyFilesLinkToTheirStoreAndNewFilesToTheBucket()
 		{
 			IConfigurationSection section = MatchData(("s3_public_base_url", "https://new.example/bucket/"), ("stores:legacy:public_base_url", "https://matchdata.playgenerals.online/"));
