@@ -59,10 +59,13 @@ namespace GenOnlineService.Rest
 	public static class StaffLookupActions
 	{
 		public const int MaxPlayers = 8;
-		public const int MaxTermLength = User.UsernameMaxLength + 5;
 
 		// per staff member: a lookup runs on each pause in typing, so this leaves room for fast typing and stops a script
 		public static readonly KeyedRateLimiter Limiter = new(180, TimeSpan.FromMinutes(1));
+
+		// One rule with the list's search, which the "all players" row of the suggestions opens: a term the lookup takes is one
+		// the list takes too
+		public static (string? Term, Failure? Failure) ReadTerm(string? text) => StaffPlayerActions.ReadSearch(text);
 
 		public static async Task<StaffLookupResponse> LookupAsync(IDbContextFactory<AppDbContext> dbFactory, string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
@@ -130,12 +133,10 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
 
-			// as the player search reads it, with room for a tag after a name of full length
-			string term = query?.Trim() ?? String.Empty;
-			bool id = long.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out long value) && value > 0;
-			if (term.Length > StaffLookupActions.MaxTermLength || (term.Length < StaffPlayerActions.MinSearchLength && !id))
+			(string? term, Failure? invalid) = StaffLookupActions.ReadTerm(query);
+			if (invalid is Failure failure)
 			{
-				return RestResults.Fail(Result.Invalid("query"));
+				return RestResults.Fail(failure);
 			}
 
 			DateTime now = DateTime.UtcNow;
@@ -145,7 +146,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-			return RestResults.Ok(await StaffLookupActions.LookupAsync(m_dbFactory, term, antiCheat, now, HttpContext.RequestAborted));
+			return RestResults.Ok(await StaffLookupActions.LookupAsync(m_dbFactory, term!, antiCheat, now, HttpContext.RequestAborted));
 		}
 	}
 }

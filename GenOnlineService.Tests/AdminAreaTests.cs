@@ -347,7 +347,26 @@ internal static class AdminArea
 [Collection(AdminAreaCollection.Name)]
 public class AdminAreaTests
 {
-	private static readonly string[] s_staffReads = ["/api/v1/admin/overview", "/api/v1/admin/cases", "/api/v1/players/search?query=ab", "/api/v1/admin/cases?kind=modules"];
+	private static readonly string[] s_staffReads = ["/api/v1/admin/overview", "/api/v1/admin/cases", "/api/v1/players/search?query=ab", "/api/v1/admin/lookup?query=ab", "/api/v1/admin/cases?kind=modules"];
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StaffReadsTurnAwayAStrangerAndAPlayer(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var stranger = new AdminBrowser(probe);
+		var player = new AdminBrowser(probe);
+		await player.SignUp("Plain", "plain@example.org");
+
+		foreach (string path in s_staffReads)
+		{
+			int withoutSignIn = (await stranger.Get(path)).Status;
+			Assert.True(withoutSignIn == 401, $"{path} answered {withoutSignIn} without a sign-in");
+			int asPlayer = (await player.Get(path)).Status;
+			Assert.True(asPlayer == 403, $"{path} answered {asPlayer} to an account without a staff role");
+		}
+	}
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
