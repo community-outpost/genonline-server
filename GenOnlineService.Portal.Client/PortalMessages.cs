@@ -78,7 +78,7 @@ namespace GenOnlineService.Portal.Client
 		public const string PlayersPage = "/admin/players";
 		public const string MatchesPage = "/admin/matches";
 		public const string AuditPage = "/admin/audit";
-		public const string PartnersPage = "/admin/partners";
+		public const string IntegrationsPage = "/admin/integrations";
 		public const string ApiDocs = "/api/docs";
 		public const string SettingsPage = "/admin/settings";
 		public const string AnnouncementsPage = "/admin/announcements";
@@ -142,7 +142,7 @@ namespace GenOnlineService.Portal.Client
 
 		public static string MatchPage(long id) => MatchesPage + "/" + id;
 
-		public static string PartnerPage(long id) => PartnersPage + "/" + id;
+		public static string IntegrationPage(long id) => IntegrationsPage + "/" + id;
 
 		public static string LobbyPage(long id) => LivePage + "/" + id;
 
@@ -190,11 +190,11 @@ namespace GenOnlineService.Portal.Client
 		public const string RulesManage = "rules.manage";
 		public const string RulesDelete = "rules.delete";
 		public const string SanctionsDelete = "sanctions.delete";
-		public const string PartnersDelete = "partners.delete";
+		public const string IntegrationsDelete = "integrations.delete";
 		public const string ChannelsManage = "channels.manage";
 	}
 
-	public static class PortalPartnerPermissions
+	public static class PortalIntegrationPermissions
 	{
 		public const string Machine = "machine";
 
@@ -202,13 +202,13 @@ namespace GenOnlineService.Portal.Client
 
 		public static bool IsPrivileged(string permission) => Privileged.Contains(permission);
 
-		// What the signed-in staff member may still grant to a partner holding `held`, machine permissions first
-		public static PortalPartnerPermission[] Grantable(IEnumerable<PortalPartnerPermission> catalog, IReadOnlyCollection<string> held) =>
+		// What the signed-in staff member may still grant to an integration holding `held`, machine permissions first
+		public static PortalIntegrationPermission[] Grantable(IEnumerable<PortalIntegrationPermission> catalog, IReadOnlyCollection<string> held) =>
 			catalog.Where(p => p.Grantable && !held.Contains(p.Name)).OrderBy(p => p.Kind == Machine ? 0 : 1).ThenBy(p => p.Name, StringComparer.Ordinal).ToArray();
 	}
 
-	// One permission a partner may hold; Grantable is the server's answer for the signed-in staff member
-	public sealed record PortalPartnerPermission
+	// One permission an integration may hold; Grantable is the server's answer for the signed-in staff member
+	public sealed record PortalIntegrationPermission
 	{
 		public string Name { get; init; } = "";
 		public string Kind { get; init; } = "";
@@ -216,10 +216,10 @@ namespace GenOnlineService.Portal.Client
 		public bool Grantable { get; init; }
 	}
 
-	public sealed record PortalPartnerPermissionPage
+	public sealed record PortalIntegrationPermissionPage
 	{
-		public IReadOnlyList<PortalPartnerPermission> Permissions { get; init; } = [];
-		// admins only grant and remove a partner's permissions
+		public IReadOnlyList<PortalIntegrationPermission> Permissions { get; init; } = [];
+		// admins only grant and remove an integration's permissions
 		public bool MayManage { get; init; }
 	}
 
@@ -285,8 +285,8 @@ namespace GenOnlineService.Portal.Client
 			"sa_create" => "Service account created",
 			"sa_grant" => "Service account granted",
 			"sa_revoke" => "Service account revoked",
-			"sa_member_add" => "Player linked to partner",
-			"sa_member_remove" => "Player unlinked from partner",
+			"sa_member_add" => "Player linked to integration",
+			"sa_member_remove" => "Player unlinked from integration",
 			"sa_disable" => "Service account disabled",
 			"sa_enable" => "Service account enabled",
 			"password_reset" => "Password reset",
@@ -296,7 +296,7 @@ namespace GenOnlineService.Portal.Client
 			"client_add" => "Client added",
 			"client_update" => "Client changed",
 			"client_disable" => "Client disabled",
-			"sa_delete" => "Partner deleted",
+			"sa_delete" => "Integration deleted",
 			"sa_update" => "Service account changed",
 			"text_term_add" => "Word added",
 			"text_term_update" => "Word changed",
@@ -1524,7 +1524,7 @@ namespace GenOnlineService.Portal.Client
 			DateTime.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _) ? text : null;
 	}
 
-	public sealed record PortalPartner
+	public sealed record PortalIntegration
 	{
 		public long Id { get; init; }
 		public string Name { get; init; } = "";
@@ -1536,8 +1536,8 @@ namespace GenOnlineService.Portal.Client
 		public DateTime? LastTokenUsedAt { get; init; }
 	}
 
-	// A player who runs the partner from the profile pages
-	public sealed record PortalPartnerMember
+	// A player who runs the integration from the profile pages
+	public sealed record PortalIntegrationMember
 	{
 		public long UserId { get; init; }
 		public string Name { get; init; } = "";
@@ -1546,23 +1546,23 @@ namespace GenOnlineService.Portal.Client
 		public DateTime AddedAt { get; init; }
 	}
 
-	public sealed record PortalPartnerMemberPage
+	public sealed record PortalIntegrationMemberPage
 	{
-		public IReadOnlyList<PortalPartnerMember> Members { get; init; } = [];
+		public IReadOnlyList<PortalIntegrationMember> Members { get; init; } = [];
 	}
 
-	public sealed record PortalAddPartnerMemberRequest
+	public sealed record PortalAddIntegrationMemberRequest
 	{
 		public string Player { get; init; } = "";
 	}
 
-	public sealed record PortalPartnerPage
+	public sealed record PortalIntegrationPage
 	{
-		public IReadOnlyList<PortalPartner> ServiceAccounts { get; init; } = [];
+		public IReadOnlyList<PortalIntegration> ServiceAccounts { get; init; } = [];
 	}
 
-	// A token of a partner, never its secret; revoked_at in the future is the end of a rotation overlap
-	public sealed record PortalPartnerToken
+	// A token of an integration, never its secret; revoked_at in the future is the end of a rotation overlap
+	public sealed record PortalIntegrationToken
 	{
 		public long Id { get; init; }
 		public string Name { get; init; } = "";
@@ -1578,8 +1578,8 @@ namespace GenOnlineService.Portal.Client
 		public bool IsActive(DateTime utcNow) => ExpiresAt > utcNow && (RevokedAt == null || RevokedAt > utcNow);
 	}
 
-	// An OAuth client of a partner, whose type is public or confidential and whose first_party is false when it shows the consent page
-	public sealed record PortalPartnerClient
+	// An OAuth client of an integration, whose type is public or confidential and whose first_party is false when it shows the consent page
+	public sealed record PortalIntegrationClient
 	{
 		public string ClientId { get; init; } = "";
 		public string Name { get; init; } = "";
@@ -1593,15 +1593,15 @@ namespace GenOnlineService.Portal.Client
 		public DateTime UpdatedAt { get; init; }
 	}
 
-	public sealed record PortalPartnerClientPage
+	public sealed record PortalIntegrationClientPage
 	{
-		public IReadOnlyList<PortalPartnerClient> Clients { get; init; } = [];
+		public IReadOnlyList<PortalIntegrationClient> Clients { get; init; } = [];
 	}
 
 	// The client secret is set only for a confidential client that was just created or rotated
 	public sealed record PortalSavedClient
 	{
-		public PortalPartnerClient Client { get; init; } = new PortalPartnerClient();
+		public PortalIntegrationClient Client { get; init; } = new PortalIntegrationClient();
 		public string? ClientSecret { get; init; }
 	}
 
@@ -1628,9 +1628,9 @@ namespace GenOnlineService.Portal.Client
 		public string? Reason { get; init; }
 	}
 
-	public sealed record PortalPartnerTokenPage
+	public sealed record PortalIntegrationTokenPage
 	{
-		public IReadOnlyList<PortalPartnerToken> PersonalAccessTokens { get; init; } = [];
+		public IReadOnlyList<PortalIntegrationToken> PersonalAccessTokens { get; init; } = [];
 	}
 
 	// The create and rotate answers, the only place the gopat- secret is ever shown
@@ -1642,7 +1642,7 @@ namespace GenOnlineService.Portal.Client
 		public string Token { get; init; } = "";
 	}
 
-	public sealed record PortalCreatePartnerRequest
+	public sealed record PortalCreateIntegrationRequest
 	{
 		public string? Name { get; init; }
 		public string? Description { get; init; }
@@ -1655,7 +1655,7 @@ namespace GenOnlineService.Portal.Client
 	}
 
 	// Each part is optional; the null ones are left out of the body, an empty description clears it
-	public sealed record PortalUpdatePartnerRequest
+	public sealed record PortalUpdateIntegrationRequest
 	{
 		public string? Description { get; init; }
 		public PortalGrantChanges? Grants { get; init; }

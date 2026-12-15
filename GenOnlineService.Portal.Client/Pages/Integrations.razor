@@ -1,19 +1,21 @@
-@* A new partner gets the machine permissions the staff pages may grant; privileged ones stay with the CLI on the host *@
+@* A new integration gets the machine permissions the staff pages may grant; privileged ones stay with the CLI on the host *@
+@page "/admin/integrations"
+@* the old address, kept so bookmarks still open the page *@
 @page "/admin/partners"
 @inject PortalApi Api
 @inject ToastService Toasts
 @inject NavigationManager Navigation
 
-<PageTitle>Partners · Generals Online</PageTitle>
+<PageTitle>Integrations · Generals Online</PageTitle>
 
-<PageHeader Description="Service accounts of partner sites and tools, their gopat- API tokens and their sign-in clients. Every change is in the audit log.">
-    <Title>Partners</Title>
+<PageHeader Description="Service accounts of integration sites and tools, their gopat- API tokens and their sign-in clients. Every change is in the audit log.">
+    <Title>Integrations</Title>
     <Actions>
         @if (Session.Can(PortalPermissions.TokensManage))
         {
-            <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" data-testid="new-partner">
+            <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" data-testid="new-integration">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                New partner
+                New integration
             </BbButton>
         }
     </Actions>
@@ -21,7 +23,7 @@
 
 @if (!Session.Can(PortalPermissions.TokensManage))
 {
-    <Refusal Title="Partners" Description="Managing partners and their API tokens needs the tokens.manage permission." Icon="lock" />
+    <Refusal Title="Integrations" Description="Managing integrations and their API tokens needs the tokens.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
@@ -30,19 +32,19 @@ else if (m_error != null)
             <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
         </Icon>
         <ChildContent>
-            <BbAlertTitle>The partners could not load</BbAlertTitle>
+            <BbAlertTitle>The integrations could not load</BbAlertTitle>
             <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
         </ChildContent>
     </BbAlert>
 }
 else
 {
-    @if (m_partners is { Count: > 0 })
+    @if (m_integrations is { Count: > 0 })
     {
         <div class="go-stats">
-            <StatCard Label="Partners" Value="@m_partners.Count.ToString()" Icon="handshake" Hint="Service accounts" />
-            <StatCard Label="Enabled" Value="@m_partners.Count(p => p.DisabledAt == null).ToString()" Icon="circle-check" Hint="May call the API" />
-            <StatCard Label="Active tokens" Value="@m_partners.Sum(p => p.ActiveTokens).ToString()" Icon="key-round" Hint="Not revoked or expired" />
+            <StatCard Label="Integrations" Value="@m_integrations.Count.ToString()" Icon="handshake" Hint="Service accounts" />
+            <StatCard Label="Enabled" Value="@m_integrations.Count(p => p.DisabledAt == null).ToString()" Icon="circle-check" Hint="May call the API" />
+            <StatCard Label="Active tokens" Value="@m_integrations.Sum(p => p.ActiveTokens).ToString()" Icon="key-round" Hint="Not revoked or expired" />
         </div>
     }
 
@@ -52,21 +54,21 @@ else
             <BbCardDescription>Privileged permissions (ops.database, users.revoke) and their tokens are granted only with the CLI on the host.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent>
-            @if (m_partners == null)
+            @if (m_integrations == null)
             {
                 <FeedSkeleton />
             }
             else
             {
-                <BbDataTable TData="PortalPartner" Data="@m_partners" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Partners">
+                <BbDataTable TData="PortalIntegration" Data="@m_integrations" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Integrations">
                     <Columns>
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => p.Name)" Header="Name">
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => p.Name)" Header="Name">
                             <CellTemplate Context="row">
-                                <BbLink Href="@PortalRoutes.PartnerPage(row.Id)" data-testid="partner-row">@row.Name</BbLink>
+                                <BbLink Href="@PortalRoutes.IntegrationPage(row.Id)" data-testid="integration-row">@row.Name</BbLink>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => p.Description ?? "")" Header="Description" CellClass="bb:text-muted-foreground" />
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => p.DisabledAt == null ? "enabled" : "disabled")" Header="Status">
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => p.Description ?? "")" Header="Description" CellClass="bb:text-muted-foreground" />
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => p.DisabledAt == null ? "enabled" : "disabled")" Header="Status">
                             <CellTemplate Context="row">
                                 @if (row.DisabledAt == null)
                                 {
@@ -78,26 +80,26 @@ else
                                 }
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => String.Join(", ", p.Permissions))" Header="Permissions">
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => String.Join(", ", p.Permissions))" Header="Permissions">
                             <CellTemplate Context="row">
                                 <span class="go-cell-badges">
                                     @foreach (string permission in row.Permissions)
                                     {
-                                        <BbBadge Variant="@(PortalPartnerPermissions.IsPrivileged(permission) ? BadgeVariant.SoftDestructive : BadgeVariant.Outline)" Class="bb:font-mono">@permission</BbBadge>
+                                        <BbBadge Variant="@(PortalIntegrationPermissions.IsPrivileged(permission) ? BadgeVariant.SoftDestructive : BadgeVariant.Outline)" Class="bb:font-mono">@permission</BbBadge>
                                     }
                                 </span>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => ClientCountOf(p))" Header="Sign-in clients" CellClass="go-nowrap" />
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => p.ActiveTokens.ToString())" Header="Active tokens" CellClass="go-nowrap" />
-                        <BbDataTableColumn TData="PortalPartner" TValue="string" Property="@(p => PortalText.Date(p.LastTokenUsedAt))" Header="Last token use" CellClass="go-nowrap">
-                            <CellTemplate Context="partner">
-                                <When Value="@partner.LastTokenUsedAt" />
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => ClientCountOf(p))" Header="Sign-in clients" CellClass="go-nowrap" />
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => p.ActiveTokens.ToString())" Header="Active tokens" CellClass="go-nowrap" />
+                        <BbDataTableColumn TData="PortalIntegration" TValue="string" Property="@(p => PortalText.Date(p.LastTokenUsedAt))" Header="Last token use" CellClass="go-nowrap">
+                            <CellTemplate Context="integration">
+                                <When Value="@integration.LastTokenUsedAt" />
                             </CellTemplate>
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="No partners yet" Description="Create a partner, then give it a token.">
+                        <BbEmpty Size="EmptySize.Small" Title="No integrations yet" Description="Create an integration, then give it a token.">
                             <Icon>
                                 <LucideIcon Name="handshake" />
                             </Icon>
@@ -111,23 +113,23 @@ else
     <BbDialog @bind-Open="m_createOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>New partner</BbDialogTitle>
-                <BbDialogDescription>A service account for a partner site or tool. Its tokens never carry more than the permissions chosen here.</BbDialogDescription>
+                <BbDialogTitle>New integration</BbDialogTitle>
+                <BbDialogDescription>A service account for an integration site or tool. Its tokens never carry more than the permissions chosen here.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
                 <div class="bb:space-y-2">
-                    <BbLabel For="partner-name">Name</BbLabel>
-                    <BbInput Id="partner-name" @bind-Value="m_name" Placeholder="partner-site" autocomplete="off" spellcheck="false" />
+                    <BbLabel For="integration-name">Name</BbLabel>
+                    <BbInput Id="integration-name" @bind-Value="m_name" Placeholder="integration-site" autocomplete="off" spellcheck="false" />
                     <p class="bb:text-xs bb:text-muted-foreground">1 to 64 characters of a-z, 0-9, - and _, starting with a letter or digit.</p>
                 </div>
                 <div class="bb:space-y-2">
-                    <BbLabel For="partner-description">Description (optional)</BbLabel>
-                    <BbTextarea Id="partner-description" @bind-Value="m_description" Placeholder="Who runs it and what it does…" autocomplete="off" />
+                    <BbLabel For="integration-description">Description (optional)</BbLabel>
+                    <BbTextarea Id="integration-description" @bind-Value="m_description" Placeholder="Who runs it and what it does…" autocomplete="off" />
                 </div>
                 <div class="bb:space-y-2">
                     <p class="bb:text-sm bb:font-medium">Permissions</p>
                     <div class="bb:flex bb:flex-wrap bb:gap-2">
-                        @foreach (string permission in PortalPartnerPermissions.Grantable(m_catalog, []).Where(p => p.Kind == PortalPartnerPermissions.Machine).Select(p => p.Name))
+                        @foreach (string permission in PortalIntegrationPermissions.Grantable(m_catalog, []).Where(p => p.Kind == PortalIntegrationPermissions.Machine).Select(p => p.Name))
                         {
                             bool chosen = m_permissions.Contains(permission);
                             <BbButton Variant="@(chosen ? ButtonVariant.Default : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(permission))" aria-pressed="@(chosen ? "true" : "false")" Class="bb:font-mono">
@@ -136,26 +138,26 @@ else
                             </BbButton>
                         }
                     </div>
-                    <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the partner's page once it is created." : "Only an admin grants permissions to a partner.")</p>
+                    <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the integration's page once it is created." : "Only an admin grants permissions to an integration.")</p>
                 </div>
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="CreateAsync" Loading="@m_saving" data-testid="create-partner">Create</BbButton>
+                <BbButton OnClick="CreateAsync" Loading="@m_saving" data-testid="create-integration">Create</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
 }
 
 @code {
-    private List<PortalPartner>? m_partners;
+    private List<PortalIntegration>? m_integrations;
     private string? m_error;
     private bool m_createOpen;
     private bool m_saving;
     private string? m_name;
     private string? m_description;
     private readonly HashSet<string> m_permissions = new(StringComparer.Ordinal);
-    private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
+    private IReadOnlyList<PortalIntegrationPermission> m_catalog = [];
     private bool m_mayManage;
 
     private PortalSessionInfo Session => Api.Session!;
@@ -170,20 +172,20 @@ else
 
     private async Task LoadAsync()
     {
-        PortalAnswer<List<PortalPartner>> answer = await Api.ListPartnersAsync();
+        PortalAnswer<List<PortalIntegration>> answer = await Api.ListIntegrationsAsync();
         m_error = answer.Ok ? null : answer.Error;
-        m_partners = answer.Value;
-        PortalPartnerPermissionPage? catalog = (await Api.ListPartnerPermissionsAsync()).Value;
+        m_integrations = answer.Value;
+        PortalIntegrationPermissionPage? catalog = (await Api.ListIntegrationPermissionsAsync()).Value;
         m_catalog = catalog?.Permissions ?? [];
         m_mayManage = catalog?.MayManage ?? false;
 
         var counts = new Dictionary<long, int>();
-        foreach (PortalPartner partner in m_partners ?? [])
+        foreach (PortalIntegration integration in m_integrations ?? [])
         {
-            PortalAnswer<PortalPartnerClientPage> clients = await Api.ListPartnerClientsAsync(partner.Id);
+            PortalAnswer<PortalIntegrationClientPage> clients = await Api.ListIntegrationClientsAsync(integration.Id);
             if (clients.Ok)
             {
-                counts[partner.Id] = clients.Value!.Clients.Count;
+                counts[integration.Id] = clients.Value!.Clients.Count;
             }
         }
         m_clientCounts = counts;
@@ -191,7 +193,7 @@ else
 
     private Dictionary<long, int> m_clientCounts = new();
 
-    private string ClientCountOf(PortalPartner partner) => m_clientCounts.TryGetValue(partner.Id, out int count) ? count.ToString() : "";
+    private string ClientCountOf(PortalIntegration integration) => m_clientCounts.TryGetValue(integration.Id, out int count) ? count.ToString() : "";
 
     private void OpenCreate()
     {
@@ -212,7 +214,7 @@ else
     private async Task CreateAsync()
     {
         m_saving = true;
-        PortalAnswer<PortalPartner> created = await Api.CreatePartnerAsync(m_name?.Trim() ?? "", String.IsNullOrWhiteSpace(m_description) ? null : m_description.Trim());
+        PortalAnswer<PortalIntegration> created = await Api.CreateIntegrationAsync(m_name?.Trim() ?? "", String.IsNullOrWhiteSpace(m_description) ? null : m_description.Trim());
         if (!created.Ok)
         {
             m_saving = false;
@@ -222,7 +224,7 @@ else
 
         if (m_permissions.Count > 0)
         {
-            PortalAnswer<PortalPartner> granted = await Api.UpdatePartnerAsync(created.Value!.Id, new PortalUpdatePartnerRequest { Grants = new PortalGrantChanges { Add = m_permissions.ToList() } });
+            PortalAnswer<PortalIntegration> granted = await Api.UpdateIntegrationAsync(created.Value!.Id, new PortalUpdateIntegrationRequest { Grants = new PortalGrantChanges { Add = m_permissions.ToList() } });
             if (!granted.Ok)
             {
                 Toasts.Error(PortalText.Error(granted.Error), "Created without permissions");
@@ -232,6 +234,6 @@ else
         m_saving = false;
         m_createOpen = false;
         Toasts.Success($"{created.Value!.Name} is created and in the audit log.", "Done");
-        Navigation.NavigateTo(PortalRoutes.PartnerPage(created.Value.Id));
+        Navigation.NavigateTo(PortalRoutes.IntegrationPage(created.Value.Id));
     }
 }

@@ -26,10 +26,10 @@ using OidcPermissions = OpenIddict.Abstractions.OpenIddictConstants.Permissions;
 
 namespace GenOnlineService.Rest
 {
-	public sealed record PartnerDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
+	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
-	// The staff pages side of the OAuth clients of a partner and of deleting a partner, with the checks of the clients CLI
-	public static class PartnerAdmin
+	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
+	public static class IntegrationAdmin
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -55,7 +55,7 @@ namespace GenOnlineService.Rest
 			return text;
 		}
 
-		private static async Task<PartnerClientInfo> InfoOf(IOpenIddictApplicationManager applications, Client row)
+		private static async Task<IntegrationClientInfo> InfoOf(IOpenIddictApplicationManager applications, Client row)
 		{
 			object? application = await applications.FindByClientIdAsync(row.ClientID);
 			bool bConfidential = application != null && await applications.HasClientTypeAsync(application, ClientTypes.Confidential);
@@ -66,7 +66,7 @@ namespace GenOnlineService.Rest
 					.Select(p => p.Substring(OidcPermissions.Prefixes.Scope.Length)).Prepend(Scopes.OpenId));
 			}
 
-			return new PartnerClientInfo
+			return new IntegrationClientInfo
 			{
 				ClientId = row.ClientID,
 				Name = application == null ? row.ClientID : await applications.GetDisplayNameAsync(application) ?? row.ClientID,
@@ -81,24 +81,24 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		// A first-party app skips the consent page and its tokens act with the signed-in user's staff permissions, so making a partner's
+		// A first-party app skips the consent page and its tokens act with the signed-in user's staff permissions, so making an integration's
 		// app first-party is an admin's call, as its permissions are; the CLI on the host is not bound by this
 		private static void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
 		{
 			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(userID)))
 			{
-				throw new ApiTokenAdminException("Only an admin makes a partner's app first party.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
+				throw new ApiTokenAdminException("Only an admin makes an integration's app first party.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
 			}
 		}
 
-		public static async Task<List<PartnerClientInfo>> ListClients(IServiceProvider services, long partnerID)
+		public static async Task<List<IntegrationClientInfo>> ListClients(IServiceProvider services, long integrationID)
 		{
 			await using AsyncServiceScope scope = services.CreateAsyncScope();
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			var infos = new List<PartnerClientInfo>();
-			foreach (Client row in await db.Clients.AsNoTracking().Where(c => c.PartnerID == partnerID).OrderBy(c => c.ClientID).ToListAsync())
+			var infos = new List<IntegrationClientInfo>();
+			foreach (Client row in await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).OrderBy(c => c.ClientID).ToListAsync())
 			{
 				infos.Add(await InfoOf(applications, row));
 			}
@@ -107,11 +107,11 @@ namespace GenOnlineService.Rest
 		}
 
 		// The ids the service registers for itself at start (Accounts:clients, and the portal's own client), also before they are
-		// configured: a partner's app holding one would be skipped by the seeding and could then receive their sign-ins
+		// configured: an integration's app holding one would be skipped by the seeding and could then receive their sign-ins
 		public static bool IsReservedClientID(IServiceProvider services, string clientID) =>
 			clientID == PortalSession.ClientID || (services.GetService<AccountsSettings>()?.Clients.Any(c => c.ClientID == clientID) ?? false);
 
-		public static async Task<(PartnerClientInfo Client, string? Secret)> CreateClient(IServiceProvider services, ApiTokenActor actor, long partnerID, CreatePartnerClientRequest body)
+		public static async Task<(IntegrationClientInfo Client, string? Secret)> CreateClient(IServiceProvider services, ApiTokenActor actor, long integrationID, CreateIntegrationClientRequest body)
 		{
 			string clientID = (body.ClientId ?? String.Empty).Trim();
 			if (IsReservedClientID(services, clientID))
@@ -153,7 +153,7 @@ namespace GenOnlineService.Rest
 			descriptor.ClientSecret = secret;
 
 			DateTime now = DateTime.UtcNow;
-			var row = new Client { ClientID = clientID, Kind = ClientKinds.App, Game = ClientGames.None, FirstParty = bFirstParty, Enabled = true, PartnerID = partnerID, CreatedAt = now, UpdatedAt = now };
+			var row = new Client { ClientID = clientID, Kind = ClientKinds.App, Game = ClientGames.None, FirstParty = bFirstParty, Enabled = true, IntegrationID = integrationID, CreatedAt = now, UpdatedAt = now };
 
 			// the OpenIddict row, the client row and the audit entry commit together
 			await using (var tx = await db.Database.BeginTransactionAsync())
@@ -163,7 +163,8 @@ namespace GenOnlineService.Rest
 				await db.SaveChangesAsync();
 				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "client_add", AuditTargetKinds.Client, row.ID, new
 				{
-					client_id = clientID, name, kind = ClientKinds.App, game = ClientGames.None, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, partner_id = partnerID
+					// partner_id as in the column and in the audit rows written before the rename
+					client_id = clientID, name, kind = ClientKinds.App, game = ClientGames.None, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, partner_id = integrationID
 				}, reason));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
@@ -172,18 +173,18 @@ namespace GenOnlineService.Rest
 			return (await InfoOf(applications, row), secret);
 		}
 
-		public static async Task<(PartnerClientInfo Client, string? Secret)> UpdateClient(IServiceProvider services, ApiTokenActor actor, long partnerID, string clientID, UpdatePartnerClientRequest body)
+		public static async Task<(IntegrationClientInfo Client, string? Secret)> UpdateClient(IServiceProvider services, ApiTokenActor actor, long integrationID, string clientID, UpdateIntegrationClientRequest body)
 		{
 			string? reason = CleanReason(body.Reason);
 			await using AsyncServiceScope scope = services.CreateAsyncScope();
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			Client row = await db.Clients.AsTracking().FirstOrDefaultAsync(c => c.ClientID == clientID && c.PartnerID == partnerID) ?? throw NotFound("client");
+			Client row = await db.Clients.AsTracking().FirstOrDefaultAsync(c => c.ClientID == clientID && c.IntegrationID == integrationID) ?? throw NotFound("client");
 			object application = await applications.FindByClientIdAsync(clientID) ?? throw NotFound("client");
 
 			bool bConfidential = await applications.HasClientTypeAsync(application, ClientTypes.Confidential);
-			PartnerClientInfo current = await InfoOf(applications, row);
+			IntegrationClientInfo current = await InfoOf(applications, row);
 			string name = body.Name?.Trim() ?? current.Name;
 			List<string> redirectUris = body.RedirectUris != null ? Clean(body.RedirectUris) : current.RedirectUris.ToList();
 			List<string> scopes = body.Scopes != null ? Clean(body.Scopes) : current.Scopes.ToList();
@@ -240,16 +241,16 @@ namespace GenOnlineService.Rest
 			return (await InfoOf(applications, row), secret);
 		}
 
-		// The entries about the partner, its clients and its tokens, newest first
-		public static async Task<List<AuditLogEntry>> AuditOf(AppDbContext db, long partnerID, int limit) => (await AuditPageOf(db, partnerID, 0, limit)).Rows;
+		// The entries about the integration, its clients and its tokens, newest first
+		public static async Task<List<AuditLogEntry>> AuditOf(AppDbContext db, long integrationID, int limit) => (await AuditPageOf(db, integrationID, 0, limit)).Rows;
 
-		public static async Task<(List<AuditLogEntry> Rows, int Total)> AuditPageOf(AppDbContext db, long partnerID, int skip, int take)
+		public static async Task<(List<AuditLogEntry> Rows, int Total)> AuditPageOf(AppDbContext db, long integrationID, int skip, int take)
 		{
-			List<long> tokens = await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == partnerID).Select(t => t.ID).ToListAsync();
-			List<long> clients = await db.Clients.AsNoTracking().Where(c => c.PartnerID == partnerID).Select(c => c.ID).ToListAsync();
+			List<long> tokens = await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == integrationID).Select(t => t.ID).ToListAsync();
+			List<long> clients = await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).Select(c => c.ID).ToListAsync();
 
 			IQueryable<AuditLogEntry> entries = db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetID != null && ((e.TargetKind == AuditTargetKinds.ServiceAccount && e.TargetID == partnerID)
+				.Where(e => e.TargetID != null && ((e.TargetKind == AuditTargetKinds.ServiceAccount && e.TargetID == integrationID)
 					|| (e.TargetKind == AuditTargetKinds.Token && tokens.Contains(e.TargetID.Value))
 					|| (e.TargetKind == AuditTargetKinds.Client && clients.Contains(e.TargetID.Value))));
 			int total = await entries.CountAsync();
@@ -258,7 +259,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// A real delete: the sign-ins of the clients are revoked and removed with the clients, the API tokens and grants go with the account
-		public static async Task<PartnerDeleteSummary> Delete(IServiceProvider services, ApiTokenActor actor, long partnerID, string? reason)
+		public static async Task<IntegrationDeleteSummary> Delete(IServiceProvider services, ApiTokenActor actor, long integrationID, string? reason)
 		{
 			string? text = CleanReason(reason);
 			if (text == null)
@@ -270,8 +271,8 @@ namespace GenOnlineService.Rest
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			ServiceAccount account = await db.ServiceAccounts.AsTracking().FirstOrDefaultAsync(a => a.ID == partnerID) ?? throw NotFound("service_account");
-			List<Client> clients = await db.Clients.AsTracking().Where(c => c.PartnerID == partnerID).ToListAsync();
+			ServiceAccount account = await db.ServiceAccounts.AsTracking().FirstOrDefaultAsync(a => a.ID == integrationID) ?? throw NotFound("service_account");
+			List<Client> clients = await db.Clients.AsTracking().Where(c => c.IntegrationID == integrationID).ToListAsync();
 
 			// OpenIddict goes first and a repeat finds nothing left of it, so a delete that stopped half way can be run again
 			var removedClients = new List<object>();
@@ -296,8 +297,8 @@ namespace GenOnlineService.Rest
 				removedClients.Add(new { client_id = clientID, authorizations = clientAuthorizations, oauth_tokens = clientTokens });
 			}
 
-			List<string> permissions = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == partnerID).Select(p => p.Permission).OrderBy(p => p).ToListAsync();
-			List<ApiToken> apiTokens = await db.ApiTokens.AsTracking().Where(t => t.OwnerServiceID == partnerID).ToListAsync();
+			List<string> permissions = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == integrationID).Select(p => p.Permission).OrderBy(p => p).ToListAsync();
+			List<ApiToken> apiTokens = await db.ApiTokens.AsTracking().Where(t => t.OwnerServiceID == integrationID).ToListAsync();
 			DateTime now = DateTime.UtcNow;
 			int activeTokens = apiTokens.Count(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now));
 
@@ -306,7 +307,7 @@ namespace GenOnlineService.Rest
 				db.ApiTokens.RemoveRange(apiTokens);
 				db.Clients.RemoveRange(clients);
 				db.ServiceAccounts.Remove(account);
-				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, partnerID, new
+				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new
 				{
 					name = account.Name,
 					description = account.Description,
@@ -322,7 +323,7 @@ namespace GenOnlineService.Rest
 				await tx.CommitAsync();
 			}
 
-			return new PartnerDeleteSummary(account.Name, permissions.Count, apiTokens.Count, clients.Count, authorizationCount, oauthTokenCount);
+			return new IntegrationDeleteSummary(account.Name, permissions.Count, apiTokens.Count, clients.Count, authorizationCount, oauthTokenCount);
 		}
 	}
 }

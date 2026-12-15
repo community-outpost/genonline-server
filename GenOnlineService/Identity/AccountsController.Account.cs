@@ -176,15 +176,15 @@ namespace GenOnlineService.Identity
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);
 
 			int requests;
-			bool partner;
+			bool integration;
 			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
 			{
 				requests = await db.FriendRequests.AsNoTracking().CountAsync(r => r.ToUserId == user.ID && db.Users.Any(u => u.ID == r.FromUserId));
-				partner = await db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.UserID == user.ID);
+				integration = await db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.UserID == user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)) };
 
-			// only a player linked to a partner sees its section
+			// only a player linked to an integration sees its section
 			List<(string, string, string)> sections =
 			[
 				(AccountPath, T("Account.Profile.Title"), "user"),
@@ -192,9 +192,9 @@ namespace GenOnlineService.Identity
 				(BlockedPath, T("Social.Blocked.Title"), "ban"),
 				(ReportsPath, T("Reports.Title"), "flag")
 			];
-			if (partner)
+			if (integration)
 			{
-				sections.Add((PartnersPath, T("Partners.Title"), "handshake"));
+				sections.Add((IntegrationsPath, T("Integrations.Title"), "handshake"));
 			}
 			return new ContentResult
 			{

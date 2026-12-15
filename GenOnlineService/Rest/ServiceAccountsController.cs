@@ -34,7 +34,7 @@ namespace GenOnlineService.Rest
 		}
 
 		[AllowSignInCookie]
-		[EndpointSummary("Lists the service accounts of partners.")]
+		[EndpointSummary("Lists the service accounts of integrations.")]
 		[ProducesResponseType<ServiceAccountsResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/service_accounts")]
 		public async Task<IActionResult> List()

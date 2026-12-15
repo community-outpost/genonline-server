@@ -36,7 +36,7 @@ public static class CaseMediaSources
 	// uploaded by a staff member on the case page
 	public const string Staff = "staff";
 
-	// sent by a service account or a token through the API, for a later partner upload route
+	// sent by a service account or a token through the API, for a later integration upload route
 	public const string Api = "api";
 }
 

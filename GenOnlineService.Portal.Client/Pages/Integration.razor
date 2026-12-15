@@ -1,28 +1,30 @@
 @* Privileged permissions and their tokens stay with the CLI on the host. A token's secret shows once *@
+@page "/admin/integrations/{Id:long}"
+@* the old address, kept so bookmarks still open the page *@
 @page "/admin/partners/{Id:long}"
 @inject PortalApi Api
 @inject ToastService Toasts
 @inject NavigationManager Navigation
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
-<PageTitle>@(m_partner?.Name ?? "Partner") · Generals Online</PageTitle>
+<PageTitle>@(m_integration?.Name ?? "Integration") · Generals Online</PageTitle>
 
 @if (!Session.Can(PortalPermissions.TokensManage))
 {
-    <Refusal Title="Partners" Description="Managing partners and their API tokens needs the tokens.manage permission." Icon="lock" />
+    <Refusal Title="Integrations" Description="Managing integrations and their API tokens needs the tokens.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
     @if (m_error == "not_found")
     {
-        <Refusal Title="@($"No partner {Id}")" Description="No service account has this id." Icon="handshake" />
+        <Refusal Title="@($"No integration {Id}")" Description="No service account has this id." Icon="handshake" />
     }
     else
     {
-        <Refusal Title="The partner could not load" Description="@PortalText.Error(m_error)" Icon="circle-alert" />
+        <Refusal Title="The integration could not load" Description="@PortalText.Error(m_error)" Icon="circle-alert" />
     }
 }
-else if (m_partner == null || m_tokens == null)
+else if (m_integration == null || m_tokens == null)
 {
     <div class="bb:space-y-4">
         <BbSkeleton Class="bb:h-8 bb:w-full bb:max-w-sm" />
@@ -37,23 +39,23 @@ else if (m_partner == null || m_tokens == null)
 }
 else
 {
-    PortalPartner partner = m_partner;
+    PortalIntegration integration = m_integration;
     DateTime now = DateTime.UtcNow;
-    <PageHeader Description="@(partner.Description ?? "No description.")">
+    <PageHeader Description="@(integration.Description ?? "No description.")">
         <Title>
-            <span class="bb:font-mono" data-testid="partner-name">@partner.Name</span>
+            <span class="bb:font-mono" data-testid="integration-name">@integration.Name</span>
         </Title>
         <Below>
             <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2 bb:pt-1">
-                @if (partner.DisabledAt == null)
+                @if (integration.DisabledAt == null)
                 {
                     <BbBadge Variant="BadgeVariant.Secondary"><BbBadgeIcon Name="circle-check" />enabled</BbBadge>
                 }
                 else
                 {
-                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="ban" />disabled since @PortalText.Date(partner.DisabledAt)</BbBadge>
+                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="ban" />disabled since @PortalText.Date(integration.DisabledAt)</BbBadge>
                 }
-                <BbBadge Variant="BadgeVariant.Outline">created @PortalText.Date(partner.CreatedAt)</BbBadge>
+                <BbBadge Variant="BadgeVariant.Outline">created @PortalText.Date(integration.CreatedAt)</BbBadge>
             </div>
         </Below>
         <Actions>
@@ -61,23 +63,23 @@ else
                 <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
                 Edit description
             </BbButton>
-            @if (partner.DisabledAt == null)
+            @if (integration.DisabledAt == null)
             {
-                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => Open("disable"))" data-testid="disable-partner">
+                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => Open("disable"))" data-testid="disable-integration">
                     <LucideIcon Name="ban" Class="bb:h-4 bb:w-4" />
                     Disable
                 </BbButton>
             }
             else
             {
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("enable"))" data-testid="enable-partner">
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("enable"))" data-testid="enable-integration">
                     <LucideIcon Name="circle-check" Class="bb:h-4 bb:w-4" />
                     Enable
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.PartnersDelete))
+            @if (Session.Can(PortalPermissions.IntegrationsDelete))
             {
-                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="OpenDelete" data-testid="delete-partner">
+                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="OpenDelete" data-testid="delete-integration">
                     <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
                     Delete
                 </BbButton>
@@ -86,19 +88,19 @@ else
     </PageHeader>
 
     <div class="go-stats">
-        <StatCard Label="Permissions" Value="@partner.Permissions.Count.ToString()" Icon="shield" Hint="Granted to the account" />
-        <StatCard Label="Active tokens" Value="@partner.ActiveTokens.ToString()" Icon="key-round" Hint="@($"{m_tokens.Count} on record")" />
-        <StatCard Label="Last token use" Value="@(partner.LastTokenUsedAt is DateTime used ? PortalText.Recent(used, now) : "never")" Icon="activity" Hint="Any of its tokens" />
+        <StatCard Label="Permissions" Value="@integration.Permissions.Count.ToString()" Icon="shield" Hint="Granted to the account" />
+        <StatCard Label="Active tokens" Value="@integration.ActiveTokens.ToString()" Icon="key-round" Hint="@($"{m_tokens.Count} on record")" />
+        <StatCard Label="Last token use" Value="@(integration.LastTokenUsedAt is DateTime used ? PortalText.Recent(used, now) : "never")" Icon="activity" Hint="Any of its tokens" />
         <StatCard Label="Next expiry" Value="@(m_tokens.Where(t => t.IsActive(now)).Select(t => (DateTime?)t.ExpiresAt).Min() is DateTime next ? PortalText.Day(next) : "No active tokens")" Icon="calendar" Hint="Of the active tokens" Attention="@m_tokens.Any(t => t.IsActive(now) && t.ExpiresAt < now.AddDays(14))" />
     </div>
 
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">Permissions</BbCardTitle>
-            <BbCardDescription>What the partner's tokens may carry. Only an admin grants or removes them: the machine permissions, and a role permission the admin holds. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
+            <BbCardDescription>What the integration's tokens may carry. Only an admin grants or removes them: the machine permissions, and a role permission the admin holds. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent Class="bb:space-y-4">
-            <BbDataTable TData="string" Data="@partner.Permissions" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Permissions">
+            <BbDataTable TData="string" Data="@integration.Permissions" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Permissions">
                 <Columns>
                     <BbDataTableColumn TData="string" TValue="string" Property="@(p => p)" Header="Permission">
                         <CellTemplate Context="permission">
@@ -110,7 +112,7 @@ else
                     </BbDataTableColumn>
                     <BbDataTableColumn TData="string" TValue="string" Property="@(p => p)" Header="Kind">
                         <CellTemplate Context="permission">
-                            @if (PortalPartnerPermissions.IsPrivileged(permission))
+                            @if (PortalIntegrationPermissions.IsPrivileged(permission))
                             {
                                 <BbBadge Variant="BadgeVariant.SoftDestructive">privileged, CLI only</BbBadge>
                             }
@@ -122,7 +124,7 @@ else
                     </BbDataTableColumn>
                     <BbDataTableColumn TData="string" TValue="string" Property="@(p => p)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="permission">
-                            @if (m_mayManage && !PortalPartnerPermissions.IsPrivileged(permission))
+                            @if (m_mayManage && !PortalIntegrationPermissions.IsPrivileged(permission))
                             {
                                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenRemove(permission))" data-testid="remove-permission">Remove</BbButton>
                             }
@@ -139,8 +141,8 @@ else
             </BbDataTable>
 
             @{
-                string[] grantable = Grantable(partner);
-                string[] grantableMachine = grantable.Where(p => KindOf(p) == PortalPartnerPermissions.Machine).ToArray();
+                string[] grantable = Grantable(integration);
+                string[] grantableMachine = grantable.Where(p => KindOf(p) == PortalIntegrationPermissions.Machine).ToArray();
                 string[] grantableRole = grantable.Except(grantableMachine).ToArray();
             }
             @if (grantable.Length > 0)
@@ -183,24 +185,24 @@ else
             <div class="go-card-head">
                 <div class="go-card-head-text">
                     <BbCardTitle As="h2">API tokens</BbCardTitle>
-                    <BbCardDescription>gopat- tokens of this partner, newest first. A token is shown once, when it is created or rotated. Times are UTC.</BbCardDescription>
+                    <BbCardDescription>gopat- tokens of this integration, newest first. A token is shown once, when it is created or rotated. Times are UTC.</BbCardDescription>
                 </div>
-                <BbButton Size="ButtonSize.Small" OnClick="OpenNewToken" Disabled="@(Mintable(partner).Length == 0)" data-testid="new-token">
+                <BbButton Size="ButtonSize.Small" OnClick="OpenNewToken" Disabled="@(Mintable(integration).Length == 0)" data-testid="new-token">
                     <LucideIcon Name="key-round" Class="bb:h-4 bb:w-4" />
                     New token
                 </BbButton>
             </div>
         </BbCardHeader>
         <BbCardContent>
-            <BbDataTable TData="PortalPartnerToken" Data="@m_tokens" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="API tokens">
+            <BbDataTable TData="PortalIntegrationToken" Data="@m_tokens" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="API tokens">
                 <Columns>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => t.Name)" Header="Name">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => t.Name)" Header="Name">
                         <CellTemplate Context="token">
                             <span data-testid="token-row">@token.Name</span>
                             <span class="bb:text-xs bb:text-muted-foreground bb:font-mono">…@token.TokenLast4</span>
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => String.Join(", ", t.Scopes))" Header="Scopes">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => String.Join(", ", t.Scopes))" Header="Scopes">
                         <CellTemplate Context="token">
                             <span class="go-cell-badges">
                                 @foreach (string scope in token.Scopes)
@@ -210,12 +212,12 @@ else
                             </span>
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => StatusOf(t, now))" Header="Status">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => StatusOf(t, now))" Header="Status">
                         <CellTemplate Context="token">
                             <BbBadge Variant="@(token.IsActive(now) ? BadgeVariant.Secondary : BadgeVariant.Outline)">@StatusOf(token, now)</BbBadge>
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => String.Join(", ", t.AllowedIps))" Header="Allowed addresses">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => String.Join(", ", t.AllowedIps))" Header="Allowed addresses">
                         <CellTemplate Context="token">
                             @if (token.AllowedIps.Count == 0)
                             {
@@ -232,17 +234,17 @@ else
                             }
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => PortalText.Date(t.CreatedAt))" Header="Created" CellClass="go-nowrap">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => PortalText.Date(t.CreatedAt))" Header="Created" CellClass="go-nowrap">
                         <CellTemplate Context="token">
                             <When Value="@token.CreatedAt" />
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => PortalText.Date(t.ExpiresAt))" Header="Expires" CellClass="go-nowrap">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => PortalText.Date(t.ExpiresAt))" Header="Expires" CellClass="go-nowrap">
                         <CellTemplate Context="token">
                             <When Value="@token.ExpiresAt" Exact="true" />
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => PortalText.Date(t.LastUsedAt))" Header="Last used" CellClass="go-nowrap">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => PortalText.Date(t.LastUsedAt))" Header="Last used" CellClass="go-nowrap">
                         <CellTemplate Context="token">
                             <When Value="@token.LastUsedAt" />
                             @if (token.LastUsedIp != null)
@@ -251,12 +253,12 @@ else
                             }
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerToken" TValue="string" Property="@(t => t.Name)" Header="Actions" HeaderClass="go-sr-header">
+                    <BbDataTableColumn TData="PortalIntegrationToken" TValue="string" Property="@(t => t.Name)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="token">
                             @if (token.IsActive(now))
                             {
                                 <span class="bb:inline-flex bb:gap-2">
-                                    @if (token.Scopes.Any(PortalPartnerPermissions.IsPrivileged))
+                                    @if (token.Scopes.Any(PortalIntegrationPermissions.IsPrivileged))
                                     {
                                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Disabled="true" title="A token with a privileged scope is rotated with the CLI on the host" data-testid="rotate-token-cli-only">Rotate: CLI only</BbButton>
                                     }
@@ -271,7 +273,7 @@ else
                     </BbDataTableColumn>
                 </Columns>
                 <EmptyTemplate>
-                    <BbEmpty Size="EmptySize.Small" Title="No tokens" Description="Create a token for the partner to call the API with.">
+                    <BbEmpty Size="EmptySize.Small" Title="No tokens" Description="Create a token for the integration to call the API with.">
                         <Icon>
                             <LucideIcon Name="key-round" />
                         </Icon>
@@ -286,7 +288,7 @@ else
             <div class="go-card-head">
                 <div class="go-card-head-text">
                     <BbCardTitle As="h2">Sign-in clients</BbCardTitle>
-                    <BbCardDescription>The apps of this partner that sign players in with their Generals Online account. A third-party client shows the consent page. A confidential client has a secret, shown once.</BbCardDescription>
+                    <BbCardDescription>The apps of this integration that sign players in with their Generals Online account. A third-party client shows the consent page. A confidential client has a secret, shown once.</BbCardDescription>
                 </div>
                 <BbButton Size="ButtonSize.Small" OnClick="OpenNewClient" data-testid="new-client">
                     <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -309,15 +311,15 @@ else
             }
             else
             {
-                <BbDataTable TData="PortalPartnerClient" Data="@(m_clients ?? [])" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Sign-in clients">
+                <BbDataTable TData="PortalIntegrationClient" Data="@(m_clients ?? [])" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Sign-in clients">
                     <Columns>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => c.Name)" Header="Client">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => c.Name)" Header="Client">
                             <CellTemplate Context="client">
                                 <span data-testid="client-row">@client.Name</span>
                                 <span class="bb:block bb:text-xs bb:text-muted-foreground bb:font-mono">@client.ClientId</span>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => c.Type)" Header="Type">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => c.Type)" Header="Type">
                             <CellTemplate Context="client">
                                 <span class="go-cell-badges">
                                     <BbBadge Variant="BadgeVariant.Outline">@PortalWords.Sentence(client.Type)</BbBadge>
@@ -326,7 +328,7 @@ else
                                 </span>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => String.Join(", ", c.Scopes))" Header="Scopes">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => String.Join(", ", c.Scopes))" Header="Scopes">
                             <CellTemplate Context="client">
                                 <span class="go-cell-badges">
                                     @foreach (string scope in client.Scopes)
@@ -336,7 +338,7 @@ else
                                 </span>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => String.Join(", ", c.RedirectUris))" Header="Redirect addresses">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => String.Join(", ", c.RedirectUris))" Header="Redirect addresses">
                             <CellTemplate Context="client">
                                 @foreach (string uri in client.RedirectUris)
                                 {
@@ -344,12 +346,12 @@ else
                                 }
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => c.Enabled ? "enabled" : "disabled")" Header="Status">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => c.Enabled ? "enabled" : "disabled")" Header="Status">
                             <CellTemplate Context="client">
                                 <BbBadge Variant="@(client.Enabled ? BadgeVariant.Secondary : BadgeVariant.SoftDestructive)">@(client.Enabled ? "enabled" : "disabled")</BbBadge>
                             </CellTemplate>
                         </BbDataTableColumn>
-                        <BbDataTableColumn TData="PortalPartnerClient" TValue="string" Property="@(c => c.ClientId)" Header="Actions" HeaderClass="go-sr-header">
+                        <BbDataTableColumn TData="PortalIntegrationClient" TValue="string" Property="@(c => c.ClientId)" Header="Actions" HeaderClass="go-sr-header">
                             <CellTemplate Context="client">
                                 <span class="bb:inline-flex bb:flex-wrap bb:gap-2">
                                     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEditClient(client))" data-testid="edit-client">Edit</BbButton>
@@ -370,7 +372,7 @@ else
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="No clients" Description="Register an app so the partner can sign players in.">
+                        <BbEmpty Size="EmptySize.Small" Title="No clients" Description="Register an app so the integration can sign players in.">
                             <Icon>
                                 <LucideIcon Name="app-window" />
                             </Icon>
@@ -384,7 +386,7 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">People</BbCardTitle>
-            <BbCardDescription>Players who run this partner. On their profile pages they create, rotate and revoke its tokens with the machine permissions above, and manage its sign-in clients. A token with a staff permission is made here, by staff, and a client you turn off stays off for them. They cannot change the permissions, and a link gives the player no permission of their own. Unlinking leaves the tokens and clients they made in place.</BbCardDescription>
+            <BbCardDescription>Players who run this integration. On their profile pages they create, rotate and revoke its tokens with the machine permissions above, and manage its sign-in clients. A token with a staff permission is made here, by staff, and a client you turn off stays off for them. They cannot change the permissions, and a link gives the player no permission of their own. Unlinking leaves the tokens and clients they made in place.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent Class="bb:space-y-4">
             @if (m_membersError != null)
@@ -393,24 +395,24 @@ else
                     <BbAlertDescription>@PortalText.Error(m_membersError)</BbAlertDescription>
                 </BbAlert>
             }
-            <BbDataTable TData="PortalPartnerMember" Data="@(m_members ?? [])" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="People">
+            <BbDataTable TData="PortalIntegrationMember" Data="@(m_members ?? [])" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="People">
                 <Columns>
-                    <BbDataTableColumn TData="PortalPartnerMember" TValue="string" Property="@(m => m.Name)" Header="Player">
+                    <BbDataTableColumn TData="PortalIntegrationMember" TValue="string" Property="@(m => m.Name)" Header="Player">
                         <CellTemplate Context="member">
                             <BbLink Href="@PortalRoutes.PlayerPage(member.UserId)" data-testid="member-row"><bdi>@(member.Name.Length > 0 ? member.Name : "Player " + member.UserId)</bdi><span class="go-muted">@(member.Tag != null ? "#" + member.Tag : "")</span></BbLink>
                         </CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerMember" TValue="DateTime" Property="@(m => m.AddedAt)" Header="Linked">
+                    <BbDataTableColumn TData="PortalIntegrationMember" TValue="DateTime" Property="@(m => m.AddedAt)" Header="Linked">
                         <CellTemplate Context="member">@PortalText.Day(member.AddedAt)</CellTemplate>
                     </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalPartnerMember" TValue="string" Property="@(m => m.Name)" Header="Actions" HeaderClass="go-sr-header">
+                    <BbDataTableColumn TData="PortalIntegrationMember" TValue="string" Property="@(m => m.Name)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="member">
                             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RemoveMemberAsync(member))" Disabled="@m_linking" data-testid="remove-member">Remove</BbButton>
                         </CellTemplate>
                     </BbDataTableColumn>
                 </Columns>
                 <EmptyTemplate>
-                    <BbEmpty Size="EmptySize.Small" Title="Nobody is linked" Description="Link the players who run this partner, so they manage its tokens and sign-in clients themselves.">
+                    <BbEmpty Size="EmptySize.Small" Title="Nobody is linked" Description="Link the players who run this integration, so they manage its tokens and sign-in clients themselves.">
                         <Icon>
                             <LucideIcon Name="users" />
                         </Icon>
@@ -433,7 +435,7 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">Audit log</BbCardTitle>
-            <BbCardDescription>The entries about this partner, its clients and its tokens, newest first. A secret is never written to the log.</BbCardDescription>
+            <BbCardDescription>The entries about this integration, its clients and its tokens, newest first. A secret is never written to the log.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent>
             @if (m_auditError != null)
@@ -451,7 +453,7 @@ else
             else
             {
                 <PortalGridCount Paging="m_audit" One="entry" Many="entries" />
-                <BbDataGrid @key="m_auditKey" @ref="m_audit.Grid" TData="PortalAuditEvent" State="@m_audit.State" ShowPagination="false" ItemsProvider="@LoadAuditAsync" ItemKey="@(e => e.Id)" AriaLabel="Partner audit log">
+                <BbDataGrid @key="m_auditKey" @ref="m_audit.Grid" TData="PortalAuditEvent" State="@m_audit.State" ShowPagination="false" ItemsProvider="@LoadAuditAsync" ItemKey="@(e => e.Id)" AriaLabel="Integration audit log">
                     <Columns>
                         <BbDataGridTemplateColumn TData="PortalAuditEvent" Title="Time" CellClass="go-nowrap">
                             <ChildContent Context="entry">
@@ -483,7 +485,7 @@ else
                         <BbDataGridPropertyColumn TData="PortalAuditEvent" TProp="string" Property="@(e => e.Reason)" Title="Reason" />
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="Nothing on record" Description="No audit entry names this partner yet.">
+                        <BbEmpty Size="EmptySize.Small" Title="Nothing on record" Description="No audit entry names this integration yet.">
                             <Icon>
                                 <LucideIcon Name="scroll-text" />
                             </Icon>
@@ -498,7 +500,7 @@ else
     <BbDialog @bind-Open="m_confirmOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@ConfirmTitle(partner)</BbDialogTitle>
+                <BbDialogTitle>@ConfirmTitle(integration)</BbDialogTitle>
                 <BbDialogDescription>@ConfirmDescription()</BbDialogDescription>
             </BbDialogHeader>
             @if (m_action == "rotate")
@@ -523,12 +525,12 @@ else
     <BbDialog @bind-Open="m_descriptionOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>Description of @partner.Name</BbDialogTitle>
-                <BbDialogDescription>Who runs the partner and what it does, at most 256 characters. An empty description clears it. The change is in the audit log.</BbDialogDescription>
+                <BbDialogTitle>Description of @integration.Name</BbDialogTitle>
+                <BbDialogDescription>Who runs the integration and what it does, at most 256 characters. An empty description clears it. The change is in the audit log.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-2">
-                <BbLabel For="partner-description">Description</BbLabel>
-                <BbTextarea Id="partner-description" @bind-Value="m_description" autocomplete="off" />
+                <BbLabel For="integration-description">Description</BbLabel>
+                <BbTextarea Id="integration-description" @bind-Value="m_description" autocomplete="off" />
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_descriptionOpen = false)" Disabled="@m_saving">Cancel</BbButton>
@@ -540,18 +542,18 @@ else
     <BbDialog @bind-Open="m_tokenOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>New token for @partner.Name</BbDialogTitle>
-                <BbDialogDescription>The token carries the scopes chosen here, never more than the partner holds. It is shown once.</BbDialogDescription>
+                <BbDialogTitle>New token for @integration.Name</BbDialogTitle>
+                <BbDialogDescription>The token carries the scopes chosen here, never more than the integration holds. It is shown once.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
                 <div class="bb:space-y-2">
                     <BbLabel For="token-name">Name</BbLabel>
-                    <BbInput Id="token-name" @bind-Value="m_tokenName" Placeholder="partner-production" autocomplete="off" spellcheck="false" />
+                    <BbInput Id="token-name" @bind-Value="m_tokenName" Placeholder="integration-production" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="bb:space-y-2">
                     <p class="bb:text-sm bb:font-medium">Scopes</p>
                     <div class="bb:flex bb:flex-wrap bb:gap-2">
-                        @foreach (string scope in Mintable(partner))
+                        @foreach (string scope in Mintable(integration))
                         {
                             bool chosen = m_scopes.Contains(scope);
                             <BbButton Variant="@(chosen ? ButtonVariant.Default : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => ToggleScope(scope))" aria-pressed="@(chosen ? "true" : "false")" Class="bb:font-mono">
@@ -597,7 +599,7 @@ else
                     </Icon>
                     <ChildContent>
                         <BbAlertTitle>This is the only time the token is shown</BbAlertTitle>
-                        <BbAlertDescription>The service keeps only a hash. Give it to the partner through a secret store or another private channel; once this dialog closes, a lost token can only be rotated or revoked.</BbAlertDescription>
+                        <BbAlertDescription>The service keeps only a hash. Give it to the integration through a secret store or another private channel; once this dialog closes, a lost token can only be rotated or revoked.</BbAlertDescription>
                     </ChildContent>
                 </BbAlert>
                 <div class="bb:flex bb:items-center bb:gap-2">
@@ -617,7 +619,7 @@ else
     <BbDialog @bind-Open="m_clientOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@(m_client == null ? $"New client for {partner.Name}" : $"Edit {m_client.Name}")</BbDialogTitle>
+                <BbDialogTitle>@(m_client == null ? $"New client for {integration.Name}" : $"Edit {m_client.Name}")</BbDialogTitle>
                 <BbDialogDescription>The same checks as the clients command on the host apply. The change is in the audit log.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
@@ -663,7 +665,7 @@ else
                 </div>
                 @if (!m_mayManage)
                 {
-                    <p class="bb:text-xs bb:text-muted-foreground">Only an admin makes a partner's client first party: it skips the consent page and its tokens act with the signed-in user's staff permissions.</p>
+                    <p class="bb:text-xs bb:text-muted-foreground">Only an admin makes an integration's client first party: it skips the consent page and its tokens act with the signed-in user's staff permissions.</p>
                 }
                 <div class="bb:space-y-2">
                     <p class="bb:text-sm bb:font-medium">Scopes</p>
@@ -705,7 +707,7 @@ else
                     </Icon>
                     <ChildContent>
                         <BbAlertTitle>This is the only time the secret is shown</BbAlertTitle>
-                        <BbAlertDescription>The service keeps only a hash. Give the secret to the partner through a secret store or another private channel. Once this dialog closes, a lost secret can only be replaced by rotating it, which stops the old one.</BbAlertDescription>
+                        <BbAlertDescription>The service keeps only a hash. Give the secret to the integration through a secret store or another private channel. Once this dialog closes, a lost secret can only be replaced by rotating it, which stops the old one.</BbAlertDescription>
                     </ChildContent>
                 </BbAlert>
                 <div class="bb:flex bb:items-center bb:gap-2">
@@ -725,8 +727,8 @@ else
     <BbDialog @bind-Open="m_deleteOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>Delete @partner.Name</BbDialogTitle>
-                <BbDialogDescription>The partner is removed for good with its @partner.Permissions.Count permissions, its @m_tokens.Count API tokens and its @(m_clients?.Count ?? 0) clients. Players signed in through those clients are signed out. This cannot be undone. The audit log keeps one row with what was removed and the reason given. To stop a partner for a while, disable it instead.</BbDialogDescription>
+                <BbDialogTitle>Delete @integration.Name</BbDialogTitle>
+                <BbDialogDescription>The integration is removed for good with its @integration.Permissions.Count permissions, its @m_tokens.Count API tokens and its @(m_clients?.Count ?? 0) clients. Players signed in through those clients are signed out. This cannot be undone. The audit log keeps one row with what was removed and the reason given. To stop an integration for a while, disable it instead.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-2">
                 <BbLabel For="delete-reason">Reason (required)</BbLabel>
@@ -741,7 +743,7 @@ else
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleteOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeletePartnerAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_deleteReason)" aria-describedby="@(String.IsNullOrWhiteSpace(m_deleteReason) ? "delete-reason-needed" : null)" data-testid="confirm-delete-partner">Delete partner</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteIntegrationAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_deleteReason)" aria-describedby="@(String.IsNullOrWhiteSpace(m_deleteReason) ? "delete-reason-needed" : null)" data-testid="confirm-delete-integration">Delete integration</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
@@ -763,9 +765,9 @@ else
     [Parameter]
     public long Id { get; set; }
 
-    private List<PortalPartnerClient>? m_clients;
+    private List<PortalIntegrationClient>? m_clients;
     private string? m_clientsError;
-    private List<PortalPartnerMember>? m_members;
+    private List<PortalIntegrationMember>? m_members;
     private string? m_membersError;
     private string? m_memberPlayer;
     private bool m_linking;
@@ -779,7 +781,7 @@ else
     private static readonly string[] s_clientScopes = ["profile", "offline_access"];
 
     private bool m_clientOpen;
-    private PortalPartnerClient? m_client;
+    private PortalIntegrationClient? m_client;
     private string m_clientId = "";
     private string m_clientName = "";
     private string m_clientType = "confidential";
@@ -793,8 +795,8 @@ else
     private bool m_deleteOpen;
     private string? m_deleteReason;
 
-    private PortalPartner? m_partner;
-    private List<PortalPartnerToken>? m_tokens;
+    private PortalIntegration? m_integration;
+    private List<PortalIntegrationToken>? m_tokens;
     private string? m_error;
 
     private bool m_confirmOpen;
@@ -805,10 +807,10 @@ else
     private bool m_granting;
     private string m_action = "";
     private string? m_permission;
-    private PortalPartnerToken? m_token;
+    private PortalIntegrationToken? m_token;
     private string m_overlap = "0";
     private string? m_grantPermission;
-    private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
+    private IReadOnlyList<PortalIntegrationPermission> m_catalog = [];
     private bool m_mayManage;
 
     private string? m_tokenName;
@@ -835,29 +837,29 @@ else
 
     private async Task LoadAsync()
     {
-        PortalAnswer<PortalPartner> partner = await Api.GetPartnerAsync(Id);
-        if (!partner.Ok)
+        PortalAnswer<PortalIntegration> integration = await Api.GetIntegrationAsync(Id);
+        if (!integration.Ok)
         {
-            m_error = partner.Error;
+            m_error = integration.Error;
             return;
         }
 
-        PortalAnswer<List<PortalPartnerToken>> tokens = await Api.ListPartnerTokensAsync(Id);
+        PortalAnswer<List<PortalIntegrationToken>> tokens = await Api.ListIntegrationTokensAsync(Id);
         m_error = tokens.Ok ? null : tokens.Error;
-        m_partner = partner.Value;
+        m_integration = integration.Value;
         m_tokens = tokens.Value;
-        Shell?.SetCrumb(m_partner?.Name);
+        Shell?.SetCrumb(m_integration?.Name);
 
         // without the catalog nothing is offered to grant; the server checks every grant either way
-        PortalAnswer<PortalPartnerPermissionPage> catalog = await Api.ListPartnerPermissionsAsync();
+        PortalAnswer<PortalIntegrationPermissionPage> catalog = await Api.ListIntegrationPermissionsAsync();
         m_catalog = catalog.Value?.Permissions ?? [];
         m_mayManage = catalog.Value?.MayManage ?? false;
 
-        PortalAnswer<PortalPartnerClientPage> clients = await Api.ListPartnerClientsAsync(Id);
+        PortalAnswer<PortalIntegrationClientPage> clients = await Api.ListIntegrationClientsAsync(Id);
         m_clientsError = clients.Ok ? null : clients.Error;
         m_clients = clients.Value?.Clients.ToList();
 
-        PortalAnswer<PortalPartnerMemberPage> members = await Api.ListPartnerMembersAsync(Id);
+        PortalAnswer<PortalIntegrationMemberPage> members = await Api.ListIntegrationMembersAsync(Id);
         m_membersError = members.Ok ? null : members.Error;
         m_members = members.Value?.Members.ToList();
         m_auditKey = DateTime.UtcNow.Ticks;
@@ -865,7 +867,7 @@ else
 
     private async ValueTask<BlazorBlueprint.Primitives.DataGrid.DataGridResult<PortalAuditEvent>> LoadAuditAsync(DataGridRequest request)
     {
-        PortalAnswer<PortalPage<PortalAuditEvent>> answer = await Api.ListPartnerAuditAsync(Id, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken);
+        PortalAnswer<PortalPage<PortalAuditEvent>> answer = await Api.ListIntegrationAuditAsync(Id, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken);
         if (answer.Error != m_auditError)
         {
             m_auditError = answer.Error;
@@ -874,24 +876,24 @@ else
         return m_audit.Take(request, answer.Value);
     }
 
-    private static string StatusOf(PortalPartnerToken token, DateTime now) =>
+    private static string StatusOf(PortalIntegrationToken token, DateTime now) =>
         token.RevokedAt is DateTime revoked && revoked > now ? "stops " + PortalText.Date(revoked)
         : token.RevokedAt != null ? "revoked"
         : token.ExpiresAt <= now ? "expired"
         : "active";
 
-    // A token's scopes come from the partner's permissions; privileged ones are minted with the CLI only
-    private static string[] Mintable(PortalPartner partner) => partner.Permissions.Where(p => !PortalPartnerPermissions.IsPrivileged(p)).ToArray();
+    // A token's scopes come from the integration's permissions; privileged ones are minted with the CLI only
+    private static string[] Mintable(PortalIntegration integration) => integration.Permissions.Where(p => !PortalIntegrationPermissions.IsPrivileged(p)).ToArray();
 
-    private string[] Grantable(PortalPartner partner) => PortalPartnerPermissions.Grantable(m_catalog, partner.Permissions).Select(p => p.Name).ToArray();
+    private string[] Grantable(PortalIntegration integration) => PortalIntegrationPermissions.Grantable(m_catalog, integration.Permissions).Select(p => p.Name).ToArray();
 
-    private string KindOf(string permission) => m_catalog.FirstOrDefault(p => p.Name == permission)?.Kind ?? PortalPartnerPermissions.Machine;
+    private string KindOf(string permission) => m_catalog.FirstOrDefault(p => p.Name == permission)?.Kind ?? PortalIntegrationPermissions.Machine;
 
     private string GrantChoice(string[] grantable) => m_grantPermission != null && grantable.Contains(m_grantPermission) ? m_grantPermission : grantable[0];
 
     private async Task GrantAsync()
     {
-        string[] grantable = m_partner == null ? [] : Grantable(m_partner);
+        string[] grantable = m_integration == null ? [] : Grantable(m_integration);
         if (grantable.Length == 0)
         {
             return;
@@ -899,7 +901,7 @@ else
 
         string permission = GrantChoice(grantable);
         m_granting = true;
-        PortalAnswer<PortalPartner> answer = await Api.UpdatePartnerAsync(Id, new PortalUpdatePartnerRequest { Grants = new PortalGrantChanges { Add = [permission] } });
+        PortalAnswer<PortalIntegration> answer = await Api.UpdateIntegrationAsync(Id, new PortalUpdateIntegrationRequest { Grants = new PortalGrantChanges { Add = [permission] } });
         m_granting = false;
         m_grantPermission = null;
         Report(answer.Ok, answer.Error, $"{permission} is granted and in the audit log.");
@@ -918,18 +920,18 @@ else
         Open("remove");
     }
 
-    private void OpenToken(string action, PortalPartnerToken token)
+    private void OpenToken(string action, PortalIntegrationToken token)
     {
         m_token = token;
         m_overlap = "0";
         Open(action);
     }
 
-    private string ConfirmTitle(PortalPartner partner) => m_action switch
+    private string ConfirmTitle(PortalIntegration integration) => m_action switch
     {
-        "disable" => $"Disable {partner.Name}",
-        "enable" => $"Enable {partner.Name}",
-        "remove" => $"Remove {m_permission} from {partner.Name}",
+        "disable" => $"Disable {integration.Name}",
+        "enable" => $"Enable {integration.Name}",
+        "remove" => $"Remove {m_permission} from {integration.Name}",
         "rotate" => $"Rotate the token {m_token?.Name}",
         "rotate_client" => $"Rotate the secret of {m_client?.Name}",
         "disable_client" => $"Disable {m_client?.Name}",
@@ -939,8 +941,8 @@ else
 
     private string ConfirmLabel() => m_action switch
     {
-        "disable" => "Disable partner",
-        "enable" => "Enable partner",
+        "disable" => "Disable integration",
+        "enable" => "Enable integration",
         "remove" => "Remove permission",
         "rotate" => "Rotate token",
         "rotate_client" => "Rotate secret",
@@ -951,11 +953,11 @@ else
 
     private string ConfirmDescription() => m_action switch
     {
-        "disable" => "Every token of the partner stops working until the partner is enabled again. The tokens stay on record.",
-        "enable" => "The partner's tokens that are not revoked or expired work again.",
+        "disable" => "Every token of the integration stops working until the integration is enabled again. The tokens stay on record.",
+        "enable" => "The integration's tokens that are not revoked or expired work again.",
         "remove" => "Tokens minted later cannot carry this permission.",
         "rotate" => "A new token with the same scopes and allowed addresses replaces this one. The new token is shown once.",
-        "rotate_client" => "A new secret replaces the current one at once, and the partner's server fails to sign players in until it uses the new secret. The new secret is shown once.",
+        "rotate_client" => "A new secret replaces the current one at once, and the integration's server fails to sign players in until it uses the new secret. The new secret is shown once.",
         "disable_client" => "Players cannot sign in through this client and its current sign-ins end within a minute. The client stays on record.",
         "enable_client" => "Players can sign in through this client again.",
         _ => "The token stops working at once. This cannot be undone."
@@ -973,7 +975,7 @@ else
         if (m_action == "rotate")
         {
             int overlap = int.TryParse(m_overlap, out int minutes) ? minutes : 0;
-            PortalAnswer<PortalCreatedToken> rotated = await Api.RotatePartnerTokenAsync(Id, m_token!.Id, overlap);
+            PortalAnswer<PortalCreatedToken> rotated = await Api.RotateIntegrationTokenAsync(Id, m_token!.Id, overlap);
             m_saving = false;
             m_confirmOpen = false;
             m_secret = rotated.Value;
@@ -984,12 +986,12 @@ else
 
         PortalOutcome outcome = m_action switch
         {
-            "revoke" => await Api.RevokePartnerTokenAsync(Id, m_token!.Id),
+            "revoke" => await Api.RevokeIntegrationTokenAsync(Id, m_token!.Id),
             _ => await UpdateAsync(m_action switch
             {
-                "disable" => new PortalUpdatePartnerRequest { Disabled = true },
-                "enable" => new PortalUpdatePartnerRequest { Disabled = false },
-                _ => new PortalUpdatePartnerRequest { Grants = new PortalGrantChanges { Remove = [m_permission!] } }
+                "disable" => new PortalUpdateIntegrationRequest { Disabled = true },
+                "enable" => new PortalUpdateIntegrationRequest { Disabled = false },
+                _ => new PortalUpdateIntegrationRequest { Grants = new PortalGrantChanges { Remove = [m_permission!] } }
             })
         };
         m_saving = false;
@@ -1018,7 +1020,7 @@ else
         m_clientOpen = true;
     }
 
-    private void OpenEditClient(PortalPartnerClient client)
+    private void OpenEditClient(PortalIntegrationClient client)
     {
         m_client = client;
         m_clientName = client.Name;
@@ -1043,7 +1045,7 @@ else
         List<string> scopes = m_clientScopes.Prepend("openid").ToList();
         m_saving = true;
         PortalClientOutcome<PortalSavedClient> outcome = m_client == null
-            ? await Api.CreatePartnerClientAsync(Id, new PortalCreateClientRequest
+            ? await Api.CreateIntegrationClientAsync(Id, new PortalCreateClientRequest
             {
                 ClientId = m_clientId.Trim(),
                 Name = m_clientName.Trim(),
@@ -1052,7 +1054,7 @@ else
                 Scopes = scopes,
                 RedirectUris = Lines(m_clientRedirects)
             })
-            : await Api.UpdatePartnerClientAsync(Id, m_client.ClientId, new PortalUpdateClientRequest
+            : await Api.UpdateIntegrationClientAsync(Id, m_client.ClientId, new PortalUpdateClientRequest
             {
                 Name = m_clientName.Trim(),
                 ThirdParty = m_clientThirdParty,
@@ -1081,7 +1083,7 @@ else
         }
     }
 
-    private void OpenClientAction(string action, PortalPartnerClient client)
+    private void OpenClientAction(string action, PortalIntegrationClient client)
     {
         m_client = client;
         Open(action);
@@ -1097,7 +1099,7 @@ else
         };
 
         m_saving = true;
-        PortalClientOutcome<PortalSavedClient> outcome = await Api.UpdatePartnerClientAsync(Id, m_client!.ClientId, change);
+        PortalClientOutcome<PortalSavedClient> outcome = await Api.UpdateIntegrationClientAsync(Id, m_client!.ClientId, change);
         m_saving = false;
         m_confirmOpen = false;
         if (outcome.Ok)
@@ -1126,38 +1128,38 @@ else
         m_deleteOpen = true;
     }
 
-    private async Task DeletePartnerAsync()
+    private async Task DeleteIntegrationAsync()
     {
         m_saving = true;
-        PortalOutcome outcome = await Api.DeletePartnerAsync(Id, m_deleteReason?.Trim());
+        PortalOutcome outcome = await Api.DeleteIntegrationAsync(Id, m_deleteReason?.Trim());
         m_saving = false;
         if (outcome.Ok)
         {
             m_deleteOpen = false;
-            Toasts.Success("The partner is deleted and in the audit log.", "Done");
-            Navigation.NavigateTo(PortalRoutes.PartnersPage);
+            Toasts.Success("The integration is deleted and in the audit log.", "Done");
+            Navigation.NavigateTo(PortalRoutes.IntegrationsPage);
             return;
         }
 
         Toasts.Error(PortalText.Error(outcome.Error), "Not deleted");
     }
 
-    private async Task<PortalOutcome> UpdateAsync(PortalUpdatePartnerRequest change)
+    private async Task<PortalOutcome> UpdateAsync(PortalUpdateIntegrationRequest change)
     {
-        PortalAnswer<PortalPartner> answer = await Api.UpdatePartnerAsync(Id, change);
+        PortalAnswer<PortalIntegration> answer = await Api.UpdateIntegrationAsync(Id, change);
         return answer.Ok ? PortalOutcome.Success : new PortalOutcome(false, answer.Error);
     }
 
     private void OpenDescription()
     {
-        m_description = m_partner?.Description;
+        m_description = m_integration?.Description;
         m_descriptionOpen = true;
     }
 
     private async Task SaveDescriptionAsync()
     {
         m_saving = true;
-        PortalOutcome outcome = await UpdateAsync(new PortalUpdatePartnerRequest { Description = m_description?.Trim() ?? "" });
+        PortalOutcome outcome = await UpdateAsync(new PortalUpdateIntegrationRequest { Description = m_description?.Trim() ?? "" });
         m_saving = false;
         if (outcome.Ok)
         {
@@ -1197,7 +1199,7 @@ else
         };
 
         m_saving = true;
-        PortalAnswer<PortalCreatedToken> created = await Api.CreatePartnerTokenAsync(Id, request);
+        PortalAnswer<PortalCreatedToken> created = await Api.CreateIntegrationTokenAsync(Id, request);
         m_saving = false;
         if (created.Ok)
         {
@@ -1232,7 +1234,7 @@ else
         }
 
         m_linking = true;
-        PortalAnswer<PortalPartnerMember> answer = await Api.AddPartnerMemberAsync(Id, player);
+        PortalAnswer<PortalIntegrationMember> answer = await Api.AddIntegrationMemberAsync(Id, player);
         m_linking = false;
         if (answer.Ok)
         {
@@ -1242,10 +1244,10 @@ else
         await LoadAsync();
     }
 
-    private async Task RemoveMemberAsync(PortalPartnerMember member)
+    private async Task RemoveMemberAsync(PortalIntegrationMember member)
     {
         m_linking = true;
-        PortalOutcome outcome = await Api.RemovePartnerMemberAsync(Id, member.UserId);
+        PortalOutcome outcome = await Api.RemoveIntegrationMemberAsync(Id, member.UserId);
         m_linking = false;
         Report(outcome.Ok, outcome.Error, $"{member.Name} is no longer linked.");
         await LoadAsync();

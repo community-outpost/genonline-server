@@ -44,8 +44,8 @@ namespace GenOnlineService.Rest
 
 		public static ApiTokenActor User(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.Api);
 
-		// a linked player acting for a partner on the profile pages, with its own source so staff's changes are never read as theirs
-		public static ApiTokenActor PartnerMember(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.PartnerSelfService);
+		// a linked player acting for an integration on the profile pages, with its own source so staff's changes are never read as theirs
+		public static ApiTokenActor IntegrationMember(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.IntegrationSelfService);
 	}
 
 	public sealed record ApiTokenOwner(string Kind, Int64 ID, string Label)
@@ -190,7 +190,7 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		// What a partner's tokens may do is an admin's call: a partner's token acts with its permissions, and its people mint tokens.
+		// What an integration's tokens may do is an admin's call: an integration's token acts with its permissions, and its people mint tokens.
 		// The owner ranks above admin, so the owner may too; the CLI on the host is not bound by this
 		public static bool MayManageGrants(Int64 userID) => StaffRoles.Rank(userID) >= StaffRoles.AdminRank;
 

@@ -50,9 +50,9 @@ public class ServiceAccountPermission
 	public DateTime GrantedAt { get; set; } = DateTime.UnixEpoch;
 }
 
-// A player who manages the tokens and sign-in apps of a partner from /profile/partners. Membership gives the player no
-// permission of their own, and their tokens carry only the partner's machine permissions: a role permission on a token acts on
-// the staff routes, so only staff create such a token (PartnerSelfService)
+// A player who manages the tokens and sign-in apps of an integration from /profile/integrations. Membership gives the player no
+// permission of their own, and their tokens carry only the integration's machine permissions: a role permission on a token acts on
+// the staff routes, so only staff create such a token (IntegrationSelfService)
 public class ServiceAccountMember
 {
 	public Int64 ServiceAccountID { get; set; }

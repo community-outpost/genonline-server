@@ -34,19 +34,22 @@ namespace GenOnlineService
 			+ "  GenOnlineService clients list\n"
 			+ "  GenOnlineService clients add <client_id> --kind game|launcher|chat|app --name <display name> --redirect-uris <uri,uri>\n"
 			+ "      --third-party true|false [--game zerohour|generals|none] [--type public|confidential] [--scopes <s1,s2>]\n"
-			+ "      [--min-version <yyyy.mm.patch>] [--builds <exe_crc:ini_crc,...>] [--partner <service account name>]\n"
+			+ "      [--min-version <yyyy.mm.patch>] [--builds <exe_crc:ini_crc,...>] [--integration <service account name>]\n"
 			+ "  GenOnlineService clients update <client_id> [--name <display name>] [--redirect-uris <uri,uri>] [--scopes <s1,s2>]\n"
 			+ "      [--min-version <yyyy.mm.patch>|none] [--builds <exe_crc:ini_crc,...>|none] [--third-party true|false] [--enabled true|false]\n"
-			+ "      [--rotate-secret true] [--partner <service account name>|none] [--reason <text>]\n"
+			+ "      [--rotate-secret true] [--integration <service account name>|none] [--reason <text>]\n"
 			+ "  GenOnlineService clients disable <client_id> [--reason <text>]\n"
 			+ "A confidential client's secret is printed once by add and by --rotate-secret.\n"
 			+ "add takes a prepared secret from " + SecretVariable + " instead and then prints none.";
 
 		public const string SecretVariable = "GENONLINE_CLIENT_SECRET";
 
+		// the name of --integration before the feature was renamed, still taken so existing scripts keep working
+		private const string OldIntegrationOption = "--partner";
+
 		private static readonly string[] s_options =
 		{
-			"--kind", "--name", "--redirect-uris", "--game", "--type", "--third-party", "--scopes", "--min-version", "--builds", "--enabled", "--rotate-secret", "--partner", "--reason"
+			"--kind", "--name", "--redirect-uris", "--game", "--type", "--third-party", "--scopes", "--min-version", "--builds", "--enabled", "--rotate-secret", "--integration", OldIntegrationOption, "--reason"
 		};
 
 		internal sealed class CliException : Exception
@@ -80,7 +83,7 @@ namespace GenOnlineService
 					throw new CliException($"Unknown option or missing value: {args[i]}{Environment.NewLine}{Usage}");
 				}
 
-				options[args[i]] = args[++i];
+				options[String.Equals(args[i], OldIntegrationOption, StringComparison.OrdinalIgnoreCase) ? "--integration" : args[i]] = args[++i];
 			}
 
 			return new Arguments(positional, options);
@@ -146,7 +149,7 @@ namespace GenOnlineService
 				: uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out crc);
 		}
 
-		private static async Task<Int64?> FindPartner(AppDbContext db, string? name)
+		private static async Task<Int64?> FindIntegration(AppDbContext db, string? name)
 		{
 			if (name == null || name == "none")
 			{
@@ -280,7 +283,7 @@ namespace GenOnlineService
 			List<AcceptedBuild> builds = options.TryGetValue("--builds", out string? buildList) ? ParseBuilds(buildList) : new List<AcceptedBuild>();
 
 			CheckClient(clientID, kind, game, bConfidential, scopes, redirectUris, name, builds);
-			Int64? partnerID = await FindPartner(db, options.GetValueOrDefault("--partner"));
+			Int64? integrationID = await FindIntegration(db, options.GetValueOrDefault("--integration"));
 
 			if (await db.Clients.AnyAsync(c => c.ClientID == clientID) || await applications.FindByClientIdAsync(clientID) != null)
 			{
@@ -293,7 +296,7 @@ namespace GenOnlineService
 			descriptor.ClientSecret = secret;
 
 			DateTime now = DateTime.UtcNow;
-			var row = new Client { ClientID = clientID, Kind = kind, Game = game, FirstParty = bFirstParty, Enabled = true, MinVersion = minVersion, PartnerID = partnerID, CreatedAt = now, UpdatedAt = now };
+			var row = new Client { ClientID = clientID, Kind = kind, Game = game, FirstParty = bFirstParty, Enabled = true, MinVersion = minVersion, IntegrationID = integrationID, CreatedAt = now, UpdatedAt = now };
 
 			// the OpenIddict row, the client row, its builds and the audit entry commit together
 			await using (var tx = await db.Database.BeginTransactionAsync())
@@ -304,7 +307,8 @@ namespace GenOnlineService
 				db.ClientBuilds.AddRange(builds.Select(b => new ClientBuild { ClientDbID = row.ID, ExeCrc = b.ExeCrc, IniCrc = b.IniCrc }));
 				db.AuditLog.Add(Audit("client_add", row.ID, new
 				{
-					client_id = clientID, name, kind, game, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, min_version = minVersion, partner_id = partnerID,
+					// partner_id as in the column and in the audit rows written before the rename
+					client_id = clientID, name, kind, game, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, min_version = minVersion, partner_id = integrationID,
 					builds = builds.Select(b => new { exe_crc = b.ExeCrc, ini_crc = b.IniCrc })
 				}, options.GetValueOrDefault("--reason")));
 				await db.SaveChangesAsync();
@@ -359,7 +363,7 @@ namespace GenOnlineService
 			bool bEnabled = options.TryGetValue("--enabled", out string? enabled) ? ParseBool("--enabled", enabled) : row.Enabled;
 			string? minVersion = options.TryGetValue("--min-version", out string? min) ? ParseMinVersion(min) : row.MinVersion;
 			bool bRotate = options.TryGetValue("--rotate-secret", out string? rotate) && ParseBool("--rotate-secret", rotate);
-			Int64? partnerID = options.TryGetValue("--partner", out string? partnerName) ? await FindPartner(db, partnerName) : row.PartnerID;
+			Int64? integrationID = options.TryGetValue("--integration", out string? integrationName) ? await FindIntegration(db, integrationName) : row.IntegrationID;
 
 			List<ClientBuild> currentBuilds = await db.ClientBuilds.AsTracking().Where(b => b.ClientDbID == row.ID).ToListAsync();
 			List<AcceptedBuild> builds = options.TryGetValue("--builds", out string? buildList) ? ParseBuilds(buildList)
@@ -388,7 +392,8 @@ namespace GenOnlineService
 			if (bEnabled != row.Enabled) changes["enabled"] = bEnabled;
 			if (minVersion != row.MinVersion) changes["min_version"] = minVersion;
 			if (!builds.ToHashSet().SetEquals(currentBuilds.Select(b => new AcceptedBuild((uint)b.ExeCrc, (uint)b.IniCrc)))) changes["builds"] = builds.Select(b => new { exe_crc = b.ExeCrc, ini_crc = b.IniCrc });
-			if (partnerID != row.PartnerID) changes["partner_id"] = partnerID;
+			// partner_id as in the column and in the audit rows written before the rename
+			if (integrationID != row.IntegrationID) changes["partner_id"] = integrationID;
 			if (bRotate) changes["secret"] = "rotated";
 
 			if (changes.Count == 0)
@@ -400,7 +405,7 @@ namespace GenOnlineService
 			row.FirstParty = bFirstParty;
 			row.Enabled = bEnabled;
 			row.MinVersion = minVersion;
-			row.PartnerID = partnerID;
+			row.IntegrationID = integrationID;
 			row.UpdatedAt = DateTime.UtcNow;
 
 			await using (var tx = await db.Database.BeginTransactionAsync())

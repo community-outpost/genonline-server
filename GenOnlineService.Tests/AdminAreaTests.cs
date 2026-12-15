@@ -421,5 +421,24 @@ public class AdminAreaTests
 		Assert.Equal("Cleaned", (await PasswordPagesTests.UserByEmail(probe, "plain@example.org"))!.Username);
 	}
 
+	// The integration pages were under /admin/partners before the rename, and a bookmark still opens them
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheOldAddressesOfTheIntegrationPagesStillOpen(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+
+		foreach (string path in new[] { GenOnlineService.Portal.Client.PortalRoutes.IntegrationsPage, GenOnlineService.Portal.Client.PortalRoutes.IntegrationPage(5), "/admin/partners", "/admin/partners/5" })
+		{
+			int status = (await admin.Get(path)).Status;
+			Assert.True(status == 200, $"{path} answered {status}");
+		}
+		Assert.Equal(404, (await admin.Get("/admin/no-such-page")).Status);
+	}
+
 	// evidence for a sanction the caller may not give answers as if it did not exist, so its id leaks nothing
 }

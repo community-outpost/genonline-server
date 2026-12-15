@@ -21,6 +21,8 @@ using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
@@ -31,40 +33,40 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace GenOnlineService.Tests;
 
-public class PartnerPermissionTests
+public class IntegrationPermissionTests
 {
 	[Fact]
-	public void OwnerAndAdminHoldPartnersDeleteAndModeratorDoesNot()
+	public void OwnerAndAdminHoldIntegrationsDeleteAndModeratorDoesNot()
 	{
 		RoleCatalog catalog = RoleCatalog.Defaults;
 
-		Assert.Contains(Permissions.PartnersDelete, catalog.Roles[RoleCatalog.Owner].Permissions);
-		Assert.Contains(Permissions.PartnersDelete, catalog.Roles[RoleCatalog.Admin].Permissions);
-		Assert.DoesNotContain(Permissions.PartnersDelete, catalog.Roles[RoleCatalog.Moderator].Permissions);
-		Assert.DoesNotContain(Permissions.PartnersDelete, catalog.EveryoneRole.Permissions);
-		Assert.Contains(Permissions.PartnersDelete, Permissions.Human);
-		Assert.False(Permissions.IsMachine(Permissions.PartnersDelete));
+		Assert.Contains(Permissions.IntegrationsDelete, catalog.Roles[RoleCatalog.Owner].Permissions);
+		Assert.Contains(Permissions.IntegrationsDelete, catalog.Roles[RoleCatalog.Admin].Permissions);
+		Assert.DoesNotContain(Permissions.IntegrationsDelete, catalog.Roles[RoleCatalog.Moderator].Permissions);
+		Assert.DoesNotContain(Permissions.IntegrationsDelete, catalog.EveryoneRole.Permissions);
+		Assert.Contains(Permissions.IntegrationsDelete, Permissions.Human);
+		Assert.False(Permissions.IsMachine(Permissions.IntegrationsDelete));
 	}
 
 	[Fact]
 	public void TheRoleEditorListsItWithALabelAndADescription()
 	{
-		var entry = PermissionCatalog.Entries.Single(e => e.Name == "partners.delete");
+		var entry = PermissionCatalog.Entries.Single(e => e.Name == "integrations.delete");
 		Assert.False(String.IsNullOrWhiteSpace(entry.Label));
 		Assert.False(String.IsNullOrWhiteSpace(entry.Description));
 	}
 
 	[Fact]
-	public void TheDeleteRouteNeedsPartnersDeleteOnTopOfTokensManage()
+	public void TheDeleteRouteNeedsIntegrationsDeleteOnTopOfTokensManage()
 	{
-		MethodInfo delete = typeof(PartnerClientsController).GetMethod(nameof(PartnerClientsController.Delete))!;
-		Assert.Contains(delete.GetCustomAttributes<AuthorizeAttribute>(), a => a.Policy == PermissionPolicies.Prefix + Permissions.PartnersDelete);
+		MethodInfo delete = typeof(IntegrationClientsController).GetMethod(nameof(IntegrationClientsController.Delete))!;
+		Assert.Contains(delete.GetCustomAttributes<AuthorizeAttribute>(), a => a.Policy == PermissionPolicies.Prefix + Permissions.IntegrationsDelete);
 		Assert.Equal("~/api/v1/service_accounts/{accountID:long}", delete.GetCustomAttribute<Microsoft.AspNetCore.Mvc.HttpDeleteAttribute>()!.Template);
-		Assert.Contains(typeof(PartnerClientsController).GetCustomAttributes<AuthorizeAttribute>(), a => a.Policy == PermissionPolicies.Prefix + Permissions.TokensManage);
+		Assert.Contains(typeof(IntegrationClientsController).GetCustomAttributes<AuthorizeAttribute>(), a => a.Policy == PermissionPolicies.Prefix + Permissions.TokensManage);
 	}
 }
 
-public class PartnerProbeTests
+public class IntegrationProbeTests
 {
 	private sealed class OneContextFactory(ProbeDatabase probe) : IDbContextFactory<AppDbContext>
 	{
@@ -82,9 +84,9 @@ public class PartnerProbeTests
 
 	private static readonly ApiTokenActor Staff = ApiTokenActor.User(7);
 
-	private static async Task<ServiceAccount> AddPartner(AppDbContext db, string name)
+	private static async Task<ServiceAccount> AddIntegration(AppDbContext db, string name)
 	{
-		var account = new ServiceAccount { Name = name, Description = "a partner", CreatedBy = "test", CreatedAt = DateTime.UtcNow };
+		var account = new ServiceAccount { Name = name, Description = "an integration", CreatedBy = "test", CreatedAt = DateTime.UtcNow };
 		db.ServiceAccounts.Add(account);
 		await db.SaveChangesAsync();
 		db.ServiceAccountPermissions.Add(new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = Permissions.LobbiesRead, GrantedBy = "test", GrantedAt = DateTime.UtcNow });
@@ -92,7 +94,7 @@ public class PartnerProbeTests
 		return account;
 	}
 
-	private static CreatePartnerClientRequest Strata(IReadOnlyList<string>? redirects = null) => new CreatePartnerClientRequest
+	private static CreateIntegrationClientRequest Strata(IReadOnlyList<string>? redirects = null) => new CreateIntegrationClientRequest
 	{
 		ClientId = "strata",
 		Name = "Strata",
@@ -117,9 +119,9 @@ public class PartnerProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
-		(PartnerClientInfo client, string? secret) = await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata());
+		(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
 
 		Assert.False(String.IsNullOrEmpty(secret));
 		Assert.Equal("strata", client.ClientId);
@@ -131,7 +133,7 @@ public class PartnerProbeTests
 		Assert.Equal(["https://strata.example.com/callback"], client.RedirectUris);
 
 		Client row = await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata");
-		Assert.Equal(partner.ID, row.PartnerID);
+		Assert.Equal(integration.ID, row.IntegrationID);
 		Assert.Equal(ClientGames.None, row.Game);
 
 		AuditLogEntry audit = await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == "client_add");
@@ -139,11 +141,12 @@ public class PartnerProbeTests
 		Assert.Equal(row.ID, audit.TargetID);
 		Assert.Equal(7, audit.ActorID);
 		Assert.DoesNotContain(secret!, audit.Details!);
-		Assert.Equal(partner.ID, DetailsOf(audit).GetProperty("partner_id").GetInt64());
+		// the audit key keeps the name of the column, as in the rows written before the rename
+		Assert.Equal(integration.ID, DetailsOf(audit).GetProperty("partner_id").GetInt64());
 
-		List<PartnerClientInfo> listed = await PartnerAdmin.ListClients(services, partner.ID);
+		List<IntegrationClientInfo> listed = await IntegrationAdmin.ListClients(services, integration.ID);
 		Assert.Equal("strata", Assert.Single(listed).ClientId);
-		Assert.Empty(await PartnerAdmin.ListClients(services, partner.ID + 1));
+		Assert.Empty(await IntegrationAdmin.ListClients(services, integration.ID + 1));
 	}
 
 	[ProbeTheory]
@@ -154,26 +157,26 @@ public class PartnerProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
-		ApiTokenAdminException http = await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata(["http://strata.example.com/callback"])));
+		ApiTokenAdminException http = await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata(["http://strata.example.com/callback"])));
 		Assert.Equal(ErrorCodes.InvalidArgument, http.Failure.Code);
 		Assert.Contains("must be https", http.Message);
 
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata([])));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { ClientId = "Bad Id" }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Scopes = [Scopes.Profile] }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Scopes = [Scopes.OpenId, AccountsSettings.GameScope] }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Type = ClientTypes.Public, Scopes = [Scopes.OpenId, "made_up"] }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { ThirdParty = null }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Type = "other" }));
-		await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Name = "  " }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata([])));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { ClientId = "Bad Id" }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Scopes = [Scopes.Profile] }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Scopes = [Scopes.OpenId, AccountsSettings.GameScope] }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Type = ClientTypes.Public, Scopes = [Scopes.OpenId, "made_up"] }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { ThirdParty = null }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Type = "other" }));
+		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Name = "  " }));
 
 		Assert.Empty(await db.Clients.AsNoTracking().ToListAsync());
 		Assert.Empty(await db.AuditLog.AsNoTracking().ToListAsync());
 
-		await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata());
-		ApiTokenAdminException twice = await Refusal(() => PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata()));
+		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
+		ApiTokenAdminException twice = await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata()));
 		Assert.Equal(RestCodes.Conflict, twice.Failure.Code);
 		Assert.Equal(1, await db.Clients.CountAsync());
 	}
@@ -186,25 +189,25 @@ public class PartnerProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
-		ServiceAccount other = await AddPartner(db, "other-team");
-		(_, string? first) = await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata());
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
+		ServiceAccount other = await AddIntegration(db, "other-team");
+		(_, string? first) = await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
 
-		(PartnerClientInfo edited, string? none) = await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata",
-			new UpdatePartnerClientRequest { Name = "Strata Login", RedirectUris = ["https://strata.example.com/callback", "https://strata.example.com/second"], Reason = "second host" });
+		(IntegrationClientInfo edited, string? none) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata",
+			new UpdateIntegrationClientRequest { Name = "Strata Login", RedirectUris = ["https://strata.example.com/callback", "https://strata.example.com/second"], Reason = "second host" });
 		Assert.Null(none);
 		Assert.Equal("Strata Login", edited.Name);
 		Assert.Equal(2, edited.RedirectUris.Count);
 
-		ApiTokenAdminException bad = await Refusal(() => PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { RedirectUris = ["ftp://strata.example.com"] }));
+		ApiTokenAdminException bad = await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RedirectUris = ["ftp://strata.example.com"] }));
 		Assert.Equal(ErrorCodes.InvalidArgument, bad.Failure.Code);
-		Assert.Equal(2, (await PartnerAdmin.ListClients(services, partner.ID)).Single().RedirectUris.Count);
+		Assert.Equal(2, (await IntegrationAdmin.ListClients(services, integration.ID)).Single().RedirectUris.Count);
 
-		(_, string? rotated) = await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { RotateSecret = true });
+		(_, string? rotated) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true });
 		Assert.False(String.IsNullOrEmpty(rotated));
 		Assert.NotEqual(first, rotated);
 
-		(PartnerClientInfo disabled, string? afterDisable) = await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { Enabled = false, Reason = "paused" });
+		(IntegrationClientInfo disabled, string? afterDisable) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false, Reason = "paused" });
 		Assert.False(disabled.Enabled);
 		Assert.Null(afterDisable);
 		Assert.False((await db.Clients.AsNoTracking().SingleAsync()).Enabled);
@@ -217,16 +220,16 @@ public class PartnerProbeTests
 		Assert.All(audit, e => Assert.DoesNotContain(first!, e.Details!));
 		Assert.All(audit, e => Assert.DoesNotContain(rotated!, e.Details!));
 
-		// a client of another partner is not found, and a repeated no-op writes nothing
-		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => PartnerAdmin.UpdateClient(services, Staff, other.ID, "strata", new UpdatePartnerClientRequest { Enabled = true }))).Failure.Code);
-		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { Enabled = false });
+		// a client of another integration is not found, and a repeated no-op writes nothing
+		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, other.ID, "strata", new UpdateIntegrationClientRequest { Enabled = true }))).Failure.Code);
+		await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false });
 		Assert.Equal(4, await db.AuditLog.CountAsync());
 
-		List<AuditLogEntry> trail = await PartnerAdmin.AuditOf(db, partner.ID, 50);
+		List<AuditLogEntry> trail = await IntegrationAdmin.AuditOf(db, integration.ID, 50);
 		Assert.Equal(4, trail.Count);
-		Assert.Empty(await PartnerAdmin.AuditOf(db, other.ID, 50));
+		Assert.Empty(await IntegrationAdmin.AuditOf(db, other.ID, 50));
 
-		(List<AuditLogEntry> second, int total) = await PartnerAdmin.AuditPageOf(db, partner.ID, 1, 2);
+		(List<AuditLogEntry> second, int total) = await IntegrationAdmin.AuditPageOf(db, integration.ID, 1, 2);
 		Assert.Equal(4, total);
 		Assert.Equal(trail.Skip(1).Take(2).Select(e => e.ID), second.Select(e => e.ID));
 	}
@@ -239,30 +242,30 @@ public class PartnerProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
 		// first party, so made from the host: over HTTP only an admin may
-		(PartnerClientInfo client, string? secret) = await PartnerAdmin.CreateClient(services, ApiTokenActor.Cli(), partner.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
+		(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(services, ApiTokenActor.Cli(), integration.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
 		Assert.Null(secret);
 		Assert.True(client.FirstParty);
 
-		await Refusal(() => PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { RotateSecret = true }));
+		await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true }));
 		Assert.Equal(1, await db.AuditLog.CountAsync());
 	}
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task DeletingAPartnerRemovesItsTokensClientsAndSignInsAndLeavesOthersAlone(string provider)
+	public async Task DeletingAnIntegrationRemovesItsTokensClientsAndSignInsAndLeavesOthersAlone(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
-		ServiceAccount other = await AddPartner(db, "other-team");
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
+		ServiceAccount other = await AddIntegration(db, "other-team");
 
-		await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata());
-		await PartnerAdmin.CreateClient(services, Staff, other.ID, Strata() with { ClientId = "other_app", Name = "Other" });
+		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
+		await IntegrationAdmin.CreateClient(services, Staff, other.ID, Strata() with { ClientId = "other_app", Name = "Other" });
 
 		await using (AsyncServiceScope scope = services.CreateAsyncScope())
 		{
@@ -286,18 +289,18 @@ public class PartnerProbeTests
 		}
 
 		db.ApiTokens.AddRange(
-			NewToken(partner.ID, "live", DateTime.UtcNow.AddDays(30), null, 1),
-			NewToken(partner.ID, "old", DateTime.UtcNow.AddDays(30), DateTime.UtcNow.AddDays(-1), 2),
+			NewToken(integration.ID, "live", DateTime.UtcNow.AddDays(30), null, 1),
+			NewToken(integration.ID, "old", DateTime.UtcNow.AddDays(30), DateTime.UtcNow.AddDays(-1), 2),
 			NewToken(other.ID, "keep", DateTime.UtcNow.AddDays(30), null, 3));
 		await db.SaveChangesAsync();
-		long partnerClientID = (await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).ID;
+		long integrationClientID = (await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).ID;
 
-		PartnerDeleteSummary summary = await PartnerAdmin.Delete(services, ApiTokenActor.User(9), partner.ID, "ended the deal");
+		IntegrationDeleteSummary summary = await IntegrationAdmin.Delete(services, ApiTokenActor.User(9), integration.ID, "ended the deal");
 
-		Assert.Equal(new PartnerDeleteSummary("strata-team", 1, 2, 1, 1, 1), summary);
-		Assert.Null(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == partner.ID));
-		Assert.Empty(await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == partner.ID).ToListAsync());
-		Assert.Empty(await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == partner.ID).ToListAsync());
+		Assert.Equal(new IntegrationDeleteSummary("strata-team", 1, 2, 1, 1, 1), summary);
+		Assert.Null(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == integration.ID));
+		Assert.Empty(await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == integration.ID).ToListAsync());
+		Assert.Empty(await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == integration.ID).ToListAsync());
 		Assert.Null(await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.ClientID == "strata"));
 		Assert.Empty(await db.Set<OpenIddictEntityFrameworkCoreApplication>().AsNoTracking().Where(a => a.ClientId == "strata").ToListAsync());
 		Assert.Equal(1, await db.Set<OpenIddictEntityFrameworkCoreAuthorization>().CountAsync());
@@ -311,7 +314,7 @@ public class PartnerProbeTests
 
 		AuditLogEntry entry = await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == "sa_delete");
 		Assert.Equal(AuditTargetKinds.ServiceAccount, entry.TargetKind);
-		Assert.Equal(partner.ID, entry.TargetID);
+		Assert.Equal(integration.ID, entry.TargetID);
 		Assert.Equal(9, entry.ActorID);
 		Assert.Equal("ended the deal", entry.Reason);
 		JsonElement details = DetailsOf(entry);
@@ -323,8 +326,8 @@ public class PartnerProbeTests
 		Assert.Equal("strata", details.GetProperty("clients")[0].GetProperty("client_id").GetString());
 		Assert.Equal(1, details.GetProperty("permissions").GetArrayLength());
 
-		// the earlier audit rows of the partner stay readable by their target
-		Assert.Equal(partnerClientID, (await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == "client_add" && e.TargetID == partnerClientID)).TargetID);
+		// the earlier audit rows of the integration stay readable by their target
+		Assert.Equal(integrationClientID, (await db.AuditLog.AsNoTracking().SingleAsync(e => e.Action == "client_add" && e.TargetID == integrationClientID)).TargetID);
 	}
 
 	private static ApiToken NewToken(long ownerID, string name, DateTime expires, DateTime? revoked, byte seed) => new ApiToken
@@ -342,21 +345,72 @@ public class PartnerProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task ADeleteWithoutAReasonOrForAMissingPartnerRemovesNothing(string provider)
+	public async Task ADeleteWithoutAReasonOrForAMissingIntegrationRemovesNothing(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
-		ServiceAccount partner = await AddPartner(db, "strata-team");
-		await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata());
+		ServiceAccount integration = await AddIntegration(db, "strata-team");
+		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
 
-		ApiTokenAdminException noReason = await Refusal(() => PartnerAdmin.Delete(services, Staff, partner.ID, "   "));
+		ApiTokenAdminException noReason = await Refusal(() => IntegrationAdmin.Delete(services, Staff, integration.ID, "   "));
 		Assert.Equal(ErrorCodes.InvalidArgument, noReason.Failure.Code);
-		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => PartnerAdmin.Delete(services, Staff, partner.ID + 100, "reason"))).Failure.Code);
+		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => IntegrationAdmin.Delete(services, Staff, integration.ID + 100, "reason"))).Failure.Code);
 
-		Assert.NotNull(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == partner.ID));
+		Assert.NotNull(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == integration.ID));
 		Assert.Equal(1, await db.Clients.CountAsync());
 		Assert.Equal(1, await db.AuditLog.CountAsync());
+	}
+
+	// The permission was partners.delete before the rename: whoever held it, by a role, as a service account or on a token, holds it under the new name
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheMigrationRenamesTheStoredDeletePermission(string provider)
+	{
+		const string OldName = "partners.delete";
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider, migrate: false);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		IMigrator migrator = db.GetService<IMigrator>();
+		string[] migrations = db.Database.GetMigrations().ToArray();
+		string rename = migrations.Single(m => m.EndsWith("_IntegrationsDeletePermission", StringComparison.Ordinal));
+		string before = migrations[Array.IndexOf(migrations, rename) - 1];
+		await migrator.MigrateAsync(before);
+
+		DateTime now = DateTime.UtcNow;
+		db.StoredRoles.Add(new StoredRole { Name = "closer", DisplayName = "Closer", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "closer", Permission = OldName });
+		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "closer", Permission = Permissions.AuditRead });
+		ServiceAccount account = await AddIntegration(db, "strata-team");
+		db.ServiceAccountPermissions.Add(new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = OldName, GrantedBy = "test", GrantedAt = now });
+		db.ApiTokens.Add(ScopedToken(account.ID, "spaced", $"{Permissions.LobbiesRead} {OldName}", 1));
+		db.ApiTokens.Add(ScopedToken(account.ID, "commas", $"{OldName},{Permissions.LobbiesRead}", 2));
+		// a scope that only starts with the old name is left alone
+		db.ApiTokens.Add(ScopedToken(account.ID, "other", $"{OldName}x", 3));
+		await db.SaveChangesAsync();
+
+		await migrator.MigrateAsync();
+		db.ChangeTracker.Clear();
+
+		Assert.Equal([Permissions.AuditRead, Permissions.IntegrationsDelete], (await db.StoredRolePermissions.AsNoTracking().Where(p => p.Role == "closer").Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
+		Assert.Equal([Permissions.IntegrationsDelete, Permissions.LobbiesRead], (await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == account.ID).Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
+		Dictionary<string, string> scopes = await db.ApiTokens.AsNoTracking().ToDictionaryAsync(t => t.Name, t => t.Scopes);
+		Assert.Equal($"{Permissions.LobbiesRead} {Permissions.IntegrationsDelete}", scopes["spaced"]);
+		Assert.Equal($"{Permissions.IntegrationsDelete},{Permissions.LobbiesRead}", scopes["commas"]);
+		Assert.Equal($"{OldName}x", scopes["other"]);
+
+		// and back, for a rollback
+		await migrator.MigrateAsync(before);
+		Assert.Equal([Permissions.AuditRead, OldName], (await db.StoredRolePermissions.AsNoTracking().Where(p => p.Role == "closer").Select(p => p.Permission).ToListAsync()).Order(StringComparer.Ordinal));
+		Assert.Contains(OldName, await db.ServiceAccountPermissions.AsNoTracking().Select(p => p.Permission).ToListAsync());
+		Assert.Equal($"{Permissions.LobbiesRead} {OldName}", (await db.ApiTokens.AsNoTracking().SingleAsync(t => t.Name == "spaced")).Scopes);
+	}
+
+	private static ApiToken ScopedToken(long ownerID, string name, string scopes, byte seed)
+	{
+		ApiToken token = NewToken(ownerID, name, DateTime.UtcNow.AddDays(30), null, seed);
+		token.Scopes = scopes;
+		return token;
 	}
 }

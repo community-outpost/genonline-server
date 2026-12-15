@@ -177,8 +177,9 @@ public static class ModerationSources
 	public const string Realtime = "realtime";
 	public const string Api = "api";
 	public const string AutomatedRules = "automated_rules";
-	// a player linked to a partner, on /profile/partners: tells their changes apart from staff's on the same partner
-	public const string PartnerSelfService = "partner_self_service";
+	// a player linked to an integration, on /profile/integrations: tells their changes apart from staff's on the same integration;
+	// the value keeps the old name of the feature because existing rows are read to tell who switched an app off
+	public const string IntegrationSelfService = "partner_self_service";
 }
 
 public class UserRole

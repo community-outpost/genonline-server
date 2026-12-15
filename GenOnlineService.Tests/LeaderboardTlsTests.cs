@@ -272,7 +272,7 @@ namespace GenOnlineService.Tests
 			Assert.False(validate(this, null, null, SslPolicyErrors.RemoteCertificateNotAvailable));
 		}
 
-		// A self-signed server certificate as a partner would make it: no CA flag, its own host name only.
+		// A self-signed server certificate as an integration would make it: no CA flag, its own host name only.
 		private static X509Certificate2 SelfSignedServer(string dns)
 		{
 			using RSA key = RSA.Create(2048);
