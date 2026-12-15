@@ -81,6 +81,16 @@ namespace GenOnlineService.Rest
 			};
 		}
 
+		// A first-party app skips the consent page and its tokens act with the signed-in user's staff permissions, so making a partner's
+		// app first-party is an admin's call, as its permissions are; the CLI on the host is not bound by this
+		private static void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
+		{
+			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(userID)))
+			{
+				throw new ApiTokenAdminException("Only an admin makes a partner's app first party.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
+			}
+		}
+
 		public static async Task<List<PartnerClientInfo>> ListClients(IServiceProvider services, long partnerID)
 		{
 			await using AsyncServiceScope scope = services.CreateAsyncScope();
@@ -117,6 +127,7 @@ namespace GenOnlineService.Rest
 
 			// stated on every create, so a third-party app never skips the consent page by omission
 			bool bFirstParty = !(body.ThirdParty ?? throw Refused("third_party", "third_party true or false is required; a third-party client shows the consent page."));
+			RequireFirstPartyManager(actor, bFirstParty, false);
 			bool bConfidential = type == ClientTypes.Confidential;
 			List<string> redirectUris = Clean(body.RedirectUris);
 			List<string> scopes = body.Scopes == null ? AccountsSetup.DefaultScopes(ClientKinds.App) : Clean(body.Scopes);
@@ -177,6 +188,7 @@ namespace GenOnlineService.Rest
 			List<string> redirectUris = body.RedirectUris != null ? Clean(body.RedirectUris) : current.RedirectUris.ToList();
 			List<string> scopes = body.Scopes != null ? Clean(body.Scopes) : current.Scopes.ToList();
 			bool bFirstParty = body.ThirdParty is bool bThirdParty ? !bThirdParty : row.FirstParty;
+			RequireFirstPartyManager(actor, bFirstParty, row.FirstParty);
 			bool bEnabled = body.Enabled ?? row.Enabled;
 			bool bRotate = body.RotateSecret == true;
 

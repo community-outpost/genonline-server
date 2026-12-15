@@ -253,7 +253,7 @@ public class PartnerMemberProbeTests
 		Assert.NotEqual(secret, rotatedSecret);
 
 		// an app staff registered as first party skips the consent page, so its people may not point it elsewhere
-		await PartnerAdmin.CreateClient(services, Staff, partner.ID, new CreatePartnerClientRequest
+		await PartnerAdmin.CreateClient(services, ApiTokenActor.Cli(), partner.ID, new CreatePartnerClientRequest
 		{
 			ClientId = "launcher_site", Name = "Launcher site", Type = ClientTypes.Confidential, ThirdParty = false, RedirectUris = ["https://launcher.example.com/callback"]
 		});
@@ -353,6 +353,11 @@ public class PartnerMemberProbeTests
 		}
 		Assert.False((await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).Enabled);
 
+		// a linked player who is also staff and switches it off from the staff pages acts as staff, not as one of its people
+		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "second", new UpdatePartnerClientRequest { Enabled = true });
+		await PartnerAdmin.UpdateClient(services, ApiTokenActor.User(member), partner.ID, "second", new UpdatePartnerClientRequest { Enabled = false });
+		Assert.Contains("second", await PartnerSelfService.TurnedOffByStaffAsync(db, partner.ID, ["second"]));
+
 		// once staff switch it back on, the player's own switch-off is the player's to undo
 		await PartnerAdmin.UpdateClient(services, Staff, partner.ID, "strata", new UpdatePartnerClientRequest { Enabled = true });
 		Assert.False((await PartnerSelfService.UpdateAppAsync(services, db, partner.ID, member, "strata", bEnabled: false)).Client.Enabled);
@@ -441,6 +446,28 @@ public class PartnerGrantRouteTests
 			Assert.Equal([Permissions.LobbiesRead], await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == partnerID).Select(p => p.Permission).ToListAsync());
 			Assert.Equal("the website", (await db.ServiceAccounts.AsNoTracking().SingleAsync(a => a.ID == partnerID)).Description);
 		}
+
+		// a first-party app skips the consent page and acts with its user's staff permissions, so making one is an admin's call too
+		User keeperUser = (await PasswordPagesTests.UserByEmail(probe, "keeper@example.org"))!;
+		User chiefUser = (await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!;
+		var collection = new ServiceCollection();
+		collection.AddLogging();
+		collection.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		collection.AddOpenIddictCore();
+		await using ServiceProvider services = collection.BuildServiceProvider();
+		CreatePartnerClientRequest App(string id, bool bThirdParty) => new CreatePartnerClientRequest
+		{
+			ClientId = id, Name = "App " + id, Type = ClientTypes.Public, ThirdParty = bThirdParty, RedirectUris = ["https://strata.example.com/" + id]
+		};
+
+		ApiTokenAdminException refused = await Assert.ThrowsAsync<ApiTokenAdminException>(() => PartnerAdmin.CreateClient(services, ApiTokenActor.User(keeperUser.ID), partnerID, App("keeper_first", false)));
+		Assert.Equal(ErrorCodes.Forbidden, refused.Failure.Code);
+		await PartnerAdmin.CreateClient(services, ApiTokenActor.User(keeperUser.ID), partnerID, App("keeper_third", true));
+		Assert.Equal(ErrorCodes.Forbidden, (await Assert.ThrowsAsync<ApiTokenAdminException>(() => PartnerAdmin.UpdateClient(services, ApiTokenActor.User(keeperUser.ID), partnerID, "keeper_third", new UpdatePartnerClientRequest { ThirdParty = false }))).Failure.Code);
+		Assert.True((await PartnerAdmin.CreateClient(services, ApiTokenActor.User(chiefUser.ID), partnerID, App("chief_first", false))).Client.FirstParty);
+		Assert.True((await PartnerAdmin.UpdateClient(services, ApiTokenActor.User(chiefUser.ID), partnerID, "keeper_third", new UpdatePartnerClientRequest { ThirdParty = false })).Client.FirstParty);
+		// a non-admin may still edit a first-party app and make it third party, which only adds the consent page
+		Assert.False((await PartnerAdmin.UpdateClient(services, ApiTokenActor.User(keeperUser.ID), partnerID, "chief_first", new UpdatePartnerClientRequest { ThirdParty = true })).Client.FirstParty);
 	}
 }
 

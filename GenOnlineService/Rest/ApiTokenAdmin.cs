@@ -43,6 +43,9 @@ namespace GenOnlineService.Rest
 		public static ApiTokenActor Cli() => new ApiTokenActor(AuditActorKinds.Cli, null, "cli:" + Environment.UserName, ModerationSources.Cli);
 
 		public static ApiTokenActor User(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.Api);
+
+		// a linked player acting for a partner on the profile pages, with its own source so staff's changes are never read as theirs
+		public static ApiTokenActor PartnerMember(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.PartnerSelfService);
 	}
 
 	public sealed record ApiTokenOwner(string Kind, Int64 ID, string Label)

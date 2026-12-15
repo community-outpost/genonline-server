@@ -658,9 +658,13 @@ else
                     </div>
                 }
                 <div class="bb:flex bb:items-center bb:gap-2">
-                    <BbSwitch Id="client-third-party" Checked="@m_clientThirdParty" CheckedChanged="@((bool on) => m_clientThirdParty = on)" />
+                    <BbSwitch Id="client-third-party" Checked="@m_clientThirdParty" CheckedChanged="@((bool on) => m_clientThirdParty = on)" Disabled="@(!m_mayManage && m_clientThirdParty)" />
                     <BbLabel For="client-third-party">Third party, players see a consent page</BbLabel>
                 </div>
+                @if (!m_mayManage)
+                {
+                    <p class="bb:text-xs bb:text-muted-foreground">Only an admin makes a partner's client first party: it skips the consent page and its tokens act with the signed-in user's staff permissions.</p>
+                }
                 <div class="bb:space-y-2">
                     <p class="bb:text-sm bb:font-medium">Scopes</p>
                     <div class="bb:flex bb:flex-wrap bb:gap-2">

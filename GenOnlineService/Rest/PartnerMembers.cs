@@ -168,7 +168,7 @@ namespace GenOnlineService.Rest
 		{
 			ServiceAccount account = await WritableAsync(db, partnerID, userID);
 			RequireMintable(scopes);
-			return await ApiTokenAdmin.Mint(db, settings, ApiTokenActor.User(userID), ApiTokenOwner.Service(account), name, scopes, allowedIPs, () => expiresAt, bFromHost: false);
+			return await ApiTokenAdmin.Mint(db, settings, ApiTokenActor.PartnerMember(userID), ApiTokenOwner.Service(account), name, scopes, allowedIPs, () => expiresAt, bFromHost: false);
 		}
 
 		private static async Task<ApiToken> TokenAsync(AppDbContext db, long partnerID, long tokenID) =>
@@ -181,7 +181,7 @@ namespace GenOnlineService.Rest
 			ApiToken old = await TokenAsync(db, partnerID, tokenID);
 			// a token staff made with a role permission is renewed by staff, else the player would hold it for good
 			RequireMintable(ApiTokenFormat.ParseScopes(old.Scopes));
-			return await ApiTokenAdmin.Rotate(db, settings, ApiTokenActor.User(userID), old, () => overlapMinutes, () => null, bFromHost: false);
+			return await ApiTokenAdmin.Rotate(db, settings, ApiTokenActor.PartnerMember(userID), old, () => overlapMinutes, () => null, bFromHost: false);
 		}
 
 		// Revoking stays open while the partner is disabled: it only takes access away
@@ -196,7 +196,7 @@ namespace GenOnlineService.Rest
 			{
 				throw new ApiTokenAdminException("privileged", Result.Forbidden(Permissions.TokensManage));
 			}
-			return await ApiTokenAdmin.Revoke(db, ApiTokenActor.User(userID), token, "Revoked by a linked player on the partner page.");
+			return await ApiTokenAdmin.Revoke(db, ApiTokenActor.PartnerMember(userID), token, "Revoked by a linked player on the partner page.");
 		}
 
 		public static async Task<(PartnerClientInfo Client, string? Secret)> CreateAppAsync(IServiceProvider services, AppDbContext db, long partnerID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)
@@ -215,7 +215,7 @@ namespace GenOnlineService.Rest
 				ThirdParty = true,
 				RedirectUris = redirectUris
 			};
-			return await PartnerAdmin.CreateClient(services, ApiTokenActor.User(userID), partnerID, body);
+			return await PartnerAdmin.CreateClient(services, ApiTokenActor.PartnerMember(userID), partnerID, body);
 		}
 
 		// Name, redirect URIs, on or off and a new secret; the scopes and the consent page are not the partner's to change
@@ -233,7 +233,7 @@ namespace GenOnlineService.Rest
 				throw Refused("staff_off");
 			}
 			var body = new UpdatePartnerClientRequest { Name = name, RedirectUris = redirectUris, Enabled = bEnabled, RotateSecret = bRotateSecret ? true : null };
-			return await PartnerAdmin.UpdateClient(services, ApiTokenActor.User(userID), partnerID, clientID, body);
+			return await PartnerAdmin.UpdateClient(services, ApiTokenActor.PartnerMember(userID), partnerID, clientID, body);
 		}
 
 		// The switched-off apps of the partner that someone other than its linked players switched off: staff, the CLI, or a turn-off
@@ -251,7 +251,9 @@ namespace GenOnlineService.Rest
 					.Take(TurnOffLookback)
 					.ToListAsync();
 				AuditLogEntry? last = changes.FirstOrDefault(e => e.Action == "client_disable" || SwitchesOff(e.Details));
-				bool bByMember = last != null && last.ActorKind == AuditActorKinds.User && last.ActorID is long actor && await PartnerMembers.IsMemberAsync(db, partnerID, actor);
+				// only a change made on the profile pages counts as theirs: a linked staff member switching it off from the staff pages is staff
+				bool bByMember = last != null && last.Source == ModerationSources.PartnerSelfService && last.ActorKind == AuditActorKinds.User
+					&& last.ActorID is long actor && await PartnerMembers.IsMemberAsync(db, partnerID, actor);
 				if (!bByMember)
 				{
 					byStaff.Add(client.ClientID);
