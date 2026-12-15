@@ -568,8 +568,10 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		public static async Task SeedClients(IServiceProvider services, AccountsSettings settings)
+		// Returns the configured client ids it left unregistered because a partner's app holds them, each also logged as a warning
+		public static async Task<IReadOnlyList<string>> SeedClients(IServiceProvider services, AccountsSettings settings)
 		{
+			var heldByPartners = new List<string>();
 			using IServiceScope scope = services.CreateScope();
 			var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -582,6 +584,7 @@ namespace GenOnlineService.Identity
 					// taken before the id was reserved: the configured client is not registered until the partner's app goes
 					if (await db.Clients.AnyAsync(c => c.ClientID == client.ClientID && c.PartnerID != null))
 					{
+						heldByPartners.Add(client.ClientID);
 						s_log.LogWarning("The configured client {ClientId} is not registered: a partner's app holds that id. Remove or rename the app with the clients command", client.ClientID);
 					}
 					continue;
@@ -631,6 +634,7 @@ namespace GenOnlineService.Identity
 			}
 
 			await ClientRegistry.Reload(db);
+			return heldByPartners;
 		}
 
 		public static List<string> DefaultScopes(string kind) => kind == ClientKinds.App

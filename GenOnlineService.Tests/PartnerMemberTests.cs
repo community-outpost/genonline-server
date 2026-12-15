@@ -537,6 +537,57 @@ public class PartnerAppSignInTests
 		Assert.Equal(ApiTokenCallers.WebSession, ApiTokenAdmin.CallerOf(Session(chief.ID, bThirdParty: false), _ => ClientKinds.App));
 	}
 
+	// An app a partner registered before an id was reserved, written as CreateClient wrote it then
+	private static async Task HoldAsPartnerApp(AccountsBrowser browser, AppDbContext db, long partnerID, string clientID)
+	{
+		using IServiceScope scope = browser.Services.CreateScope();
+		var applications = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>();
+		await applications.CreateAsync(ClientRegistry.Descriptor(clientID, "Taken early", false, false, true, ["https://strata.example.com/callback"], AccountsSetup.DefaultScopes(ClientKinds.App)));
+		DateTime now = DateTime.UtcNow;
+		db.Clients.Add(new Client { ClientID = clientID, Kind = ClientKinds.App, Game = ClientGames.None, FirstParty = false, Enabled = true, PartnerID = partnerID, CreatedAt = now, UpdatedAt = now });
+		await db.SaveChangesAsync();
+	}
+
+	// The configured client and the portal's own client are not registered while a partner's app holds their id, and that app is
+	// never turned into them: with split hosts the portal's sign-ins would otherwise go to the partner
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StartupLeavesAndReportsTheServicesOwnClientIdsThatAPartnersAppHolds(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var browser = new AccountsBrowser(probe, EmailConfirmationTests.WithGameClient(
+			("Hosts:api", "api.test"), ("Hosts:login", "login.test"), ("Hosts:portal", "portal.test"), ("Accounts:issuer", "https://login.test/")));
+		Assert.True(browser.Settings.Hosts.Split);
+		await using AppDbContext db = probe.Open();
+		var partner = new ServiceAccount { Name = "strata-team", Description = "a partner", CreatedBy = "test", CreatedAt = DateTime.UtcNow };
+		db.ServiceAccounts.Add(partner);
+		await db.SaveChangesAsync();
+		await HoldAsPartnerApp(browser, db, partner.ID, "genonline_zerohour");
+		await HoldAsPartnerApp(browser, db, partner.ID, PortalSession.ClientID);
+
+		IReadOnlyList<string> held = await AccountsSetup.SeedClients(browser.Services, browser.Settings);
+
+		Assert.Equal(["genonline_zerohour", PortalSession.ClientID], held);
+		Assert.All(await db.Clients.AsNoTracking().ToListAsync(), c => Assert.Equal(partner.ID, c.PartnerID));
+		Assert.All(await db.Clients.AsNoTracking().ToListAsync(), c => Assert.False(c.FirstParty));
+		using IServiceScope scope = browser.Services.CreateScope();
+		var applications = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>();
+		object portal = (await applications.FindByClientIdAsync(PortalSession.ClientID))!;
+		Assert.Equal(["https://strata.example.com/callback"], (await applications.GetRedirectUrisAsync(portal)).ToArray());
+		Assert.Equal("Taken early", await applications.GetDisplayNameAsync(portal));
+
+		// once the partner's apps are gone, the next start registers the service's own clients
+		await db.Clients.ExecuteDeleteAsync();
+		foreach (string id in held)
+		{
+			await applications.DeleteAsync((await applications.FindByClientIdAsync(id))!);
+		}
+		Assert.Empty(await AccountsSetup.SeedClients(browser.Services, browser.Settings));
+		Assert.All(await db.Clients.AsNoTracking().ToListAsync(), c => Assert.True(c.FirstParty && c.PartnerID == null));
+		Assert.Equal(2, await db.Clients.CountAsync());
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task APartnerAppCannotTakeAClientIdTheServiceUsesItself(string provider)
