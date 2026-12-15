@@ -43,6 +43,18 @@ namespace GenOnlineService.OpenApi
 		public IReadOnlyList<string> AnyOf { get; }
 	}
 
+	// A second form of the 200 body, which the action picks by caller, for the document only: the answer is one of the two
+	[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+	public sealed class ApiAlternateResponseAttribute : Attribute
+	{
+		public ApiAlternateResponseAttribute(Type type)
+		{
+			Type = type;
+		}
+
+		public Type Type { get; }
+	}
+
 	// A query parameter an action reads itself (Request.Query), for the document only
 	[AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = false)]
 	public sealed class ApiQueryParameterAttribute : Attribute

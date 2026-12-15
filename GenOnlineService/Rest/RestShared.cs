@@ -143,17 +143,18 @@ namespace GenOnlineService.Rest
 	public static class Paging
 	{
 		// Keeps (page - 1) * per_page inside an int for Skip
-		public const int MaxPage = int.MaxValue / OffsetPage.MaxPerPage;
+		public static int MaxPage(int maxPerPage = OffsetPage.MaxPerPage) => int.MaxValue / maxPerPage;
 
-		public static (OffsetPage Page, Failure? Failure) ReadOffset(HttpRequest request)
+		// A route that allows some callers a larger page passes its own cap
+		public static (OffsetPage Page, Failure? Failure) ReadOffset(HttpRequest request, int maxPerPage = OffsetPage.MaxPerPage)
 		{
 			int page = 1;
 			int perPage = OffsetPage.DefaultPerPage;
-			if (request.Query.TryGetValue("page", out var pageText) && (!int.TryParse(pageText, NumberStyles.None, CultureInfo.InvariantCulture, out page) || page < 1 || page > MaxPage))
+			if (request.Query.TryGetValue("page", out var pageText) && (!int.TryParse(pageText, NumberStyles.None, CultureInfo.InvariantCulture, out page) || page < 1 || page > MaxPage(maxPerPage)))
 			{
 				return (default, Result.Invalid("page"));
 			}
-			if (request.Query.TryGetValue("per_page", out var perPageText) && (!int.TryParse(perPageText, NumberStyles.None, CultureInfo.InvariantCulture, out perPage) || perPage < 1 || perPage > OffsetPage.MaxPerPage))
+			if (request.Query.TryGetValue("per_page", out var perPageText) && (!int.TryParse(perPageText, NumberStyles.None, CultureInfo.InvariantCulture, out perPage) || perPage < 1 || perPage > maxPerPage))
 			{
 				return (default, Result.Invalid("per_page"));
 			}

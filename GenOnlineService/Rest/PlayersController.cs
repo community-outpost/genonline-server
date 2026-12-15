@@ -33,6 +33,9 @@ namespace GenOnlineService.Rest
 		public const int MinSearchLength = 2;
 		public const int MaxIds = 100;
 
+		// The connected players in one page, for a players.read token only
+		public const int MaxOnlinePerPageWithToken = 1000;
+
 		// At least one filter: online=true or a search of 2 or more characters; there is no unfiltered list of every account
 		public static (PlayerListArgs Args, Failure? Failure) ReadList(IQueryCollection query)
 		{
@@ -110,6 +113,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
+	// The list of players is PlayerListController, the one player route a token may call
 	public sealed class PlayersController : ApiControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -117,73 +121,6 @@ namespace GenOnlineService.Rest
 		public PlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
 		{
 			m_dbFactory = dbFactory;
-		}
-
-		[EndpointSummary("Lists connected players or searches players by name.")]
-		[ProducesResponseType<PlayerListResponse>(StatusCodes.Status200OK)]
-		[HttpGet("~/api/v1/players")]
-		public async Task<IActionResult> List()
-		{
-			(PlayerListArgs args, Failure? failure) = PlayerArgs.ReadList(Request.Query);
-			if (failure == null)
-			{
-				(OffsetPage page, Failure? pageFailure) = Paging.ReadOffset(Request);
-				if (pageFailure == null)
-				{
-					return args.Online ? ListOnline(args.Search, args.Tag, page) : await SearchAsync(args.Search!, args.Tag, page);
-				}
-				failure = pageFailure;
-			}
-			return RestResults.Fail(failure.Value);
-		}
-
-		private IActionResult ListOnline(string? search, int? tag, OffsetPage page)
-		{
-			string? prefix = search == null ? null : NameNormalizer.Normalize(search);
-			List<Member> online = OnlinePlayers()
-				.Where(member => prefix == null || (tag == null
-					? NameNormalizer.Normalize(member.Name).StartsWith(prefix, StringComparison.Ordinal)
-					: NameNormalizer.Normalize(member.Name) == prefix && member.Tag == Database.DisplayNames.FormatTag(tag.Value)))
-				.OrderBy(member => NameNormalizer.Normalize(member.Name), StringComparer.Ordinal)
-				.ThenBy(member => member.Id)
-				.ToList();
-
-			Paging.WriteOffsetHeaders(HttpContext, page, online.Count);
-			return RestResults.Ok(new PlayerListResponse { Players = online.Skip(page.Skip).Take(page.PerPage).ToArray() });
-		}
-
-		// One member per connected user; with several sessions the game session names the client, then the launcher, then chat
-		private static IEnumerable<Member> OnlinePlayers()
-		{
-			EUserSessionType[] priority = [EUserSessionType.GameClient, EUserSessionType.GameLauncher, EUserSessionType.ChatClient];
-			var sessions = WebSocketManager.GetUserDataCache();
-			HashSet<long> seen = new();
-			foreach (EUserSessionType sessionType in priority)
-			{
-				if (!sessions.TryGetValue(sessionType, out var byUser))
-				{
-					continue;
-				}
-				foreach (long userID in byUser.Keys)
-				{
-					SharedUserData? shared = WebSocketManager.GetSharedDataForUser(userID);
-					if (shared != null && shared.PresenceStatus != PresenceStatus.Invisible && seen.Add(userID))
-					{
-						yield return RealtimeMembers.Of(userID, shared.m_strDisplayName, RealtimeMembers.ClientOf(sessionType), shared.m_NameTag);
-					}
-				}
-			}
-		}
-
-		private async Task<IActionResult> SearchAsync(string search, int? tag, OffsetPage page)
-		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			(int total, List<Database.PublicPlayer> players) = tag == null
-				? await Database.PublicPlayers.Search(db, search, page.Skip, page.PerPage)
-				: await PlayerSearch.ByNameAndTag(db, search, tag.Value, page.Skip, page.PerPage);
-
-			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			return RestResults.Ok(new PlayerListResponse { Players = players.Select(player => RealtimeMembers.Of(player.ID, player.Name, null, player.NameTag)).ToArray() });
 		}
 
 		// Blocked and deactivated accounts answer not_found; ratings are the stored ones

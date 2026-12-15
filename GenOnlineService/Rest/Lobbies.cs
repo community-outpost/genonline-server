@@ -41,14 +41,16 @@ namespace GenOnlineService.Rest
 			m_lobbyManager = lobbyManager;
 		}
 
-		// A player connected to the hub sees the list WatchLobbyList gives them. Any other caller (a lobbies.read token,
-		// or a player without a hub connection) sees every public custom lobby in setup or countdown, of every build, with latency_ms 0.
+		// A player connected to the hub sees the list WatchLobbyList gives them. A player without a hub connection sees every public custom
+		// lobby in setup or countdown, of every build, with latency_ms 0; a lobbies.read token (the website) sees those and the matches
+		// running in public custom lobbies too, with state in_game.
 		[EndpointSummary("Lists the open lobbies.")]
 		[ProducesResponseType<LobbyListResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/lobbies")]
 		public IActionResult List()
 		{
 			UserSession? viewer = ViewerOf(User);
+			bool bWebsite = ApiTokenPrincipals.HasPermission(User, Permissions.LobbiesRead);
 			List<LobbySummary> lobbies = new();
 			foreach (Lobby lobby in m_lobbyManager.GetLobbies())
 			{
@@ -59,7 +61,7 @@ namespace GenOnlineService.Rest
 						lobbies.Add(RealtimeLobbies.SummaryOf(lobby, viewer));
 					}
 				}
-				else if (IsPublicListed(lobby))
+				else if (bWebsite ? RealtimeLobbies.IsListedForWebsite(lobby) : RealtimeLobbies.IsPublicListed(lobby))
 				{
 					lobbies.Add(RealtimeLobbies.SummaryOf(lobby, null));
 				}
@@ -72,14 +74,6 @@ namespace GenOnlineService.Rest
 			EUserSessionType sessionType = RealtimeClaims.SessionType(user);
 			long userID = RealtimeClaims.UserID(user);
 			return sessionType == EUserSessionType.None || userID == -1 ? null : WebSocketManager.GetSessionFromUser(userID, sessionType);
-		}
-
-		private static bool IsPublicListed(Lobby lobby)
-		{
-			return lobby.LobbyType == ELobbyType.CustomGame
-				&& (lobby.State == ELobbyState.GAME_SETUP || lobby.State == ELobbyState.COUNTDOWN)
-				&& lobby.GetNumberOfHumans() > 0
-				&& lobby.LobbyJoinability != ELobbyJoinability.FriendsOnly;
 		}
 	}
 }

@@ -105,6 +105,9 @@ namespace GenOnlineService
 		public const string MatchHistoryRead = "match_history.read";
 		public const string LobbiesRead = "lobbies.read";
 
+		// The connected players with where each one is: activity and lobby
+		public const string PlayersRead = "players.read";
+
 		// Held by the user account a bot runner signs in with, never by a staff role
 		public const string BotsRun = "bots.run";
 
@@ -116,7 +119,7 @@ namespace GenOnlineService
 
 		public static readonly IReadOnlySet<string> Machine = new HashSet<string>(StringComparer.Ordinal)
 		{
-			UsersRevoke, OpsDatabase, MatchHistoryRead, LobbiesRead
+			UsersRevoke, OpsDatabase, MatchHistoryRead, LobbiesRead, PlayersRead
 		};
 
 		// Permissions a custom role may carry although no built-in role does
