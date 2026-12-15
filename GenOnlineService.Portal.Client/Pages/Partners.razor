@@ -127,7 +127,7 @@ else
                 <div class="bb:space-y-2">
                     <p class="bb:text-sm bb:font-medium">Permissions</p>
                     <div class="bb:flex bb:flex-wrap bb:gap-2">
-                        @foreach (string permission in PortalPartnerPermissions.Grantable)
+                        @foreach (string permission in PortalPartnerPermissions.Grantable(m_catalog, []).Where(p => p.Kind == PortalPartnerPermissions.Machine).Select(p => p.Name))
                         {
                             bool chosen = m_permissions.Contains(permission);
                             <BbButton Variant="@(chosen ? ButtonVariant.Default : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(permission))" aria-pressed="@(chosen ? "true" : "false")" Class="bb:font-mono">
@@ -136,6 +136,7 @@ else
                             </BbButton>
                         }
                     </div>
+                    <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the partner's page once it is created." : "Only an admin grants permissions to a partner.")</p>
                 </div>
             </div>
             <BbDialogFooter>
@@ -154,6 +155,8 @@ else
     private string? m_name;
     private string? m_description;
     private readonly HashSet<string> m_permissions = new(StringComparer.Ordinal);
+    private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
+    private bool m_mayManage;
 
     private PortalSessionInfo Session => Api.Session!;
 
@@ -170,6 +173,9 @@ else
         PortalAnswer<List<PortalPartner>> answer = await Api.ListPartnersAsync();
         m_error = answer.Ok ? null : answer.Error;
         m_partners = answer.Value;
+        PortalPartnerPermissionPage? catalog = (await Api.ListPartnerPermissionsAsync()).Value;
+        m_catalog = catalog?.Permissions ?? [];
+        m_mayManage = catalog?.MayManage ?? false;
 
         var counts = new Dictionary<long, int>();
         foreach (PortalPartner partner in m_partners ?? [])

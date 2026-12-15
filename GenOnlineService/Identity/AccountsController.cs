@@ -963,7 +963,8 @@ namespace GenOnlineService.Identity
 
 			if (!client.FirstParty)
 			{
-				IActionResult? consent = await Consent(request, cookie.Principal!, await m_applications.GetDisplayNameAsync(application) ?? client.ClientID);
+				IActionResult? consent = await Consent(request, cookie.Principal!, await m_applications.GetDisplayNameAsync(application) ?? client.ClientID,
+					await PartnerNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyStaff(StaffRoles.PermissionsOf(user.ID)));
 				if (consent != null)
 				{
 					return consent;
@@ -1063,7 +1064,22 @@ namespace GenOnlineService.Identity
 			[AccountsSettings.GameScope] = "Scope.Game"
 		};
 
-		private async Task<IActionResult?> Consent(OpenIddictRequest request, ClaimsPrincipal cookieUser, string displayName)
+		// The partner whose app it is, for the consent page: the display name is the app's own choice, the partner name is staff's
+		private async Task<string?> PartnerNameOf(string clientID)
+		{
+			await using AppDbContext db = await Db.CreateDbContextAsync();
+			return await (from c in db.Clients.AsNoTracking()
+				join a in db.ServiceAccounts.AsNoTracking() on c.PartnerID equals a.ID
+				where c.ClientID == clientID
+				select a.Name).FirstOrDefaultAsync();
+		}
+
+		// The host the player is sent on to, OpenIddict having matched the address to the client's registered ones. The ASCII form,
+		// so a lookalike name in another script shows as what it is
+		private static string? ReturnHostOf(string? redirectUri) =>
+			Uri.TryCreate(redirectUri, UriKind.Absolute, out Uri? uri) ? (uri.IsDefaultPort ? uri.IdnHost : uri.IdnHost + ":" + uri.Port.ToString(CultureInfo.InvariantCulture)) : null;
+
+		private async Task<IActionResult?> Consent(OpenIddictRequest request, ClaimsPrincipal cookieUser, string displayName, string? partnerName, string? returnHost, bool bStaff)
 		{
 			if (request.HasPromptValue(PromptValues.None))
 			{
@@ -1102,6 +1118,18 @@ namespace GenOnlineService.Identity
 
 			string scopes = String.Concat(request.GetScopes().Where(s_scopeDescriptions.ContainsKey).Select(s => $"<li>{WebUtility.HtmlEncode(T(s_scopeDescriptions[s]))}</li>"));
 			form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Asks")), $"<strong><bdi>{WebUtility.HtmlEncode(displayName)}</bdi></strong>")) + $"<ul class=\"gp-list\">{scopes}</ul>");
+			if (partnerName != null)
+			{
+				form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Partner")), $"<strong><bdi dir=\"ltr\">{WebUtility.HtmlEncode(partnerName)}</bdi></strong>")));
+			}
+			if (returnHost != null)
+			{
+				form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.ReturnTo")), $"<strong><bdi dir=\"ltr\">{WebUtility.HtmlEncode(returnHost)}</bdi></strong>")));
+			}
+			if (bStaff)
+			{
+				form.Append(PortalLook.Muted(WebUtility.HtmlEncode(T("Consent.NoStaff"))));
+			}
 			form.Append(PortalLook.Muted(WebUtility.HtmlEncode(T("Consent.SignedInAs", cookieUser.Identity?.Name ?? String.Empty))));
 			form.Append(PortalLook.Submit(T("Consent.Allow"), ConsentField, ConsentAllow, large: true)).Append(PortalLook.Submit(T("Consent.Deny"), ConsentField, "deny", outline: true, large: true)).Append("</form>");
 

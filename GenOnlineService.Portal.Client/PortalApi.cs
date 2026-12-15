@@ -721,6 +721,9 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalPartner>> GetPartnerAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartner>($"{PortalRoutes.ServiceAccounts}/{id}", cancellationToken);
 
+		// Every permission a partner may hold, each with whether the signed-in staff member may grant it
+		public Task<PortalAnswer<PortalPartnerPermissionPage>> ListPartnerPermissionsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalPartnerPermissionPage>($"{PortalRoutes.ServiceAccounts}/permissions", cancellationToken);
+
 		public async Task<PortalAnswer<List<PortalPartnerToken>>> ListPartnerTokensAsync(long id, CancellationToken cancellationToken = default)
 		{
 			var tokens = new List<PortalPartnerToken>();
@@ -771,6 +774,14 @@ namespace GenOnlineService.Portal.Client
 
 		// A rotated secret is in the answer, shown once
 		public Task<PortalClientOutcome<PortalSavedClient>> UpdatePartnerClientAsync(long id, string clientID, PortalUpdateClientRequest change) => SendClientAsync(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}/clients/{Uri.EscapeDataString(clientID)}", change);
+
+		public Task<PortalAnswer<PortalPartnerMemberPage>> ListPartnerMembersAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartnerMemberPage>($"{PortalRoutes.ServiceAccounts}/{id}/members", cancellationToken);
+
+		// player is a player id or Name#tag
+		public Task<PortalAnswer<PortalPartnerMember>> AddPartnerMemberAsync(long id, string player) =>
+			SendForAsync<PortalPartnerMember>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/members", new PortalAddPartnerMemberRequest { Player = player });
+
+		public Task<PortalOutcome> RemovePartnerMemberAsync(long id, long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/members/{userID}", new { });
 
 		// Removes the partner, its tokens and its clients for good, and signs its clients out
 		public Task<PortalOutcome> DeletePartnerAsync(long id, string? reason) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}", new PortalReasonRequest { Reason = reason });

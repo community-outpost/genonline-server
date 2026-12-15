@@ -43,6 +43,9 @@ namespace GenOnlineService.Rest
 		public static ApiTokenActor Cli() => new ApiTokenActor(AuditActorKinds.Cli, null, "cli:" + Environment.UserName, ModerationSources.Cli);
 
 		public static ApiTokenActor User(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.Api);
+
+		// a linked player acting for a partner on the profile pages, with its own source so staff's changes are never read as theirs
+		public static ApiTokenActor PartnerMember(Int64 userID) => new ApiTokenActor(AuditActorKinds.User, userID, "user:" + userID, ModerationSources.PartnerSelfService);
 	}
 
 	public sealed record ApiTokenOwner(string Kind, Int64 ID, string Label)
@@ -68,8 +71,9 @@ namespace GenOnlineService.Rest
 		// A gopat- token never manages tokens, and neither does a session of a game, launcher or chat client
 		public static ApiTokenCallers CallerOf(ClaimsPrincipal user) => CallerOf(user, clientID => ClientRegistry.FindEnabled(clientID)?.Kind);
 
-		// clientKind maps the session's client_id to the registered client kind; only an app client or the staff pages' sign-in cookie
-		// (accepted only by [AllowSignInCookie] routes) counts as a web session
+		// clientKind maps the session's client_id to the registered client kind; only a first-party app client or the staff pages' sign-in
+		// cookie (accepted only by [AllowSignInCookie] routes) counts as a web session. A third-party app counts as a game session: it
+		// manages no tokens
 		public static ApiTokenCallers CallerOf(ClaimsPrincipal user, Func<string?, string?> clientKind)
 		{
 			if (user.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == TokenPrincipal.AuthenticationType))
@@ -89,6 +93,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool bApp = !session.HasClaim(c => c.Type == SessionTokenHandler.SessionTypeClaim)
+				&& !session.HasClaim(c => c.Type == SessionTokenHandler.ThirdPartyClaim)
 				&& clientKind(session.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value) == ClientKinds.App;
 			return bApp ? ApiTokenCallers.WebSession : ApiTokenCallers.GameSession;
 		}
@@ -183,6 +188,31 @@ namespace GenOnlineService.Rest
 			{
 				throw Forbidden(permission, $"Granting {permission} needs the caller to hold it.");
 			}
+		}
+
+		// What a partner's tokens may do is an admin's call: a partner's token acts with its permissions, and its people mint tokens.
+		// The owner ranks above admin, so the owner may too; the CLI on the host is not bound by this
+		public static bool MayManageGrants(Int64 userID) => StaffRoles.Rank(userID) >= StaffRoles.AdminRank;
+
+		public static void RequireGrantManager(Int64 userID)
+		{
+			if (!MayManageGrants(userID))
+			{
+				throw new ApiTokenAdminException("Only an admin changes the permissions of a service account.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
+			}
+		}
+
+		// Every permission a service account may hold, each with whether this caller may grant it: never unless bMayManage
+		// (MayManageGrants), then as CheckHttpGrant decides
+		public static List<ServiceAccountPermissionInfo> PermissionCatalog(IReadOnlyCollection<string> callerPermissions, bool bMayManage)
+		{
+			return Permissions.All.Where(p => !Permissions.IsStaffOnly(p)).OrderBy(p => p, StringComparer.Ordinal).Select(p => new ServiceAccountPermissionInfo
+			{
+				Name = p,
+				Kind = Permissions.IsMachine(p) ? ServiceAccountPermissionKinds.Machine : ServiceAccountPermissionKinds.Role,
+				Privileged = Permissions.IsPrivileged(p),
+				Grantable = bMayManage && !Permissions.IsPrivileged(p) && (Permissions.IsMachine(p) || callerPermissions.Contains(p))
+			}).ToList();
 		}
 
 		public static void CheckAllowedIPs(string? allowedIPs)

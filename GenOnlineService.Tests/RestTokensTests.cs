@@ -127,6 +127,35 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
+		public void TheCatalogMarksGrantableExactlyWhatAnHttpGrantAccepts()
+		{
+			List<ServiceAccountPermissionInfo> catalog = ApiTokenAdmin.PermissionCatalog(s_moderator, bMayManage: true);
+			// who may not manage a partner's permissions is offered none of them
+			Assert.DoesNotContain(ApiTokenAdmin.PermissionCatalog(s_moderator, bMayManage: false), p => p.Grantable);
+
+			foreach (ServiceAccountPermissionInfo entry in catalog)
+			{
+				bool bAccepted = true;
+				try
+				{
+					ApiTokenAdmin.CheckHttpGrant(entry.Name, s_moderator);
+				}
+				catch (ApiTokenAdminException)
+				{
+					bAccepted = false;
+				}
+				Assert.True(entry.Grantable == bAccepted, entry.Name);
+			}
+
+			// every permission but the staff-only ones is listed, since a service account may hold it through the CLI at least
+			Assert.Equal(Permissions.All.Where(p => !Permissions.IsStaffOnly(p)).OrderBy(p => p, StringComparer.Ordinal), catalog.Select(p => p.Name));
+			Assert.Contains(catalog, p => p.Name == Permissions.ModerationKick && p.Grantable && p.Kind == ServiceAccountPermissionKinds.Role);
+			Assert.Contains(catalog, p => p.Name == Permissions.ModerationBan && !p.Grantable && !p.Privileged);
+			Assert.Contains(catalog, p => p.Name == Permissions.LobbiesRead && p.Grantable && p.Kind == ServiceAccountPermissionKinds.Machine);
+			Assert.Contains(catalog, p => p.Name == Permissions.OpsDatabase && !p.Grantable && p.Privileged);
+		}
+
+		[Fact]
 		public void UnknownGrantIsInvalid()
 		{
 			string body = Body(() => ApiTokenAdmin.CheckHttpGrant("nope", s_moderator));

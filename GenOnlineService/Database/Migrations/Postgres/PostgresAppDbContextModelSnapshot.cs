@@ -4002,6 +4002,34 @@ namespace GenOnlineService.Migrations.Postgres
                     b.ToTable("service_accounts", (string)null);
                 });
 
+            modelBuilder.Entity("ServiceAccountMember", b =>
+                {
+                    b.Property<long>("ServiceAccountID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("service_account_id");
+
+                    b.Property<long>("UserID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<string>("AddedBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("added_by");
+
+                    b.HasKey("ServiceAccountID", "UserID");
+
+                    b.HasIndex("UserID")
+                        .HasDatabaseName("ix_service_account_members_user");
+
+                    b.ToTable("service_account_members", (string)null);
+                });
+
             modelBuilder.Entity("ServiceAccountPermission", b =>
                 {
                     b.Property<long>("ServiceAccountID")
@@ -4821,6 +4849,21 @@ namespace GenOnlineService.Migrations.Postgres
                         .WithMany()
                         .HasForeignKey("ReplacesID")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ServiceAccountMember", b =>
+                {
+                    b.HasOne("ServiceAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceAccountID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("User", null)
+                        .WithMany()
+                        .HasForeignKey("UserID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ServiceAccountPermission", b =>
