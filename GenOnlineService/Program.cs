@@ -1068,6 +1068,8 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
+			// where staff uploads of case videos and screenshots go (CaseMedia:store), read once at start
+			builder.Services.AddSingleton(GenOnlineService.Rest.CaseMediaSettings.Read(builder.Configuration));
 			builder.Services.AddSingleton<GenOnlineService.Rest.ILinkedAccountProvider>(sp => new GenOnlineService.Rest.EosLinkedAccountProvider(sp.GetRequiredService<LobbyManager>(), sp.GetRequiredService<EpicSanctionsClient>()));
 
 			GenOnlineService.Realtime.RealtimeBackplaneSettings realtimeBackplane = GenOnlineService.Realtime.RealtimeBackplaneSettings.Read(builder.Configuration);
@@ -1709,6 +1711,19 @@ namespace GenOnlineService
 						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
 						{
 							app.Logger.LogError(ex, "Sanction evidence retention purge failed");
+						}
+
+						try
+						{
+							int caseMedia = await Database.CaseMediaStore.PurgeExpired(db, scope.ServiceProvider.GetService<GenOnlineService.Rest.CaseMediaSettings>()?.Store, DateTime.UtcNow);
+							if (caseMedia > 0)
+							{
+								app.Logger.LogInformation("Retention purge removed {CaseMediaCount} case videos and screenshots", caseMedia);
+							}
+						}
+						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
+						{
+							app.Logger.LogError(ex, "Case media retention purge failed");
 						}
 					}, stopping);
 				});

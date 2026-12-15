@@ -1,0 +1,449 @@
+@* The videos or the screenshots kept about the player, newest first, with the case each came from and how that case ended *@
+@using Microsoft.AspNetCore.Components.Forms
+@inject PortalApi Api
+@inject ToastService Toasts
+
+@{
+    string plural = Video ? "Videos" : "Screenshots";
+    string testId = Video ? "player-videos" : "player-screenshots";
+}
+<section class="bb:space-y-2 go-case-evidence" data-testid="@testId">
+    <div class="go-case-media-head">
+        <div>
+            <h2 class="bb:text-lg bb:font-semibold"><span>@plural</span> <span data-testid="@($"{testId}-count")">(@(m_total ?? m_items.Count))</span></h2>
+            <p class="bb:text-sm bb:text-muted-foreground">@(Video ? "The clips staff added about this player, the newest first." : "The screenshots staff added about this player, the newest first.") @PortalCaseMediaText.Retention</p>
+        </div>
+        @if (CanEdit)
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenAddAsync" data-testid="@($"{testId}-add")">
+                <LucideIcon Name="@(Video ? "film" : "image-plus")" Class="bb:h-4 bb:w-4" />
+                Add @(Video ? "video" : "screenshot")
+            </BbButton>
+        }
+    </div>
+    @if (m_error != null)
+    {
+        <p class="bb:text-sm go-media-error" role="alert">@PortalText.Error(m_error)</p>
+    }
+    else if (m_loading && m_items.Count == 0)
+    {
+        <BbSkeleton Class="go-skeleton-panel" />
+    }
+    else if (m_items.Count == 0)
+    {
+        <p class="bb:text-sm bb:text-muted-foreground" data-testid="@($"{testId}-empty")">No @plural.ToLowerInvariant() about this player.</p>
+    }
+    else
+    {
+        <div class="go-proof" data-testid="@($"{testId}-grid")">
+            @for (int n = 0; n < m_items.Count; ++n)
+            {
+                int index = n;
+                PortalCaseMedia item = m_items[n].Media;
+                PortalCaseMediaContext context = m_items[n].Case;
+                <figure class="go-proof-item" data-testid="player-media-item" data-kind="@item.Kind" data-id="@item.Id" data-state="@context.Status">
+                    <button type="button" class="go-proof-thumb" @onclick="@(() => m_open = index)" aria-label="@($"Open {PortalCaseMediaText.Title(item)}")" data-testid="player-media-open">
+                        @if (Video)
+                        {
+                            <video src="@($"{item.Url}#t=0.5")" preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>
+                            <span class="go-proof-play"><LucideIcon Name="play" Class="bb:h-5 bb:w-5" /></span>
+                        }
+                        else
+                        {
+                            <img src="@item.Url" alt="@PortalCaseMediaText.Title(item)" loading="lazy" />
+                        }
+                    </button>
+                    <figcaption>
+                        <div class="go-proof-caption" title="@item.Caption">@PortalCaseMediaText.Title(item)</div>
+                        <div class="go-proof-meta" data-testid="player-media-case">
+                            <span class="go-proof-state" data-tone="@PortalCaseMediaText.ToneOf(context)" data-testid="player-media-state">@PortalCaseMediaText.StateOf(context)</span>
+                        </div>
+                        <div class="go-proof-meta">
+                            @if (context.CaseId is long caseID && context.Status == "closed")
+                            {
+                                <BbLink Href="@PortalRoutes.DecidedCasePage(caseID)" data-testid="player-media-case-link">Case @caseID</BbLink>
+                            }
+                            else if (context.Status is "waiting" or "open")
+                            {
+                                <BbLink Href="@PortalRoutes.PlayerCasePage(UserId)" data-testid="player-media-case-link">Waiting case</BbLink>
+                            }
+                            @if (item.SignalKind is string signalKind)
+                            {
+                                <span title="The signal it backs up">@PortalCaseKinds.Title(signalKind) #@item.SignalId</span>
+                            }
+                            else if (CanEdit)
+                            {
+                                <button type="button" class="go-proof-link" @onclick="@(() => OpenLinkAsync(item))" data-testid="player-media-link">
+                                    <LucideIcon Name="link" Class="bb:h-3 bb:w-3" /> Link to case
+                                </button>
+                            }
+                        </div>
+                        <div class="go-proof-meta">
+                            @if (item.MatchId is long match)
+                            {
+                                <BbLink Href="@PortalRoutes.MatchPage(match)">Match @match</BbLink>
+                            }
+                            @if (item.AtS is double at)
+                            {
+                                <span title="Time in the game">at @PortalCaseMediaText.InGame(at)</span>
+                            }
+                            @if (CanEdit && PortalCaseMediaText.MayRemove(item, Api.Session))
+                            {
+                                <button type="button" class="go-proof-remove" aria-label="@($"Remove {PortalCaseMediaText.Title(item)}")" title="Remove" @onclick="@(() => m_removing = item)" data-testid="player-media-remove">
+                                    <LucideIcon Name="trash-2" Class="bb:h-3 bb:w-3" />
+                                </button>
+                            }
+                        </div>
+                        <div class="go-proof-meta" data-testid="player-media-added">
+                            <span>by @PortalCaseMediaText.AddedBy(item)</span>
+                            <When Value="@item.AddedAt" />
+                        </div>
+                    </figcaption>
+                </figure>
+            }
+        </div>
+        @if (m_hasNext)
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Disabled="@m_loading" OnClick="LoadMoreAsync" data-testid="@($"{testId}-more")">Show more</BbButton>
+        }
+    }
+</section>
+
+<MediaLightbox Items="@m_lightbox" Index="@m_open" IndexChanged="@((int? i) => m_open = i)" />
+
+<BbDialog Open="@m_adding" OpenChanged="@((bool open) => m_adding = open && m_adding)">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Add @(Video ? "a video" : "a screenshot") about this player</BbDialogTitle>
+            <BbDialogDescription>@(Video ? "An MP4 or WebM file." : "A PNG, JPEG or WebP image.") Only staff can see it. Linking it to a case is optional and can be done later. Adding and removing it is in the audit log.</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-4" data-testid="@($"{testId}-dialog")">
+            <div class="bb:space-y-2">
+                <BbLabel For="@($"{testId}-file")">File</BbLabel>
+                <InputFile id="@($"{testId}-file")" OnChange="PickFile" accept="@PortalCaseMediaKinds.Accept(Kind)" class="go-media-file" data-testid="player-media-file" />
+                @if (m_file != null)
+                {
+                    <p class="bb:text-xs bb:text-muted-foreground">@m_file.Name · @PortalText.Bytes(m_file.Size)</p>
+                }
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="@($"{testId}-signal")">Link to case / signal (optional)</BbLabel>
+                <BbNativeSelect TValue="string" Id="@($"{testId}-signal")" Value="@m_signal" ValueChanged="@((string? v) => PickSignal(v))" Class="bb:w-full" data-testid="player-media-signal">
+                    <option value="">Not linked to a case</option>
+                    @foreach (PortalPlayerSignal signal in m_signals ?? [])
+                    {
+                        <option value="@KeyOf(signal)">@SignalLabel(signal)</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="@($"{testId}-caption")">Caption (optional)</BbLabel>
+                <BbInput Id="@($"{testId}-caption")" @bind-Value="m_caption" UpdateTiming="UpdateTiming.Immediate" Placeholder="What it shows…" autocomplete="off" maxlength="512" data-testid="player-media-caption" />
+            </div>
+            <div class="go-media-form-row">
+                <div class="bb:space-y-2">
+                    <BbLabel For="@($"{testId}-match")">Match id (optional)</BbLabel>
+                    <BbInput Id="@($"{testId}-match")" @bind-Value="m_match" UpdateTiming="UpdateTiming.Immediate" Placeholder="No match" autocomplete="off" inputmode="numeric" maxlength="19" data-testid="player-media-match" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="@($"{testId}-at")">Time in the game (optional)</BbLabel>
+                    <BbInput Id="@($"{testId}-at")" @bind-Value="m_at" UpdateTiming="UpdateTiming.Immediate" Placeholder="12:34" autocomplete="off" spellcheck="false" maxlength="10" data-testid="player-media-at" />
+                </div>
+            </div>
+            @if (m_formError != null)
+            {
+                <p class="bb:text-sm go-media-error" role="alert" data-testid="player-media-error">@m_formError</p>
+            }
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_adding = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="UploadAsync" Loading="@m_saving" Disabled="@(m_file == null)" data-testid="player-media-upload">Upload</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+<BbDialog Open="@(m_linking != null)" OpenChanged="@((bool open) => { if (!open) m_linking = null; })">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Link to a case</BbDialogTitle>
+            <BbDialogDescription>The @(Video ? "video" : "screenshot") then also shows on the case of that signal. It stays on this profile. The link is in the audit log and can't be moved later.</BbDialogDescription>
+        </BbDialogHeader>
+        <div class="bb:space-y-2" data-testid="player-media-link-dialog">
+            <BbLabel For="@($"{testId}-link-signal")">Signal</BbLabel>
+            <BbNativeSelect TValue="string" Id="@($"{testId}-link-signal")" @bind-Value="m_linkSignal" Class="bb:w-full" data-testid="player-media-link-signal">
+                <option value="">Pick a signal…</option>
+                @foreach (PortalPlayerSignal signal in m_signals ?? [])
+                {
+                    <option value="@KeyOf(signal)">@SignalLabel(signal)</option>
+                }
+            </BbNativeSelect>
+            @if (m_signals is { Count: 0 })
+            {
+                <p class="bb:text-sm bb:text-muted-foreground">This player has no signals to link to.</p>
+            }
+            @if (m_formError != null)
+            {
+                <p class="bb:text-sm go-media-error" role="alert">@m_formError</p>
+            }
+        </div>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_linking = null)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="LinkAsync" Loading="@m_saving" Disabled="@String.IsNullOrEmpty(m_linkSignal)" data-testid="player-media-link-confirm">Link</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+<BbDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>Remove this @(Video ? "video" : "screenshot")?</BbDialogTitle>
+            <BbDialogDescription>It goes from this profile@(m_removing?.SignalKind != null ? " and from its case" : ""), and the file is deleted for good. The audit log keeps that it was removed, and by whom.</BbDialogDescription>
+        </BbDialogHeader>
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_removing = null)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton Variant="ButtonVariant.Destructive" OnClick="RemoveAsync" Loading="@m_saving" data-testid="player-media-remove-confirm">Remove</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    private const int PageSize = 24;
+
+    [Parameter, EditorRequired]
+    public string Kind { get; set; } = PortalCaseMediaKinds.Screenshot;
+
+    [Parameter, EditorRequired]
+    public long UserId { get; set; }
+
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    // the other section reloads too, a link or upload may change both
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    // bumped by the page after a change, so both sections reload
+    [Parameter]
+    public int Version { get; set; }
+
+    private const long MaxPick = 1024L * 1024 * 1024;
+
+    private bool Video => Kind == PortalCaseMediaKinds.Video;
+
+    private List<PortalPlayerMediaItem> m_items = [];
+    private IReadOnlyList<PortalLightboxItem> m_lightbox = [];
+    private int? m_total;
+    // where the next page starts on the host: the shown list drops a row a newer upload pushed onto the next page again, so it can
+    // be shorter than what was read
+    private int m_next;
+    private bool m_hasNext;
+    private bool m_loading;
+    private string? m_error;
+    private int? m_open;
+    private (long, int) m_loadedFor;
+
+    private List<PortalPlayerSignal>? m_signals;
+    private bool m_adding;
+    private bool m_saving;
+    private IBrowserFile? m_file;
+    private string? m_signal;
+    private string? m_caption;
+    private string? m_match;
+    private string? m_at;
+    private string? m_formError;
+    private PortalCaseMedia? m_linking;
+    private string? m_linkSignal;
+    private PortalCaseMedia? m_removing;
+
+    private static string KeyOf(PortalPlayerSignal signal) => signal.Kind + ":" + signal.Id;
+
+    private static string SignalLabel(PortalPlayerSignal signal)
+    {
+        string what = signal.Kind == PortalCaseKinds.Report ? $"{PortalReportCategories.Title(signal.Category)} report" : signal.Kind == PortalCaseKinds.RuleMatch ? "Rule hit" : PortalCaseKinds.Title(signal.Kind);
+        string state = signal.Waiting ? "open" : signal.CaseId is long caseID ? $"case {caseID}" : "decided";
+        return $"{what} #{signal.Id} · {signal.At:yyyy-MM-dd} · {state}";
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (m_loadedFor == (UserId, Version))
+        {
+            return;
+        }
+        if (m_loadedFor.Item1 != UserId)
+        {
+            m_signals = null;
+        }
+        m_loadedFor = (UserId, Version);
+        m_items = [];
+        m_next = 0;
+        m_total = null;
+        m_error = null;
+        await LoadMoreAsync();
+    }
+
+    private async Task LoadSignalsAsync()
+    {
+        if (m_signals == null)
+        {
+            m_signals = (await Api.GetPlayerSignalsAsync(UserId)).Value?.Signals.ToList() ?? [];
+        }
+    }
+
+    private async Task OpenAddAsync()
+    {
+        m_file = null;
+        m_signal = "";
+        m_caption = null;
+        m_match = null;
+        m_at = null;
+        m_formError = null;
+        m_adding = true;
+        await LoadSignalsAsync();
+    }
+
+    private void PickSignal(string? key)
+    {
+        m_signal = key;
+        if (m_signals?.FirstOrDefault(s => KeyOf(s) == key) is PortalPlayerSignal signal && signal.MatchId is > 0 && String.IsNullOrWhiteSpace(m_match))
+        {
+            m_match = signal.MatchId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void PickFile(InputFileChangeEventArgs e)
+    {
+        m_file = e.File;
+        m_formError = null;
+    }
+
+    private async Task UploadAsync()
+    {
+        if (m_file == null)
+        {
+            return;
+        }
+        if (!PortalCaseMediaText.TryParseInGame(m_at, out double? at))
+        {
+            m_formError = "Write the time in the game as minutes:seconds, such as 12:34.";
+            return;
+        }
+        long? match = null;
+        if (!String.IsNullOrWhiteSpace(m_match))
+        {
+            if (!Int64.TryParse(m_match.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) || id <= 0)
+            {
+                m_formError = "The match id is a number.";
+                return;
+            }
+            match = id;
+        }
+        PortalPlayerSignal? signal = m_signals?.FirstOrDefault(s => KeyOf(s) == m_signal);
+        m_saving = true;
+        m_formError = null;
+        PortalAnswer<PortalCaseMedia> answer;
+        try
+        {
+            await using Stream stream = m_file.OpenReadStream(MaxPick);
+            answer = await Api.UploadCaseMediaAsync(UserId, new PortalCaseMediaUpload
+            {
+                SignalKind = signal?.Kind,
+                SignalId = signal?.Id,
+                Kind = Kind,
+                Caption = String.IsNullOrWhiteSpace(m_caption) ? null : m_caption.Trim(),
+                MatchId = match,
+                AtS = at
+            }, stream, m_file.Name, m_file.ContentType);
+        }
+        finally
+        {
+            m_saving = false;
+        }
+        if (!answer.Ok)
+        {
+            m_formError = answer.Error!.Contains(' ') ? answer.Error : PortalText.Error(answer.Error);
+            return;
+        }
+        m_adding = false;
+        Toasts.Success(signal == null ? "Added to the profile, not linked to a case." : "Added to the profile and the case.", "Added");
+        await ChangedAsync();
+    }
+
+    private async Task OpenLinkAsync(PortalCaseMedia media)
+    {
+        m_linkSignal = "";
+        m_formError = null;
+        m_linking = media;
+        await LoadSignalsAsync();
+    }
+
+    private async Task LinkAsync()
+    {
+        if (m_linking is not PortalCaseMedia media || m_signals?.FirstOrDefault(s => KeyOf(s) == m_linkSignal) is not PortalPlayerSignal signal)
+        {
+            return;
+        }
+        m_saving = true;
+        PortalAnswer<PortalCaseMedia> answer = await Api.LinkCaseMediaAsync(media.Id, signal.Kind, signal.Id);
+        m_saving = false;
+        if (!answer.Ok)
+        {
+            m_formError = PortalText.Error(answer.Error);
+            return;
+        }
+        m_linking = null;
+        Toasts.Success("It now shows on that case too.", "Linked");
+        await ChangedAsync();
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (m_removing is not PortalCaseMedia media)
+        {
+            return;
+        }
+        m_saving = true;
+        PortalOutcome outcome = await Api.RemoveCaseMediaAsync(media.Id);
+        m_saving = false;
+        m_removing = null;
+        if (outcome.Error != null)
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not removed");
+            return;
+        }
+        Toasts.Success(Video ? "The video is removed." : "The screenshot is removed.", "Removed");
+        await ChangedAsync();
+    }
+
+    private async Task ChangedAsync()
+    {
+        m_signals = null;
+        if (OnChanged.HasDelegate)
+        {
+            await OnChanged.InvokeAsync();
+        }
+        else
+        {
+            m_loadedFor = default;
+            await OnParametersSetAsync();
+        }
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        m_loading = true;
+        PortalAnswer<PortalPage<PortalPlayerMediaItem>> answer = await Api.GetPlayerMediaAsync(UserId, Kind, m_next, PageSize);
+        m_loading = false;
+        if (answer.Value is not PortalPage<PortalPlayerMediaItem> page)
+        {
+            m_error = answer.Error ?? "unavailable";
+            return;
+        }
+        m_next += PageSize;
+        m_items.AddRange(page.Items.Where(item => m_items.All(seen => seen.Media.Id != item.Media.Id)));
+        m_total = page.Total;
+        m_hasNext = page.HasNext;
+        m_lightbox = m_items.Select(item => new PortalLightboxItem(Video, item.Media.Url, PortalCaseMediaText.Title(item.Media),
+            PortalCaseMediaText.StateOf(item.Case) + " · " + PortalCaseMediaText.Detail(item.Media))).ToList();
+    }
+}

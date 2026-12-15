@@ -186,6 +186,10 @@ namespace GenOnlineService.Rest
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public DateTime? EpicExpiresAt { get; init; }
 
+		// videos and screenshots staff added to the signal, the earliest moment in the game first
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public IReadOnlyList<CaseMediaView>? Media { get; init; }
+
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public long? RuleId { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -430,6 +434,8 @@ namespace GenOnlineService.Rest
 				.GroupBy(w => w.FindingId).ToDictionary(g => g.Key, g => g.ToList());
 			people.UnionWith(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId));
 			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0, c.EscalatedByID ?? 0 }).Where(id => id > 0));
+			Dictionary<Database.CaseSignalKey, List<CaseMedia>> media = await Database.CaseMediaStore.Of(db, rows.Select(r => new Database.CaseSignalKey(r.Kind, r.ID)).ToArray(), cancellationToken);
+			people.UnionWith(media.Values.SelectMany(list => list).Where(m => m.AddedByKind == AuditActorKinds.User && m.AddedByID > 0).Select(m => m.AddedByID!.Value));
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, people);
 			long[] reporterIDs = rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID).Concat(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId)).Distinct().ToArray();
 			Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, reporterIDs, cancellationToken);
@@ -453,7 +459,10 @@ namespace GenOnlineService.Rest
 				Player = RealtimeMembers.Of(userID, names),
 				Standing = await StandingAsync(db, userID, history, names, cancellationToken),
 				Case = shown == null ? null : SummaryOf(shown, names),
-				Signals = rows.Select(r => SignalOf(r, evidence, names, ruleNames, witnesses, scores)).ToArray(),
+				Signals = rows.Select(r => SignalOf(r, evidence, names, ruleNames, witnesses, scores) with
+				{
+					Media = media.TryGetValue(new Database.CaseSignalKey(r.Kind, r.ID), out List<CaseMedia>? found) ? found.Select(m => CaseMediaActions.ViewOf(m, names)).ToArray() : null
+				}).ToArray(),
 				Matches = matches
 			};
 		}
