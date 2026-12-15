@@ -78,6 +78,9 @@ namespace GenOnlineService
 		// The bug reports, balance notes, feature requests and feedback players send from the game
 		public const string FeedbackRead = "feedback.read";
 
+		// Keeping a feedback report or marking it as spam, which lowers the daily feedback cap of a sender whose reports are often spam
+		public const string FeedbackReview = "feedback.review";
+
 		// A real delete, which only owner and admin hold, where lifting a sanction or archiving a rule keeps the row
 		public const string SanctionsDelete = "sanctions.delete";
 		public const string RulesDelete = "rules.delete";
@@ -116,7 +119,7 @@ namespace GenOnlineService
 
 		public static readonly IReadOnlySet<string> Human = new HashSet<string>(StringComparer.Ordinal)
 		{
-			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, FeedbackRead, SanctionsDelete, RulesDelete, IntegrationsDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
+			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, FeedbackRead, FeedbackReview, SanctionsDelete, RulesDelete, IntegrationsDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
 			LocalApiMatch, LocalApiStats, LocalApiEvents, LocalApiInterest, LocalApiCameraRead, LocalApiChatRead, LocalApiChatSend, LocalApiQuery, LocalApiCameraControl, LocalApiReplayControl, LocalApiObserve, LocalApiLobbyRead, LocalApiLobbyControl
 		};
 

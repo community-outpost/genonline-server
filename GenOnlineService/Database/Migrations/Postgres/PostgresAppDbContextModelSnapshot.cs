@@ -1354,6 +1354,22 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("bigint")
                         .HasColumnName("reporter_id");
 
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<long?>("ReviewedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("open")
+                        .HasColumnName("status");
+
                     b.HasKey("ID");
 
                     b.HasIndex("CreatedAt")
@@ -1364,6 +1380,9 @@ namespace GenOnlineService.Migrations.Postgres
 
                     b.HasIndex("Category", "CreatedAt")
                         .HasDatabaseName("ix_feedback_reports_category_created_at");
+
+                    b.HasIndex("ReporterID", "Status")
+                        .HasDatabaseName("ix_feedback_reports_reporter_id_status");
 
                     b.ToTable("feedback_reports", (string)null);
                 });

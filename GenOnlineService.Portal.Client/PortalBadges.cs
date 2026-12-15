@@ -41,6 +41,15 @@ namespace GenOnlineService.Portal.Client
 			_ => BadgeVariant.Secondary
 		};
 
+		public static BadgeVariant OfFeedbackStatus(string status) => status switch
+		{
+			"open" => BadgeVariant.Soft,
+			"spam" => BadgeVariant.SoftDestructive,
+			_ => BadgeVariant.Secondary
+		};
+
+		public static BadgeVariant OfFeedbackSender(string band) => band == "often_spam" ? BadgeVariant.SoftDestructive : BadgeVariant.Outline;
+
 		public static BadgeVariant OfSanction(bool active) => active ? BadgeVariant.SoftDestructive : BadgeVariant.Outline;
 
 		public static BadgeVariant OfRuleMode(string mode) => mode switch

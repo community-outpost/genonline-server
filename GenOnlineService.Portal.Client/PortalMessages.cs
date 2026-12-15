@@ -179,6 +179,7 @@ namespace GenOnlineService.Portal.Client
 		public const string AnticheatReview = "anticheat.review";
 		public const string AppealsReview = "appeals.review";
 		public const string FeedbackRead = "feedback.read";
+		public const string FeedbackReview = "feedback.review";
 		public const string PlayersInspect = "players.inspect";
 		public const string RolesManage = "roles.manage";
 		public const string AuditRead = "audit.read";
@@ -519,6 +520,18 @@ namespace GenOnlineService.Portal.Client
 		public string? Army { get; init; }
 		public long? Frame { get; init; }
 		public DateTime CreatedAt { get; init; }
+		public string Status { get; init; } = "";
+		public PortalMember? ReviewedBy { get; init; }
+		public DateTime? ReviewedAt { get; init; }
+		public PortalFeedbackSenderScore SenderScore { get; init; } = new PortalFeedbackSenderScore();
+	}
+
+	// Context for reviewers only, never shown to players
+	public sealed record PortalFeedbackSenderScore
+	{
+		public int Kept { get; init; }
+		public int Decided { get; init; }
+		public string Band { get; init; } = "";
 	}
 
 	public sealed record PortalFeedbackReports
@@ -541,7 +554,10 @@ namespace GenOnlineService.Portal.Client
 		public long? Player { get; init; }
 		public string? Search { get; init; }
 
-		public bool IsFiltered => Category != null || Game != null || Faction != null || ClientVersion != null || Player != null || Search != null;
+		// Null lists the open and kept reports and leaves out spam
+		public string? Status { get; init; }
+
+		public bool IsFiltered => Category != null || Game != null || Faction != null || ClientVersion != null || Player != null || Search != null || Status != null;
 
 		public string ToQuery()
 		{
@@ -559,6 +575,7 @@ namespace GenOnlineService.Portal.Client
 			Add("client_version", ClientVersion);
 			Add("player", Player?.ToString(System.Globalization.CultureInfo.InvariantCulture));
 			Add("q", Search);
+			Add("status", Status);
 			return String.Join("&", parts);
 		}
 	}
@@ -568,10 +585,21 @@ namespace GenOnlineService.Portal.Client
 		public static readonly IReadOnlyList<(string Key, string Label)> Categories = [("bug", "Bug"), ("balance", "Balance"), ("feature", "Feature request"), ("feedback", "Feedback")];
 		public static readonly IReadOnlyList<(string Key, string Label)> Factions = [("usa", "USA"), ("china", "China"), ("gla", "GLA"), ("none", "No faction")];
 		public static readonly IReadOnlyList<(string Key, string Label)> Games = [("zerohour", "Zero Hour"), ("generals", "Generals")];
+		public static readonly IReadOnlyList<(string Key, string Label)> Statuses = [("open", "Open"), ("kept", "Kept"), ("spam", "Spam")];
 
 		public static string CategoryLabel(string key) => Categories.FirstOrDefault(c => c.Key == key).Label ?? key;
 		public static string FactionLabel(string key) => Factions.FirstOrDefault(f => f.Key == key).Label ?? key;
 		public static string GameLabel(string key) => Games.FirstOrDefault(g => g.Key == key).Label ?? key;
+		public static string StatusLabel(string key) => Statuses.FirstOrDefault(s => s.Key == key).Label ?? key;
+
+		public static string SenderBand(string band) => band switch
+		{
+			"reliable" => "Reliable sender",
+			"mixed" => "Mixed sender",
+			"often_spam" => "Often spam",
+			"new" => "New sender",
+			_ => band
+		};
 
 		// The checksums as the game and the patch notes write them
 		public static string Crc(long value) => "0x" + value.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);

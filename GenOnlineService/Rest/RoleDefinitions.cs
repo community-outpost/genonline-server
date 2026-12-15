@@ -132,6 +132,7 @@ namespace GenOnlineService.Rest
 			(Permissions.AuditRead, "Server", "Read the audit log", "Read every audited staff action."),
 			(Permissions.ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
 			(Permissions.FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
+			(Permissions.FeedbackReview, "Server", "Review player feedback", "Keep feedback reports or mark them as spam. A player whose reports are often spam may send fewer a day."),
 			(Permissions.SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
 			(Permissions.FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
 			(Permissions.PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),

@@ -86,6 +86,13 @@ namespace GenOnlineService.Realtime
 			{
 				return new Failure(report.Code!, report.Params!);
 			}
+
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			long dailyRetryAfterMs = await FeedbackDailyCap.RetryAfterMsAsync(db, me, DateTime.UtcNow);
+			if (dailyRetryAfterMs > 0)
+			{
+				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = dailyRetryAfterMs });
+			}
 			if (!FeedbackRateLimiter.TryConsume(me, out long retryAfterMs))
 			{
 				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });
@@ -93,7 +100,6 @@ namespace GenOnlineService.Realtime
 
 			FeedbackReport row = report.Data!;
 			row.ReporterID = me;
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			long id = await global::Database.Feedback.Add(db, row);
 			return Result.Success(new FeedbackResponse { FeedbackId = id });
 		}
@@ -119,6 +125,35 @@ namespace GenOnlineService.Realtime
 				return value;
 			}
 			return String.Concat(value.Where(c => !Char.IsControl(c) || (keepLayout && c is '\n' or '\r' or '\t')));
+		}
+	}
+
+	// POST /api/v1/feedback also allows 20 reports per sender in any 24 hours, counted from the database, and 3 for a sender whose reports staff often mark as spam
+	internal static class FeedbackDailyCap
+	{
+		public const int Reports = 20;
+		public const int OftenSpamReports = 3;
+		public static readonly TimeSpan Window = TimeSpan.FromHours(24);
+
+		public static int For(global::Database.FeedbackSenderScore score) => score.Band == global::Database.FeedbackSenderBands.OftenSpam ? OftenSpamReports : Reports;
+
+		// Zero while the sender is under the cap, otherwise the time until enough of the newest reports leave the window to bring the count under it
+		public static long RetryAfterMs(IReadOnlyList<DateTime> newestFirst, int cap, DateTime utcNow)
+		{
+			if (newestFirst.Count < cap)
+			{
+				return 0;
+			}
+			DateTime leaves = newestFirst[cap - 1] + Window;
+			return Math.Max(1, (long)Math.Ceiling((leaves - utcNow).TotalMilliseconds));
+		}
+
+		public static async Task<long> RetryAfterMsAsync(AppDbContext db, long reporterID, DateTime utcNow, CancellationToken cancellationToken = default)
+		{
+			global::Database.FeedbackSenderScore score = (await global::Database.FeedbackSenderScores.For(db, [reporterID], cancellationToken)).GetValueOrDefault(reporterID);
+			int cap = For(score);
+			List<DateTime> recent = await global::Database.Feedback.RecentTimes(db, reporterID, utcNow - Window, cap, cancellationToken);
+			return RetryAfterMs(recent, cap, utcNow);
 		}
 	}
 

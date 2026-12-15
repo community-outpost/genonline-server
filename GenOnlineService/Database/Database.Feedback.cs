@@ -39,6 +39,16 @@ public static class FeedbackFactions
 	public static readonly string[] All = { Usa, China, Gla, None };
 }
 
+// What staff decided about a report: open until reviewed, kept when it is worth reading, spam otherwise
+public static class FeedbackStatuses
+{
+	public const string Open = "open";
+	public const string Kept = "kept";
+	public const string Spam = "spam";
+
+	public static readonly string[] All = { Open, Kept, Spam };
+}
+
 // A report a player sent from the feedback screen of the game, with what the client knew about its build and match
 public class FeedbackReport
 {
@@ -64,6 +74,12 @@ public class FeedbackReport
 	public Int64? Frame { get; set; }
 
 	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
+
+	public string Status { get; set; } = FeedbackStatuses.Open;
+
+	// Who kept the report or marked it as spam and when, both cleared when the report opens again
+	public Int64? ReviewedBy { get; set; }
+	public DateTime? ReviewedAt { get; set; }
 }
 
 public class FeedbackReportConfiguration : IEntityTypeConfiguration<FeedbackReport>
@@ -76,6 +92,7 @@ public class FeedbackReportConfiguration : IEntityTypeConfiguration<FeedbackRepo
 		builder.HasIndex(e => e.ReporterID).HasDatabaseName("ix_feedback_reports_reporter_id");
 		builder.HasIndex(e => e.CreatedAt).HasDatabaseName("ix_feedback_reports_created_at");
 		builder.HasIndex(e => new { e.Category, e.CreatedAt }).HasDatabaseName("ix_feedback_reports_category_created_at");
+		builder.HasIndex(e => new { e.ReporterID, e.Status }).HasDatabaseName("ix_feedback_reports_reporter_id_status");
 
 		builder.Property(e => e.ID).HasColumnName("id").ValueGeneratedOnAdd();
 		builder.Property(e => e.ReporterID).HasColumnName("reporter_id");
@@ -91,6 +108,9 @@ public class FeedbackReportConfiguration : IEntityTypeConfiguration<FeedbackRepo
 		builder.Property(e => e.Army).HasColumnName("army").HasMaxLength(64);
 		builder.Property(e => e.Frame).HasColumnName("frame");
 		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
+		builder.Property(e => e.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue(FeedbackStatuses.Open);
+		builder.Property(e => e.ReviewedBy).HasColumnName("reviewed_by");
+		builder.Property(e => e.ReviewedAt).HasColumnName("reviewed_at");
 	}
 }
 
@@ -118,8 +138,8 @@ namespace Database
 			}
 		}
 
-		// What the staff list filters on; null leaves a field unfiltered
-		public sealed record Filter(string? Category = null, string? Game = null, string? Faction = null, string? ClientVersion = null, long? ReporterID = null, long? MatchID = null, string? Search = null);
+		// What the staff list filters on, where null leaves a field unfiltered and a null status hides the reports marked as spam
+		public sealed record Filter(string? Category = null, string? Game = null, string? Faction = null, string? ClientVersion = null, long? ReporterID = null, long? MatchID = null, string? Search = null, string? Status = null);
 
 		private static IQueryable<FeedbackReport> Where(AppDbContext db, Filter filter)
 		{
@@ -148,6 +168,7 @@ namespace Database
 			{
 				query = query.Where(r => r.MatchID == match);
 			}
+			query = filter.Status != null ? query.Where(r => r.Status == filter.Status) : query.Where(r => r.Status != FeedbackStatuses.Spam);
 			if (filter.Search != null)
 			{
 				string search = filter.Search.ToLowerInvariant();
@@ -165,6 +186,21 @@ namespace Database
 
 		public static Task<FeedbackReport?> Get(AppDbContext db, long id, CancellationToken cancellationToken = default) =>
 			db.FeedbackReports.AsNoTracking().FirstOrDefaultAsync(r => r.ID == id, cancellationToken);
+
+		// Returns false when there is no such report, and open clears the reviewer and the time
+		public static async Task<bool> SetStatus(AppDbContext db, long id, string status, long reviewer, DateTime utcNow, CancellationToken cancellationToken = default)
+		{
+			bool open = status == FeedbackStatuses.Open;
+			long? reviewedBy = open ? null : reviewer;
+			DateTime? reviewedAt = open ? null : new DateTime(utcNow.Ticks - (utcNow.Ticks % 10), DateTimeKind.Utc);
+			int changed = await db.FeedbackReports.Where(r => r.ID == id)
+				.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, status).SetProperty(r => r.ReviewedBy, reviewedBy).SetProperty(r => r.ReviewedAt, reviewedAt), cancellationToken);
+			return changed > 0;
+		}
+
+		// The times of the newest reports of a sender inside the window, newest first and at most take of them
+		public static Task<List<DateTime>> RecentTimes(AppDbContext db, long reporterID, DateTime since, int take, CancellationToken cancellationToken = default) =>
+			db.FeedbackReports.AsNoTracking().Where(r => r.ReporterID == reporterID && r.CreatedAt > since).OrderByDescending(r => r.CreatedAt).Take(take).Select(r => r.CreatedAt).ToListAsync(cancellationToken);
 
 		// The client versions reports came from, newest first, for the version filter
 		public static Task<List<string>> ClientVersions(AppDbContext db, int take = 30, CancellationToken cancellationToken = default) =>

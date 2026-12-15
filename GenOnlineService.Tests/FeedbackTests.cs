@@ -122,6 +122,121 @@ public class FeedbackTests
 		FeedbackRateLimiter.Reset();
 	}
 
+	[Fact]
+	public void TheDailyCapIsLowerForASenderWhoseReportsAreOftenSpam()
+	{
+		Assert.Equal(20, FeedbackDailyCap.Reports);
+		Assert.Equal(3, FeedbackDailyCap.OftenSpamReports);
+		Assert.Equal(TimeSpan.FromHours(24), FeedbackDailyCap.Window);
+		Assert.Equal(FeedbackDailyCap.Reports, FeedbackDailyCap.For(new global::Database.FeedbackSenderScore(0, 0)));
+		Assert.Equal(FeedbackDailyCap.Reports, FeedbackDailyCap.For(new global::Database.FeedbackSenderScore(1, 6)));
+		Assert.Equal(FeedbackDailyCap.OftenSpamReports, FeedbackDailyCap.For(new global::Database.FeedbackSenderScore(0, 6)));
+	}
+
+	[Fact]
+	public void TheDailyCapWaitsForTheOldestCountedReportToLeaveTheWindow()
+	{
+		DateTime now = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+		DateTime[] newestFirst = Enumerable.Range(0, 20).Select(i => now.AddHours(-1 - i)).ToArray();
+		Assert.Equal(0, FeedbackDailyCap.RetryAfterMs(newestFirst[..19], 20, now));
+		Assert.Equal((long)TimeSpan.FromHours(4).TotalMilliseconds, FeedbackDailyCap.RetryAfterMs(newestFirst, 20, now));
+		// a sender over a cap that was lowered waits until the count falls under the new cap
+		Assert.Equal((long)TimeSpan.FromHours(21).TotalMilliseconds, FeedbackDailyCap.RetryAfterMs(newestFirst[..3], 3, now));
+		Assert.Equal(1, FeedbackDailyCap.RetryAfterMs([now - FeedbackDailyCap.Window], 1, now));
+	}
+
+	private static long RetryAfterMsOf<T>(Result<T> result) where T : class
+	{
+		Assert.False(result.Ok);
+		Assert.Equal(ErrorCodes.RateLimited, result.Code);
+		return JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(result.Params, RealtimeJson.Create())).GetProperty("retry_after_ms").GetInt64();
+	}
+
+	private static async Task AddAt(AppDbContext db, long reporter, DateTime at, string status = FeedbackStatuses.Open)
+	{
+		FeedbackReport report = FeedbackActions.Validate(Valid()).Data!;
+		report.ReporterID = reporter;
+		long id = await global::Database.Feedback.Add(db, report);
+		await db.FeedbackReports.Where(r => r.ID == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, at).SetProperty(r => r.Status, status));
+	}
+
+	// The senders are ids no other test uses, because the 10 minute limiter is shared by the whole process
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task CapsTheReportsOfASenderInADay(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		var factory = new MatchesLegacyHttpTests.OneContextFactory(probe);
+		const long sender = 91001;
+		DateTime now = DateTime.UtcNow;
+
+		await AddAt(db, sender, now.AddHours(-25));
+		for (int i = 0; i < FeedbackDailyCap.Reports; i++)
+		{
+			await AddAt(db, sender, now.AddHours(-23).AddMinutes(30 * i));
+		}
+
+		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, sender, Valid()));
+		Assert.InRange(retryAfterMs, (long)TimeSpan.FromMinutes(59).TotalMilliseconds, (long)TimeSpan.FromHours(1).TotalMilliseconds);
+
+		await db.FeedbackReports.Where(r => r.ReporterID == sender && r.CreatedAt < now.AddHours(-22.75)).ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, now.AddHours(-30)));
+		Assert.True((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
+		Assert.False((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ASenderWhoseReportsAreOftenSpamMaySendThreeADay(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		var factory = new MatchesLegacyHttpTests.OneContextFactory(probe);
+		const long spammer = 91002;
+		const long mixed = 91003;
+		DateTime now = DateTime.UtcNow;
+
+		// six reviewed reports from last week: all spam for one sender, one kept for the other
+		for (int i = 0; i < 6; i++)
+		{
+			await AddAt(db, spammer, now.AddDays(-7), FeedbackStatuses.Spam);
+			await AddAt(db, mixed, now.AddDays(-7), i == 0 ? FeedbackStatuses.Kept : FeedbackStatuses.Spam);
+		}
+		Assert.Equal(global::Database.FeedbackSenderBands.OftenSpam, (await global::Database.FeedbackSenderScores.For(db, [spammer]))[spammer].Band);
+		Assert.Equal(global::Database.FeedbackSenderBands.Mixed, (await global::Database.FeedbackSenderScores.For(db, [mixed]))[mixed].Band);
+
+		for (int i = 0; i < FeedbackDailyCap.OftenSpamReports; i++)
+		{
+			await AddAt(db, spammer, now.AddHours(-2 - i));
+			await AddAt(db, mixed, now.AddHours(-2 - i));
+		}
+
+		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, spammer, Valid()));
+		Assert.InRange(retryAfterMs, (long)TimeSpan.FromHours(19).TotalMilliseconds, (long)TimeSpan.FromHours(20).TotalMilliseconds);
+		Assert.True((await FeedbackActions.SubmitAsync(factory, mixed, Valid())).Ok);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheTenMinuteLimitStillAppliesUnderTheDailyCap(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var factory = new MatchesLegacyHttpTests.OneContextFactory(probe);
+		const long sender = 91004;
+
+		for (int i = 0; i < FeedbackRateLimiter.Reports; i++)
+		{
+			Assert.True((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
+		}
+		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, sender, Valid()));
+		Assert.InRange(retryAfterMs, 1, (long)FeedbackRateLimiter.Window.TotalMilliseconds);
+		await using AppDbContext db = probe.Open();
+		Assert.Equal(FeedbackRateLimiter.Reports, await db.FeedbackReports.CountAsync(r => r.ReporterID == sender));
+	}
+
 	// A cleaned report goes in whole, a report past the retention is purged, and an erased account takes its reports along
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
@@ -147,5 +262,60 @@ public class FeedbackTests
 		Assert.Equal(1, await global::Database.Feedback.DeleteUserData(db, 5));
 		Assert.Equal(new[] { otherID }, await db.FeedbackReports.AsNoTracking().Select(r => r.ID).ToArrayAsync());
 		Assert.Equal(1, await global::Database.Feedback.PurgeExpired(db, DateTime.UtcNow + global::Database.Feedback.Retention + TimeSpan.FromMinutes(1)));
+	}
+}
+
+public class FeedbackSenderScoreTests
+{
+	[Theory]
+	[InlineData(0, 0, "new")]
+	[InlineData(4, 4, "new")]
+	[InlineData(0, 4, "new")]
+	[InlineData(5, 5, "reliable")]
+	[InlineData(4, 5, "mixed")]
+	[InlineData(7, 8, "reliable")]
+	[InlineData(6, 8, "mixed")]
+	[InlineData(1, 6, "mixed")]
+	[InlineData(0, 6, "often_spam")]
+	[InlineData(0, 5, "often_spam")]
+	[InlineData(36, 40, "reliable")]
+	[InlineData(14, 50, "often_spam")]
+	[InlineData(15, 50, "mixed")]
+	public void BandsFollowTheScoreAndTheDecidedCount(int kept, int decided, string band)
+	{
+		Assert.Equal(band, new global::Database.FeedbackSenderScore(kept, decided).Band);
+	}
+
+	// The score is exactly 75 percent at 7 of 8 and exactly 30 percent at 1 of 6, and both boundaries fall on the better side
+	[Fact]
+	public void TheBoundariesAreExact()
+	{
+		Assert.Equal(0.75, new global::Database.FeedbackSenderScore(7, 8).Score);
+		Assert.Equal("reliable", new global::Database.FeedbackSenderScore(7, 8).Band);
+		Assert.Equal("mixed", new global::Database.FeedbackSenderScore(6, 8).Band);
+		Assert.Equal(0.3, new global::Database.FeedbackSenderScore(1, 6).Score, 12);
+		Assert.Equal("mixed", new global::Database.FeedbackSenderScore(1, 6).Band);
+		Assert.Equal("often_spam", new global::Database.FeedbackSenderScore(0, 6).Band);
+		Assert.Equal(0.5, new global::Database.FeedbackSenderScore(0, 0).Score);
+		Assert.Equal(5, global::Database.FeedbackSenderScore.MinimumDecided);
+	}
+
+	[Theory]
+	[InlineData("reliable", "Reliable sender")]
+	[InlineData("mixed", "Mixed sender")]
+	[InlineData("often_spam", "Often spam")]
+	[InlineData("new", "New sender")]
+	public void EveryBandHasAPlainLabel(string band, string label)
+	{
+		Assert.Equal(label, Portal.Client.PortalFeedback.SenderBand(band));
+	}
+
+	[Fact]
+	public void OnlyTheStaffReportCarriesTheScore()
+	{
+		string[] carriers = typeof(Rest.FeedbackSenderScoreView).Assembly.GetTypes()
+			.Where(t => t.GetProperties().Any(p => p.PropertyType == typeof(Rest.FeedbackSenderScoreView)))
+			.Select(t => t.Name).Order().ToArray();
+		Assert.Equal(["StaffFeedbackReport"], carriers);
 	}
 }

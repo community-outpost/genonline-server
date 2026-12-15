@@ -1,5 +1,6 @@
 @page "/admin/feedback/{Id:long}"
 @inject PortalApi Api
+@inject ToastService Toasts
 
 <PageTitle>Feedback @Id · Generals Online</PageTitle>
 
@@ -47,6 +48,32 @@ else if (m_report is PortalFeedbackReport report)
             <BbCardContent>
                 <p style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-description">@report.Description</p>
             </BbCardContent>
+            @if (Api.Session!.Can(PortalPermissions.FeedbackReview))
+            {
+                <BbCardFooter Class="bb:flex bb:flex-wrap bb:items-center bb:gap-2" data-testid="feedback-review">
+                    @if (report.Status != "spam")
+                    {
+                        <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => SetStatusAsync("spam"))" Disabled="@m_busy" data-testid="feedback-mark-spam">
+                            <LucideIcon Name="ban" Class="bb:h-4 bb:w-4" />
+                            Mark as spam
+                        </BbButton>
+                    }
+                    @if (report.Status != "kept")
+                    {
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => SetStatusAsync("kept"))" Disabled="@m_busy" data-testid="feedback-keep">
+                            <LucideIcon Name="check" Class="bb:h-4 bb:w-4" />
+                            Keep
+                        </BbButton>
+                    }
+                    @if (report.Status != "open")
+                    {
+                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => SetStatusAsync("open"))" Disabled="@m_busy" data-testid="feedback-reopen">
+                            <LucideIcon Name="rotate-ccw" Class="bb:h-4 bb:w-4" />
+                            Reopen
+                        </BbButton>
+                    }
+                </BbCardFooter>
+            }
         </BbCard>
         <BbCard>
             <BbCardHeader>
@@ -56,6 +83,20 @@ else if (m_report is PortalFeedbackReport report)
                 <dl class="go-facts" data-testid="feedback-facts">
                     <dt>Player</dt>
                     <dd><BbLink Href="@PortalRoutes.PlayerPage(report.Reporter.Id)">@report.Reporter.FullName</BbLink></dd>
+                    <dt>Sender</dt>
+                    <dd><FeedbackSenderBadge Score="@report.SenderScore" /></dd>
+                    <dt>Status</dt>
+                    <dd data-testid="feedback-status">
+                        <BbBadge Variant="@PortalBadges.OfFeedbackStatus(report.Status)">@PortalFeedback.StatusLabel(report.Status)</BbBadge>
+                        @if (report.ReviewedBy is PortalMember reviewer)
+                        {
+                            <span class="bb:text-xs bb:text-muted-foreground">by <BbLink Href="@PortalRoutes.PlayerPage(reviewer.Id)">@reviewer.FullName</BbLink></span>
+                            @if (report.ReviewedAt is DateTime at)
+                            {
+                                <span class="bb:text-xs bb:text-muted-foreground"><When Value="@at" /></span>
+                            }
+                        }
+                    </dd>
                     <dt>Faction</dt>
                     <dd>@PortalFeedback.FactionLabel(report.Faction)</dd>
                     <dt>Game</dt>
@@ -103,6 +144,7 @@ else if (m_report is PortalFeedbackReport report)
 
     private PortalFeedbackReport? m_report;
     private string? m_error;
+    private bool m_busy;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -112,8 +154,27 @@ else if (m_report is PortalFeedbackReport report)
         {
             return;
         }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         PortalAnswer<PortalFeedbackReport> answer = await Api.GetFeedbackReportAsync(Id);
         m_report = answer.Value;
         m_error = answer.Error;
+    }
+
+    private async Task SetStatusAsync(string status)
+    {
+        m_busy = true;
+        PortalOutcome outcome = await Api.SetFeedbackStatusAsync(Id, status);
+        m_busy = false;
+        if (!outcome.Ok)
+        {
+            Toasts.Error(PortalText.Error(outcome.Error), "Not changed");
+            return;
+        }
+        Toasts.Success(status switch { "spam" => "Marked as spam.", "kept" => "Kept.", _ => "Open again." }, "Done");
+        await LoadAsync();
     }
 }

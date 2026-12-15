@@ -242,6 +242,8 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalFeedbackReport>> GetFeedbackReportAsync(long reportID) => GetAsync<PortalFeedbackReport>($"{PortalRoutes.FeedbackReports}/{reportID}");
 
+		public Task<PortalOutcome> SetFeedbackStatusAsync(long reportID, string status) => SendAsync(HttpMethod.Put, $"{PortalRoutes.FeedbackReports}/{reportID}/status", new { status });
+
 		public Task<PortalAnswer<PortalFeedbackVersions>> GetFeedbackVersionsAsync() => GetAsync<PortalFeedbackVersions>($"{PortalRoutes.FeedbackReports}/client_versions");
 
 		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt, bool removeHardware = false)

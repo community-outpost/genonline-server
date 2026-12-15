@@ -39,6 +39,16 @@ else
                     </BbNativeSelect>
                 </div>
                 <div class="bb:space-y-2">
+                    <BbLabel For="feedback-status">Status</BbLabel>
+                    <BbNativeSelect TValue="string" Id="feedback-status" @bind-Value="m_status" Class="bb:w-full" data-testid="feedback-status">
+                        <option value="">Open and kept</option>
+                        @foreach ((string key, string label) in PortalFeedback.Statuses)
+                        {
+                            <option value="@key">@label</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                <div class="bb:space-y-2">
                     <BbLabel For="feedback-faction">Faction</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-faction" @bind-Value="m_faction" Class="bb:w-full">
                         <option value="">Any faction</option>
@@ -113,11 +123,16 @@ else
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Type" CellClass="go-nowrap">
                             <ChildContent Context="row">
                                 <BbBadge Variant="@VariantOf(row.Category)" data-testid="feedback-category-badge">@PortalFeedback.CategoryLabel(row.Category)</BbBadge>
+                                @if (row.Status != "open")
+                                {
+                                    <BbBadge Variant="@PortalBadges.OfFeedbackStatus(row.Status)" data-testid="feedback-status-badge">@PortalFeedback.StatusLabel(row.Status)</BbBadge>
+                                }
                             </ChildContent>
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Player">
                             <ChildContent Context="row">
                                 <BbLink Href="@PortalRoutes.PlayerPage(row.Reporter.Id)">@row.Reporter.FullName</BbLink>
+                                <div><FeedbackSenderBadge Score="@row.SenderScore" /></div>
                             </ChildContent>
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Report">
@@ -178,6 +193,9 @@ else
     [SupplyParameterFromQuery(Name = "q")]
     public string? Search { get; set; }
 
+    [SupplyParameterFromQuery(Name = "status")]
+    public string? Status { get; set; }
+
     private const int PreviewLength = 400;
 
     private PortalFeedbackQuery m_query = new();
@@ -191,6 +209,7 @@ else
     private string m_faction = "";
     private string m_game = "";
     private string m_version = "";
+    private string m_status = "";
 
     private PortalSessionInfo Session => Api.Session!;
 
@@ -213,7 +232,8 @@ else
             Game = PortalFeedback.Games.Any(g => g.Key == Game) ? Game : null,
             ClientVersion = String.IsNullOrWhiteSpace(ClientVersion) ? null : ClientVersion.Trim(),
             Player = Player is > 0 ? Player : null,
-            Search = String.IsNullOrWhiteSpace(Search) ? null : Search.Trim()
+            Search = String.IsNullOrWhiteSpace(Search) ? null : Search.Trim(),
+            Status = PortalFeedback.Statuses.Any(s => s.Key == Status) ? Status : null
         };
         if (query != m_query)
         {
@@ -225,6 +245,7 @@ else
         m_faction = m_query.Faction ?? "";
         m_game = m_query.Game ?? "";
         m_version = m_query.ClientVersion ?? "";
+        m_status = m_query.Status ?? "";
     }
 
     private void Apply() => Show(new PortalFeedbackQuery
@@ -234,7 +255,8 @@ else
         Game = Blank(m_game),
         ClientVersion = Blank(m_version),
         Player = m_query.Player,
-        Search = Blank(m_search)
+        Search = Blank(m_search),
+        Status = Blank(m_status)
     });
 
     private void Clear() => Show(new PortalFeedbackQuery());

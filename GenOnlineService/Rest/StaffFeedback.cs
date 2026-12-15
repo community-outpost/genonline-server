@@ -25,6 +25,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rest
 {
+	// Staff only: how often staff kept the reviewed feedback of one sender rather than marking it as spam
+	public sealed record FeedbackSenderScoreView
+	{
+		public int Kept { get; init; }
+		public int Decided { get; init; }
+
+		// new, reliable, mixed or often_spam
+		public string Band { get; init; } = "";
+
+		public static FeedbackSenderScoreView Of(Database.FeedbackSenderScore score) => new() { Kept = score.Kept, Decided = score.Decided, Band = score.Band };
+	}
+
 	// A report as the staff pages read it, with the player who sent it
 	public sealed record StaffFeedbackReport
 	{
@@ -42,6 +54,18 @@ namespace GenOnlineService.Rest
 		public string? Army { get; init; }
 		public long? Frame { get; init; }
 		public DateTime CreatedAt { get; init; }
+
+		// open, kept or spam
+		public string Status { get; init; } = "";
+		public Member? ReviewedBy { get; init; }
+		public DateTime? ReviewedAt { get; init; }
+		public FeedbackSenderScoreView SenderScore { get; init; } = new();
+	}
+
+	public sealed record StaffFeedbackStatusRequest
+	{
+		// kept, spam or open
+		public string? Status { get; init; }
 	}
 
 	public sealed record StaffFeedbackReports
@@ -54,7 +78,7 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<string> ClientVersions { get; init; } = [];
 	}
 
-	// The reports players send from the feedback screen of the game (POST /api/v1/feedback), read with feedback.read
+	// The reports players send from the feedback screen of the game (POST /api/v1/feedback), read with feedback.read and kept or marked as spam with feedback.review
 	public sealed class StaffFeedbackController : ApiControllerBase
 	{
 		public const int MaximumSearchLength = 100;
@@ -67,7 +91,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// Unknown values are refused, so a mistyped filter never reads as no reports
-		internal static (Database.Feedback.Filter? Filter, string? Invalid) ReadFilter(string? category, string? game, string? faction, string? clientVersion, long? player, long? match, string? q)
+		internal static (Database.Feedback.Filter? Filter, string? Invalid) ReadFilter(string? category, string? game, string? faction, string? clientVersion, long? player, long? match, string? q, string? status = null)
 		{
 			if (category != null && !FeedbackCategories.All.Contains(category))
 			{
@@ -98,23 +122,27 @@ namespace GenOnlineService.Rest
 			{
 				return (null, "q");
 			}
-			return (new Database.Feedback.Filter(category, game, faction, clientVersion, player, match, search), null);
+			if (status != null && !FeedbackStatuses.All.Contains(status))
+			{
+				return (null, "status");
+			}
+			return (new Database.Feedback.Filter(category, game, faction, clientVersion, player, match, search, status), null);
 		}
 
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the feedback players sent from the game, newest first.")]
-		[EndpointDescription("Filter with category (bug, balance, feature, feedback), game (zerohour, generals), faction (usa, china, gla, none), client_version, player (the reporter's id), match and q (words in the description or map, at most 100 characters); paged like the other lists.")]
+		[EndpointDescription("Filter with category (bug, balance, feature, feedback), game (zerohour, generals), faction (usa, china, gla, none), client_version, player (the reporter's id), match, q (words in the description or map, at most 100 characters) and status (open, kept, spam), and the reports marked as spam are left out unless status asks for them. Paged like the other lists.")]
 		[ProducesResponseType<StaffFeedbackReports>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.FeedbackRead)]
 		[HttpGet("~/api/v1/feedback_reports")]
 		public async Task<IActionResult> List([FromQuery] string? category, [FromQuery] string? game, [FromQuery] string? faction, [FromQuery(Name = "client_version")] string? clientVersion,
-			[FromQuery] long? player, [FromQuery] long? match, [FromQuery] string? q)
+			[FromQuery] long? player, [FromQuery] long? match, [FromQuery] string? q, [FromQuery] string? status = null)
 		{
 			if (await RequirePermissionAsync(Permissions.FeedbackRead) is Failure denied)
 			{
 				return ApiResults.Fail(denied);
 			}
-			(Database.Feedback.Filter? filter, string? invalid) = ReadFilter(category, game, faction, clientVersion, player, match, q);
+			(Database.Feedback.Filter? filter, string? invalid) = ReadFilter(category, game, faction, clientVersion, player, match, q, status);
 			if (invalid != null)
 			{
 				return RestResults.Invalid(invalid);
@@ -153,6 +181,31 @@ namespace GenOnlineService.Rest
 		}
 
 		[AllowSignInCookie]
+		[EndpointSummary("Keeps a feedback report, marks it as spam, or opens it again.")]
+		[EndpointDescription("The body is { \"status\": \"kept\" | \"spam\" | \"open\" }. Kept and spam record who reviewed the report and when, open clears both. How often staff keep the reports of a sender sets its band, and a sender in the often_spam band may send fewer reports a day.")]
+		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[ApiPermission(Permissions.FeedbackReview)]
+		[HttpPut("~/api/v1/feedback_reports/{reportID:long}/status")]
+		public async Task<IActionResult> SetStatus(long reportID, [FromBody] StaffFeedbackStatusRequest? body)
+		{
+			if (await RequirePermissionAsync(Permissions.FeedbackReview) is Failure denied)
+			{
+				return ApiResults.Fail(denied);
+			}
+			if (body?.Status is not string status || !FeedbackStatuses.All.Contains(status))
+			{
+				return RestResults.Invalid("status");
+			}
+
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
+			if (!await Database.Feedback.SetStatus(db, reportID, status, Me, DateTime.UtcNow, HttpContext.RequestAborted))
+			{
+				return RestResults.NotFound("feedback_report");
+			}
+			return NoContent();
+		}
+
+		[AllowSignInCookie]
 		[EndpointSummary("Lists the client versions feedback came from, newest first.")]
 		[ProducesResponseType<StaffFeedbackVersions>(StatusCodes.Status200OK)]
 		[ApiPermission(Permissions.FeedbackRead)]
@@ -170,7 +223,8 @@ namespace GenOnlineService.Rest
 
 		private static async Task<StaffFeedbackReport[]> Describe(AppDbContext db, List<FeedbackReport> reports)
 		{
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, reports.Select(r => r.ReporterID).Distinct());
+			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, reports.Select(r => r.ReporterID).Concat(reports.Select(r => r.ReviewedBy).OfType<long>()).Distinct());
+			Dictionary<long, Database.FeedbackSenderScore> scores = await Database.FeedbackSenderScores.For(db, reports.Select(r => r.ReporterID).ToArray());
 			return reports.Select(r => new StaffFeedbackReport
 			{
 				Id = r.ID,
@@ -186,7 +240,11 @@ namespace GenOnlineService.Rest
 				Map = r.Map,
 				Army = r.Army,
 				Frame = r.Frame,
-				CreatedAt = r.CreatedAt
+				CreatedAt = r.CreatedAt,
+				Status = r.Status,
+				ReviewedBy = r.ReviewedBy is long reviewer ? RealtimeMembers.Of(reviewer, names) : null,
+				ReviewedAt = r.ReviewedAt,
+				SenderScore = FeedbackSenderScoreView.Of(scores.GetValueOrDefault(r.ReporterID))
 			}).ToArray();
 		}
 	}

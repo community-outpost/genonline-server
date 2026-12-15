@@ -1,0 +1,15 @@
+@* The band and the raw counts of a feedback sender, context for reviewers that never hides or reorders anything *@
+
+@if (Score != null)
+{
+    <BbBadge Variant="@PortalBadges.OfFeedbackSender(Score.Band)" title="@Hint" data-testid="feedback-sender-score">@PortalFeedback.SenderBand(Score.Band)@Counts</BbBadge>
+}
+
+@code {
+    [Parameter]
+    public PortalFeedbackSenderScore? Score { get; set; }
+
+    private string Counts => Score is { Decided: > 0 } score ? $" · {PortalText.Count(score.Kept)} of {PortalText.Count(score.Decided)} kept" : "";
+
+    private const string Hint = "Reports this player sent that staff reviewed: kept when worth reading, spam otherwise. Open reports do not count. A player whose reports are often spam may send fewer a day. Players never see this.";
+}
