@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
+using System.Security.Claims;
 using Xunit;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -377,6 +378,190 @@ public class PartnerMemberProbeTests
 
 		Assert.Equal("kept-team", Assert.Single(await PartnerMembers.PartnersOfAsync(db, member)).Name);
 		Assert.Equal(kept.ID, (await db.ServiceAccountMembers.AsNoTracking().SingleAsync()).ServiceAccountID);
+	}
+}
+
+// What a partner's tokens may do is an admin's call; another holder of tokens.manage still manages the rest of the partner.
+// Reloads the process-wide roles, so it runs with the other admin area tests and never in parallel
+[Collection(AdminAreaCollection.Name)]
+public class PartnerGrantRouteTests
+{
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyAnAdminGrantsOrRemovesThePermissionsOfAPartner(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var keeper = new AdminBrowser(probe);
+		await keeper.SignUp("Keeper", "keeper@example.org");
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		long partnerID;
+		DateTime now = DateTime.UtcNow;
+		await using (AppDbContext db = probe.Open())
+		{
+			db.StoredRoles.Add(new StoredRole { Name = "keyholder", DisplayName = "Keyholder", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+			// staff below admin who manage partners: tokens.manage, and a moderation permission to open the staff pages at all
+			db.StoredRolePermissions.Add(new StoredRolePermission { Role = "keyholder", Permission = Permissions.TokensManage });
+			db.StoredRolePermissions.Add(new StoredRolePermission { Role = "keyholder", Permission = Permissions.ModerationKick });
+			var partner = new ServiceAccount { Name = "strata-team", Description = "a partner", CreatedBy = "test", CreatedAt = now };
+			db.ServiceAccounts.Add(partner);
+			await db.SaveChangesAsync();
+			db.ServiceAccountPermissions.Add(new ServiceAccountPermission { ServiceAccountID = partner.ID, Permission = Permissions.MatchHistoryRead, GrantedBy = "test", GrantedAt = now });
+			await db.SaveChangesAsync();
+			partnerID = partner.ID;
+		}
+		await AdminArea.Grant(probe, "keeper@example.org", "keyholder");
+		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+		string route = "/api/v1/service_accounts/" + partnerID;
+
+		System.Text.Json.JsonElement keeperCatalog = System.Text.Json.JsonDocument.Parse((await keeper.Get("/api/v1/service_accounts/permissions")).Body).RootElement;
+		Assert.False(keeperCatalog.GetProperty("may_manage").GetBoolean());
+		Assert.DoesNotContain(keeperCatalog.GetProperty("permissions").EnumerateArray(), p => p.GetProperty("grantable").GetBoolean());
+
+		Dictionary<string, string> csrf = await keeper.Csrf();
+		PageResponse add = await keeper.Patch(route, new { grants = new { add = new[] { Permissions.LobbiesRead } } }, csrf);
+		Assert.Equal(403, add.Status);
+		Assert.Equal(ErrorCodes.Forbidden, AdminArea.ErrorOf(add));
+		Assert.Equal(403, (await keeper.Patch(route, new { grants = new { remove = new[] { Permissions.MatchHistoryRead } } }, csrf)).Status);
+		// the description is not a permission
+		Assert.Equal(200, (await keeper.Patch(route, new { description = "the website" }, csrf)).Status);
+
+		System.Text.Json.JsonElement adminCatalog = System.Text.Json.JsonDocument.Parse((await admin.Get("/api/v1/service_accounts/permissions")).Body).RootElement;
+		Assert.True(adminCatalog.GetProperty("may_manage").GetBoolean());
+		Dictionary<string, string> adminCsrf = await admin.Csrf();
+		Assert.Equal(200, (await admin.Patch(route, new { grants = new { add = new[] { Permissions.LobbiesRead }, remove = new[] { Permissions.MatchHistoryRead } } }, adminCsrf)).Status);
+
+		await using (AppDbContext db = probe.Open())
+		{
+			Assert.Equal([Permissions.LobbiesRead], await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == partnerID).Select(p => p.Permission).ToListAsync());
+			Assert.Equal("the website", (await db.ServiceAccounts.AsNoTracking().SingleAsync(a => a.ID == partnerID)).Description);
+		}
+	}
+}
+
+// A partner's app as the player meets it: the consent page, and what its token may do. Reloads the process-wide client registry
+// and roles, so it runs with the other admin area tests
+[Collection(AdminAreaCollection.Name)]
+public class PartnerAppSignInTests
+{
+	private static readonly ApiTokenActor Staff = ApiTokenActor.User(7);
+
+	private const string Challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+	private static string Authorize(string clientID, string redirectUri) =>
+		$"/oauth/authorize?client_id={clientID}&response_type=code&redirect_uri={Uri.EscapeDataString(redirectUri)}&scope=openid&state=s&code_challenge={Challenge}&code_challenge_method=S256";
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheConsentPageNamesThePartnerAndWhereThePlayerGoes(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		AccountsBrowser browser = await AgreementGateTests.Browser(probe);
+		Assert.Equal(302, (await PasswordPagesTests.SignUp(browser, "Visitor", "visitor@example.org", "a long enough password")).Status);
+		await using (AppDbContext db = probe.Open())
+		{
+			var partner = new ServiceAccount { Name = "strata-team", Description = "a partner", CreatedBy = "test", CreatedAt = DateTime.UtcNow };
+			db.ServiceAccounts.Add(partner);
+			await db.SaveChangesAsync();
+			// a name that copies the service's own, as anyone registering an app may choose
+			await PartnerAdmin.CreateClient(browser.Services, Staff, partner.ID, new CreatePartnerClientRequest
+			{
+				ClientId = "strata", Name = "Generals Online", Type = ClientTypes.Public, ThirdParty = true, RedirectUris = ["https://strata.example.com:8443/callback"]
+			});
+			await ClientRegistry.Reload(db);
+			await StaffRoles.Reload(db);
+		}
+
+		PageResponse consent = await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"));
+		Assert.Equal(200, consent.Status);
+		Assert.Contains("Generals Online", consent.Body);
+		Assert.Contains("is not made by Generals Online", consent.Body);
+		Assert.Contains("registered by the partner <strong><bdi dir=\"ltr\">strata-team</bdi></strong>", consent.Body);
+		Assert.Contains("sent on to <strong><bdi dir=\"ltr\">strata.example.com:8443</bdi></strong>", consent.Body);
+		// a player has no staff permissions to keep from the app
+		Assert.DoesNotContain("staff permissions of your account", consent.Body);
+
+		await AdminArea.Grant(probe, "visitor@example.org", StaffRoles.Admin);
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+		Assert.Contains("It never gets the staff permissions of your account.", (await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"))).Body);
+
+		// the game's own client is first party and shows no consent page
+		Assert.Equal(302, (await browser.Get(Authorize("genonline_zerohour", "http://127.0.0.1/callback"))).Status);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AThirdPartyAppsTokenNeverActsWithTheStaffPermissionsOfItsPlayer(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		AccountsBrowser browser = await AgreementGateTests.Browser(probe);
+		Assert.Equal(302, (await PasswordPagesTests.SignUp(browser, "Chief", "chief@example.org", "a long enough password")).Status);
+		User chief = await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+
+		static ClaimsPrincipal Session(long userID, bool bThirdParty)
+		{
+			var claims = new List<Claim> { new Claim(ClaimTypes.NameIdentifier, userID.ToString(System.Globalization.CultureInfo.InvariantCulture)), new Claim(SessionTokenHandler.ClientIDClaim, "strata") };
+			if (bThirdParty)
+			{
+				claims.Add(new Claim(SessionTokenHandler.ThirdPartyClaim, "1"));
+			}
+			return new ClaimsPrincipal(new ClaimsIdentity(claims, SessionTokenHandler.AuthenticationType));
+		}
+
+		static async Task<bool> Passes(ClaimsPrincipal user, string permission)
+		{
+			var requirement = new PermissionRequirement(permission);
+			var context = new AuthorizationHandlerContext([requirement], user, null);
+			await new PermissionHandler().HandleAsync(context);
+			return context.HasSucceeded;
+		}
+
+		Assert.True(await Passes(Session(chief.ID, bThirdParty: false), Permissions.PlayersInspect));
+		Assert.False(await Passes(Session(chief.ID, bThirdParty: true), Permissions.PlayersInspect));
+		Assert.False(await Passes(Session(chief.ID, bThirdParty: true), Permissions.TokensManage));
+		Assert.Equal(ApiTokenCallers.GameSession, ApiTokenAdmin.CallerOf(Session(chief.ID, bThirdParty: true), _ => ClientKinds.App));
+		Assert.Equal(ApiTokenCallers.WebSession, ApiTokenAdmin.CallerOf(Session(chief.ID, bThirdParty: false), _ => ClientKinds.App));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task APartnerAppCannotTakeAClientIdTheServiceUsesItself(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		AccountsBrowser browser = await AgreementGateTests.Browser(probe);
+		await using AppDbContext db = probe.Open();
+		var partner = new ServiceAccount { Name = "strata-team", Description = "a partner", CreatedBy = "test", CreatedAt = DateTime.UtcNow };
+		db.ServiceAccounts.Add(partner);
+		await db.SaveChangesAsync();
+
+		// the portal's own id, whether or not this deployment splits its hosts yet, and an id of Accounts:clients
+		foreach (string reserved in new[] { PortalSession.ClientID, "genonline_zerohour" })
+		{
+			ApiTokenAdminException refusal = await Assert.ThrowsAsync<ApiTokenAdminException>(() => PartnerAdmin.CreateClient(browser.Services, Staff, partner.ID, new CreatePartnerClientRequest
+			{
+				ClientId = reserved, Name = "Taken", Type = ClientTypes.Public, ThirdParty = true, RedirectUris = ["https://strata.example.com/callback"]
+			}));
+			Assert.Equal(ErrorCodes.InvalidArgument, refusal.Failure.Code);
+			Assert.Contains("reserved", refusal.Message);
+		}
+		Assert.True(PartnerAdmin.IsReservedClientID(browser.Services, "genonline_zerohour"));
+		Assert.False(PartnerAdmin.IsReservedClientID(browser.Services, "strata"));
+		Assert.Empty(await db.Clients.AsNoTracking().Where(c => c.PartnerID == partner.ID).ToListAsync());
 	}
 }
 

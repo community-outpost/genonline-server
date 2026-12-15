@@ -219,6 +219,8 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalPartnerPermissionPage
 	{
 		public IReadOnlyList<PortalPartnerPermission> Permissions { get; init; } = [];
+		// admins only grant and remove a partner's permissions
+		public bool MayManage { get; init; }
 	}
 
 	public static class PortalAuditActions

@@ -96,9 +96,18 @@ namespace GenOnlineService.Rest
 			return infos;
 		}
 
+		// The ids the service registers for itself at start (Accounts:clients, and the portal's own client), also before they are
+		// configured: a partner's app holding one would be skipped by the seeding and could then receive their sign-ins
+		public static bool IsReservedClientID(IServiceProvider services, string clientID) =>
+			clientID == PortalSession.ClientID || (services.GetService<AccountsSettings>()?.Clients.Any(c => c.ClientID == clientID) ?? false);
+
 		public static async Task<(PartnerClientInfo Client, string? Secret)> CreateClient(IServiceProvider services, ApiTokenActor actor, long partnerID, CreatePartnerClientRequest body)
 		{
 			string clientID = (body.ClientId ?? String.Empty).Trim();
+			if (IsReservedClientID(services, clientID))
+			{
+				throw Refused("client_id", $"client_id {clientID} is reserved for the service's own clients.");
+			}
 			string name = (body.Name ?? String.Empty).Trim();
 			string type = body.Type ?? String.Empty;
 			if (type != ClientTypes.Public && type != ClientTypes.Confidential)

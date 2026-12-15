@@ -1299,7 +1299,7 @@
     <value>Здесь партнёр может зарегистрировать не более {0} приложений. Если нужно больше, обратитесь к команде.</value>
   </data>
   <data name="Partners.Error.ClientId" xml:space="preserve">
-    <value>ID клиента — от 3 до 32 символов: a-z, 0-9 и _.</value>
+    <value>ID клиента — от 3 до 32 символов: a-z, 0-9 и _, и не тот, что использует сам сервис.</value>
   </data>
   <data name="Partners.Error.RedirectUris" xml:space="preserve">
     <value>Проверьте URI перенаправления: нужен хотя бы один, каждый — полный адрес https или http на localhost.</value>
@@ -1327,5 +1327,14 @@
   </data>
   <data name="Partners.Apps.OffByStaff" xml:space="preserve">
     <value>Выключено командой</value>
+  </data>
+  <data name="Consent.Partner" xml:space="preserve">
+    <value>Его зарегистрировал партнёр {0}.</value>
+  </data>
+  <data name="Consent.ReturnTo" xml:space="preserve">
+    <value>Если вы разрешите, вас перенаправят на {0}.</value>
+  </data>
+  <data name="Consent.NoStaff" xml:space="preserve">
+    <value>Разрешения команды из вашего аккаунта оно никогда не получит.</value>
   </data>
 </root>

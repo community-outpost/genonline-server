@@ -579,6 +579,11 @@ namespace GenOnlineService.Identity
 			{
 				if (await db.Clients.AnyAsync(c => c.ClientID == client.ClientID) || await manager.FindByClientIdAsync(client.ClientID) != null)
 				{
+					// taken before the id was reserved: the configured client is not registered until the partner's app goes
+					if (await db.Clients.AnyAsync(c => c.ClientID == client.ClientID && c.PartnerID != null))
+					{
+						s_log.LogWarning("The configured client {ClientId} is not registered: a partner's app holds that id. Remove or rename the app with the clients command", client.ClientID);
+					}
 					continue;
 				}
 
@@ -615,8 +620,9 @@ namespace GenOnlineService.Identity
 				s_log.LogInformation("Seeded first-party client {ClientId}", client.ClientID);
 			}
 
-			// the portal's return address follows Hosts:portal, whatever an earlier start registered
-			if (settings.Hosts.Split && await manager.FindByClientIdAsync(PortalSession.ClientID) is { } portal
+			// the portal's return address follows Hosts:portal, whatever an earlier start registered; never of a partner's app that holds the id
+			if (settings.Hosts.Split && !await db.Clients.AnyAsync(c => c.ClientID == PortalSession.ClientID && c.PartnerID != null)
+				&& await manager.FindByClientIdAsync(PortalSession.ClientID) is { } portal
 				&& !(await manager.GetRedirectUrisAsync(portal)).SequenceEqual([PortalSession.RedirectUri(settings.Hosts)]))
 			{
 				OAuthClientSettings client = PortalSession.Client(settings.Hosts);

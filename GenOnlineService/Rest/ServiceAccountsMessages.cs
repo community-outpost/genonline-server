@@ -64,6 +64,8 @@ namespace GenOnlineService.Rest
 	public sealed record ServiceAccountPermissionsResponse
 	{
 		public IReadOnlyList<ServiceAccountPermissionInfo> Permissions { get; init; } = [];
+		// whether the caller may grant and remove permissions at all: admins only
+		public bool MayManage { get; init; }
 	}
 
 	[ApiFixture("post-service_accounts.request")]

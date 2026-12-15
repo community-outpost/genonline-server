@@ -1299,7 +1299,7 @@
     <value>Ein Partner registriert hier höchstens {0} Apps. Bitte das Team um weitere.</value>
   </data>
   <data name="Partners.Error.ClientId" xml:space="preserve">
-    <value>Die Client-ID muss aus 3 bis 32 Zeichen a-z, 0-9 und _ bestehen.</value>
+    <value>Die Client-ID muss aus 3 bis 32 Zeichen a-z, 0-9 und _ bestehen und darf keine sein, die der Dienst selbst verwendet.</value>
   </data>
   <data name="Partners.Error.RedirectUris" xml:space="preserve">
     <value>Prüfe die Weiterleitungs-URIs: mindestens eine, jede eine vollständige https-Adresse, oder http auf localhost.</value>
@@ -1327,5 +1327,14 @@
   </data>
   <data name="Partners.Apps.OffByStaff" xml:space="preserve">
     <value>Vom Team ausgeschaltet</value>
+  </data>
+  <data name="Consent.Partner" xml:space="preserve">
+    <value>Registriert hat sie der Partner {0}.</value>
+  </data>
+  <data name="Consent.ReturnTo" xml:space="preserve">
+    <value>Wenn du zustimmst, wirst du zu {0} weitergeleitet.</value>
+  </data>
+  <data name="Consent.NoStaff" xml:space="preserve">
+    <value>Die Team-Berechtigungen deines Kontos erhält sie nie.</value>
   </data>
 </root>

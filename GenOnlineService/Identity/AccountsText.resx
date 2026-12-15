@@ -1198,7 +1198,7 @@
     <value>A partner registers at most {0} apps here. Ask staff for more.</value>
   </data>
   <data name="Partners.Error.ClientId" xml:space="preserve">
-    <value>The client ID must be 3 to 32 characters of a-z, 0-9 and _.</value>
+    <value>The client ID must be 3 to 32 characters of a-z, 0-9 and _, and not one the service uses itself.</value>
   </data>
   <data name="Partners.Error.RedirectUris" xml:space="preserve">
     <value>Check the redirect URIs: at least one, each a full https address, or http on localhost.</value>
@@ -1226,5 +1226,14 @@
   </data>
   <data name="Partners.Apps.OffByStaff" xml:space="preserve">
     <value>Turned off by staff</value>
+  </data>
+  <data name="Consent.Partner" xml:space="preserve">
+    <value>It was registered by the partner {0}.</value>
+  </data>
+  <data name="Consent.ReturnTo" xml:space="preserve">
+    <value>If you allow it, you are sent on to {0}.</value>
+  </data>
+  <data name="Consent.NoStaff" xml:space="preserve">
+    <value>It never gets the staff permissions of your account.</value>
   </data>
 </root>

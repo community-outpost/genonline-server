@@ -136,7 +136,7 @@ else
                             </BbButton>
                         }
                     </div>
-                    <p class="bb:text-xs bb:text-muted-foreground">The role permissions you hold yourself can be granted on the partner's page once it is created.</p>
+                    <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the partner's page once it is created." : "Only an admin grants permissions to a partner.")</p>
                 </div>
             </div>
             <BbDialogFooter>
@@ -156,6 +156,7 @@ else
     private string? m_description;
     private readonly HashSet<string> m_permissions = new(StringComparer.Ordinal);
     private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
+    private bool m_mayManage;
 
     private PortalSessionInfo Session => Api.Session!;
 
@@ -172,7 +173,9 @@ else
         PortalAnswer<List<PortalPartner>> answer = await Api.ListPartnersAsync();
         m_error = answer.Ok ? null : answer.Error;
         m_partners = answer.Value;
-        m_catalog = (await Api.ListPartnerPermissionsAsync()).Value?.Permissions ?? [];
+        PortalPartnerPermissionPage? catalog = (await Api.ListPartnerPermissionsAsync()).Value;
+        m_catalog = catalog?.Permissions ?? [];
+        m_mayManage = catalog?.MayManage ?? false;
 
         var counts = new Dictionary<long, int>();
         foreach (PortalPartner partner in m_partners ?? [])

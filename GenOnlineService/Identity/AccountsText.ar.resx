@@ -1299,7 +1299,7 @@
     <value>يسجّل الشريك هنا {0} تطبيقات على الأكثر. اطلب المزيد من الفريق.</value>
   </data>
   <data name="Partners.Error.ClientId" xml:space="preserve">
-    <value>يجب أن يتكون معرّف العميل من 3 إلى 32 حرفًا من a-z و0-9 و_.</value>
+    <value>يجب أن يتكون معرّف العميل من 3 إلى 32 حرفًا من a-z و0-9 و_، وألا يكون معرّفًا تستخدمه الخدمة نفسها.</value>
   </data>
   <data name="Partners.Error.RedirectUris" xml:space="preserve">
     <value>تحقق من عناوين إعادة التوجيه: عنوان واحد على الأقل، وكل منها عنوان https كامل، أو http على localhost.</value>
@@ -1327,5 +1327,14 @@
   </data>
   <data name="Partners.Apps.OffByStaff" xml:space="preserve">
     <value>أوقفه الفريق</value>
+  </data>
+  <data name="Consent.Partner" xml:space="preserve">
+    <value>سجّله الشريك {0}.</value>
+  </data>
+  <data name="Consent.ReturnTo" xml:space="preserve">
+    <value>إذا سمحت بذلك، ستُنقل إلى {0}.</value>
+  </data>
+  <data name="Consent.NoStaff" xml:space="preserve">
+    <value>لن يحصل أبدًا على صلاحيات الفريق في حسابك.</value>
   </data>
 </root>

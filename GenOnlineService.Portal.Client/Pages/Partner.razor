@@ -95,7 +95,7 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">Permissions</BbCardTitle>
-            <BbCardDescription>What the partner's tokens may carry. You can grant the machine permissions and any role permission you hold yourself. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
+            <BbCardDescription>What the partner's tokens may carry. Only an admin grants or removes them: the machine permissions, and a role permission the admin holds. Privileged permissions are granted and removed with the CLI on the host. Removing a permission does not change tokens that already carry it.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent Class="bb:space-y-4">
             <BbDataTable TData="string" Data="@partner.Permissions" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Permissions">
@@ -122,7 +122,7 @@ else
                     </BbDataTableColumn>
                     <BbDataTableColumn TData="string" TValue="string" Property="@(p => p)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="permission">
-                            @if (!PortalPartnerPermissions.IsPrivileged(permission))
+                            @if (m_mayManage && !PortalPartnerPermissions.IsPrivileged(permission))
                             {
                                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenRemove(permission))" data-testid="remove-permission">Remove</BbButton>
                             }
@@ -805,6 +805,7 @@ else
     private string m_overlap = "0";
     private string? m_grantPermission;
     private IReadOnlyList<PortalPartnerPermission> m_catalog = [];
+    private bool m_mayManage;
 
     private string? m_tokenName;
     private readonly HashSet<string> m_scopes = new(StringComparer.Ordinal);
@@ -846,6 +847,7 @@ else
         // without the catalog nothing is offered to grant; the server checks every grant either way
         PortalAnswer<PortalPartnerPermissionPage> catalog = await Api.ListPartnerPermissionsAsync();
         m_catalog = catalog.Value?.Permissions ?? [];
+        m_mayManage = catalog.Value?.MayManage ?? false;
 
         PortalAnswer<PortalPartnerClientPage> clients = await Api.ListPartnerClientsAsync(Id);
         m_clientsError = clients.Ok ? null : clients.Error;
