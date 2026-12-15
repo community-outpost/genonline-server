@@ -36,7 +36,8 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Invalid("faction");
 			}
-			string description = (request.Description ?? String.Empty).Trim();
+			// PostgreSQL refuses a NUL in text, so control characters go; line breaks and tabs stay in the description
+			string description = WithoutControl(request.Description ?? String.Empty, keepLayout: true).Trim();
 			if (description.Length == 0 || description.Length > global::Database.Feedback.MaximumDescriptionLength)
 			{
 				return Result.Invalid("description");
@@ -103,8 +104,21 @@ namespace GenOnlineService.Realtime
 			{
 				return null;
 			}
-			string trimmed = value.Trim();
+			string trimmed = WithoutControl(value, keepLayout: false).Trim();
+			if (trimmed.Length == 0)
+			{
+				return null;
+			}
 			return trimmed.Length <= length ? trimmed : trimmed.Substring(0, length);
+		}
+
+		private static string WithoutControl(string value, bool keepLayout)
+		{
+			if (!value.Any(Char.IsControl))
+			{
+				return value;
+			}
+			return String.Concat(value.Where(c => !Char.IsControl(c) || (keepLayout && c is '\n' or '\r' or '\t')));
 		}
 	}
 
