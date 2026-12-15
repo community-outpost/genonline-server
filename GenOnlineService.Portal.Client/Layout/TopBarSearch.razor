@@ -1,0 +1,348 @@
+@* The top bar's search: a live preview of the account and match with a typed id and the players whose name starts with
+   the text, then from 3 characters those that hold it further in, with the arrow keys, Enter and Escape. Enter without a
+   highlighted row runs the full player search, as before. The Players page uses it for its own search box: there OnSearch
+   takes the term instead, and the box keeps it. *@
+@implements IDisposable
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<form class="@Class go-picker" role="search" @onsubmit="Submit" @onfocusin="Focused" @onfocusout="Blurred" data-testid="@IdPrefix">
+    @if (ShowIcon)
+    {
+        <LucideIcon Name="search" Class="go-admin-search-icon bb:h-4 bb:w-4" />
+    }
+    <BbInput Id="@(IdPrefix + "-input")" Type="InputType.Text" Value="@m_typed" ValueChanged="@((string? v) => TypedAsync(v))" UpdateTiming="UpdateTiming.Immediate"
+             Placeholder="@Placeholder" AriaLabel="@AriaLabel" AriaInvalid="@Invalid" Class="@InputClass"
+             autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="@(IdPrefix + "-list")" aria-expanded="@(Showing ? "true" : "false")"
+             aria-activedescendant="@(m_active >= 0 ? IdPrefix + "-row-" + m_active : null)" @onkeydown="Key" data-testid="@(IdPrefix + "-input")" />
+    @if (Showing)
+    {
+        int index = 0;
+        <div id="@(IdPrefix + "-list")" class="go-picker-list go-topsearch-list" role="listbox" aria-label="Search results" data-testid="@(IdPrefix + "-list")">
+            @if (m_found is PortalLookup found)
+            {
+                @if (found.IdPlayer is PortalLookupPlayer byID)
+                {
+                    <div class="go-topsearch-head" role="presentation">Player id @byID.Id</div>
+                    @PlayerRow(byID, index++, IdPrefix + "-id-player")
+                }
+                @if (found.Match is PortalMatchRow match)
+                {
+                    <div class="go-topsearch-head" role="presentation">Match id @match.Id</div>
+                    @MatchRow(match, index++)
+                }
+                @if (found.Players.Count > 0)
+                {
+                    <div class="go-topsearch-head" role="presentation">Players</div>
+                    @foreach (PortalLookupPlayer player in found.Players)
+                    {
+                        @PlayerRow(player, index++, IdPrefix + "-player")
+                    }
+                }
+                @if (m_rows.Count == 0)
+                {
+                    <div class="go-picker-empty" data-testid="@(IdPrefix + "-empty")">@(m_numeric ? $"No player or match with id {m_term}, and no name holds it." : $"No player name {(m_term?.Length < 3 ? "starts with" : "contains")} “{m_term}”.")</div>
+                }
+            }
+            else if (m_error != null)
+            {
+                <div class="go-picker-empty bb:text-destructive">@PortalText.Error(m_error)</div>
+            }
+            else
+            {
+                <div class="go-picker-empty">Searching…</div>
+            }
+            @if (m_term != null && !m_numeric)
+            {
+                int all = m_rows.Count;
+                <button type="button" id="@(IdPrefix + "-row-" + all)" role="option" aria-selected="@(all == m_active ? "true" : "false")"
+                        class="go-picker-option go-topsearch-all @(all == m_active ? "go-picker-active" : "")"
+                        @onclick="() => Open(all)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = all" data-testid="@(IdPrefix + "-all")">
+                    <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
+                    <span class="go-picker-name"><span>All players whose name contains “@m_term”</span>@if (m_found?.MorePlayers == true)
+                    {
+                        <span class="go-picker-sub">more names match than shown here</span>
+                    }</span>
+                </button>
+            }
+        </div>
+    }
+</form>
+
+@code {
+    private const int DebounceMs = 200;
+
+    // ids and test ids start with this, so two boxes on one page stay apart
+    [Parameter] public string IdPrefix { get; set; } = "topbar-search";
+    [Parameter] public string Class { get; set; } = "go-admin-search";
+    [Parameter] public string InputClass { get; set; } = "go-admin-search-input";
+    [Parameter] public bool ShowIcon { get; set; } = true;
+    [Parameter] public string Placeholder { get; set; } = "Find a player, id or match id…";
+    [Parameter] public string AriaLabel { get; set; } = "Find a player by name or id, or a match by id";
+    [Parameter] public bool? Invalid { get; set; }
+    // the text the box shows when the page sets it, e.g. from the address
+    [Parameter] public string? Value { get; set; }
+    // set: every edit goes back to the page (@bind-Value), so the page can empty the box even when its Value was null before and after
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    // set: Enter without a highlighted row and the "all players" row hand the term here, and the box keeps it
+    [Parameter] public EventCallback<string> OnSearch { get; set; }
+
+    private string? m_value;
+
+    private string? m_typed;
+    // the term of the shown answer, the rows in keyboard order (the "search all" row comes last)
+    private string? m_term;
+    private bool m_numeric;
+    private PortalLookup? m_found;
+    private List<string> m_rows = [];
+    private string? m_error;
+    private bool m_open;
+    private int m_active = -1;
+    private CancellationTokenSource? m_search;
+    // a lookup for the text now in the box is on its way; the list then shows "Searching…" and no rows
+    private bool m_searching;
+
+    private bool Showing => m_open && (m_term != null || m_searching);
+
+    private int RowCount => m_rows.Count + (m_term != null && !m_numeric ? 1 : 0);
+
+    private RenderFragment PlayerRow(PortalLookupPlayer player, int index, string testID) => __builder =>
+    {
+        <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
+                class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
+                @onclick="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@testID" data-id="@player.Id">
+            <span class="go-picker-avatar" aria-hidden="true">@PortalText.Initials(player.Name)</span>
+            <span class="go-picker-name">
+                <span class="go-picker-title"><bdi>@player.Name</bdi><span class="go-muted">@(player.Tag != null ? "#" + player.Tag : "")</span></span>
+                <span class="go-picker-sub">id @player.Id · @(player.LastSignInAt is DateTime seen ? "last seen " + PortalText.Date(seen) : "never signed in") · @player.Matches @(player.Matches == 1 ? "match" : "matches")</span>
+            </span>
+            <span class="go-cell-badges">
+                @if (player.Online)
+                {
+                    <BbBadge Variant="@PortalBadges.Live" Class="go-badge-live"><span class="go-dot" aria-hidden="true"></span>online</BbBadge>
+                }
+                @if (player.Banned)
+                {
+                    <BbBadge Variant="BadgeVariant.SoftDestructive">banned</BbBadge>
+                }
+                @if (player.Flagged)
+                {
+                    <BbBadge Variant="BadgeVariant.Warning">in review</BbBadge>
+                }
+                @if (player.Watched)
+                {
+                    <BbBadge Variant="BadgeVariant.Outline"><LucideIcon Name="eye" Class="bb:h-3 bb:w-3 bb:me-1" />watched</BbBadge>
+                }
+            </span>
+        </button>
+    };
+
+    private RenderFragment MatchRow(PortalMatchRow match, int index) => __builder =>
+    {
+        <button type="button" id="@(IdPrefix + "-row-" + index)" role="option" aria-selected="@(index == m_active ? "true" : "false")"
+                class="go-picker-option @(index == m_active ? "go-picker-active" : "")"
+                @onclick="() => Open(index)" @onmousedown:preventDefault="true" @onmouseenter="() => m_active = index" data-testid="@(IdPrefix + "-match")" data-id="@match.Id">
+            <span class="go-picker-avatar go-topsearch-match-icon" aria-hidden="true"><LucideIcon Name="swords" Class="bb:h-4 bb:w-4" /></span>
+            <span class="go-picker-name">
+                <span class="go-picker-title">@(match.Map.Name.Length > 0 ? match.Map.Name : "Unknown map")</span>
+                <span class="go-picker-sub">@PortalText.Date(match.StartedAt) UTC · @Result(match)</span>
+                <span class="go-picker-sub go-topsearch-wrap"><bdi>@Players(match)</bdi></span>
+            </span>
+        </button>
+    };
+
+    private static string Players(PortalMatchRow match) =>
+        match.Players.Count == 0 ? "no players" : String.Join(" vs ", match.Players.Select(p => p.FullName));
+
+    private static string Result(PortalMatchRow match)
+    {
+        if (match.FinishedAt == null)
+        {
+            return "in progress";
+        }
+        List<string> winners = match.Players.Where(p => p.Won).Select(p => p.FullName).ToList();
+        string result = winners.Count == 0 ? "no result" : String.Join(", ", winners) + " won";
+        return match.DurationS is long seconds ? result + " in " + PortalText.Duration(seconds) : result;
+    }
+
+    private async Task TypedAsync(string? value)
+    {
+        m_typed = value;
+        m_search?.Cancel();
+        m_search?.Dispose();
+        m_search = null;
+        // the rows, the highlight and the term belong to the old text: drop them now, so Enter or a click during the
+        // pause and the lookup cannot open an old row or search the old term
+        Clear();
+        if (ValueChanged.HasDelegate)
+        {
+            m_value = value;
+            await ValueChanged.InvokeAsync(value);
+        }
+
+        string term = value?.Trim() ?? "";
+        bool numeric = long.TryParse(term, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0;
+        if (term.Length == 0 || (!numeric && term.Length < 2))
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        m_search = cts;
+        m_searching = true;
+        m_open = true;
+        try
+        {
+            // a short pause, so a fast typist sends one lookup
+            await Task.Delay(DebounceMs, cts.Token);
+            PortalAnswer<PortalLookup> answer = await Api.LookupAsync(term, cts.Token);
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+            m_searching = false;
+            m_term = term;
+            m_numeric = numeric;
+            m_found = answer.Value;
+            m_error = answer.Ok ? null : answer.Error;
+            m_rows = [];
+            if (m_found != null)
+            {
+                if (m_found.IdPlayer != null)
+                {
+                    m_rows.Add(PortalRoutes.PlayerPage(m_found.IdPlayer.Id));
+                }
+                if (m_found.Match != null)
+                {
+                    m_rows.Add(PortalRoutes.MatchPage(m_found.Match.Id));
+                }
+                m_rows.AddRange(m_found.Players.Select(p => PortalRoutes.PlayerPage(p.Id)));
+            }
+            m_active = -1;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void Clear()
+    {
+        m_searching = false;
+        m_term = null;
+        m_found = null;
+        m_error = null;
+        m_rows = [];
+        m_active = -1;
+    }
+
+    private void Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            m_open = false;
+            m_active = -1;
+            return;
+        }
+        if (e.Key is not ("ArrowDown" or "ArrowUp"))
+        {
+            return;
+        }
+        if (!m_open && m_term != null)
+        {
+            m_open = true;
+            return;
+        }
+        int count = RowCount;
+        if (!Showing || count == 0)
+        {
+            return;
+        }
+        m_active = e.Key == "ArrowDown"
+            ? (m_active + 1) % count
+            : (m_active <= 0 ? count - 1 : m_active - 1);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Value != m_value)
+        {
+            // the page set other text, e.g. its Clear button: the list of the old text goes too
+            m_value = Value;
+            m_typed = Value;
+            Close();
+        }
+    }
+
+    // Enter submits the form: the highlighted row when there is one, else the search the top bar always ran
+    private async Task Submit()
+    {
+        if (Showing && m_active >= 0 && m_active < RowCount)
+        {
+            await Open(m_active);
+            return;
+        }
+        string term = m_typed?.Trim() ?? "";
+        if (OnSearch.HasDelegate)
+        {
+            Close();
+            await OnSearch.InvokeAsync(term);
+            return;
+        }
+        if (long.TryParse(term, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0)
+        {
+            Navigation.NavigateTo(PortalRoutes.PlayerPage(id));
+        }
+        else
+        {
+            Navigation.NavigateTo(term.Length == 0 ? PortalRoutes.PlayersPage : PortalRoutes.PlayersSearch(term));
+        }
+        Reset();
+    }
+
+    private async Task Open(int index)
+    {
+        if (index >= m_rows.Count && m_term != null && OnSearch.HasDelegate)
+        {
+            string term = m_term;
+            Close();
+            await OnSearch.InvokeAsync(term);
+            return;
+        }
+        string? target = index < m_rows.Count ? m_rows[index] : m_term != null ? PortalRoutes.PlayersSearch(m_term) : null;
+        Reset();
+        if (target != null)
+        {
+            Navigation.NavigateTo(target);
+        }
+    }
+
+    private void Reset()
+    {
+        Close();
+        m_typed = null;
+    }
+
+    // the list goes, the typed text stays
+    private void Close()
+    {
+        m_search?.Cancel();
+        m_open = false;
+        Clear();
+    }
+
+    private void Focused()
+    {
+        if (m_term != null)
+        {
+            m_open = true;
+        }
+    }
+
+    private void Blurred() => m_open = false;
+
+    public void Dispose()
+    {
+        m_search?.Cancel();
+        m_search?.Dispose();
+    }
+}

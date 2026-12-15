@@ -54,6 +54,10 @@ namespace Database
 
 	public sealed record StaffPlayerFacts(bool Banned, bool Muted, bool Flagged, int Matches, int? Rating, IReadOnlyList<string> Roles);
 
+	// The account with the typed id (if any), the names that start with the term and then those that hold it further in
+	// without it, and whether more names match
+	public sealed record StaffPlayerLookup(StaffPlayerRow? ByID, IReadOnlyList<StaffPlayerRow> Named, bool MoreNamed, IReadOnlyDictionary<long, StaffPlayerFacts> Facts, IReadOnlySet<long> Watched);
+
 	// Total is null past the count cap; HasNext says whether another page follows
 	public sealed record StaffPlayerList(int? Total, bool HasNext, IReadOnlyList<StaffPlayerRow> Players, IReadOnlyDictionary<long, StaffPlayerFacts> Facts);
 
@@ -63,6 +67,9 @@ namespace Database
 
 		// Counting stops here, as for the match list, so opening the list never counts every account
 		public const int TotalCap = 10_000;
+
+		// The lookup looks inside names from this many characters on; shorter terms only match the start of a name
+		public const int MinPartialLength = 3;
 
 		public static async Task<StaffPlayerList> ListAsync(AppDbContext db, StaffPlayerQuery query, DateTime utcNow, int skip, int take, int totalCap = TotalCap, CancellationToken cancellationToken = default)
 		{
@@ -113,6 +120,60 @@ namespace Database
 				page.RemoveAt(page.Count - 1);
 			}
 			return new StaffPlayerList(counted > totalCap ? null : counted, hasNext, page, await FactsOf(db, page.Select(p => p.ID).ToArray(), query.AntiCheat, utcNow, cancellationToken));
+		}
+
+		// The top bar's lookup, run on every pause in typing: an account id on the primary key, and names by prefix on
+		// ux_users_username_normalized_name_tag (Name#tag narrows the prefix to the tag). When the prefix leaves room and the
+		// name part has MinPartialLength characters, names that hold the term further in fill it, in name order on the same
+		// index and stopping at take + 1. The player list's search matches the same names.
+		public static async Task<StaffPlayerLookup> LookupAsync(AppDbContext db, string term, bool antiCheat, DateTime utcNow, int take, CancellationToken cancellationToken = default)
+		{
+			IQueryable<User> users = db.Users.AsNoTracking();
+			long id = long.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) && parsed > 0 ? parsed : 0;
+			StaffPlayerRow? byID = null;
+			if (id > 0)
+			{
+				List<StaffPlayerRow> found = await Rows(users.Where(u => u.ID == id), cancellationToken);
+				byID = found.Count > 0 ? found[0] : null;
+			}
+
+			IQueryable<User>? named = null;
+			string name;
+			System.Text.RegularExpressions.Match tagged = s_tagged.Match(term);
+			if (tagged.Success)
+			{
+				name = NameNormalizer.Normalize(tagged.Groups["name"].Value.Trim());
+				int tag = Int32.Parse(tagged.Groups["tag"].Value, CultureInfo.InvariantCulture);
+				named = users.Where(u => u.NameTag == tag);
+			}
+			else
+			{
+				name = NameNormalizer.Normalize(term.TrimEnd('#').Trim());
+				if (name.Length >= GenOnlineService.Rest.StaffPlayerActions.MinSearchLength)
+				{
+					named = users;
+				}
+			}
+
+			List<StaffPlayerRow> rows = named == null ? new List<StaffPlayerRow>()
+				: await Rows(named.Where(u => u.UsernameNormalized.StartsWith(name) && u.ID != id).OrderBy(u => u.UsernameNormalized).ThenBy(u => u.NameTag).Take(take + 1), cancellationToken);
+			if (named != null && rows.Count <= take && name.Length >= MinPartialLength)
+			{
+				// the prefix rows are all there are, so leaving them out by id is exact
+				long[] shown = rows.Select(r => r.ID).Append(id).ToArray();
+				rows.AddRange(await Rows(named.Where(u => u.UsernameNormalized.Contains(name) && !shown.Contains(u.ID))
+					.OrderBy(u => u.UsernameNormalized).ThenBy(u => u.NameTag).Take(take + 1 - rows.Count), cancellationToken));
+			}
+			bool more = rows.Count > take;
+			if (more)
+			{
+				rows.RemoveAt(rows.Count - 1);
+			}
+
+			long[] ids = byID is StaffPlayerRow one ? rows.Select(r => r.ID).Append(one.ID).ToArray() : rows.Select(r => r.ID).ToArray();
+			HashSet<long> watched = ids.Length == 0 ? new HashSet<long>()
+				: (await db.PlayerWatches.AsNoTracking().Where(w => ids.Contains(w.UserID)).Select(w => w.UserID).ToListAsync(cancellationToken)).ToHashSet();
+			return new StaffPlayerLookup(byID, rows, more, await FactsOf(db, ids, antiCheat, utcNow, cancellationToken), watched);
 		}
 
 		private static Task<List<StaffPlayerRow>> Rows(IQueryable<User> users, CancellationToken cancellationToken) =>
@@ -350,6 +411,14 @@ namespace Database
 				page.RemoveAt(page.Count - 1);
 			}
 			return new StaffMatchList(counted > totalCap ? null : counted, hasNext, await RowsOf(db, page, query.AntiCheat, cancellationToken));
+		}
+
+		// One match by its id on the primary key, as a list row; null when there is none
+		public static async Task<StaffMatchRow?> OneAsync(AppDbContext db, long matchID, bool antiCheat, CancellationToken cancellationToken = default)
+		{
+			List<global::Match> found = await db.Matches.AsNoTracking().Where(m => m.Id == matchID).ToListAsync(cancellationToken);
+			List<StaffMatchRow> rows = await RowsOf(db, found, antiCheat, cancellationToken);
+			return rows.Count > 0 ? rows[0] : null;
 		}
 
 		public static async Task<List<long>> PlayersNamed(AppDbContext db, string text, CancellationToken cancellationToken = default)

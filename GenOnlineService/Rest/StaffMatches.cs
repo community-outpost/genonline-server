@@ -166,34 +166,36 @@ namespace GenOnlineService.Rest
 
 			return (list, new StaffMatchListResponse
 			{
-				Matches = list.Matches.Select(match => new StaffMatchSummary
-				{
-					Id = match.Id,
-					Name = match.Name,
-					Type = match.Type switch
-					{
-						ELobbyType.QuickMatch => LobbyType.QuickMatch,
-						ELobbyType.CustomGame => LobbyType.Custom,
-						_ => null
-					},
-					Map = new MapRef { Name = match.Map, Path = match.MapPath ?? "", Official = match.OfficialMap },
-					StartedAt = match.StartedAt,
-					FinishedAt = match.FinishedAt,
-					DurationS = match.FinishedAt is DateTime finished ? (long)(finished - match.StartedAt).TotalSeconds : null,
-					Players = match.Players.Select(player => new StaffMatchPlayerInfo
-					{
-						UserId = player.UserId,
-						Name = player.Name,
-						Tag = player.Tag is int tag ? PlayerTags.Of(tag) : null,
-						Team = player.Team,
-						Side = player.Side,
-						Won = player.Won,
-						Desynced = player.Desynced
-					}).ToArray(),
-					Flags = match.Flags
-				}).ToArray()
+				Matches = list.Matches.Select(SummaryOf).ToArray()
 			});
 		}
+
+		public static StaffMatchSummary SummaryOf(Database.StaffMatchRow match) => new StaffMatchSummary
+		{
+			Id = match.Id,
+			Name = match.Name,
+			Type = match.Type switch
+			{
+				ELobbyType.QuickMatch => LobbyType.QuickMatch,
+				ELobbyType.CustomGame => LobbyType.Custom,
+				_ => null
+			},
+			Map = new MapRef { Name = match.Map, Path = match.MapPath ?? "", Official = match.OfficialMap },
+			StartedAt = match.StartedAt,
+			FinishedAt = match.FinishedAt,
+			DurationS = match.FinishedAt is DateTime finished ? (long)(finished - match.StartedAt).TotalSeconds : null,
+			Players = match.Players.Select(player => new StaffMatchPlayerInfo
+			{
+				UserId = player.UserId,
+				Name = player.Name,
+				Tag = player.Tag is int tag ? PlayerTags.Of(tag) : null,
+				Team = player.Team,
+				Side = player.Side,
+				Won = player.Won,
+				Desynced = player.Desynced
+			}).ToArray(),
+			Flags = match.Flags
+		};
 	}
 
 	[ApiController]

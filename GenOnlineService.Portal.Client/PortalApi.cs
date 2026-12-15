@@ -185,6 +185,10 @@ namespace GenOnlineService.Portal.Client
 			return answer.Value == null ? answer : answer with { Value = answer.Value with { Total = total } };
 		}
 
+		// The top bar: account id, match id and names that start with the term, in one call
+		public Task<PortalAnswer<PortalLookup>> LookupAsync(string term, CancellationToken cancellationToken) =>
+			GetAsync<PortalLookup>($"{PortalRoutes.Lookup}?query={Uri.EscapeDataString(term)}", cancellationToken);
+
 		public async Task<PortalAnswer<PortalPlayerPage>> ListPlayersAsync(PortalPlayerQuery query, int start, int count, CancellationToken cancellationToken)
 		{
 			string arguments = query.ToApiQuery();
