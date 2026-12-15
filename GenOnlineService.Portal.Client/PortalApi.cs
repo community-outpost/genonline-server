@@ -174,9 +174,9 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalAppeal>> GetAppealAsync(long appealID) => GetAsync<PortalAppeal>($"{PortalRoutes.Appeals}/{appealID}");
 
-		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt)
+		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt, bool removeHardware = false)
 		{
-			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt });
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt, RemoveHardware = removeHardware ? true : null });
 		}
 
 		public async Task<PortalAnswer<PortalPlayerPage>> SearchPlayersAsync(string search, int start, int count, CancellationToken cancellationToken)
@@ -306,9 +306,9 @@ namespace GenOnlineService.Portal.Client
 		public Task<PortalAnswer<PortalOffenceList>> DeleteOffenceAsync(long id) =>
 			SendForAsync<PortalOffenceList>(HttpMethod.Delete, $"{PortalRoutes.Offences}/{id}", new { });
 
-		public Task<PortalOutcome> LiftSanctionAsync(long sanctionID, string? reason)
+		public Task<PortalOutcome> LiftSanctionAsync(long sanctionID, string? reason, bool removeHardware = false)
 		{
-			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}", new PortalReasonRequest { Reason = reason });
+			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}", new PortalLiftRequest { Reason = reason, RemoveHardware = removeHardware });
 		}
 
 		public Task<PortalOutcome> EditSanctionAsync(long sanctionID, PortalSanctionEditRequest change)

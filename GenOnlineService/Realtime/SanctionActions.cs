@@ -738,7 +738,8 @@ namespace GenOnlineService.Realtime
 		public static Task<Result<Empty>> LiftAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 sanctionID, string? reason, Func<string, Task<Failure?>> requirePermission)
 			=> LiftAsync(dbFactory, ApiActorOf(me), sanctionID, reason, requirePermission);
 
-		public static async Task<Result<Empty>> LiftAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 sanctionID, string? reason, Func<string, Task<Failure?>> requirePermission)
+		// removeHardware: see LiftSanctionRequest
+		public static async Task<Result<Empty>> LiftAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 sanctionID, string? reason, Func<string, Task<Failure?>> requirePermission, bool removeHardware = false)
 		{
 			Int64 me = actor.UserID ?? throw new ArgumentException("Lifting a sanction needs the acting account", nameof(actor));
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
@@ -762,8 +763,109 @@ namespace GenOnlineService.Realtime
 				return Result.NotFound("sanction");
 			}
 
-			await LiftAndReloadAsync(db, sanction, reason, actor);
+			if (!removeHardware)
+			{
+				await LiftAndReloadAsync(db, sanction, reason, actor);
+				return Result.Success();
+			}
+
+			if (sanction.Type != SanctionTypes.Ban)
+			{
+				return Result.Invalid("remove_hardware");
+			}
+			reason = reason?.Trim();
+			if (String.IsNullOrEmpty(reason))
+			{
+				return Result.Invalid("reason");
+			}
+			HardwareUnlock unlock = await HardwareUnlock.FindAsync(db, sanction, DateTime.UtcNow);
+			if (unlock.Refusal(me) is Failure refused)
+			{
+				return refused;
+			}
+
+			await using (var transaction = await db.Database.BeginTransactionAsync())
+			{
+				await Database.Moderation.LiftSanction(db, sanction.ID, reason, actor);
+				await unlock.RemoveAsync(db, reason, actor);
+				await transaction.CommitAsync();
+			}
+			await ReloadAfterLiftAsync(db, sanction);
 			return Result.Success();
+		}
+
+		// The device targets a lift with remove_hardware takes away, found before the lift and removed in its transaction
+		public sealed class HardwareUnlock
+		{
+			private readonly Sanction m_sanction;
+			private readonly List<(SanctionTarget Target, Int64 Owner)> m_targets;
+
+			private HardwareUnlock(Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
+			{
+				m_sanction = sanction;
+				m_targets = targets;
+			}
+
+			public static async Task<HardwareUnlock> FindAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(sanction, await HardwareTargetsOfAsync(db, sanction, now));
+
+			// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
+			// unlocked player too: an appeal decision checks no rank, and the lifted ban loses its device targets here
+			public Failure? Refusal(Int64 me) =>
+				m_targets.Select(t => t.Owner).Append(m_sanction.UserID).Distinct().Any(owner => !StaffRoles.CanModerate(me, owner))
+					? Result.Fail(ErrorCodes.ModerationTargetOutranks)
+					: null;
+
+			// Deletes the targets with one audit row per changed ban and saves; runs inside the caller's transaction
+			public async Task RemoveAsync(AppDbContext db, string reason, Database.ModerationActor actor)
+			{
+				DateTime now = DateTime.UtcNow;
+				foreach (var ban in m_targets.GroupBy(u => (u.Target.SanctionID, u.Owner)))
+				{
+					List<Int64> ids = ban.Select(u => u.Target.ID).ToList();
+					// a concurrent removal already wrote its own rows
+					int removed = await db.SanctionTargets.Where(t => ids.Contains(t.ID)).ExecuteDeleteAsync();
+					if (removed == 0)
+					{
+						continue;
+					}
+					db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
+					{
+						sanction_id = ban.Key.SanctionID,
+						lifted_sanction_id = m_sanction.ID,
+						unlocked_user_id = m_sanction.UserID,
+						removed,
+						kinds = ban.Select(u => u.Target.Kind).Distinct().Order(StringComparer.Ordinal).ToArray(),
+						keys = ban.Select(u => Database.StaffInspection.KeyOf(u.Target.ValueHmac!)).ToArray()
+					}, now));
+				}
+				await db.SaveChangesAsync();
+				db.ChangeTracker.Clear();
+			}
+		}
+
+		// The device targets that stop the player from signing in once the ban ends: those on another account's active ban that match
+		// one of the player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner
+		// of each ban, and every device target of the ban itself, which ends with the lift anyway. The player's other active bans keep
+		// theirs: a ban never matches its own player, so removing them would only let the next account on that machine through
+		private static async Task<List<(SanctionTarget Target, Int64 Owner)>> HardwareTargetsOfAsync(AppDbContext db, Sanction sanction, DateTime now)
+		{
+			List<(string Kind, byte[] ValueHmac)> mine = (await db.Devices.AsNoTracking().Where(d => d.UserID == sanction.UserID).Select(d => new { d.Kind, d.ValueHmac }).ToListAsync())
+				.Where(d => SanctionTargetKinds.IsDevice(d.Kind)).Select(d => (d.Kind, d.ValueHmac)).ToList();
+			List<byte[]> hashes = mine.Select(d => d.ValueHmac).ToList();
+			List<(SanctionTarget Target, Int64 Owner)> found = new();
+			if (hashes.Count > 0)
+			{
+				var matched = await (from t in Database.Moderation.ActiveDeviceTargets(db, now)
+					join s in db.Sanctions on t.SanctionID equals s.ID
+					where s.UserID != sanction.UserID && hashes.Contains(t.ValueHmac!)
+					select new { Target = t, s.UserID }).ToListAsync();
+				// the same hash under another kind is another identifier
+				found.AddRange(matched.Where(m => mine.Any(d => d.Kind == m.Target.Kind && d.ValueHmac.AsSpan().SequenceEqual(m.Target.ValueHmac)))
+					.Select(m => (m.Target, m.UserID)));
+			}
+			List<SanctionTarget> own = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanction.ID && t.ValueHmac != null).ToListAsync();
+			found.AddRange(own.Select(t => (t, sanction.UserID)));
+			return found;
 		}
 
 		// Changes the end or the reason the player reads of an active local mute or ban and keeps its ID. Any holder of the permission that
@@ -944,6 +1046,11 @@ namespace GenOnlineService.Realtime
 		private static async Task LiftAndReloadAsync(AppDbContext db, Sanction sanction, string? reason, Database.ModerationActor actor)
 		{
 			await Database.Moderation.LiftSanction(db, sanction.ID, reason ?? String.Empty, actor);
+			await ReloadAfterLiftAsync(db, sanction);
+		}
+
+		private static async Task ReloadAfterLiftAsync(AppDbContext db, Sanction sanction)
+		{
 			if (sanction.Type == SanctionTypes.RoomMute)
 			{
 				// another mute in the same room may still run

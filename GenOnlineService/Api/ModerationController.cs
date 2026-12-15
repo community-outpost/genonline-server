@@ -138,8 +138,9 @@ namespace GenOnlineService.Api
 
 		[AllowSignInCookie]
 		[EndpointSummary("Lifts a mute or a ban.")]
+		[EndpointDescription("remove_hardware (bans only, needs a reason) also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step. Those bans stay, and the player's other active bans keep their devices; one audit row per changed ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiRequestBody(typeof(ReasonRequest))]
+		[ApiRequestBody(typeof(LiftSanctionRequest))]
 		[ApiPermission(Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpDelete("~/api/v1/sanctions/{sanctionID:long}")]
 		public async Task<IActionResult> LiftSanction(long sanctionID)
@@ -150,12 +151,12 @@ namespace GenOnlineService.Api
 				return ApiResults.Fail(Result.Forbidden(Permissions.ModerationMute));
 			}
 
-			(ReasonRequest? body, Failure? malformed) = await ReadBodyAsync<ReasonRequest>();
+			(LiftSanctionRequest? body, Failure? malformed) = await ReadBodyAsync<LiftSanctionRequest>();
 			if (malformed != null)
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SanctionActions.LiftAsync(m_dbFactory, Me, sanctionID, body?.Reason, RequirePermissionAsync));
+			return ApiResults.NoContent(await SanctionActions.LiftAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body?.Reason, RequirePermissionAsync, body?.RemoveHardware == true));
 		}
 
 		[AllowSignInCookie]

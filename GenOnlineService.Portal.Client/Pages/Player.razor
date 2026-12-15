@@ -1266,6 +1266,42 @@ else
                         <BbInput Id="new-name" @bind-Value="m_name" autocomplete="off" spellcheck="false" />
                     </div>
                 }
+                @if (OffersHardwareLift)
+                {
+                    <div class="bb:flex bb:items-start bb:gap-2" data-testid="lift-hardware">
+                        <BbCheckbox Id="lift-hardware" Checked="@m_liftHardware" CheckedChanged="@((bool on) => m_liftHardware = on)" AriaDescribedBy="lift-hardware-note" data-testid="lift-hardware-box" />
+                        <div class="bb:space-y-2">
+                            <BbLabel For="lift-hardware">Also remove the hardware ban</BbLabel>
+                            <p id="lift-hardware-note" class="go-muted bb:text-sm">The machine ids, volume serials and MACs of @player.FullName are taken off this ban and every active ban of another account, so the player is not banned again at the next sign-in. Other accounts stay banned: their bans only stop covering these devices, also a hardware ban staff placed on another account. Other active bans of @player.FullName keep their devices. Each changed ban is in the audit log.</p>
+                            @if (OtherDeviceBans() is { Count: > 0 } others)
+                            {
+                                <div class="bb:text-sm" data-testid="lift-hardware-bans">
+                                    <p>These bans of other accounts cover the player's devices and stay, without them:</p>
+                                    <ul class="bb:list-disc bb:pl-5">
+                                        @foreach (IGrouping<long, PortalSanctionTarget> ban in others)
+                                        {
+                                            <li>
+                                                @if (ban.First().Player is PortalMember owner)
+                                                {
+                                                    <BbLink Href="@PortalRoutes.PlayerPage(owner.Id)">@owner.FullName</BbLink>
+                                                }
+                                                ban @ban.Key: @String.Join(", ", ban.Select(t => PortalInvestigation.LabelOf(t.Kind)).Distinct())
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                            @if (m_deviceBans == null)
+                            {
+                                <p class="go-muted bb:text-sm" data-testid="lift-hardware-unknown">Bans of other accounts on the player's devices are not listed here. The service checks every stored device.</p>
+                            }
+                            else if (m_deviceBansPartial)
+                            {
+                                <p class="go-muted bb:text-sm" data-testid="lift-hardware-partial">Bans of other accounts may be missing here: the player has more devices than one lookup covers. The service checks every stored device.</p>
+                            }
+                        </div>
+                    </div>
+                }
                 @if (m_action != "revoke_role")
                 {
                     <div class="bb:space-y-2">
@@ -1410,11 +1446,14 @@ else
     private bool m_saving;
     private string m_action = "kick";
     private PortalSanction? m_lifting;
+    private bool m_liftHardware;
     // expanded bans, null while their targets load
     private readonly Dictionary<long, List<PortalSanctionTarget>?> m_targets = [];
     private PortalSanctionTarget? m_removingTarget;
     // the active ban targets on this player's hardware devices, null without moderation.ban
     private List<PortalSanctionTarget>? m_deviceBans;
+    // m_deviceBans covers only some of the player's devices
+    private bool m_deviceBansPartial;
     private PortalDevice? m_freeing;
     private PortalSanction? m_editing;
     private bool m_editOpen;
@@ -1435,7 +1474,17 @@ else
 
     private string? m_password;
 
-    private bool ReasonRequired => m_action is "delete_sanction" or "password_reset" or "two_factor_reset" or "remove_target" or "free_device";
+    private bool ReasonRequired => m_action is "delete_sanction" or "password_reset" or "two_factor_reset" or "remove_target" or "free_device" || (m_action == "lift" && m_liftHardware);
+
+    // A ban whose devices, or the player's devices on other bans, would ban the player again; without the whole device list (no
+    // players.inspect, or more devices than the inspection or one lookup holds) the choice shows for every ban, as the host
+    // checks every stored device
+    private bool OffersHardwareLift => m_action == "lift" && m_lifting?.Type == "ban" && Session.Can(PortalPermissions.Ban)
+        && (m_lifting.Hardware || m_deviceBans == null || m_deviceBansPartial || m_deviceBans.Count > 0);
+
+    // The other bans that hold the player's devices, one group per ban
+    private List<IGrouping<long, PortalSanctionTarget>> OtherDeviceBans() =>
+        (m_deviceBans ?? []).Where(t => t.SanctionId != m_lifting?.Id && t.Player?.Id != Id).GroupBy(t => t.SanctionId).ToList();
 
     private string? m_matchesError;
 
@@ -1461,6 +1510,7 @@ else
         m_devicesRevealed = false;
         m_targets.Clear();
         m_deviceBans = null;
+        m_deviceBansPartial = false;
         m_cases = null;
         m_filed = null;
         m_casesError = null;
@@ -1724,6 +1774,7 @@ else
         }
         m_action = action;
         m_lifting = sanction;
+        m_liftHardware = false;
         m_name = m_player?.Name;
         m_reason = null;
         m_dialogOpen = true;
@@ -1755,7 +1806,7 @@ else
             "remove_target" => await Api.RemoveSanctionTargetAsync(m_removingTarget!.SanctionId, m_removingTarget.Id, reason),
             "free_device" => await FreeDeviceAsync(reason),
             "revoke_role" => await Api.RevokeRoleAsync(Id, m_role!),
-            "lift" => await Api.LiftSanctionAsync(m_lifting!.Id, reason),
+            "lift" => await Api.LiftSanctionAsync(m_lifting!.Id, reason, OffersHardwareLift && m_liftHardware),
             "delete_sanction" => await Api.DeleteSanctionAsync(m_lifting!.Id, reason),
             "rename" => await Api.RenamePlayerAsync(Id, m_name, reason),
             "reset_name" => await Api.ResetNameAsync(Id, reason),
@@ -1773,7 +1824,7 @@ else
         {
             Toasts.Error(PortalText.Error(outcome.Error), "Not done");
         }
-        if (m_action is "remove_target" or "free_device")
+        if (m_action is "remove_target" or "free_device" || (m_action == "lift" && m_liftHardware))
         {
             await ReloadTargetsAsync();
         }
@@ -1823,7 +1874,9 @@ else
         {
             return;
         }
-        List<string> keys = m_inspection.Devices.Where(d => d.Key.Length > 0 && s_hardwareKinds.Contains(d.Kind)).Select(d => d.Key).Distinct().Take(MaximumLookupKeys).ToList();
+        List<string> all = m_inspection.Devices.Where(d => d.Key.Length > 0 && s_hardwareKinds.Contains(d.Kind)).Select(d => d.Key).Distinct().ToList();
+        List<string> keys = all.Take(MaximumLookupKeys).ToList();
+        m_deviceBansPartial = keys.Count < all.Count || m_inspection.Devices.Count >= PortalLimits.InspectionRows;
         if (keys.Count == 0)
         {
             m_deviceBans = [];
