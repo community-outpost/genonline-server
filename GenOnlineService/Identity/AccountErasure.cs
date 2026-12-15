@@ -46,7 +46,8 @@ namespace GenOnlineService.Identity
 	// The users row stays as a tombstone under the same id so matches, stats and sanctions keep pointing at it.
 	// During an active ban the email and provider ids stay as keyed hashes (IdentifierHashes) so they cannot sign up again.
 	// Device rows keep value_hmac for evasion matching; PurgeEndedHolds drops the hashes once no ban is active, the device purge 90 days later.
-	// Replay files and moderation records keep their own retention.
+	// Replay files and moderation records keep their own retention, except the case videos and screenshots about the player: their rows
+	// go with the erasure and their files right after it.
 	public static class AccountErasure
 	{
 		public const string Action = "account_erase";
@@ -65,7 +66,8 @@ namespace GenOnlineService.Identity
 				&& name.Substring(7).All(c => s_digitKeys.Contains(Names.NameKey.Of(c.ToString())));
 		}
 
-		public static async Task<ErasureResult> Erase(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live, CancellationToken cancellationToken = default)
+		// caseMediaStore holds the case videos and screenshots (CaseMediaSettings.Store); without it their rows still go and the files are logged as left behind
+		public static async Task<ErasureResult> Erase(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live, GenOnlineService.Service.IMatchDataStore? caseMediaStore, CancellationToken cancellationToken = default)
 		{
 			User? user = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
 			if (user == null)
@@ -126,6 +128,7 @@ namespace GenOnlineService.Identity
 			await db.UserPasskeys.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.UserAgreements.Where(a => a.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.UserRoles.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.ServiceAccountMembers.Where(m => m.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.DiscordBotLinks.Where(l => l.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.Friendships.Where(f => f.UserIdLow == userID || f.UserIdHigh == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.FriendRequests.Where(f => f.FromUserId == userID || f.ToUserId == userID).ExecuteDeleteAsync(cancellationToken);
@@ -138,6 +141,7 @@ namespace GenOnlineService.Identity
 			await db.StaffNotices.Where(n => n.PlayerID == userID || n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
 			await db.MachineAddresses.Where(a => db.Machines.Where(m => m.UserID == userID).Select(m => m.ID).Contains(a.MachineID)).ExecuteDeleteAsync(cancellationToken);
 			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
+			IReadOnlyList<string> caseMediaFiles = await Database.CaseMediaStore.DeleteOfUser(db, userID, cancellationToken);
 
 			if (banned)
 			{
@@ -154,9 +158,12 @@ namespace GenOnlineService.Identity
 
 			// no name: the staff log outlives the erasure
 			db.AuditLog.Add(Database.Moderation.Entry(actor, Action, AuditTargetKinds.User, userID, reason,
-				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0 }, now));
+				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now));
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
+
+			// the files go only once the rows are gone for good; one that cannot be deleted is logged with its key and the erasure stands
+			await Database.CaseMediaStore.DeleteFiles(caseMediaStore, caseMediaFiles, CancellationToken.None);
 
 			// the group rows went with the erasure, the clan tag no longer shows on the name
 			GenOnlineService.Realtime.ClanDirectory.Set(userID, null);

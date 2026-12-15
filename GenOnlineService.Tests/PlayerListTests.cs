@@ -105,7 +105,7 @@ public class PlayerListTests
 		Assert.False(Permissions.IsPrivileged(Permissions.PlayersRead));
 		Assert.DoesNotContain(Permissions.PlayersRead, Permissions.Human);
 		Assert.DoesNotContain(PermissionCatalog.Entries, entry => entry.Name == Permissions.PlayersRead);
-		Assert.Contains(Permissions.PlayersRead, GenOnlineService.Portal.Client.PortalPartnerPermissions.Grantable);
+		Assert.Contains(ApiTokenAdmin.PermissionCatalog([], bMayManage: true), entry => entry.Name == Permissions.PlayersRead && entry.Grantable);
 
 		HashSet<string> none = new HashSet<string>(StringComparer.Ordinal);
 		HashSet<string> held = new HashSet<string>(StringComparer.Ordinal) { Permissions.PlayersRead };

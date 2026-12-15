@@ -30,11 +30,14 @@ namespace GenOnlineService.Identity
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IDataProtector m_authenticatorKeys;
+		// where the case videos and screenshots are, which an erasure deletes; null in a host without them
+		private readonly GenOnlineService.Rest.CaseMediaSettings? m_caseMedia;
 
-		public GoUserStore(IDbContextFactory<AppDbContext> dbFactory, IDataProtectionProvider dataProtection)
+		public GoUserStore(IDbContextFactory<AppDbContext> dbFactory, IDataProtectionProvider dataProtection, GenOnlineService.Rest.CaseMediaSettings? caseMedia = null)
 		{
 			m_dbFactory = dbFactory;
 			m_authenticatorKeys = dataProtection.CreateProtector("GenOnline.Identity.AuthenticatorKey");
+			m_caseMedia = caseMedia;
 		}
 
 		public void Dispose()
@@ -101,7 +104,7 @@ namespace GenOnlineService.Identity
 				catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
 				{
 					// a concurrent sign-up may have taken this exact address (the unique index), which is not a name collision; otherwise a look-alike took the same tag.
-					// The check runs on its own connection: on MySQL the transaction's snapshot predates the other sign-up's commit.
+					// The check runs on its own connection, so it sees the other sign-up's commit whatever this context's transaction saw.
 					db.Entry(user).State = EntityState.Detached;
 					await using AppDbContext fresh = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 					if (await Database.Users.AddressHeldByOther(fresh, user.EmailNormalized, user.ID, cancellationToken))
@@ -183,7 +186,7 @@ namespace GenOnlineService.Identity
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 			var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = user.ID, Name = $"user:{user.ID}", Source = ModerationSources.Api };
-			ErasureResult result = await AccountErasure.Erase(db, user.ID, actor, null, live: true, cancellationToken);
+			ErasureResult result = await AccountErasure.Erase(db, user.ID, actor, null, live: true, m_caseMedia?.Store, cancellationToken);
 			return result.Found
 				? IdentityResult.Success
 				: IdentityResult.Failed(new IdentityError { Code = "NotFound", Description = "The account does not exist." });

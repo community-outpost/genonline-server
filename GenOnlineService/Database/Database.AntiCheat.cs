@@ -20,7 +20,6 @@ using GenOnlineService;
 using Microsoft.EntityFrameworkCore;		
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Primitives;
-using MySqlConnector;
 using Npgsql;
 using System.Data.Common;
 using System.Text;
@@ -596,12 +595,12 @@ namespace Database
 			return TextSanitizer.Clean(value, maxLength);
 		}
 
-		private static DbParameter CreateParameter(bool postgres, string name, object value)
+		private static DbParameter CreateParameter(string name, object value)
 		{
-			return postgres ? new NpgsqlParameter(name, value) : new MySqlParameter(name, value);
+			return new NpgsqlParameter(name, value);
 		}
 
-		// Both providers store microseconds, so a stored time reads back as it was written
+		// PostgreSQL stores microseconds, so a stored time reads back as it was written
 		private static DateTime TruncateToMicroseconds(DateTime value)
 		{
 			return new DateTime(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
@@ -627,14 +626,13 @@ namespace Database
 				for (int offset = 0; offset < modules.Count; offset += ChunkSize)
 				{
 					int count = Math.Min(ChunkSize, modules.Count - offset);
-					bool postgres = db.Database.IsNpgsql();
 
 					// Only parameter placeholders are concatenated here, all values are bound as parameters
 					StringBuilder sql = new StringBuilder("INSERT INTO anticheat_module_reports (user_id, match_id, module_name, module_path, module_size, created_at) VALUES ");
 					List<object> parameters = new List<object>(3 + (count * 3));
-					parameters.Add(CreateParameter(postgres, "@uid", userId));
-					parameters.Add(CreateParameter(postgres, "@mid", (long)matchId));
-					parameters.Add(CreateParameter(postgres, "@at", now));
+					parameters.Add(CreateParameter("@uid", userId));
+					parameters.Add(CreateParameter("@mid", (long)matchId));
+					parameters.Add(CreateParameter("@at", now));
 
 					for (int i = 0; i < count; ++i)
 					{
@@ -646,15 +644,13 @@ namespace Database
 						}
 
 						sql.Append("(@uid, @mid, @n").Append(i).Append(", @p").Append(i).Append(", @s").Append(i).Append(", @at)");
-						parameters.Add(CreateParameter(postgres, "@n" + i, module.ModuleName));
-						parameters.Add(CreateParameter(postgres, "@p" + i, module.ModulePath));
-						parameters.Add(CreateParameter(postgres, "@s" + i, (long)module.ModuleSize));
+						parameters.Add(CreateParameter("@n" + i, module.ModuleName));
+						parameters.Add(CreateParameter("@p" + i, module.ModulePath));
+						parameters.Add(CreateParameter("@s" + i, (long)module.ModuleSize));
 					}
 
-					// repeats on the unique key (user_id, match_id, module_name) are ignored (a no-op update on MySQL); other errors surface
-					sql.Append(postgres
-						? " ON CONFLICT (user_id, match_id, module_name) DO NOTHING"
-						: " ON DUPLICATE KEY UPDATE report_id = report_id");
+					// repeats on the unique key (user_id, match_id, module_name) are ignored; other errors surface
+					sql.Append(" ON CONFLICT (user_id, match_id, module_name) DO NOTHING");
 
 					await db.Database.ExecuteSqlRawAsync(sql.ToString(), parameters);
 				}

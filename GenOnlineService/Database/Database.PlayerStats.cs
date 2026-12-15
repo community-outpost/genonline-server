@@ -254,7 +254,6 @@ namespace Database
 			}
 
 			string game = ClientGames.RatedOf(match.Game ?? ClientGames.ZeroHour);
-			bool postgres = db.Database.IsNpgsql();
 			foreach (var (userId, deltas) in MatchStatDeltas(match, match.Players).OrderBy(kv => kv.Key))
 			{
 				foreach (var row in deltas.GroupBy(kv => kv.Key % PlayerStatColumns.GeneralsPerBlock).OrderBy(g => g.Key))
@@ -262,13 +261,13 @@ namespace Database
 					List<string> columns = row.Select(kv => PlayerStatColumns.GeneralColumnOf(kv.Key)!.Column).ToList();
 					List<object> values = new() { userId, game, (short)row.Key };
 					values.AddRange(row.Select(kv => (object)kv.Value));
-					await db.Database.ExecuteSqlRawAsync(PlayerStatColumns.AddSql(postgres, columns), values, cancellationToken);
+					await db.Database.ExecuteSqlRawAsync(PlayerStatColumns.AddSql(columns), values, cancellationToken);
 				}
 			}
 			bool quickMatch = match.LobbyType == ELobbyType.QuickMatch;
 			foreach (var (userId, outcome) in MatchOutcomes(match, match.Players).OrderBy(kv => kv.Key))
 			{
-				await db.Database.ExecuteSqlRawAsync(PlayerStatColumns.StreakSql(postgres, outcome, quickMatch), new object[] { userId, game }, cancellationToken);
+				await db.Database.ExecuteSqlRawAsync(PlayerStatColumns.StreakSql(outcome, quickMatch), new object[] { userId, game }, cancellationToken);
 			}
 		}
 	}

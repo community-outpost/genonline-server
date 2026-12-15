@@ -50,6 +50,17 @@ public class ServiceAccountPermission
 	public DateTime GrantedAt { get; set; } = DateTime.UnixEpoch;
 }
 
+// A player who manages the tokens and sign-in apps of a partner from /profile/partners. Membership gives the player no
+// permission of their own, and their tokens carry only the partner's machine permissions: a role permission on a token acts on
+// the staff routes, so only staff create such a token (PartnerSelfService)
+public class ServiceAccountMember
+{
+	public Int64 ServiceAccountID { get; set; }
+	public Int64 UserID { get; set; }
+	public string AddedBy { get; set; } = String.Empty;
+	public DateTime AddedAt { get; set; } = DateTime.UnixEpoch;
+}
+
 // Only the SHA-256 of the full token string is stored; revoked_at in the future is the end of a rotation overlap
 public class ApiToken
 {
@@ -106,6 +117,24 @@ public class ServiceAccountPermissionConfiguration : IEntityTypeConfiguration<Se
 	}
 }
 
+public class ServiceAccountMemberConfiguration : IEntityTypeConfiguration<ServiceAccountMember>
+{
+	public void Configure(EntityTypeBuilder<ServiceAccountMember> builder)
+	{
+		builder.ToTable("service_account_members");
+
+		builder.HasKey(e => new { e.ServiceAccountID, e.UserID });
+		builder.HasIndex(e => e.UserID).HasDatabaseName("ix_service_account_members_user");
+		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.ServiceAccountID).OnDelete(DeleteBehavior.Cascade);
+		builder.HasOne<User>().WithMany().HasForeignKey(e => e.UserID).OnDelete(DeleteBehavior.Cascade);
+
+		builder.Property(e => e.ServiceAccountID).HasColumnName("service_account_id");
+		builder.Property(e => e.UserID).HasColumnName("user_id");
+		builder.Property(e => e.AddedBy).HasColumnName("added_by").HasMaxLength(128);
+		builder.Property(e => e.AddedAt).HasColumnName("added_at");
+	}
+}
+
 public class ApiTokenConfiguration : IEntityTypeConfiguration<ApiToken>
 {
 	public void Configure(EntityTypeBuilder<ApiToken> builder)
@@ -116,7 +145,7 @@ public class ApiTokenConfiguration : IEntityTypeConfiguration<ApiToken>
 		builder.HasIndex(e => e.TokenHash).IsUnique().HasDatabaseName("ux_api_tokens_token_hash");
 		builder.HasIndex(e => new { e.OwnerUserID, e.Name }).HasDatabaseName("ix_api_tokens_owner_user");
 		builder.HasIndex(e => new { e.OwnerServiceID, e.Name }).HasDatabaseName("ix_api_tokens_owner_service");
-		// no referential action: MySQL refuses a check constraint on columns a cascading key uses
+		// no referential action: chosen when the model also ran on MySQL, which refuses a check constraint on columns a cascading key uses
 		builder.HasOne<User>().WithMany().HasForeignKey(e => e.OwnerUserID).OnDelete(DeleteBehavior.Restrict);
 		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.OwnerServiceID).OnDelete(DeleteBehavior.Restrict);
 

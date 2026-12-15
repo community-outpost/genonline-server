@@ -241,7 +241,8 @@ public class PartnerProbeTests
 		await using ServiceProvider services = Services(probe);
 		ServiceAccount partner = await AddPartner(db, "strata-team");
 
-		(PartnerClientInfo client, string? secret) = await PartnerAdmin.CreateClient(services, Staff, partner.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
+		// first party, so made from the host: over HTTP only an admin may
+		(PartnerClientInfo client, string? secret) = await PartnerAdmin.CreateClient(services, ApiTokenActor.Cli(), partner.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
 		Assert.Null(secret);
 		Assert.True(client.FirstParty);
 

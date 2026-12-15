@@ -44,6 +44,30 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<ServiceAccountInfo> ServiceAccounts { get; init; } = [];
 	}
 
+	public static class ServiceAccountPermissionKinds
+	{
+		// Held by service accounts only
+		public const string Machine = "machine";
+		// Also held by users through their roles; a caller grants it only while holding it
+		public const string Role = "role";
+	}
+
+	public sealed record ServiceAccountPermissionInfo
+	{
+		public string Name { get; init; } = "";
+		public string Kind { get; init; } = "";
+		public bool Privileged { get; init; }
+		public bool Grantable { get; init; }
+	}
+
+	[ApiFixture("get-service_accounts-permissions.response")]
+	public sealed record ServiceAccountPermissionsResponse
+	{
+		public IReadOnlyList<ServiceAccountPermissionInfo> Permissions { get; init; } = [];
+		// whether the caller may grant and remove permissions at all: admins only
+		public bool MayManage { get; init; }
+	}
+
 	[ApiFixture("post-service_accounts.request")]
 	public sealed record CreateServiceAccountRequest
 	{

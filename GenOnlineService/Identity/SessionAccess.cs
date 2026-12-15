@@ -232,7 +232,7 @@ namespace GenOnlineService.Identity
 		}
 	}
 
-	// OpenIddict's own PruneAsync puts LIMIT inside an IN subquery, which MariaDB refuses, so the same rules run as plain batched deletes
+	// The rules of OpenIddict's own PruneAsync as plain batched deletes; written while the service also ran on MariaDB, which refuses its LIMIT inside an IN subquery
 	public static class OAuthMaintenance
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(OAuthMaintenance));
@@ -481,6 +481,8 @@ namespace GenOnlineService.Identity
 		public const string AuthenticationType = "session";
 		public const string SessionTypeClaim = "session_type";
 		public const string ClientIDClaim = "client_id";
+		// set for a third-party client: its token signs the player in, and never carries the staff permissions of the account
+		public const string ThirdPartyClaim = "go_third_party";
 		public const string AuthorizationIDClaim = "oi_au_id";
 
 		private const string BanItemKey = "go_play_ban";
@@ -551,6 +553,11 @@ namespace GenOnlineService.Identity
 				new Claim(ClientIDClaim, clientID),
 				new Claim(AuthorizationIDClaim, token.GetClaim(OpenIddictConstants.Claims.Private.AuthorizationId) ?? String.Empty)
 			};
+
+			if (!client.FirstParty)
+			{
+				claims.Add(new Claim(ThirdPartyClaim, "1"));
+			}
 
 			// game roles come from the registered client's kind and the game scope, never from the token itself
 			EUserSessionType sessionType = client.SessionType;

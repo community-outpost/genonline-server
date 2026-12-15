@@ -196,11 +196,31 @@ namespace GenOnlineService.Portal.Client
 
 	public static class PortalPartnerPermissions
 	{
-		public static readonly IReadOnlyList<string> Grantable = ["lobbies.read", "match_history.read", "players.read"];
+		public const string Machine = "machine";
 
 		public static readonly IReadOnlyList<string> Privileged = ["ops.database", "users.revoke"];
 
 		public static bool IsPrivileged(string permission) => Privileged.Contains(permission);
+
+		// What the signed-in staff member may still grant to a partner holding `held`, machine permissions first
+		public static PortalPartnerPermission[] Grantable(IEnumerable<PortalPartnerPermission> catalog, IReadOnlyCollection<string> held) =>
+			catalog.Where(p => p.Grantable && !held.Contains(p.Name)).OrderBy(p => p.Kind == Machine ? 0 : 1).ThenBy(p => p.Name, StringComparer.Ordinal).ToArray();
+	}
+
+	// One permission a partner may hold; Grantable is the server's answer for the signed-in staff member
+	public sealed record PortalPartnerPermission
+	{
+		public string Name { get; init; } = "";
+		public string Kind { get; init; } = "";
+		public bool Privileged { get; init; }
+		public bool Grantable { get; init; }
+	}
+
+	public sealed record PortalPartnerPermissionPage
+	{
+		public IReadOnlyList<PortalPartnerPermission> Permissions { get; init; } = [];
+		// admins only grant and remove a partner's permissions
+		public bool MayManage { get; init; }
 	}
 
 	public static class PortalAuditActions
@@ -243,6 +263,10 @@ namespace GenOnlineService.Portal.Client
 			"discord_bot_link" => "Discord bot linked",
 			"discord_bot_unlink" => "Discord bot unlinked",
 			"sanction_evidence" => "Evidence kept",
+			"case_media_add" => "Case media added",
+			"case_media_delete" => "Case media removed",
+			"case_media_link" => "Case media linked to a signal",
+			"case_media_view" => "Case media listed",
 			"player_inspect" => "Personal data read",
 			"device_reveal" => "Device values revealed",
 			"connection_lookup" => "Connections looked up",
@@ -261,6 +285,8 @@ namespace GenOnlineService.Portal.Client
 			"sa_create" => "Service account created",
 			"sa_grant" => "Service account granted",
 			"sa_revoke" => "Service account revoked",
+			"sa_member_add" => "Player linked to partner",
+			"sa_member_remove" => "Player unlinked from partner",
 			"sa_disable" => "Service account disabled",
 			"sa_enable" => "Service account enabled",
 			"password_reset" => "Password reset",
@@ -327,9 +353,9 @@ namespace GenOnlineService.Portal.Client
 		public static readonly IReadOnlyList<string> All =
 		[
 			"appeal_open", "appeal_decide", "role_grant", "role_revoke", "role_create", "role_update", "role_delete", "kick", "warn", "mute", "unmute", "room_mute", "room_unmute", "ban", "unban", "rename", "name_reset",
-			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "case_takeover", "case_escalate", "case_return", "player_note_add", "player_note_delete", "player_watch", "player_unwatch", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "player_inspect",
+			"message_delete", "message_lookup", "chat_log_view", "staff_message", "report_view", "report_close", "case_view", "case_close", "case_takeover", "case_escalate", "case_return", "player_note_add", "player_note_delete", "player_watch", "player_unwatch", "discord_bot_link", "discord_bot_unlink", "sanction_evidence", "case_media_add", "case_media_delete", "case_media_link", "case_media_view", "player_inspect",
 			"device_reveal", "connection_lookup", "anticheat_review", "announcement", "setting_update", "room_create", "room_update", "room_moderation", "room_clear", "lobby_kick", "lobby_close", "token_mint", "token_rotate",
-			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_disable", "sa_enable", "password_reset",
+			"token_revoke", "sa_create", "sa_update", "sa_grant", "sa_revoke", "sa_member_add", "sa_member_remove", "sa_disable", "sa_enable", "password_reset",
 			"two_factor_reset", "revoke_sessions", "revoke_client_sessions", "client_add", "client_update", "client_disable", "sa_delete", "text_term_add", "text_term_update",
 			"text_term_remove", "text_exception_add", "text_exception_remove", "text_rules_seed", "investigate_search", "flag_create", "flag_update", "flag_archive", "flag_restore", "flags_publish", "flags_rollback", "flags_import", "flags_reset",
 			"playlist_create", "playlist_update", "playlist_delete", "playlist_map_change",
@@ -482,6 +508,8 @@ namespace GenOnlineService.Portal.Client
 		public string? Decision { get; init; }
 		public string? Reason { get; init; }
 		public DateTime? ExpiresAt { get; init; }
+		// lift of a ban only, as PortalLiftRequest.RemoveHardware
+		public bool? RemoveHardware { get; init; }
 	}
 
 	public sealed record PortalPlayerRow
@@ -1098,6 +1126,13 @@ namespace GenOnlineService.Portal.Client
 		public string? Reason { get; init; }
 	}
 
+	// RemoveHardware also takes the player's devices off this ban and every active ban of another account
+	public sealed record PortalLiftRequest
+	{
+		public string? Reason { get; init; }
+		public bool RemoveHardware { get; init; }
+	}
+
 	public sealed record PortalPasswordReset
 	{
 		public string Password { get; init; } = "";
@@ -1499,6 +1534,26 @@ namespace GenOnlineService.Portal.Client
 		public IReadOnlyList<string> Permissions { get; init; } = [];
 		public int ActiveTokens { get; init; }
 		public DateTime? LastTokenUsedAt { get; init; }
+	}
+
+	// A player who runs the partner from the profile pages
+	public sealed record PortalPartnerMember
+	{
+		public long UserId { get; init; }
+		public string Name { get; init; } = "";
+		public string? Tag { get; init; }
+		public string AddedBy { get; init; } = "";
+		public DateTime AddedAt { get; init; }
+	}
+
+	public sealed record PortalPartnerMemberPage
+	{
+		public IReadOnlyList<PortalPartnerMember> Members { get; init; } = [];
+	}
+
+	public sealed record PortalAddPartnerMemberRequest
+	{
+		public string Player { get; init; } = "";
 	}
 
 	public sealed record PortalPartnerPage
@@ -2240,6 +2295,7 @@ namespace GenOnlineService.Portal.Client
 		public string? EpicAction { get; init; }
 		public DateTime? EpicPlacedAt { get; init; }
 		public DateTime? EpicExpiresAt { get; init; }
+		public IReadOnlyList<PortalCaseMedia>? Media { get; init; }
 		public long? RuleId { get; init; }
 		public string? RuleName { get; init; }
 		public int? RuleVersion { get; init; }

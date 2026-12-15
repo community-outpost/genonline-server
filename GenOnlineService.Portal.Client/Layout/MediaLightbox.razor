@@ -1,0 +1,77 @@
+@* Shows one picture or video large, with previous and next; Escape or a click beside it closes it *@
+
+@if (Index is int i && i >= 0 && i < Items.Count)
+{
+    PortalLightboxItem item = Items[i];
+    <div class="go-lightbox" role="dialog" aria-modal="true" aria-label="@item.Title" tabindex="-1" @ref="m_root" @onkeydown="KeyAsync" @onclick="CloseAsync" data-testid="lightbox">
+        <figure class="go-lightbox-figure" @onclick:stopPropagation="true">
+            @if (item.Video)
+            {
+                <video @key="item.Url" src="@item.Url" controls autoplay playsinline preload="metadata" data-testid="lightbox-video"></video>
+            }
+            else
+            {
+                <img @key="item.Url" src="@item.Url" alt="@item.Title" data-testid="lightbox-image" />
+            }
+            <figcaption>
+                <span class="bb:font-medium">@item.Title</span>
+                @if (!String.IsNullOrEmpty(item.Detail))
+                {
+                    <span class="go-lightbox-detail"> · @item.Detail</span>
+                }
+                <span class="go-lightbox-count" data-testid="lightbox-count">@(i + 1) / @Items.Count</span>
+            </figcaption>
+        </figure>
+        @if (Items.Count > 1)
+        {
+            <button type="button" class="go-lightbox-nav go-lightbox-prev" aria-label="Previous" @onclick="@(() => MoveAsync(-1))" @onclick:stopPropagation="true" data-testid="lightbox-prev">
+                <LucideIcon Name="chevron-left" Class="bb:h-6 bb:w-6" />
+            </button>
+            <button type="button" class="go-lightbox-nav go-lightbox-next" aria-label="Next" @onclick="@(() => MoveAsync(1))" @onclick:stopPropagation="true" data-testid="lightbox-next">
+                <LucideIcon Name="chevron-right" Class="bb:h-6 bb:w-6" />
+            </button>
+        }
+        <button type="button" class="go-lightbox-close" aria-label="Close" @onclick="CloseAsync" @onclick:stopPropagation="true" data-testid="lightbox-close">
+            <LucideIcon Name="x" Class="bb:h-5 bb:w-5" />
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PortalLightboxItem> Items { get; set; } = [];
+
+    [Parameter]
+    public int? Index { get; set; }
+
+    [Parameter]
+    public EventCallback<int?> IndexChanged { get; set; }
+
+    private ElementReference m_root;
+    private bool m_focused;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Index == null)
+        {
+            m_focused = false;
+        }
+        else if (!m_focused)
+        {
+            m_focused = true;
+            await m_root.FocusAsync();
+        }
+    }
+
+    private Task MoveAsync(int step) => Index is int i ? IndexChanged.InvokeAsync(((i + step) % Items.Count + Items.Count) % Items.Count) : Task.CompletedTask;
+
+    private Task CloseAsync() => IndexChanged.InvokeAsync(null);
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key switch
+    {
+        "ArrowLeft" => MoveAsync(-1),
+        "ArrowRight" => MoveAsync(1),
+        "Escape" => CloseAsync(),
+        _ => Task.CompletedTask
+    };
+}

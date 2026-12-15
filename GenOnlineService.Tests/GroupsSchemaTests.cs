@@ -11,16 +11,13 @@ namespace GenOnlineService.Tests;
 #pragma warning disable EF1002
 public class GroupsSchemaTests
 {
-	private static IModel Model(string provider) => provider == "postgres"
-		? new PostgresAppDbContext(new DbContextOptionsBuilder<PostgresAppDbContext>().UseNpgsql("Host=unused;Database=unused").Options).GetService<IDesignTimeModel>().Model
-		: new MySqlAppDbContext(new DbContextOptionsBuilder<MySqlAppDbContext>().UseMySql("Server=unused;Database=unused", new MySqlServerVersion(new Version(8, 0, 36))).Options).GetService<IDesignTimeModel>().Model;
+	private static IModel Model() =>
+		new PostgresAppDbContext(new DbContextOptionsBuilder<PostgresAppDbContext>().UseNpgsql("Host=unused;Database=unused").Options).GetService<IDesignTimeModel>().Model;
 
-	[Theory]
-	[InlineData("postgres")]
-	[InlineData("mysql")]
-	public void AClanSlotIsUniquePerUserAndATagKeyIsUnique(string provider)
+	[Fact]
+	public void AClanSlotIsUniquePerUserAndATagKeyIsUnique()
 	{
-		IModel model = Model(provider);
+		IModel model = Model();
 		IEntityType members = model.FindEntityType(typeof(ChatGroupMember))!;
 		IIndex slot = Assert.Single(members.GetIndexes(), i => i.IsUnique && i.Properties.Select(p => p.Name).SequenceEqual(["UserID", "ClanSlot"]));
 		Assert.True(members.FindProperty(nameof(ChatGroupMember.ClanSlot))!.IsNullable);
@@ -31,12 +28,10 @@ public class GroupsSchemaTests
 		Assert.True(groups.FindProperty(nameof(ChatGroup.TagKey))!.IsNullable);
 	}
 
-	[Theory]
-	[InlineData("postgres")]
-	[InlineData("mysql")]
-	public void ExistingGroupRowsReadAsFriendChatsWithMemberRank(string provider)
+	[Fact]
+	public void ExistingGroupRowsReadAsFriendChatsWithMemberRank()
 	{
-		IModel model = Model(provider);
+		IModel model = Model();
 		Assert.Equal(GroupKind.Chat, model.FindEntityType(typeof(ChatGroup))!.FindProperty(nameof(ChatGroup.Kind))!.GetDefaultValue());
 		Assert.Equal(GroupRank.Member, model.FindEntityType(typeof(ChatGroupMember))!.FindProperty(nameof(ChatGroupMember.Rank))!.GetDefaultValue());
 	}

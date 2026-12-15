@@ -181,14 +181,19 @@ namespace GenOnlineService
 				{
 					// a banned account keeps its mailbox and provider ids as hashes made with the service's device key; a key this
 					// command made itself would never match, so a missing key stops it
-					string keyPath = DeviceHasher.GetKeyPath(WebApplication.CreateBuilder(Array.Empty<string>()).Configuration);
+					IConfiguration configuration = WebApplication.CreateBuilder(Array.Empty<string>()).Configuration;
+					string keyPath = DeviceHasher.GetKeyPath(configuration);
 					if (!File.Exists(keyPath))
 					{
 						throw new CliException($"The device HMAC key is not at {keyPath}. Run this on the service's host with its configuration (Devices:hmac_key_path).");
 					}
 					DeviceHasher.Initialize(keyPath);
+					// the case videos and screenshots about the player are files of the service's media store (CaseMedia:store)
+					Program.g_Config ??= configuration;
+					S3CredentialManager.Initialize();
+					GenOnlineService.Service.IMatchDataStore? caseMediaStore = GenOnlineService.Rest.CaseMediaSettings.Read(configuration).Store;
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					ErasureResult erased = await AccountErasure.Erase(db, parsed.UserID, actor, parsed.Reason, live: false);
+					ErasureResult erased = await AccountErasure.Erase(db, parsed.UserID, actor, parsed.Reason, live: false, caseMediaStore);
 					if (!erased.Found)
 					{
 						throw new InvalidOperationException($"No user with id {parsed.UserID}.");

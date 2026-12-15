@@ -494,6 +494,18 @@ namespace Database
 							.SetProperty(m => m.CaseID, caseID), cancellationToken),
 					_ => await AntiCheatReviews.Decide(db, kind.Key, ids, userID, staffID, caseID, now, cancellationToken)
 				};
+				// the media stay listed on the player with this case after the signal rows are gone; only those of the signals this
+				// case decided, not of one decided elsewhere meanwhile
+				long[] decidedIDs = kind.Key switch
+				{
+					CaseSignalKinds.Report => await db.PlayerReports.Where(r => ids.Contains(r.ID) && r.CaseID == caseID).Select(r => r.ID).ToArrayAsync(cancellationToken),
+					CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.Where(m => ids.Contains(m.ID) && m.CaseID == caseID).Select(m => m.ID).ToArrayAsync(cancellationToken),
+					_ => await AntiCheatReviews.Rows(db, kind.Key).Where(r => ids.Contains(r.ReportID) && r.CaseID == caseID).Select(r => r.ReportID).ToArrayAsync(cancellationToken)
+				};
+				if (decidedIDs.Length > 0)
+				{
+					await CaseMediaStore.LinkToCase(db, userID, kind.Key, decidedIDs, caseID, cancellationToken);
+				}
 			}
 
 			// a sanction keeps its case even when every signal was decided meanwhile
@@ -509,8 +521,9 @@ namespace Database
 			return (CaseCloseResult.Closed, decision, decided);
 		}
 
-		// The same lock the sanctions take (SanctionActions), so two decisions about one player run one after the other
-		private static Task LockPlayer(AppDbContext db, long userID, CancellationToken cancellationToken) =>
+		// The same lock the sanctions take (SanctionActions), so two decisions about one player run one after the other. Adding or
+		// linking a case media takes it too while it reads the case of its signal, so a close never misses a media on its way in.
+		public static Task LockPlayer(AppDbContext db, long userID, CancellationToken cancellationToken) =>
 			db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {userID} FOR UPDATE", cancellationToken);
 	}
 }

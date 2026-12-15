@@ -63,6 +63,22 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(new ServiceAccountsResponse { ServiceAccounts = accounts.Select(a => InfoOf(a, grants[a.ID], summaries.GetValueOrDefault(a.ID))).ToList() });
 		}
 
+		// Privileged ones are listed and never grantable here; an admin grants a machine permission, and a role permission while holding it
+		[AllowSignInCookie]
+		[EndpointSummary("Lists the permissions a service account may hold and which of them the caller may grant.")]
+		[ProducesResponseType<ServiceAccountPermissionsResponse>(StatusCodes.Status200OK)]
+		[HttpGet("~/api/v1/service_accounts/permissions")]
+		public IActionResult ListPermissions()
+		{
+			if (RequireWebSession() is IActionResult denied)
+			{
+				return denied;
+			}
+
+			bool bMayManage = ApiTokenAdmin.MayManageGrants(Me);
+			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(StaffRoles.PermissionsOf(Me), bMayManage), MayManage = bMayManage });
+		}
+
 		[AllowSignInCookie]
 		[EndpointSummary("Reads one service account.")]
 		[ProducesResponseType<ServiceAccountInfo>(StatusCodes.Status200OK)]
@@ -150,6 +166,10 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
+				if (add.Count > 0 || remove.Count > 0)
+				{
+					ApiTokenAdmin.RequireGrantManager(Me);
+				}
 				IReadOnlyCollection<string> mine = StaffRoles.PermissionsOf(Me);
 				add.ForEach(p => ApiTokenAdmin.CheckHttpGrant(p, mine));
 				remove.ForEach(p => ApiTokenAdmin.RequirePermission(p, "grants"));

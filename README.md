@@ -9,12 +9,12 @@ The game services behind Command & Conquer: Generals Online (Zero Hour): sign-in
 ## Requirements
 
 - .NET 10 SDK
-- PostgreSQL 15 or newer (MariaDB 12.1.2 or newer works for a single copy)
+- PostgreSQL 15 or newer
 
 ## Getting started
 
 1. Build with `dotnet build GenServices.sln`.
-2. Fill in `appsettings.json`, including the `Database` section (`db_provider` is `postgres` or `mysql`).
+2. Fill in `appsettings.json`, including the `Database` section (`db_provider` is `postgres`, the only database the service runs on).
 3. Create the schema with `GenOnlineService migrate`. The service never migrates on its own.
 4. Run `GenOnlineService`.
 
@@ -26,9 +26,9 @@ Once it's running, the API docs are at `/api/docs`.
 
 `GET /api/v1/me/permission-ticket` signs the caller's permissions and client features with Ed25519, so the game client can use them while it is not signed in. Run `GenOnlineService permission-ticket-key` to make a key pair: put the seed in `PermissionTickets:current_key` and the key id in `current_key_id`, and build the public key into the client. `next_key` and `next_key_id` hold the key that replaces it; the service signs only with the current key. Without a current key the endpoint answers 503 `permission_ticket.unavailable`.
 
-## Legacy import
+## Old database
 
-Run `GenOnlineService import --yes` against a freshly migrated database. It verifies full row checksums before committing by default. For a faster import, `GenOnlineService import --yes --fast` checks table row counts and the exact legacy user IDs, without hashing and reading back every row. Identity sequence checks and rollback on verification failure still apply. The fast mode cannot detect column-level differences that keep the same counts and user IDs.
+The service no longer imports the old production database (MariaDB or MySQL). `v2026.12.12` is the last release with the `import` command: run `GenOnlineService import --yes` of that release against a PostgreSQL database freshly migrated by the same release, then upgrade to the current version and run `GenOnlineService migrate --yes`.
 
 ## Docker
 
@@ -45,11 +45,11 @@ The image listens on port 8080 over plain HTTP; put TLS in front of it. Start `.
 dotnet test GenOnlineService.Tests/GenOnlineService.Tests.csproj -p:Platform=x64
 ```
 
-The database tests run when `GENONLINE_PROBE_POSTGRES`, `GENONLINE_PROBE_MARIADB` or `GENONLINE_PROBE_MYSQL` holds a connection string to a server they can create databases on.
+The database tests run when `GENONLINE_PROBE_POSTGRES` holds a connection string to a server they can create databases on.
 
 ## Contributing
 
-Changes land on `main` through pull requests. A model change needs an EF Core migration for both `PostgresAppDbContext` and `MySqlAppDbContext`.
+Changes land on `main` through pull requests. A model change needs an EF Core migration for `PostgresAppDbContext`.
 
 Releases are tags named after the month, `vYYYY.MM.P`. A release candidate (`vYYYY.MM.P-rc.N`) goes to the test environment first, and the release tag on the same commit goes live. Each tag publishes an image and a linux-x64 archive.
 

@@ -129,6 +129,13 @@ public static class ModerationActions
 	public const string DeviceReveal = "device_reveal";
 	public const string InvestigateSearch = "investigate_search";
 	public const string AnticheatReview = "anticheat_review";
+	// a video or screenshot added to or removed from a signal of a case
+	public const string CaseMediaAdd = "case_media_add";
+	public const string CaseMediaDelete = "case_media_delete";
+	public const string CaseMediaLink = "case_media_link";
+	// a read of the list of a player's media, or of the signals a media can be linked to
+	public const string CaseMediaView = "case_media_view";
+
 	public const string SanctionEvidence = "sanction_evidence";
 
 	public const string AppealOpen = "appeal_open";
@@ -170,6 +177,8 @@ public static class ModerationSources
 	public const string Realtime = "realtime";
 	public const string Api = "api";
 	public const string AutomatedRules = "automated_rules";
+	// a player linked to a partner, on /profile/partners: tells their changes apart from staff's on the same partner
+	public const string PartnerSelfService = "partner_self_service";
 }
 
 public class UserRole

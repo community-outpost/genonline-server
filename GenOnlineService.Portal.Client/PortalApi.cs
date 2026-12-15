@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -165,6 +166,65 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalCaseClosed>> CloseCaseAsync(long userID, PortalCloseCase request) => SendForAsync<PortalCaseClosed>(HttpMethod.Post, $"{PortalRoutes.AdminPlayers}/{userID}/case/close", request);
 
+		// A multipart upload of one video or screenshot; a refusal brings a sentence as the error, such as that the file is too large
+		public async Task<PortalAnswer<PortalCaseMedia>> UploadCaseMediaAsync(long userID, PortalCaseMediaUpload upload, Stream file, string fileName, string? contentType)
+		{
+			PortalSessionInfo? session = await LoadSessionAsync();
+			if (session == null)
+			{
+				return new PortalAnswer<PortalCaseMedia>(null, "unauthorized");
+			}
+
+			using var form = new MultipartFormDataContent();
+			if (upload.SignalKind != null && upload.SignalId is long signalID)
+			{
+				form.Add(new StringContent(upload.SignalKind), "signal_kind");
+				form.Add(new StringContent(signalID.ToString(CultureInfo.InvariantCulture)), "signal_id");
+			}
+			form.Add(new StringContent(upload.Kind), "kind");
+			if (!String.IsNullOrWhiteSpace(upload.Caption))
+			{
+				form.Add(new StringContent(upload.Caption), "caption");
+			}
+			if (upload.MatchId is long matchID)
+			{
+				form.Add(new StringContent(matchID.ToString(CultureInfo.InvariantCulture)), "match_id");
+			}
+			if (upload.AtS is double at)
+			{
+				form.Add(new StringContent(at.ToString(CultureInfo.InvariantCulture)), "at_s");
+			}
+			var content = new StreamContent(file);
+			content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(String.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType);
+			form.Add(content, "file", String.IsNullOrEmpty(fileName) ? "upload" : fileName);
+
+			// without a signal the media belongs to the player only
+			using var request = new HttpRequestMessage(HttpMethod.Post, $"{PortalRoutes.AdminPlayers}/{userID}/{(upload.SignalKind == null ? "media" : "case/media")}") { Content = form };
+			request.Headers.Add(session.CsrfHeader, session.CsrfToken);
+			using HttpResponseMessage response = await m_http.SendAsync(request);
+			if (response.IsSuccessStatusCode)
+			{
+				return new PortalAnswer<PortalCaseMedia>(await response.Content.ReadFromJsonAsync<PortalCaseMedia>(PortalJson.Options), null);
+			}
+			if (response.StatusCode == HttpStatusCode.Unauthorized)
+			{
+				SignIn();
+				return new PortalAnswer<PortalCaseMedia>(null, "unauthorized");
+			}
+			return new PortalAnswer<PortalCaseMedia>(null, PortalCaseMediaText.UploadError(await FailureOfAsync(response), upload.Kind));
+		}
+
+		public Task<PortalAnswer<PortalPlayerSignals>> GetPlayerSignalsAsync(long userID) => GetAsync<PortalPlayerSignals>($"{PortalRoutes.AdminPlayers}/{userID}/media/signals");
+
+		public Task<PortalAnswer<PortalCaseMedia>> LinkCaseMediaAsync(long mediaID, string signalKind, long signalID) =>
+			SendForAsync<PortalCaseMedia>(HttpMethod.Post, $"api/v1/admin/case-media/{mediaID}/link", new { SignalKind = signalKind, SignalId = signalID });
+
+		// Every video or screenshot ever added to the player's signals, newest first; closing a case or lifting a sanction keeps them
+		public Task<PortalAnswer<PortalPage<PortalPlayerMediaItem>>> GetPlayerMediaAsync(long userID, string kind, int start, int count, CancellationToken cancellationToken = default) =>
+			GetListAsync<PortalPlayerMediaList, PortalPlayerMediaItem>($"{PortalRoutes.AdminPlayers}/{userID}/media?kind={Uri.EscapeDataString(kind)}", start, count, list => list.Media, cancellationToken);
+
+		public Task<PortalOutcome> RemoveCaseMediaAsync(long mediaID) => SendAsync(HttpMethod.Delete, $"api/v1/admin/case-media/{mediaID}", new { });
+
 		// oldest first, the host does not count appeals and reports a next page instead
 		public Task<PortalAnswer<PortalPage<PortalAppeal>>> ListAppealsAsync(string status, int start, int count, CancellationToken cancellationToken = default) =>
 			GetListAsync<PortalAppealList, PortalAppeal>($"{PortalRoutes.Appeals}?status={Uri.EscapeDataString(status)}", start, count, list => list.Appeals, cancellationToken);
@@ -174,9 +234,9 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalAppeal>> GetAppealAsync(long appealID) => GetAsync<PortalAppeal>($"{PortalRoutes.Appeals}/{appealID}");
 
-		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt)
+		public Task<PortalOutcome> DecideAppealAsync(long appealID, string decision, string reason, DateTime? expiresAt, bool removeHardware = false)
 		{
-			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt });
+			return SendAsync(HttpMethod.Post, $"{PortalRoutes.Appeals}/{appealID}/decision", new PortalAppealDecision { Decision = decision, Reason = reason, ExpiresAt = expiresAt, RemoveHardware = removeHardware ? true : null });
 		}
 
 		public async Task<PortalAnswer<PortalPlayerPage>> SearchPlayersAsync(string search, int start, int count, CancellationToken cancellationToken)
@@ -306,9 +366,9 @@ namespace GenOnlineService.Portal.Client
 		public Task<PortalAnswer<PortalOffenceList>> DeleteOffenceAsync(long id) =>
 			SendForAsync<PortalOffenceList>(HttpMethod.Delete, $"{PortalRoutes.Offences}/{id}", new { });
 
-		public Task<PortalOutcome> LiftSanctionAsync(long sanctionID, string? reason)
+		public Task<PortalOutcome> LiftSanctionAsync(long sanctionID, string? reason, bool removeHardware = false)
 		{
-			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}", new PortalReasonRequest { Reason = reason });
+			return SendAsync(HttpMethod.Delete, $"{PortalRoutes.Sanctions}/{sanctionID}", new PortalLiftRequest { Reason = reason, RemoveHardware = removeHardware });
 		}
 
 		public Task<PortalOutcome> EditSanctionAsync(long sanctionID, PortalSanctionEditRequest change)
@@ -661,6 +721,9 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalPartner>> GetPartnerAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartner>($"{PortalRoutes.ServiceAccounts}/{id}", cancellationToken);
 
+		// Every permission a partner may hold, each with whether the signed-in staff member may grant it
+		public Task<PortalAnswer<PortalPartnerPermissionPage>> ListPartnerPermissionsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalPartnerPermissionPage>($"{PortalRoutes.ServiceAccounts}/permissions", cancellationToken);
+
 		public async Task<PortalAnswer<List<PortalPartnerToken>>> ListPartnerTokensAsync(long id, CancellationToken cancellationToken = default)
 		{
 			var tokens = new List<PortalPartnerToken>();
@@ -711,6 +774,14 @@ namespace GenOnlineService.Portal.Client
 
 		// A rotated secret is in the answer, shown once
 		public Task<PortalClientOutcome<PortalSavedClient>> UpdatePartnerClientAsync(long id, string clientID, PortalUpdateClientRequest change) => SendClientAsync(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}/clients/{Uri.EscapeDataString(clientID)}", change);
+
+		public Task<PortalAnswer<PortalPartnerMemberPage>> ListPartnerMembersAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartnerMemberPage>($"{PortalRoutes.ServiceAccounts}/{id}/members", cancellationToken);
+
+		// player is a player id or Name#tag
+		public Task<PortalAnswer<PortalPartnerMember>> AddPartnerMemberAsync(long id, string player) =>
+			SendForAsync<PortalPartnerMember>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/members", new PortalAddPartnerMemberRequest { Player = player });
+
+		public Task<PortalOutcome> RemovePartnerMemberAsync(long id, long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/members/{userID}", new { });
 
 		// Removes the partner, its tokens and its clients for good, and signs its clients out
 		public Task<PortalOutcome> DeletePartnerAsync(long id, string? reason) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}", new PortalReasonRequest { Reason = reason });

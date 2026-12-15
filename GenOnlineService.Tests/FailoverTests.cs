@@ -331,42 +331,37 @@ public class FailoverTests
 	}
 
 	[Theory]
-	[InlineData("mysql", "true", true)]
-	[InlineData("mariadb", "true", true)]
-	[InlineData("mysql", "false", false)]
-	[InlineData("postgres", "true", false)]
-	[InlineData(null, "true", false)]
-	public void FailoverRefusesToStartOnMySqlAndMariaDb(string? provider, string enabled, bool refused)
+	[InlineData(null)]
+	[InlineData("")]
+	[InlineData("postgres")]
+	[InlineData(" Postgres ")]
+	public void PostgresIsTheDefaultAndTheOnlyDatabaseProvider(string? provider)
 	{
-		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Database:db_provider"] = provider, ["Realtime:failover:enabled"] = enabled }).Build();
-		if (!refused)
-		{
-			Assert.Equal(enabled == "true", FailoverSettings.Read(config).Enabled);
-			return;
-		}
-		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => FailoverSettings.Read(config));
-		Assert.Contains("Realtime:failover:enabled", ex.Message);
+		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Database:db_provider"] = provider }).Build();
+		GenOnlineService.Program.RequirePostgres(config);
+	}
+
+	[Theory]
+	[InlineData("mysql")]
+	[InlineData("mariadb")]
+	[InlineData("MariaDB")]
+	[InlineData("sqlite")]
+	public void AnyOtherDatabaseProviderStopsTheServiceAtStartup(string provider)
+	{
+		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Database:db_provider"] = provider }).Build();
+		Exception ex = Assert.Throws<Exception>(() => GenOnlineService.Program.RequirePostgres(config));
+		Assert.Contains("Database:db_provider", ex.Message);
 		Assert.Contains("PostgreSQL", ex.Message);
 	}
 
 	[Theory]
-	[InlineData("mysql", "redis", true)]
-	[InlineData("mariadb", "redis", true)]
-	[InlineData("mysql", "none", false)]
-	[InlineData("mariadb", null, false)]
-	[InlineData("postgres", "redis", false)]
-	[InlineData(null, "redis", false)]
-	public void TheRedisBackplaneRefusesToStartOnMySqlAndMariaDb(string? provider, string? backplane, bool refused)
+	[InlineData("redis", true)]
+	[InlineData("none", false)]
+	[InlineData(null, false)]
+	public void TheBackplaneIsRedisOnlyWhenAskedFor(string? backplane, bool redis)
 	{
-		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Database:db_provider"] = provider, ["Realtime:backplane"] = backplane, ["Realtime:redis"] = "127.0.0.1:6379" }).Build();
-		if (!refused)
-		{
-			Assert.Equal(backplane == "redis", RealtimeBackplaneSettings.Read(config).UsesRedis);
-			return;
-		}
-		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => RealtimeBackplaneSettings.Read(config));
-		Assert.Contains("Realtime:backplane", ex.Message);
-		Assert.Contains("PostgreSQL", ex.Message);
+		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Realtime:backplane"] = backplane, ["Realtime:redis"] = "127.0.0.1:6379" }).Build();
+		Assert.Equal(redis, RealtimeBackplaneSettings.Read(config).UsesRedis);
 	}
 
 	[Fact]

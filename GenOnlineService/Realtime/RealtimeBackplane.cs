@@ -50,12 +50,6 @@ namespace GenOnlineService.Realtime
 				throw new InvalidOperationException($"Realtime:backplane is '{backplane}', expected '{None}' or '{Redis}'.");
 			}
 
-			// every multi copy feature needs PostgreSQL, MySQL and MariaDB run one copy with the none backplane
-			if (backplane == Redis && !Program.UsesPostgres(configuration))
-			{
-				throw new InvalidOperationException("Realtime:backplane is 'redis', but more than one service copy is supported on PostgreSQL only. Set Database:db_provider to postgres or Realtime:backplane to 'none'.");
-			}
-
 			string? connection = configuration["Realtime:redis"];
 			if (backplane == Redis && String.IsNullOrWhiteSpace(connection))
 			{

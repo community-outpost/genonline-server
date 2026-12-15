@@ -27,7 +27,7 @@ namespace GenOnlineService
 
         public override void OnEnd(Activity activity)
         {
-            if (activity.Source.Name is AppMetrics.MySqlActivitySourceName or AppMetrics.NpgsqlActivitySourceName)
+            if (activity.Source.Name == AppMetrics.NpgsqlActivitySourceName)
             {
                 foreach (string tag in s_databaseTags)
                 {

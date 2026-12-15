@@ -53,7 +53,7 @@ public class UserPasskeyConfiguration : IEntityTypeConfiguration<UserPasskey>
 
 		builder.Property(e => e.ID).HasColumnName("id").ValueGeneratedOnAdd();
 		builder.Property(e => e.UserID).HasColumnName("user_id");
-		// bounded so MySQL can index it
+		// bounded: set when the model also ran on MySQL, which indexes only a bounded column
 		builder.Property(e => e.CredentialId).HasColumnName("credential_id").HasMaxLength(UserPasskey.CredentialIdMaxLength);
 		builder.Property(e => e.PublicKey).HasColumnName("public_key");
 		builder.Property(e => e.Name).HasColumnName("name").HasMaxLength(UserPasskey.NameMaxLength);

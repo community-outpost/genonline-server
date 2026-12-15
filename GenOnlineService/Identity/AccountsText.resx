@@ -942,4 +942,298 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>Other</value>
   </data>
+  <data name="Partners.Title" xml:space="preserve">
+    <value>Partners</value>
+  </data>
+  <data name="Partners.Intro" xml:space="preserve">
+    <value>The partners you run. You create their API tokens and sign-in apps here. What a partner's tokens may do is set by the Generals Online staff.</value>
+  </data>
+  <data name="Partners.EmptyTitle" xml:space="preserve">
+    <value>No partner</value>
+  </data>
+  <data name="Partners.EmptyBody" xml:space="preserve">
+    <value>You are not linked to a partner. A staff member links the players who run one.</value>
+  </data>
+  <data name="Partners.List.Title" xml:space="preserve">
+    <value>Your partners</value>
+  </data>
+  <data name="Partners.List.Description" xml:space="preserve">
+    <value>Open a partner to manage its tokens and apps.</value>
+  </data>
+  <data name="Partners.Open" xml:space="preserve">
+    <value>Manage</value>
+  </data>
+  <data name="Partners.Back" xml:space="preserve">
+    <value>All partners</value>
+  </data>
+  <data name="Partners.Disabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="Partners.Disabled.Note" xml:space="preserve">
+    <value>This partner is disabled by staff. Its tokens do not work, and nothing can be created or changed until staff enable it again.</value>
+  </data>
+  <data name="Partners.StaffManaged" xml:space="preserve">
+    <value>Managed by staff</value>
+  </data>
+  <data name="Partners.Missing.Title" xml:space="preserve">
+    <value>Partner not found</value>
+  </data>
+  <data name="Partners.Missing.Body" xml:space="preserve">
+    <value>There is no such partner, or you are not linked to it.</value>
+  </data>
+  <data name="Partners.About.Title" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="Partners.About.Description" xml:space="preserve">
+    <value>Set by staff. Ask a staff member to change the description or the permissions.</value>
+  </data>
+  <data name="Partners.About.Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Partners.About.DescriptionLabel" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="Partners.About.Permissions" xml:space="preserve">
+    <value>Permissions</value>
+  </data>
+  <data name="Partners.About.NoPermissions" xml:space="preserve">
+    <value>None yet</value>
+  </data>
+  <data name="Partners.About.StaffOnly" xml:space="preserve">
+    <value>{0} (staff only)</value>
+  </data>
+  <data name="Partners.Tokens.Title" xml:space="preserve">
+    <value>API tokens</value>
+  </data>
+  <data name="Partners.Tokens.Description" xml:space="preserve">
+    <value>{0} of {1} active tokens. A token is shown once, when it is created or rotated. After a rotation the old token keeps working for {2} minutes.</value>
+  </data>
+  <data name="Partners.Tokens.EmptyTitle" xml:space="preserve">
+    <value>No active tokens</value>
+  </data>
+  <data name="Partners.Tokens.EmptyBody" xml:space="preserve">
+    <value>Create a token below to call the API.</value>
+  </data>
+  <data name="Partners.Tokens.Meta" xml:space="preserve">
+    <value>ends in {0} · expires {1}</value>
+  </data>
+  <data name="Partners.Tokens.MetaStops" xml:space="preserve">
+    <value>ends in {0} · rotated, stops {1}</value>
+  </data>
+  <data name="Partners.Tokens.LastUsed" xml:space="preserve">
+    <value>last used {0}</value>
+  </data>
+  <data name="Partners.Tokens.NeverUsed" xml:space="preserve">
+    <value>never used</value>
+  </data>
+  <data name="Partners.Tokens.Rotate" xml:space="preserve">
+    <value>Rotate</value>
+  </data>
+  <data name="Partners.Tokens.Revoke" xml:space="preserve">
+    <value>Revoke</value>
+  </data>
+  <data name="Partners.Tokens.New.Title" xml:space="preserve">
+    <value>New token</value>
+  </data>
+  <data name="Partners.Tokens.New.Description" xml:space="preserve">
+    <value>Pick only the permissions this token needs.</value>
+  </data>
+  <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
+    <value>This partner holds no permission you can put on a token here. A token with a staff permission is made by staff.</value>
+  </data>
+  <data name="Partners.Tokens.New.Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Partners.Tokens.New.NameHint" xml:space="preserve">
+    <value>What uses the token, for example “website”.</value>
+  </data>
+  <data name="Partners.Tokens.New.Permissions" xml:space="preserve">
+    <value>Permissions</value>
+  </data>
+  <data name="Partners.Tokens.New.Days" xml:space="preserve">
+    <value>Valid for (days)</value>
+  </data>
+  <data name="Partners.Tokens.New.DaysHint" xml:space="preserve">
+    <value>1 to {0} days.</value>
+  </data>
+  <data name="Partners.Tokens.New.AllowedIps" xml:space="preserve">
+    <value>Allowed IP addresses (optional)</value>
+  </data>
+  <data name="Partners.Tokens.New.AllowedIpsHint" xml:space="preserve">
+    <value>Addresses or ranges such as 203.0.113.7 or 203.0.113.0/24, separated by commas. Empty allows any address.</value>
+  </data>
+  <data name="Partners.Tokens.New.Submit" xml:space="preserve">
+    <value>Create token</value>
+  </data>
+  <data name="Partners.Apps.Title" xml:space="preserve">
+    <value>Sign-in apps</value>
+  </data>
+  <data name="Partners.Apps.Description" xml:space="preserve">
+    <value>Apps that sign players in with their Generals Online account. Players see a consent page the first time. {0} of {1} apps.</value>
+  </data>
+  <data name="Partners.Apps.EmptyTitle" xml:space="preserve">
+    <value>No apps</value>
+  </data>
+  <data name="Partners.Apps.EmptyBody" xml:space="preserve">
+    <value>Register an app below to add “Sign in with Generals Online” to your site.</value>
+  </data>
+  <data name="Partners.Apps.Type.Public" xml:space="preserve">
+    <value>Public</value>
+  </data>
+  <data name="Partners.Apps.Type.Confidential" xml:space="preserve">
+    <value>Confidential</value>
+  </data>
+  <data name="Partners.Apps.Off" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="Partners.Apps.RedirectUris" xml:space="preserve">
+    <value>Redirect URIs</value>
+  </data>
+  <data name="Partners.Apps.Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Partners.Apps.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Partners.Apps.Disable" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="Partners.Apps.Enable" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
+  <data name="Partners.Apps.NewSecret" xml:space="preserve">
+    <value>New secret</value>
+  </data>
+  <data name="Partners.Apps.New.Title" xml:space="preserve">
+    <value>Register an app</value>
+  </data>
+  <data name="Partners.Apps.New.Description" xml:space="preserve">
+    <value>Players always see the consent page for an app registered here.</value>
+  </data>
+  <data name="Partners.Apps.New.ClientId" xml:space="preserve">
+    <value>Client ID</value>
+  </data>
+  <data name="Partners.Apps.New.ClientIdHint" xml:space="preserve">
+    <value>3 to 32 characters of a-z, 0-9 and _. It cannot be changed later.</value>
+  </data>
+  <data name="Partners.Apps.New.Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Partners.Apps.New.NameHint" xml:space="preserve">
+    <value>Shown to players on the consent page.</value>
+  </data>
+  <data name="Partners.Apps.New.Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Partners.Apps.New.TypeHint" xml:space="preserve">
+    <value>Confidential for a server that can keep a secret, public for an app in the browser or on a device.</value>
+  </data>
+  <data name="Partners.Apps.New.RedirectUrisHint" xml:space="preserve">
+    <value>One per line. Each must be https, or http on localhost.</value>
+  </data>
+  <data name="Partners.Apps.New.Submit" xml:space="preserve">
+    <value>Register app</value>
+  </data>
+  <data name="Partners.Secret.Token.Title" xml:space="preserve">
+    <value>Copy the token now</value>
+  </data>
+  <data name="Partners.Secret.App.Title" xml:space="preserve">
+    <value>Copy the client secret now</value>
+  </data>
+  <data name="Partners.Secret.Body" xml:space="preserve">
+    <value>This is the only time it is shown. Store it somewhere safe.</value>
+  </data>
+  <data name="Partners.Secret.Description" xml:space="preserve">
+    <value>If it is lost, create or rotate another one.</value>
+  </data>
+  <data name="Partners.Secret.Rotated" xml:space="preserve">
+    <value>The old token keeps working for {0} minutes. Revoke it sooner if it leaked.</value>
+  </data>
+  <data name="Partners.Secret.Token" xml:space="preserve">
+    <value>Token</value>
+  </data>
+  <data name="Partners.Secret.ClientId" xml:space="preserve">
+    <value>Client ID</value>
+  </data>
+  <data name="Partners.Secret.ClientSecret" xml:space="preserve">
+    <value>Client secret</value>
+  </data>
+  <data name="Partners.Secret.Done" xml:space="preserve">
+    <value>I have copied it</value>
+  </data>
+  <data name="Partners.Done.revoked" xml:space="preserve">
+    <value>The token is revoked.</value>
+  </data>
+  <data name="Partners.Done.app_added" xml:space="preserve">
+    <value>The app is registered.</value>
+  </data>
+  <data name="Partners.Done.app_saved" xml:space="preserve">
+    <value>The app is saved.</value>
+  </data>
+  <data name="Partners.Done.app_off" xml:space="preserve">
+    <value>The app is turned off.</value>
+  </data>
+  <data name="Partners.Done.app_on" xml:space="preserve">
+    <value>The app is turned on.</value>
+  </data>
+  <data name="Partners.Error.Name" xml:space="preserve">
+    <value>Enter a name that is not too long.</value>
+  </data>
+  <data name="Partners.Error.Scopes" xml:space="preserve">
+    <value>Pick at least one permission the partner holds.</value>
+  </data>
+  <data name="Partners.Error.AllowedIps" xml:space="preserve">
+    <value>The allowed IP addresses are not valid.</value>
+  </data>
+  <data name="Partners.Error.Lifetime" xml:space="preserve">
+    <value>A token can be valid for 1 to {0} days.</value>
+  </data>
+  <data name="Partners.Error.TokenLimit" xml:space="preserve">
+    <value>The partner already has {0} active tokens. Revoke one first.</value>
+  </data>
+  <data name="Partners.Error.Disabled" xml:space="preserve">
+    <value>This partner is disabled, so nothing can be created or changed.</value>
+  </data>
+  <data name="Partners.Error.AppLimit" xml:space="preserve">
+    <value>A partner registers at most {0} apps here. Ask staff for more.</value>
+  </data>
+  <data name="Partners.Error.ClientId" xml:space="preserve">
+    <value>The client ID must be 3 to 32 characters of a-z, 0-9 and _, and not one the service uses itself.</value>
+  </data>
+  <data name="Partners.Error.RedirectUris" xml:space="preserve">
+    <value>Check the redirect URIs: at least one, each a full https address, or http on localhost.</value>
+  </data>
+  <data name="Partners.Error.StaffManaged" xml:space="preserve">
+    <value>This app is managed by staff. Ask a staff member to change it.</value>
+  </data>
+  <data name="Partners.Error.Conflict" xml:space="preserve">
+    <value>That did not go through: the ID is taken, or it changed in the meantime.</value>
+  </data>
+  <data name="Partners.Error.Refused" xml:space="preserve">
+    <value>That was refused.</value>
+  </data>
+  <data name="Partners.Error.TooMany" xml:space="preserve">
+    <value>Too many changes at once. Wait a little and try again.</value>
+  </data>
+  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+    <value>A token with a staff permission is made by staff, not here.</value>
+  </data>
+  <data name="Partners.Error.Banned" xml:space="preserve">
+    <value>While your account is banned or not active, you cannot create or change anything here. You can still revoke tokens.</value>
+  </data>
+  <data name="Partners.Error.StaffOff" xml:space="preserve">
+    <value>Staff turned this app off. Ask a staff member to change it or turn it back on.</value>
+  </data>
+  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+    <value>Turned off by staff</value>
+  </data>
+  <data name="Consent.Partner" xml:space="preserve">
+    <value>It was registered by the partner {0}.</value>
+  </data>
+  <data name="Consent.ReturnTo" xml:space="preserve">
+    <value>If you allow it, you are sent on to {0}.</value>
+  </data>
+  <data name="Consent.NoStaff" xml:space="preserve">
+    <value>It never gets the staff permissions of your account.</value>
+  </data>
 </root>

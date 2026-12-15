@@ -45,6 +45,9 @@ internal sealed class ProbeFactory : IDbContextFactory<AppDbContext>
 internal sealed record PageResponse(int Status, string Body, string? Location, List<string> SetCookies, string FrameOptions)
 {
 	public Microsoft.AspNetCore.Http.IHeaderDictionary? Headers { get; init; }
+
+	// the body as sent, for a file
+	public byte[] Raw { get; init; } = [];
 }
 
 internal sealed class AccountsBrowser

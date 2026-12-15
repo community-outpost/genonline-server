@@ -582,10 +582,6 @@ namespace GenOnlineService
 			}
 
 			await using AppDbContext db = await OpenDatabase();
-			if (!db.Database.IsNpgsql())
-			{
-				throw new CliException("realtime status and realtime handover need PostgreSQL: more than one service copy is supported on PostgreSQL only.");
-			}
 			RealtimeLease before = await Database.Lease.Read(db) ?? throw new CliException("realtime_lease has no row.");
 			DateTime now = await Database.Lease.DatabaseNow(db);
 			if (verb == "status")

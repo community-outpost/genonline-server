@@ -361,6 +361,14 @@ namespace GenOnlineService
 				return Task.CompletedTask;
 			}
 
+			// a third-party app the player signed in to never acts with the player's staff permissions: consenting to a lookalike app
+			// must not hand it an admin's powers. The claim comes from the session scheme, never from the token
+			if (context.User.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == GenOnlineService.Identity.SessionTokenHandler.AuthenticationType
+				&& i.HasClaim(c => c.Type == GenOnlineService.Identity.SessionTokenHandler.ThirdPartyClaim)))
+			{
+				return Task.CompletedTask;
+			}
+
 			string? subject = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && StaffRoles.HasPermission(userID, requirement.Permission))
 			{

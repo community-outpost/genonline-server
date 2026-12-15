@@ -44,7 +44,7 @@ public class Client
 	public DateTime UpdatedAt { get; set; } = DateTime.UnixEpoch;
 }
 
-// CRCs are stored widened so every provider keeps the full unsigned range
+// CRCs are stored widened so the full unsigned range is kept
 public class ClientBuild
 {
 	public Int64 ClientDbID { get; set; }

@@ -94,8 +94,8 @@ namespace Database
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(Social));
 
-		// Plain queries, not static EF compiled queries: a compiled query is bound to the first model it runs against, and the
-		// tests run Postgres and MariaDB in one process. EF caches the plan of a plain query per model
+		// Plain queries, not static EF compiled queries: a compiled query is bound to the first model it runs against, which mattered
+		// while the tests ran two providers in one process. EF caches the plan of a plain query per model
 
 		public static async Task<HashSet<long>> GetFriends(AppDbContext db, long userId)
 		{

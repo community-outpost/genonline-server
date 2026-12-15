@@ -196,6 +196,7 @@ else
     }
 
     <div class="go-case">
+        <div class="bb:space-y-4 go-case-main">
         <section class="bb:space-y-2">
             <div class="bb:flex bb:items-center bb:gap-3">
                 @if (Waiting && found.Signals.Count > 0)
@@ -317,6 +318,14 @@ else
                 </ul>
             }
         </section>
+
+        @if (found.Signals.Count > 0)
+        {
+            bool canMedia = Session.Staff;
+            <CaseMediaSection Kind="@PortalCaseMediaKinds.Video" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="ReloadKeepingSelectionAsync" />
+            <CaseMediaSection Kind="@PortalCaseMediaKinds.Screenshot" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="ReloadKeepingSelectionAsync" />
+        }
+        </div>
 
         <aside class="bb:space-y-4 go-case-side">
             @if (Waiting && found.Signals.Count > 0)
@@ -541,6 +550,18 @@ else
             m_selected.Add(KeyOf(signal));
         }
         await LoadAppealAsync();
+    }
+
+    // a media change keeps the ticked signals
+    private async Task ReloadKeepingSelectionAsync()
+    {
+        HashSet<string> selected = new(m_selected, StringComparer.Ordinal);
+        PortalAnswer<PortalCase> answer = CaseId is long caseID ? await Api.GetDecidedCaseAsync(caseID) : await Api.GetWaitingCaseAsync(Id ?? 0);
+        if (answer.Value != null)
+        {
+            m_case = answer.Value;
+            m_selected.IntersectWith(selected);
+        }
     }
 
     private async Task LoadAppealAsync()

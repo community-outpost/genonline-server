@@ -1906,15 +1906,6 @@ namespace GenOnlineService
 			return String.Format("{0}/{1}/{2}/{3}/{4}", prefix, matchStartTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture), matchID, userID, fileName);
 		}
 
-		internal const string LegacyStore = "legacy";
-
-		// The old service named its files by the UTC day the lobby was created, which it never stored, so the match start day stands in
-		internal static string LegacyObjectKey(EMetadataFileType fileType, string fileName, long matchID, long userID, DateTime matchStartTime)
-		{
-			string prefix = fileType == EMetadataFileType.FILE_TYPE_REPLAY ? "replays" : "screenshots";
-			return String.Format("{0}/{1}/{2}/{3}/match_{4}/user_{5}/{6}", prefix, matchStartTime.Year, matchStartTime.Month, matchStartTime.Day, matchID, Helpers.ComputeMD5Hash(String.Format("{0}_{1}", matchID, userID)), fileName);
-		}
-
 		public static string? PublicUrl(string? objectKey, string? store = null, DateTime? storedAt = null)
 		{
 			return PublicUrl(Program.g_Config?.GetSection("MatchData"), objectKey, store, storedAt, DateTime.UtcNow);

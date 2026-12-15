@@ -1033,7 +1033,7 @@ namespace Database
 				db.ChatGroups.Add(group);
 				await db.SaveChangesAsync(cancellationToken);
 
-				// one save per member keeps the ids in join order on both providers
+				// one save per member keeps the ids in join order
 				foreach (long userId in members)
 				{
 					db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = group.ID, UserID = userId, JoinedAt = now, Rank = userId == ownerId ? GroupRank.Owner : GroupRank.Member });
@@ -1259,7 +1259,7 @@ namespace Database
 			return new ChatPage(newestFirst, hasMore);
 		}
 
-		// Both providers store microseconds, so the returned row matches what a later read returns
+		// PostgreSQL stores microseconds, so the returned row matches what a later read returns
 		private static DateTime TruncateToMicroseconds(DateTime value)
 		{
 			return new DateTime(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
