@@ -155,8 +155,9 @@ namespace GenOnlineService.Identity
 
 		private static bool TryID(string? text, out long id) => Int64.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
 
+		// one redirect URI per line, as the form says: a comma or a space can belong to a URI, so only a line break separates them
 		private static List<string> Lines(string? text) =>
-			(text ?? String.Empty).Split(['\n', '\r', ' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
+			(text ?? String.Empty).Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
 
 		[HttpPost("~" + PartnersPath + "/{id:long}/tokens")]
 		public Task<IActionResult> PartnerTokenCreate(long id, [FromForm(Name = PartnerTokenNameField)] string? name, [FromForm(Name = PartnerScopeField)] string[]? scopes,

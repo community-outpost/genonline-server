@@ -405,7 +405,7 @@ public class PartnerPagesProbeTests
 		page = await browser.Get(path + "?r=revoked");
 		Assert.Equal(200, page.Status);
 		PageResponse app = await PostToken(browser, path + "/apps", page, ("client_id", "strata"), ("app_name", "Strata"), ("app_type", ClientTypes.Confidential),
-			("redirect_uris", "https://strata.example.com/callback\nhttps://strata.example.com/second"));
+			("redirect_uris", "https://strata.example.com/callback?target=a,b\r\nhttps://strata.example.com/second"));
 		Assert.Equal(200, app.Status);
 		Assert.Contains("strata", app.Body);
 		await using (AppDbContext db = probe.Open())
@@ -418,6 +418,11 @@ public class PartnerPagesProbeTests
 
 		page = await browser.Get(path);
 		Assert.Contains("https://strata.example.com/second", page.Body);
+		// a comma belongs to the URI: only a line break separates two
+		Assert.Contains("https://strata.example.com/callback?target=a,b", page.Body);
+		PageResponse renamed = await PostToken(browser, path + "/apps/update", page, ("client_id", "strata"), ("app_name", "Strata Renamed"),
+			("redirect_uris", "https://strata.example.com/callback?target=a,b\nhttps://strata.example.com/second"));
+		Assert.Equal(path + "?r=app_saved", renamed.Location);
 		Assert.Equal(400, (await PostToken(browser, path + "/apps", page, ("client_id", "bad id"), ("app_name", "Bad"), ("app_type", ClientTypes.Public), ("redirect_uris", "https://strata.example.com/bad"))).Status);
 
 		PageResponse saved = await PostToken(browser, path + "/apps/update", page, ("client_id", "strata"), ("app_name", "Strata Live"), ("redirect_uris", "https://strata.example.com/live"));
@@ -429,7 +434,7 @@ public class PartnerPagesProbeTests
 		await using (AppDbContext db = probe.Open())
 		{
 			Assert.False((await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).Enabled);
-			Assert.Equal(["client_add", "client_update", "client_disable", "client_update"], await db.AuditLog.AsNoTracking().Where(e => e.TargetKind == AuditTargetKinds.Client).OrderBy(e => e.ID).Select(e => e.Action).ToListAsync());
+			Assert.Equal(["client_add", "client_update", "client_update", "client_disable", "client_update"], await db.AuditLog.AsNoTracking().Where(e => e.TargetKind == AuditTargetKinds.Client).OrderBy(e => e.ID).Select(e => e.Action).ToListAsync());
 			Assert.All(await db.AuditLog.AsNoTracking().Where(e => e.TargetKind == AuditTargetKinds.Client || e.TargetKind == AuditTargetKinds.Token).ToListAsync(), e => Assert.Equal(userID, e.ActorID));
 		}
 
