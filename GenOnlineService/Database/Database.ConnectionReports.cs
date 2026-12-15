@@ -228,7 +228,7 @@ namespace Database
 			return await db.ConnectionReports.Where(r => r.ReporterID == userId || r.TargetUserID == userId).ExecuteDeleteAsync(cancellationToken);
 		}
 
-		// Both providers store microseconds, so the stored row matches what a later read returns
+		// PostgreSQL stores microseconds, so the stored row matches what a later read returns
 		private static DateTime TruncateToMicroseconds(DateTime value)
 		{
 			return new DateTime(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);

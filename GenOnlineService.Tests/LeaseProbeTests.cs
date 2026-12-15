@@ -22,7 +22,6 @@ using Xunit;
 namespace GenOnlineService.Tests;
 
 // The realtime lease statements against a real database (GENONLINE_PROBE_POSTGRES): take, renew, loss, epoch fencing, handover and take back.
-// More than one service copy is supported on PostgreSQL only, so the lease runs there alone.
 public class LeaseProbeTests
 {
 	public static IEnumerable<object[]> Postgres()

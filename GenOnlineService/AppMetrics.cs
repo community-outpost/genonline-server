@@ -18,8 +18,6 @@ namespace GenOnlineService
     {
         public const string MeterName = "GenOnlineService";
         public const string ActivitySourceName = MeterName;
-        public const string MySqlActivitySourceName = "MySqlConnector";
-        public const string MySqlMeterName = "MySqlConnector";
         public const string NpgsqlActivitySourceName = "Npgsql";
         public const string NpgsqlMeterName = "Npgsql";
 
