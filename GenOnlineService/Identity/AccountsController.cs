@@ -964,7 +964,7 @@ namespace GenOnlineService.Identity
 			if (!client.FirstParty)
 			{
 				IActionResult? consent = await Consent(request, cookie.Principal!, await m_applications.GetDisplayNameAsync(application) ?? client.ClientID,
-					await PartnerNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyStaff(StaffRoles.PermissionsOf(user.ID)));
+					await IntegrationNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyStaff(StaffRoles.PermissionsOf(user.ID)));
 				if (consent != null)
 				{
 					return consent;
@@ -1064,12 +1064,12 @@ namespace GenOnlineService.Identity
 			[AccountsSettings.GameScope] = "Scope.Game"
 		};
 
-		// The partner whose app it is, for the consent page: the display name is the app's own choice, the partner name is staff's
-		private async Task<string?> PartnerNameOf(string clientID)
+		// The integration whose app it is, for the consent page: the display name is the app's own choice, the integration name is staff's
+		private async Task<string?> IntegrationNameOf(string clientID)
 		{
 			await using AppDbContext db = await Db.CreateDbContextAsync();
 			return await (from c in db.Clients.AsNoTracking()
-				join a in db.ServiceAccounts.AsNoTracking() on c.PartnerID equals a.ID
+				join a in db.ServiceAccounts.AsNoTracking() on c.IntegrationID equals a.ID
 				where c.ClientID == clientID
 				select a.Name).FirstOrDefaultAsync();
 		}
@@ -1079,7 +1079,7 @@ namespace GenOnlineService.Identity
 		private static string? ReturnHostOf(string? redirectUri) =>
 			Uri.TryCreate(redirectUri, UriKind.Absolute, out Uri? uri) ? (uri.IsDefaultPort ? uri.IdnHost : uri.IdnHost + ":" + uri.Port.ToString(CultureInfo.InvariantCulture)) : null;
 
-		private async Task<IActionResult?> Consent(OpenIddictRequest request, ClaimsPrincipal cookieUser, string displayName, string? partnerName, string? returnHost, bool bStaff)
+		private async Task<IActionResult?> Consent(OpenIddictRequest request, ClaimsPrincipal cookieUser, string displayName, string? integrationName, string? returnHost, bool bStaff)
 		{
 			if (request.HasPromptValue(PromptValues.None))
 			{
@@ -1118,9 +1118,9 @@ namespace GenOnlineService.Identity
 
 			string scopes = String.Concat(request.GetScopes().Where(s_scopeDescriptions.ContainsKey).Select(s => $"<li>{WebUtility.HtmlEncode(T(s_scopeDescriptions[s]))}</li>"));
 			form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Asks")), $"<strong><bdi>{WebUtility.HtmlEncode(displayName)}</bdi></strong>")) + $"<ul class=\"gp-list\">{scopes}</ul>");
-			if (partnerName != null)
+			if (integrationName != null)
 			{
-				form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Partner")), $"<strong><bdi dir=\"ltr\">{WebUtility.HtmlEncode(partnerName)}</bdi></strong>")));
+				form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Integration")), $"<strong><bdi dir=\"ltr\">{WebUtility.HtmlEncode(integrationName)}</bdi></strong>")));
 			}
 			if (returnHost != null)
 			{

@@ -24,7 +24,7 @@ namespace GenOnlineService.Identity
 	public enum SiteHosts
 	{
 		None = 0,
-		// the game, the launcher and partners: bearer tokens, no cookies, no pages
+		// the game, the launcher and integrations: bearer tokens, no cookies, no pages
 		Api = 1,
 		// sign-in, sign-up and the OAuth endpoints, and the token issuer
 		Login = 2,

@@ -20,8 +20,8 @@ using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
 {
-	// An OAuth client of a partner, whose type is public or confidential and whose first_party is false when it shows the consent page
-	public sealed record PartnerClientInfo
+	// An OAuth client of an integration, whose type is public or confidential and whose first_party is false when it shows the consent page
+	public sealed record IntegrationClientInfo
 	{
 		public string ClientId { get; init; } = "";
 		public string Name { get; init; } = "";
@@ -35,21 +35,21 @@ namespace GenOnlineService.Rest
 		public DateTime UpdatedAt { get; init; }
 	}
 
-	public sealed record PartnerClientsResponse
+	public sealed record IntegrationClientsResponse
 	{
-		public IReadOnlyList<PartnerClientInfo> Clients { get; init; } = [];
+		public IReadOnlyList<IntegrationClientInfo> Clients { get; init; } = [];
 	}
 
 	// The client secret is set only for a confidential client that was just created or rotated, and is never shown again
-	public sealed record SavedPartnerClient
+	public sealed record SavedIntegrationClient
 	{
-		public PartnerClientInfo Client { get; init; } = new PartnerClientInfo();
+		public IntegrationClientInfo Client { get; init; } = new IntegrationClientInfo();
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? ClientSecret { get; init; }
 	}
 
-	// A partner's client is always an app, and its scopes default to the app's own
-	public sealed record CreatePartnerClientRequest
+	// An integration's client is always an app, and its scopes default to the app's own
+	public sealed record CreateIntegrationClientRequest
 	{
 		public string? ClientId { get; init; }
 		public string? Name { get; init; }
@@ -63,7 +63,7 @@ namespace GenOnlineService.Rest
 	}
 
 	// Each part is optional, but the type of a client is fixed
-	public sealed record UpdatePartnerClientRequest
+	public sealed record UpdateIntegrationClientRequest
 	{
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Name { get; init; }

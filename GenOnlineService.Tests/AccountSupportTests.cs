@@ -197,7 +197,7 @@ public class AccountSupportTests
 
 	private static int RevokedIn(AuditLogEntry entry) => JsonDocument.Parse(entry.Details!).RootElement.GetProperty("sign_ins_revoked").GetInt32();
 
-	// accounts.support is for staff on the staff pages: a partner service account never holds it, whoever grants it
+	// accounts.support is for staff on the staff pages: an integration service account never holds it, whoever grants it
 	private static async Task<(string Secret, long ID)> PersonalToken(ProbeDatabase probe, long ownerID, string scope)
 	{
 		string secret = ApiTokenFormat.Generate();

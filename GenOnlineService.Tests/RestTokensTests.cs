@@ -130,7 +130,7 @@ namespace GenOnlineService.Tests
 		public void TheCatalogMarksGrantableExactlyWhatAnHttpGrantAccepts()
 		{
 			List<ServiceAccountPermissionInfo> catalog = ApiTokenAdmin.PermissionCatalog(s_moderator, bMayManage: true);
-			// who may not manage a partner's permissions is offered none of them
+			// who may not manage an integration's permissions is offered none of them
 			Assert.DoesNotContain(ApiTokenAdmin.PermissionCatalog(s_moderator, bMayManage: false), p => p.Grantable);
 
 			foreach (ServiceAccountPermissionInfo entry in catalog)

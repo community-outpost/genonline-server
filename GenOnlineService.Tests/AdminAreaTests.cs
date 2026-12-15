@@ -421,5 +421,28 @@ public class AdminAreaTests
 		Assert.Equal("Cleaned", (await PasswordPagesTests.UserByEmail(probe, "plain@example.org"))!.Username);
 	}
 
+	// The integration pages moved from /admin/partners with the rename, and the old addresses are gone
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheIntegrationPagesOpenOnlyUnderTheirNewAddress(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+
+		foreach (string path in new[] { GenOnlineService.Portal.Client.PortalRoutes.IntegrationsPage, GenOnlineService.Portal.Client.PortalRoutes.IntegrationPage(5) })
+		{
+			int status = (await admin.Get(path)).Status;
+			Assert.True(status == 200, $"{path} answered {status}");
+		}
+		foreach (string path in new[] { "/admin/partners", "/admin/partners/5" })
+		{
+			int status = (await admin.Get(path)).Status;
+			Assert.True(status == 404, $"{path} answered {status}");
+		}
+	}
+
 	// evidence for a sanction the caller may not give answers as if it did not exist, so its id leaks nothing
 }

@@ -78,7 +78,7 @@ namespace GenOnlineService
 		// A real delete, which only owner and admin hold, where lifting a sanction or archiving a rule keeps the row
 		public const string SanctionsDelete = "sanctions.delete";
 		public const string RulesDelete = "rules.delete";
-		public const string PartnersDelete = "partners.delete";
+		public const string IntegrationsDelete = "integrations.delete";
 
 		// Hosting a 12 slot lobby, a player permission that never marks staff
 		public const string LobbyTwelveSlots = "lobby.twelve_slots";
@@ -113,7 +113,7 @@ namespace GenOnlineService
 
 		public static readonly IReadOnlySet<string> Human = new HashSet<string>(StringComparer.Ordinal)
 		{
-			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, SanctionsDelete, RulesDelete, PartnersDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
+			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, SanctionsDelete, RulesDelete, IntegrationsDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
 			LocalApiMatch, LocalApiStats, LocalApiEvents, LocalApiInterest, LocalApiCameraRead, LocalApiChatRead, LocalApiChatSend, LocalApiQuery, LocalApiCameraControl, LocalApiReplayControl, LocalApiObserve, LocalApiLobbyRead, LocalApiLobbyControl
 		};
 

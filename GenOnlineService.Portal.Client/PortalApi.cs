@@ -701,90 +701,90 @@ namespace GenOnlineService.Portal.Client
 			return GetListAsync<PortalAuditPage, PortalAuditEvent>(PortalRoutes.AuditEvents + (arguments.Length > 0 ? "?" + arguments : ""), start, count, list => list.AuditEvents, cancellationToken);
 		}
 
-		public async Task<PortalAnswer<List<PortalPartner>>> ListPartnersAsync(CancellationToken cancellationToken = default)
+		public async Task<PortalAnswer<List<PortalIntegration>>> ListIntegrationsAsync(CancellationToken cancellationToken = default)
 		{
-			var partners = new List<PortalPartner>();
+			var integrations = new List<PortalIntegration>();
 			for (int page = 1; ; page++)
 			{
-				PortalAnswer<PortalPartnerPage> answer = await GetAsync<PortalPartnerPage>($"{PortalRoutes.ServiceAccounts}?page={page}&per_page={MaximumPerPage}", cancellationToken);
+				PortalAnswer<PortalIntegrationPage> answer = await GetAsync<PortalIntegrationPage>($"{PortalRoutes.ServiceAccounts}?page={page}&per_page={MaximumPerPage}", cancellationToken);
 				if (!answer.Ok)
 				{
-					return new PortalAnswer<List<PortalPartner>>(null, answer.Error ?? "");
+					return new PortalAnswer<List<PortalIntegration>>(null, answer.Error ?? "");
 				}
-				partners.AddRange(answer.Value!.ServiceAccounts);
+				integrations.AddRange(answer.Value!.ServiceAccounts);
 				if (answer.Value.ServiceAccounts.Count < MaximumPerPage)
 				{
-					return new PortalAnswer<List<PortalPartner>>(partners, null);
+					return new PortalAnswer<List<PortalIntegration>>(integrations, null);
 				}
 			}
 		}
 
-		public Task<PortalAnswer<PortalPartner>> GetPartnerAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartner>($"{PortalRoutes.ServiceAccounts}/{id}", cancellationToken);
+		public Task<PortalAnswer<PortalIntegration>> GetIntegrationAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalIntegration>($"{PortalRoutes.ServiceAccounts}/{id}", cancellationToken);
 
-		// Every permission a partner may hold, each with whether the signed-in staff member may grant it
-		public Task<PortalAnswer<PortalPartnerPermissionPage>> ListPartnerPermissionsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalPartnerPermissionPage>($"{PortalRoutes.ServiceAccounts}/permissions", cancellationToken);
+		// Every permission an integration may hold, each with whether the signed-in staff member may grant it
+		public Task<PortalAnswer<PortalIntegrationPermissionPage>> ListIntegrationPermissionsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalIntegrationPermissionPage>($"{PortalRoutes.ServiceAccounts}/permissions", cancellationToken);
 
-		public async Task<PortalAnswer<List<PortalPartnerToken>>> ListPartnerTokensAsync(long id, CancellationToken cancellationToken = default)
+		public async Task<PortalAnswer<List<PortalIntegrationToken>>> ListIntegrationTokensAsync(long id, CancellationToken cancellationToken = default)
 		{
-			var tokens = new List<PortalPartnerToken>();
+			var tokens = new List<PortalIntegrationToken>();
 			for (int page = 1; ; page++)
 			{
-				PortalAnswer<PortalPartnerTokenPage> answer = await GetAsync<PortalPartnerTokenPage>($"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens?page={page}&per_page={MaximumPerPage}", cancellationToken);
+				PortalAnswer<PortalIntegrationTokenPage> answer = await GetAsync<PortalIntegrationTokenPage>($"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens?page={page}&per_page={MaximumPerPage}", cancellationToken);
 				if (!answer.Ok)
 				{
-					return new PortalAnswer<List<PortalPartnerToken>>(null, answer.Error ?? "");
+					return new PortalAnswer<List<PortalIntegrationToken>>(null, answer.Error ?? "");
 				}
 				tokens.AddRange(answer.Value!.PersonalAccessTokens);
 				if (answer.Value.PersonalAccessTokens.Count < MaximumPerPage)
 				{
-					return new PortalAnswer<List<PortalPartnerToken>>(tokens, null);
+					return new PortalAnswer<List<PortalIntegrationToken>>(tokens, null);
 				}
 			}
 		}
 
-		public Task<PortalAnswer<PortalPartner>> CreatePartnerAsync(string name, string? description)
+		public Task<PortalAnswer<PortalIntegration>> CreateIntegrationAsync(string name, string? description)
 		{
-			return SendForAsync<PortalPartner>(HttpMethod.Post, PortalRoutes.ServiceAccounts, new PortalCreatePartnerRequest { Name = name, Description = description });
+			return SendForAsync<PortalIntegration>(HttpMethod.Post, PortalRoutes.ServiceAccounts, new PortalCreateIntegrationRequest { Name = name, Description = description });
 		}
 
-		public Task<PortalAnswer<PortalPartner>> UpdatePartnerAsync(long id, PortalUpdatePartnerRequest change)
+		public Task<PortalAnswer<PortalIntegration>> UpdateIntegrationAsync(long id, PortalUpdateIntegrationRequest change)
 		{
-			return SendForAsync<PortalPartner>(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}", change);
+			return SendForAsync<PortalIntegration>(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}", change);
 		}
 
 		// The answer carries the token's secret, shown once
-		public Task<PortalAnswer<PortalCreatedToken>> CreatePartnerTokenAsync(long id, PortalCreateTokenRequest token)
+		public Task<PortalAnswer<PortalCreatedToken>> CreateIntegrationTokenAsync(long id, PortalCreateTokenRequest token)
 		{
 			return SendForAsync<PortalCreatedToken>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens", token);
 		}
 
 		// Same scopes and allowed addresses; the old token keeps working for overlapMinutes, then stops
-		public Task<PortalAnswer<PortalCreatedToken>> RotatePartnerTokenAsync(long id, long tokenID, int overlapMinutes)
+		public Task<PortalAnswer<PortalCreatedToken>> RotateIntegrationTokenAsync(long id, long tokenID, int overlapMinutes)
 		{
 			return SendForAsync<PortalCreatedToken>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens/{tokenID}/rotate?overlap_minutes={overlapMinutes}", new { });
 		}
 
-		public Task<PortalAnswer<PortalPartnerClientPage>> ListPartnerClientsAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartnerClientPage>($"{PortalRoutes.ServiceAccounts}/{id}/clients", cancellationToken);
+		public Task<PortalAnswer<PortalIntegrationClientPage>> ListIntegrationClientsAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalIntegrationClientPage>($"{PortalRoutes.ServiceAccounts}/{id}/clients", cancellationToken);
 
-		public Task<PortalAnswer<PortalPage<PortalAuditEvent>>> ListPartnerAuditAsync(long id, int start, int count, CancellationToken cancellationToken = default) =>
+		public Task<PortalAnswer<PortalPage<PortalAuditEvent>>> ListIntegrationAuditAsync(long id, int start, int count, CancellationToken cancellationToken = default) =>
 			GetListAsync<PortalAuditPage, PortalAuditEvent>($"{PortalRoutes.ServiceAccounts}/{id}/audit_events", start, count, list => list.AuditEvents, cancellationToken);
 
 		// The answer carries the secret of a confidential client, shown once
-		public Task<PortalClientOutcome<PortalSavedClient>> CreatePartnerClientAsync(long id, PortalCreateClientRequest client) => SendClientAsync(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/clients", client);
+		public Task<PortalClientOutcome<PortalSavedClient>> CreateIntegrationClientAsync(long id, PortalCreateClientRequest client) => SendClientAsync(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/clients", client);
 
 		// A rotated secret is in the answer, shown once
-		public Task<PortalClientOutcome<PortalSavedClient>> UpdatePartnerClientAsync(long id, string clientID, PortalUpdateClientRequest change) => SendClientAsync(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}/clients/{Uri.EscapeDataString(clientID)}", change);
+		public Task<PortalClientOutcome<PortalSavedClient>> UpdateIntegrationClientAsync(long id, string clientID, PortalUpdateClientRequest change) => SendClientAsync(HttpMethod.Patch, $"{PortalRoutes.ServiceAccounts}/{id}/clients/{Uri.EscapeDataString(clientID)}", change);
 
-		public Task<PortalAnswer<PortalPartnerMemberPage>> ListPartnerMembersAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalPartnerMemberPage>($"{PortalRoutes.ServiceAccounts}/{id}/members", cancellationToken);
+		public Task<PortalAnswer<PortalIntegrationMemberPage>> ListIntegrationMembersAsync(long id, CancellationToken cancellationToken = default) => GetAsync<PortalIntegrationMemberPage>($"{PortalRoutes.ServiceAccounts}/{id}/members", cancellationToken);
 
 		// player is a player id or Name#tag
-		public Task<PortalAnswer<PortalPartnerMember>> AddPartnerMemberAsync(long id, string player) =>
-			SendForAsync<PortalPartnerMember>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/members", new PortalAddPartnerMemberRequest { Player = player });
+		public Task<PortalAnswer<PortalIntegrationMember>> AddIntegrationMemberAsync(long id, string player) =>
+			SendForAsync<PortalIntegrationMember>(HttpMethod.Post, $"{PortalRoutes.ServiceAccounts}/{id}/members", new PortalAddIntegrationMemberRequest { Player = player });
 
-		public Task<PortalOutcome> RemovePartnerMemberAsync(long id, long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/members/{userID}", new { });
+		public Task<PortalOutcome> RemoveIntegrationMemberAsync(long id, long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/members/{userID}", new { });
 
-		// Removes the partner, its tokens and its clients for good, and signs its clients out
-		public Task<PortalOutcome> DeletePartnerAsync(long id, string? reason) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}", new PortalReasonRequest { Reason = reason });
+		// Removes the integration, its tokens and its clients for good, and signs its clients out
+		public Task<PortalOutcome> DeleteIntegrationAsync(long id, string? reason) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}", new PortalReasonRequest { Reason = reason });
 
 		private async Task<PortalClientOutcome<PortalSavedClient>> SendClientAsync(HttpMethod method, string path, object body)
 		{
@@ -795,7 +795,7 @@ namespace GenOnlineService.Portal.Client
 			}
 		}
 
-		public Task<PortalOutcome> RevokePartnerTokenAsync(long id, long tokenID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens/{tokenID}", new { });
+		public Task<PortalOutcome> RevokeIntegrationTokenAsync(long id, long tokenID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.ServiceAccounts}/{id}/personal_access_tokens/{tokenID}", new { });
 
 		public Task<PortalAnswer<PortalPlaylistList>> ListPlaylistsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalPlaylistList>(PortalRoutes.Playlists, cancellationToken);
 

@@ -38,8 +38,8 @@ public class Client
 	public bool FirstParty { get; set; }
 	public bool Enabled { get; set; } = true;
 	public string? MinVersion { get; set; }
-	// The partner (service account) that runs the client, null for the game's own clients
-	public Int64? PartnerID { get; set; }
+	// The integration (service account) that runs the client, null for the game's own clients
+	public Int64? IntegrationID { get; set; }
 	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
 	public DateTime UpdatedAt { get; set; } = DateTime.UnixEpoch;
 }
@@ -100,9 +100,10 @@ public class ClientConfiguration : IEntityTypeConfiguration<Client>
 		builder.Property(e => e.FirstParty).HasColumnName("first_party");
 		builder.Property(e => e.Enabled).HasColumnName("enabled");
 		builder.Property(e => e.MinVersion).HasColumnName("min_version").HasMaxLength(32);
-		builder.Property(e => e.PartnerID).HasColumnName("partner_id");
-		builder.HasIndex(e => e.PartnerID).HasDatabaseName("ix_clients_partner_id");
-		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.PartnerID).OnDelete(DeleteBehavior.Restrict);
+		// the column, its index and its foreign key keep the names from before the feature was renamed, so the schema stays as it is
+		builder.Property(e => e.IntegrationID).HasColumnName("partner_id");
+		builder.HasIndex(e => e.IntegrationID).HasDatabaseName("ix_clients_partner_id");
+		builder.HasOne<ServiceAccount>().WithMany().HasForeignKey(e => e.IntegrationID).OnDelete(DeleteBehavior.Restrict);
 		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
 		builder.Property(e => e.UpdatedAt).HasColumnName("updated_at");
 	}

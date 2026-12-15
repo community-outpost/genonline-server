@@ -246,7 +246,7 @@ else
     {
         "lobby" when entry.TargetId is long id => PortalRoutes.LobbyPage(id),
         "case" when entry.TargetId is long id => PortalRoutes.DecidedCasePage(id),
-        "service_account" when entry.TargetId is long id => PortalRoutes.PartnerPage(id),
+        "service_account" when entry.TargetId is long id => PortalRoutes.IntegrationPage(id),
         "rule" when entry.TargetId is long id && Session.Can(PortalPermissions.RulesManage) => PortalRoutes.RulePage(id),
         "role" when entry.Action != "role_delete" && RoleNameOf(entry) is string name => PortalRoutes.RolePage(name),
         _ => null

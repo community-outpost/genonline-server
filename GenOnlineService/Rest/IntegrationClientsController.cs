@@ -27,11 +27,11 @@ using System.Text.Json;
 
 namespace GenOnlineService.Rest
 {
-	// The OAuth clients, the audit trail and the delete of a partner, where every route also takes the staff pages sign-in cookie
+	// The OAuth clients, the audit trail and the delete of an integration, where every route also takes the staff pages sign-in cookie
 	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.TokensManage)]
-	public sealed class PartnerClientsController : ApiTokenAdminControllerBase
+	public sealed class IntegrationClientsController : ApiTokenAdminControllerBase
 	{
-		public PartnerClientsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
+		public IntegrationClientsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
 		{
 		}
 
@@ -49,7 +49,7 @@ namespace GenOnlineService.Rest
 
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the OAuth clients of a service account.")]
-		[ProducesResponseType<PartnerClientsResponse>(StatusCodes.Status200OK)]
+		[ProducesResponseType<IntegrationClientsResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/service_accounts/{accountID:long}/clients")]
 		public async Task<IActionResult> ListClients(long accountID)
 		{
@@ -59,14 +59,14 @@ namespace GenOnlineService.Rest
 			}
 
 			return await Exists(accountID)
-				? RestResults.Ok(new PartnerClientsResponse { Clients = await PartnerAdmin.ListClients(HttpContext.RequestServices, accountID) })
+				? RestResults.Ok(new IntegrationClientsResponse { Clients = await IntegrationAdmin.ListClients(HttpContext.RequestServices, accountID) })
 				: RestResults.NotFound("service_account");
 		}
 
 		[AllowSignInCookie]
 		[EndpointSummary("Registers an app client for a service account; the answer is the only time a confidential client's secret is shown.")]
-		[ProducesResponseType<SavedPartnerClient>(StatusCodes.Status201Created)]
-		[ApiRequestBody(typeof(CreatePartnerClientRequest))]
+		[ProducesResponseType<SavedIntegrationClient>(StatusCodes.Status201Created)]
+		[ApiRequestBody(typeof(CreateIntegrationClientRequest))]
 		[HttpPost("~/api/v1/service_accounts/{accountID:long}/clients")]
 		public async Task<IActionResult> CreateClient(long accountID)
 		{
@@ -75,7 +75,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			(CreatePartnerClientRequest? body, Failure? malformed) = await ReadBodyAsync<CreatePartnerClientRequest>();
+			(CreateIntegrationClientRequest? body, Failure? malformed) = await ReadBodyAsync<CreateIntegrationClientRequest>();
 			if (malformed != null)
 			{
 				return RestResults.Fail(malformed.Value);
@@ -88,16 +88,16 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				(PartnerClientInfo client, string? secret) = await PartnerAdmin.CreateClient(HttpContext.RequestServices, Actor, accountID, body ?? new CreatePartnerClientRequest());
+				(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(HttpContext.RequestServices, Actor, accountID, body ?? new CreateIntegrationClientRequest());
 				await ReloadClients();
-				return RestResults.Created(new SavedPartnerClient { Client = client, ClientSecret = secret });
+				return RestResults.Created(new SavedIntegrationClient { Client = client, ClientSecret = secret });
 			});
 		}
 
 		[AllowSignInCookie]
 		[EndpointSummary("Changes or disables a client of a service account, or rotates its secret; the answer shows a rotated secret once.")]
-		[ProducesResponseType<SavedPartnerClient>(StatusCodes.Status200OK)]
-		[ApiRequestBody(typeof(UpdatePartnerClientRequest))]
+		[ProducesResponseType<SavedIntegrationClient>(StatusCodes.Status200OK)]
+		[ApiRequestBody(typeof(UpdateIntegrationClientRequest))]
 		[HttpPatch("~/api/v1/service_accounts/{accountID:long}/clients/{clientID}")]
 		public async Task<IActionResult> UpdateClient(long accountID, string clientID)
 		{
@@ -106,7 +106,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			(UpdatePartnerClientRequest? body, Failure? malformed) = await ReadBodyAsync<UpdatePartnerClientRequest>();
+			(UpdateIntegrationClientRequest? body, Failure? malformed) = await ReadBodyAsync<UpdateIntegrationClientRequest>();
 			if (malformed != null)
 			{
 				return RestResults.Fail(malformed.Value);
@@ -114,9 +114,9 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				(PartnerClientInfo client, string? secret) = await PartnerAdmin.UpdateClient(HttpContext.RequestServices, Actor, accountID, clientID, body ?? new UpdatePartnerClientRequest());
+				(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.UpdateClient(HttpContext.RequestServices, Actor, accountID, clientID, body ?? new UpdateIntegrationClientRequest());
 				await ReloadClients();
-				return RestResults.Ok(new SavedPartnerClient { Client = client, ClientSecret = secret });
+				return RestResults.Ok(new SavedIntegrationClient { Client = client, ClientSecret = secret });
 			});
 		}
 
@@ -142,7 +142,7 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("service_account");
 			}
 
-			(List<AuditLogEntry> rows, int total) = await PartnerAdmin.AuditPageOf(db, accountID, page.Skip, page.PerPage);
+			(List<AuditLogEntry> rows, int total) = await IntegrationAdmin.AuditPageOf(db, accountID, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			List<long> userIDs = rows.Where(r => r.ActorID != null && r.ActorKind == AuditActorKinds.User).Select(r => r.ActorID!.Value).Distinct().ToList();
 			Dictionary<long, string> names = await db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID)).Select(u => new { u.ID, u.Username }).ToDictionaryAsync(u => u.ID, u => u.Username);
@@ -184,9 +184,9 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		// Needs partners.delete as well as tokens.manage, which owner and admin hold
+		// Needs integrations.delete as well as tokens.manage, which owner and admin hold
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.PartnersDelete)]
+		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.IntegrationsDelete)]
 		[EndpointSummary("Deletes a service account with its tokens and clients, and signs its clients out.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]
@@ -206,7 +206,7 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				await PartnerAdmin.Delete(HttpContext.RequestServices, Actor, accountID, body?.Reason);
+				await IntegrationAdmin.Delete(HttpContext.RequestServices, Actor, accountID, body?.Reason);
 				await using AppDbContext db = await DbFactory.CreateDbContextAsync();
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);

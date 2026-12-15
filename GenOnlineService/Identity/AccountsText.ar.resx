@@ -1043,293 +1043,293 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>أخرى</value>
   </data>
-  <data name="Partners.Title" xml:space="preserve">
-    <value>الشركاء</value>
+  <data name="Integrations.Title" xml:space="preserve">
+    <value>التكاملات</value>
   </data>
-  <data name="Partners.Intro" xml:space="preserve">
-    <value>الشركاء الذين تديرهم. تنشئ هنا رموز API وتطبيقات تسجيل الدخول الخاصة بهم. أما ما يُسمح به لرموز الشريك فيحدده فريق Generals Online.</value>
+  <data name="Integrations.Intro" xml:space="preserve">
+    <value>التكاملات التي تديرها. تنشئ هنا رموز API وتطبيقات تسجيل الدخول الخاصة بها. أما ما يُسمح به لرموز التكامل فيحدده فريق Generals Online.</value>
   </data>
-  <data name="Partners.EmptyTitle" xml:space="preserve">
-    <value>لا يوجد شريك</value>
+  <data name="Integrations.EmptyTitle" xml:space="preserve">
+    <value>لا يوجد تكامل</value>
   </data>
-  <data name="Partners.EmptyBody" xml:space="preserve">
-    <value>لست مرتبطًا بأي شريك. يربط أحد أعضاء الفريق اللاعبين الذين يديرون شريكًا.</value>
+  <data name="Integrations.EmptyBody" xml:space="preserve">
+    <value>لست مرتبطًا بأي تكامل. يربط أحد أعضاء الفريق اللاعبين الذين يديرون تكاملًا.</value>
   </data>
-  <data name="Partners.List.Title" xml:space="preserve">
-    <value>شركاؤك</value>
+  <data name="Integrations.List.Title" xml:space="preserve">
+    <value>تكاملاتك</value>
   </data>
-  <data name="Partners.List.Description" xml:space="preserve">
-    <value>افتح شريكًا لإدارة رموزه وتطبيقاته.</value>
+  <data name="Integrations.List.Description" xml:space="preserve">
+    <value>افتح تكاملًا لإدارة رموزه وتطبيقاته.</value>
   </data>
-  <data name="Partners.Open" xml:space="preserve">
+  <data name="Integrations.Open" xml:space="preserve">
     <value>إدارة</value>
   </data>
-  <data name="Partners.Back" xml:space="preserve">
-    <value>كل الشركاء</value>
+  <data name="Integrations.Back" xml:space="preserve">
+    <value>كل التكاملات</value>
   </data>
-  <data name="Partners.Disabled" xml:space="preserve">
+  <data name="Integrations.Disabled" xml:space="preserve">
     <value>معطّل</value>
   </data>
-  <data name="Partners.Disabled.Note" xml:space="preserve">
-    <value>عطّل الفريق هذا الشريك. رموزه لا تعمل، ولا يمكن إنشاء أي شيء أو تغييره حتى يعيد الفريق تفعيله.</value>
+  <data name="Integrations.Disabled.Note" xml:space="preserve">
+    <value>عطّل الفريق هذا التكامل. رموزه لا تعمل، ولا يمكن إنشاء أي شيء أو تغييره حتى يعيد الفريق تفعيله.</value>
   </data>
-  <data name="Partners.StaffManaged" xml:space="preserve">
+  <data name="Integrations.StaffManaged" xml:space="preserve">
     <value>يديره الفريق</value>
   </data>
-  <data name="Partners.Missing.Title" xml:space="preserve">
-    <value>الشريك غير موجود</value>
+  <data name="Integrations.Missing.Title" xml:space="preserve">
+    <value>التكامل غير موجود</value>
   </data>
-  <data name="Partners.Missing.Body" xml:space="preserve">
-    <value>لا يوجد شريك كهذا، أو أنك غير مرتبط به.</value>
+  <data name="Integrations.Missing.Body" xml:space="preserve">
+    <value>لا يوجد تكامل كهذا، أو أنك غير مرتبط به.</value>
   </data>
-  <data name="Partners.About.Title" xml:space="preserve">
-    <value>عن الشريك</value>
+  <data name="Integrations.About.Title" xml:space="preserve">
+    <value>عن التكامل</value>
   </data>
-  <data name="Partners.About.Description" xml:space="preserve">
+  <data name="Integrations.About.Description" xml:space="preserve">
     <value>يحدده الفريق. اطلب من أحد أعضاء الفريق تغيير الوصف أو الصلاحيات.</value>
   </data>
-  <data name="Partners.About.Name" xml:space="preserve">
+  <data name="Integrations.About.Name" xml:space="preserve">
     <value>الاسم</value>
   </data>
-  <data name="Partners.About.DescriptionLabel" xml:space="preserve">
+  <data name="Integrations.About.DescriptionLabel" xml:space="preserve">
     <value>الوصف</value>
   </data>
-  <data name="Partners.About.Permissions" xml:space="preserve">
+  <data name="Integrations.About.Permissions" xml:space="preserve">
     <value>الصلاحيات</value>
   </data>
-  <data name="Partners.About.NoPermissions" xml:space="preserve">
+  <data name="Integrations.About.NoPermissions" xml:space="preserve">
     <value>لا شيء بعد</value>
   </data>
-  <data name="Partners.About.StaffOnly" xml:space="preserve">
+  <data name="Integrations.About.StaffOnly" xml:space="preserve">
     <value>{0} (للفريق فقط)</value>
   </data>
-  <data name="Partners.Tokens.Title" xml:space="preserve">
+  <data name="Integrations.Tokens.Title" xml:space="preserve">
     <value>رموز API</value>
   </data>
-  <data name="Partners.Tokens.Description" xml:space="preserve">
+  <data name="Integrations.Tokens.Description" xml:space="preserve">
     <value>{0} من {1} رموز نشطة. يُعرض الرمز مرة واحدة عند إنشائه أو تدويره. بعد التدوير يبقى الرمز القديم يعمل لمدة {2} دقيقة.</value>
   </data>
-  <data name="Partners.Tokens.EmptyTitle" xml:space="preserve">
+  <data name="Integrations.Tokens.EmptyTitle" xml:space="preserve">
     <value>لا توجد رموز نشطة</value>
   </data>
-  <data name="Partners.Tokens.EmptyBody" xml:space="preserve">
+  <data name="Integrations.Tokens.EmptyBody" xml:space="preserve">
     <value>أنشئ رمزًا أدناه لاستخدام API.</value>
   </data>
-  <data name="Partners.Tokens.Meta" xml:space="preserve">
+  <data name="Integrations.Tokens.Meta" xml:space="preserve">
     <value>ينتهي بـ {0} · تنتهي صلاحيته في {1}</value>
   </data>
-  <data name="Partners.Tokens.MetaStops" xml:space="preserve">
+  <data name="Integrations.Tokens.MetaStops" xml:space="preserve">
     <value>ينتهي بـ {0} · تم تدويره، يتوقف في {1}</value>
   </data>
-  <data name="Partners.Tokens.LastUsed" xml:space="preserve">
+  <data name="Integrations.Tokens.LastUsed" xml:space="preserve">
     <value>آخر استخدام {0}</value>
   </data>
-  <data name="Partners.Tokens.NeverUsed" xml:space="preserve">
+  <data name="Integrations.Tokens.NeverUsed" xml:space="preserve">
     <value>لم يُستخدم قط</value>
   </data>
-  <data name="Partners.Tokens.Rotate" xml:space="preserve">
+  <data name="Integrations.Tokens.Rotate" xml:space="preserve">
     <value>تدوير</value>
   </data>
-  <data name="Partners.Tokens.Revoke" xml:space="preserve">
+  <data name="Integrations.Tokens.Revoke" xml:space="preserve">
     <value>إلغاء</value>
   </data>
-  <data name="Partners.Tokens.New.Title" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Title" xml:space="preserve">
     <value>رمز جديد</value>
   </data>
-  <data name="Partners.Tokens.New.Description" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Description" xml:space="preserve">
     <value>اختر فقط الصلاحيات التي يحتاجها هذا الرمز.</value>
   </data>
-  <data name="Partners.Tokens.New.NoPermissions" xml:space="preserve">
-    <value>لا يملك هذا الشريك أي صلاحية يمكنك وضعها على رمز هنا. الرمز الذي يحمل صلاحية من صلاحيات الفريق ينشئه الفريق.</value>
+  <data name="Integrations.Tokens.New.NoPermissions" xml:space="preserve">
+    <value>لا يملك هذا التكامل أي صلاحية يمكنك وضعها على رمز هنا. الرمز الذي يحمل صلاحية من صلاحيات الفريق ينشئه الفريق.</value>
   </data>
-  <data name="Partners.Tokens.New.Name" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Name" xml:space="preserve">
     <value>الاسم</value>
   </data>
-  <data name="Partners.Tokens.New.NameHint" xml:space="preserve">
+  <data name="Integrations.Tokens.New.NameHint" xml:space="preserve">
     <value>ما الذي يستخدم الرمز، مثل «الموقع».</value>
   </data>
-  <data name="Partners.Tokens.New.Permissions" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Permissions" xml:space="preserve">
     <value>الصلاحيات</value>
   </data>
-  <data name="Partners.Tokens.New.Days" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Days" xml:space="preserve">
     <value>مدة الصلاحية (بالأيام)</value>
   </data>
-  <data name="Partners.Tokens.New.DaysHint" xml:space="preserve">
+  <data name="Integrations.Tokens.New.DaysHint" xml:space="preserve">
     <value>من 1 إلى {0} يومًا.</value>
   </data>
-  <data name="Partners.Tokens.New.AllowedIps" xml:space="preserve">
+  <data name="Integrations.Tokens.New.AllowedIps" xml:space="preserve">
     <value>عناوين IP المسموح بها (اختياري)</value>
   </data>
-  <data name="Partners.Tokens.New.AllowedIpsHint" xml:space="preserve">
+  <data name="Integrations.Tokens.New.AllowedIpsHint" xml:space="preserve">
     <value>عناوين أو نطاقات مثل 203.0.113.7 أو 203.0.113.0/24 مفصولة بفواصل. ترك الحقل فارغًا يسمح بأي عنوان.</value>
   </data>
-  <data name="Partners.Tokens.New.Submit" xml:space="preserve">
+  <data name="Integrations.Tokens.New.Submit" xml:space="preserve">
     <value>إنشاء رمز</value>
   </data>
-  <data name="Partners.Apps.Title" xml:space="preserve">
+  <data name="Integrations.Apps.Title" xml:space="preserve">
     <value>تطبيقات تسجيل الدخول</value>
   </data>
-  <data name="Partners.Apps.Description" xml:space="preserve">
+  <data name="Integrations.Apps.Description" xml:space="preserve">
     <value>تطبيقات تسجّل دخول اللاعبين بحساب Generals Online. يرى اللاعبون صفحة موافقة في المرة الأولى. {0} من {1} تطبيقات.</value>
   </data>
-  <data name="Partners.Apps.EmptyTitle" xml:space="preserve">
+  <data name="Integrations.Apps.EmptyTitle" xml:space="preserve">
     <value>لا توجد تطبيقات</value>
   </data>
-  <data name="Partners.Apps.EmptyBody" xml:space="preserve">
+  <data name="Integrations.Apps.EmptyBody" xml:space="preserve">
     <value>سجّل تطبيقًا أدناه لإضافة «تسجيل الدخول عبر Generals Online» إلى موقعك.</value>
   </data>
-  <data name="Partners.Apps.Type.Public" xml:space="preserve">
+  <data name="Integrations.Apps.Type.Public" xml:space="preserve">
     <value>عام</value>
   </data>
-  <data name="Partners.Apps.Type.Confidential" xml:space="preserve">
+  <data name="Integrations.Apps.Type.Confidential" xml:space="preserve">
     <value>سري</value>
   </data>
-  <data name="Partners.Apps.Off" xml:space="preserve">
+  <data name="Integrations.Apps.Off" xml:space="preserve">
     <value>متوقف</value>
   </data>
-  <data name="Partners.Apps.RedirectUris" xml:space="preserve">
+  <data name="Integrations.Apps.RedirectUris" xml:space="preserve">
     <value>عناوين إعادة التوجيه</value>
   </data>
-  <data name="Partners.Apps.Edit" xml:space="preserve">
+  <data name="Integrations.Apps.Edit" xml:space="preserve">
     <value>تعديل</value>
   </data>
-  <data name="Partners.Apps.Save" xml:space="preserve">
+  <data name="Integrations.Apps.Save" xml:space="preserve">
     <value>حفظ</value>
   </data>
-  <data name="Partners.Apps.Disable" xml:space="preserve">
+  <data name="Integrations.Apps.Disable" xml:space="preserve">
     <value>إيقاف</value>
   </data>
-  <data name="Partners.Apps.Enable" xml:space="preserve">
+  <data name="Integrations.Apps.Enable" xml:space="preserve">
     <value>تشغيل</value>
   </data>
-  <data name="Partners.Apps.NewSecret" xml:space="preserve">
+  <data name="Integrations.Apps.NewSecret" xml:space="preserve">
     <value>سر جديد</value>
   </data>
-  <data name="Partners.Apps.New.Title" xml:space="preserve">
+  <data name="Integrations.Apps.New.Title" xml:space="preserve">
     <value>تسجيل تطبيق</value>
   </data>
-  <data name="Partners.Apps.New.Description" xml:space="preserve">
+  <data name="Integrations.Apps.New.Description" xml:space="preserve">
     <value>يرى اللاعبون دائمًا صفحة الموافقة للتطبيق المسجَّل هنا.</value>
   </data>
-  <data name="Partners.Apps.New.ClientId" xml:space="preserve">
+  <data name="Integrations.Apps.New.ClientId" xml:space="preserve">
     <value>معرّف العميل</value>
   </data>
-  <data name="Partners.Apps.New.ClientIdHint" xml:space="preserve">
+  <data name="Integrations.Apps.New.ClientIdHint" xml:space="preserve">
     <value>من 3 إلى 32 حرفًا من a-z و0-9 و_. لا يمكن تغييره لاحقًا.</value>
   </data>
-  <data name="Partners.Apps.New.Name" xml:space="preserve">
+  <data name="Integrations.Apps.New.Name" xml:space="preserve">
     <value>الاسم</value>
   </data>
-  <data name="Partners.Apps.New.NameHint" xml:space="preserve">
+  <data name="Integrations.Apps.New.NameHint" xml:space="preserve">
     <value>يظهر للاعبين في صفحة الموافقة.</value>
   </data>
-  <data name="Partners.Apps.New.Type" xml:space="preserve">
+  <data name="Integrations.Apps.New.Type" xml:space="preserve">
     <value>النوع</value>
   </data>
-  <data name="Partners.Apps.New.TypeHint" xml:space="preserve">
+  <data name="Integrations.Apps.New.TypeHint" xml:space="preserve">
     <value>سري لخادم يستطيع حفظ السر، وعام لتطبيق يعمل في المتصفح أو على جهاز.</value>
   </data>
-  <data name="Partners.Apps.New.RedirectUrisHint" xml:space="preserve">
+  <data name="Integrations.Apps.New.RedirectUrisHint" xml:space="preserve">
     <value>عنوان واحد في كل سطر. يجب أن يكون https، أو http على localhost.</value>
   </data>
-  <data name="Partners.Apps.New.Submit" xml:space="preserve">
+  <data name="Integrations.Apps.New.Submit" xml:space="preserve">
     <value>تسجيل التطبيق</value>
   </data>
-  <data name="Partners.Secret.Token.Title" xml:space="preserve">
+  <data name="Integrations.Secret.Token.Title" xml:space="preserve">
     <value>انسخ الرمز الآن</value>
   </data>
-  <data name="Partners.Secret.App.Title" xml:space="preserve">
+  <data name="Integrations.Secret.App.Title" xml:space="preserve">
     <value>انسخ سر العميل الآن</value>
   </data>
-  <data name="Partners.Secret.Body" xml:space="preserve">
+  <data name="Integrations.Secret.Body" xml:space="preserve">
     <value>هذه هي المرة الوحيدة التي يُعرض فيها. احفظه في مكان آمن.</value>
   </data>
-  <data name="Partners.Secret.Description" xml:space="preserve">
+  <data name="Integrations.Secret.Description" xml:space="preserve">
     <value>إذا فُقد، أنشئ واحدًا آخر أو دوّره.</value>
   </data>
-  <data name="Partners.Secret.Rotated" xml:space="preserve">
+  <data name="Integrations.Secret.Rotated" xml:space="preserve">
     <value>يبقى الرمز القديم يعمل لمدة {0} دقيقة. ألغِه قبل ذلك إذا تسرّب.</value>
   </data>
-  <data name="Partners.Secret.Token" xml:space="preserve">
+  <data name="Integrations.Secret.Token" xml:space="preserve">
     <value>الرمز</value>
   </data>
-  <data name="Partners.Secret.ClientId" xml:space="preserve">
+  <data name="Integrations.Secret.ClientId" xml:space="preserve">
     <value>معرّف العميل</value>
   </data>
-  <data name="Partners.Secret.ClientSecret" xml:space="preserve">
+  <data name="Integrations.Secret.ClientSecret" xml:space="preserve">
     <value>سر العميل</value>
   </data>
-  <data name="Partners.Secret.Done" xml:space="preserve">
+  <data name="Integrations.Secret.Done" xml:space="preserve">
     <value>لقد نسخته</value>
   </data>
-  <data name="Partners.Done.revoked" xml:space="preserve">
+  <data name="Integrations.Done.revoked" xml:space="preserve">
     <value>تم إلغاء الرمز.</value>
   </data>
-  <data name="Partners.Done.app_added" xml:space="preserve">
+  <data name="Integrations.Done.app_added" xml:space="preserve">
     <value>تم تسجيل التطبيق.</value>
   </data>
-  <data name="Partners.Done.app_saved" xml:space="preserve">
+  <data name="Integrations.Done.app_saved" xml:space="preserve">
     <value>تم حفظ التطبيق.</value>
   </data>
-  <data name="Partners.Done.app_off" xml:space="preserve">
+  <data name="Integrations.Done.app_off" xml:space="preserve">
     <value>تم إيقاف التطبيق.</value>
   </data>
-  <data name="Partners.Done.app_on" xml:space="preserve">
+  <data name="Integrations.Done.app_on" xml:space="preserve">
     <value>تم تشغيل التطبيق.</value>
   </data>
-  <data name="Partners.Error.Name" xml:space="preserve">
+  <data name="Integrations.Error.Name" xml:space="preserve">
     <value>أدخل اسمًا غير طويل جدًا.</value>
   </data>
-  <data name="Partners.Error.Scopes" xml:space="preserve">
-    <value>اختر صلاحية واحدة على الأقل يملكها الشريك.</value>
+  <data name="Integrations.Error.Scopes" xml:space="preserve">
+    <value>اختر صلاحية واحدة على الأقل يملكها التكامل.</value>
   </data>
-  <data name="Partners.Error.AllowedIps" xml:space="preserve">
+  <data name="Integrations.Error.AllowedIps" xml:space="preserve">
     <value>عناوين IP المسموح بها غير صالحة.</value>
   </data>
-  <data name="Partners.Error.Lifetime" xml:space="preserve">
+  <data name="Integrations.Error.Lifetime" xml:space="preserve">
     <value>يمكن أن تكون صلاحية الرمز من 1 إلى {0} يومًا.</value>
   </data>
-  <data name="Partners.Error.TokenLimit" xml:space="preserve">
-    <value>لدى الشريك {0} رموز نشطة بالفعل. ألغِ واحدًا أولًا.</value>
+  <data name="Integrations.Error.TokenLimit" xml:space="preserve">
+    <value>لدى التكامل {0} رموز نشطة بالفعل. ألغِ واحدًا أولًا.</value>
   </data>
-  <data name="Partners.Error.Disabled" xml:space="preserve">
-    <value>هذا الشريك معطّل، لذا لا يمكن إنشاء أي شيء أو تغييره.</value>
+  <data name="Integrations.Error.Disabled" xml:space="preserve">
+    <value>هذا التكامل معطّل، لذا لا يمكن إنشاء أي شيء أو تغييره.</value>
   </data>
-  <data name="Partners.Error.AppLimit" xml:space="preserve">
-    <value>يسجّل الشريك هنا {0} تطبيقات على الأكثر. اطلب المزيد من الفريق.</value>
+  <data name="Integrations.Error.AppLimit" xml:space="preserve">
+    <value>يسجّل التكامل هنا {0} تطبيقات على الأكثر. اطلب المزيد من الفريق.</value>
   </data>
-  <data name="Partners.Error.ClientId" xml:space="preserve">
+  <data name="Integrations.Error.ClientId" xml:space="preserve">
     <value>يجب أن يتكون معرّف العميل من 3 إلى 32 حرفًا من a-z و0-9 و_، وألا يكون معرّفًا تستخدمه الخدمة نفسها.</value>
   </data>
-  <data name="Partners.Error.RedirectUris" xml:space="preserve">
+  <data name="Integrations.Error.RedirectUris" xml:space="preserve">
     <value>تحقق من عناوين إعادة التوجيه: عنوان واحد على الأقل، وكل منها عنوان https كامل، أو http على localhost.</value>
   </data>
-  <data name="Partners.Error.StaffManaged" xml:space="preserve">
+  <data name="Integrations.Error.StaffManaged" xml:space="preserve">
     <value>هذا التطبيق يديره الفريق. اطلب من أحد أعضاء الفريق تغييره.</value>
   </data>
-  <data name="Partners.Error.Conflict" xml:space="preserve">
+  <data name="Integrations.Error.Conflict" xml:space="preserve">
     <value>لم يتم ذلك: المعرّف مستخدم، أو تغيّر شيء في هذه الأثناء.</value>
   </data>
-  <data name="Partners.Error.Refused" xml:space="preserve">
+  <data name="Integrations.Error.Refused" xml:space="preserve">
     <value>تم رفض ذلك.</value>
   </data>
-  <data name="Partners.Error.TooMany" xml:space="preserve">
+  <data name="Integrations.Error.TooMany" xml:space="preserve">
     <value>تغييرات كثيرة دفعة واحدة. انتظر قليلًا ثم حاول مجددًا.</value>
   </data>
-  <data name="Partners.Error.StaffPermission" xml:space="preserve">
+  <data name="Integrations.Error.StaffPermission" xml:space="preserve">
     <value>الرمز الذي يحمل صلاحية من صلاحيات الفريق ينشئه الفريق، لا هذه الصفحة.</value>
   </data>
-  <data name="Partners.Error.Banned" xml:space="preserve">
+  <data name="Integrations.Error.Banned" xml:space="preserve">
     <value>ما دام حسابك محظورًا أو غير نشط، لا يمكنك إنشاء أي شيء هنا أو تغييره. لا يزال بإمكانك إلغاء الرموز.</value>
   </data>
-  <data name="Partners.Error.StaffOff" xml:space="preserve">
+  <data name="Integrations.Error.StaffOff" xml:space="preserve">
     <value>أوقف الفريق هذا التطبيق. اطلب من أحد أعضاء الفريق تغييره أو تشغيله مجددًا.</value>
   </data>
-  <data name="Partners.Apps.OffByStaff" xml:space="preserve">
+  <data name="Integrations.Apps.OffByStaff" xml:space="preserve">
     <value>أوقفه الفريق</value>
   </data>
-  <data name="Consent.Partner" xml:space="preserve">
-    <value>سجّله الشريك {0}.</value>
+  <data name="Consent.Integration" xml:space="preserve">
+    <value>سجّله التكامل {0}.</value>
   </data>
   <data name="Consent.ReturnTo" xml:space="preserve">
     <value>إذا سمحت بذلك، ستُنقل إلى {0}.</value>

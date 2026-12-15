@@ -309,9 +309,9 @@
                                 @if (staff.Can(PortalPermissions.TokensManage))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.PartnersPage" Tooltip="Partners">
+                                        <BbSidebarMenuButton Href="@PortalRoutes.IntegrationsPage" Tooltip="Integrations">
                                             <LucideIcon Name="handshake" Class="bb:h-4 bb:w-4" />
-                                            <span>Partners</span>
+                                            <span>Integrations</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
@@ -546,11 +546,11 @@
                     yield return (Named("Lobby " + item), null);
                 }
                 break;
-            case "partners":
-                yield return ("Partners", item == null ? null : PortalRoutes.PartnersPage);
+            case "integrations":
+                yield return ("Integrations", item == null ? null : PortalRoutes.IntegrationsPage);
                 if (item != null)
                 {
-                    yield return (Named("Partner " + item), null);
+                    yield return (Named("Integration " + item), null);
                 }
                 break;
             case "announcements":

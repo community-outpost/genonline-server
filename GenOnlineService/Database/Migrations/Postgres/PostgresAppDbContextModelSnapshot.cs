@@ -1077,6 +1077,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("character varying(16)")
                         .HasColumnName("game");
 
+                    b.Property<long?>("IntegrationID")
+                        .HasColumnType("bigint")
+                        .HasColumnName("partner_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1088,10 +1092,6 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("character varying(32)")
                         .HasColumnName("min_version");
 
-                    b.Property<long?>("PartnerID")
-                        .HasColumnType("bigint")
-                        .HasColumnName("partner_id");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1102,7 +1102,7 @@ namespace GenOnlineService.Migrations.Postgres
                         .IsUnique()
                         .HasDatabaseName("ux_clients_client_id");
 
-                    b.HasIndex("PartnerID")
+                    b.HasIndex("IntegrationID")
                         .HasDatabaseName("ix_clients_partner_id");
 
                     b.ToTable("clients", (string)null);
@@ -4716,7 +4716,7 @@ namespace GenOnlineService.Migrations.Postgres
                 {
                     b.HasOne("ServiceAccount", null)
                         .WithMany()
-                        .HasForeignKey("PartnerID")
+                        .HasForeignKey("IntegrationID")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
