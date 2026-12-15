@@ -176,7 +176,6 @@ public class PlayerListTests
 		GameSessionOf(9304).currentLobbyID = 930004;
 		GameSessionOf(9305).currentLobbyID = 930005;
 		GameSessionOf(9306).currentLobbyID = 930006;
-		DateTime before = DateTime.UtcNow.AddSeconds(-2);
 
 		Answer answer = await List(s_playersRead, "?online=true&search=zqtoken",
 			LobbyOf(930002, 9302, "Open 2v2", ELobbyState.GAME_SETUP),
@@ -190,24 +189,21 @@ public class PlayerListTests
 		Assert.Equal(new long[] { 9301, 9302, 9303, 9304, 9305, 9306 }, answer.Body.GetProperty("players").EnumerateArray().Select(player => player.GetProperty("id").GetInt64()));
 
 		JsonElement inMenus = PlayerOf(answer, 9301);
-		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "connected_at"], KeysOf(inMenus));
+		Assert.Equal(["id", "name", "tag", "badges", "client", "activity"], KeysOf(inMenus));
 		Assert.Equal("Zqtokena", inMenus.GetProperty("name").GetString());
 		Assert.Equal("0001", inMenus.GetProperty("tag").GetString());
 		Assert.Equal("game", inMenus.GetProperty("client").GetString());
 		Assert.Equal("menus", inMenus.GetProperty("activity").GetString());
-		string connectedAt = inMenus.GetProperty("connected_at").GetString()!;
-		DateTime connected = DateTime.ParseExact(connectedAt, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
-		Assert.InRange(connected, before, DateTime.UtcNow.AddSeconds(1));
 
 		JsonElement inLobby = PlayerOf(answer, 9302);
-		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "lobby_type", "lobby_name", "connected_at"], KeysOf(inLobby));
+		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "lobby_type", "lobby_name"], KeysOf(inLobby));
 		Assert.Equal("lobby", inLobby.GetProperty("activity").GetString());
 		Assert.Equal("custom", inLobby.GetProperty("lobby_type").GetString());
 		Assert.Equal("Open 2v2", inLobby.GetProperty("lobby_name").GetString());
 
 		// a public custom game keeps its name while the match runs
 		JsonElement inMatch = PlayerOf(answer, 9303);
-		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "lobby_type", "lobby_name", "connected_at"], KeysOf(inMatch));
+		Assert.Equal(["id", "name", "tag", "badges", "client", "activity", "lobby_type", "lobby_name"], KeysOf(inMatch));
 		Assert.Equal("match", inMatch.GetProperty("activity").GetString());
 		Assert.Equal("custom", inMatch.GetProperty("lobby_type").GetString());
 		Assert.Equal("Started game", inMatch.GetProperty("lobby_name").GetString());
@@ -411,6 +407,10 @@ public class PlayerListTests
 		Lobby open = LobbyOf(935003, 9353, "Open", state);
 		Assert.Equal(listed, RealtimeLobbies.IsPublicListed(open));
 		Assert.True(RealtimeLobbies.IsNamePublic(open));
+		// the website's list also has the running match, and neither has a finished one
+		Assert.Equal(state != ELobbyState.COMPLETE, RealtimeLobbies.IsListedForWebsite(open));
+		Assert.False(RealtimeLobbies.IsListedForWebsite(LobbyOf(935003, 9353, "Open", state, ELobbyType.QuickMatch)));
+		Assert.False(RealtimeLobbies.IsListedForWebsite(LobbyOf(935003, 9353, "Open", state, joinability: ELobbyJoinability.FriendsOnly)));
 
 		Assert.False(RealtimeLobbies.IsPublicListed(LobbyOf(935003, 9353, "Open", state, ELobbyType.QuickMatch)));
 		Assert.False(RealtimeLobbies.IsNamePublic(LobbyOf(935003, 9353, "Open", state, ELobbyType.QuickMatch)));
@@ -464,22 +464,17 @@ public class PlayerListTests
 		Assert.Null(OnlinePlayers.ViewOf(SomeMember(9355), [], _ => null));
 	}
 
+	// a site that polls the list could log each player's play times from it, so it carries none
 	[Fact]
-	public void ConnectedAtIsTheEarliestSessionInUtc()
+	public void TheTokenViewSaysNotWhenAPlayerConnected()
 	{
 		UserSession earlier = new UserSession(9356, EUserSessionType.GameLauncher, "genonline_launcher", "", "", 0, 0);
-		Thread.Sleep(30);
 		UserSession later = new UserSession(9356, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
-		Assert.True(later.GetCreationTime() > earlier.GetCreationTime());
-		Assert.Equal(DateTimeKind.Local, earlier.GetCreationTime().Kind);
 
-		OnlinePlayer view = OnlinePlayers.ViewOf(SomeMember(9356), [later, earlier], _ => null)!;
+		string json = JsonSerializer.Serialize(OnlinePlayers.ViewOf(SomeMember(9356), [later, earlier], _ => null), ApiResults.Json);
 
-		Assert.Equal(DateTimeKind.Utc, view.ConnectedAt.Kind);
-		Assert.Equal(earlier.GetCreationTime().ToUniversalTime(), view.ConnectedAt);
-		Assert.InRange(view.ConnectedAt, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow);
-		string wire = view.ConnectedAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-		Assert.Contains($"\"connected_at\":\"{wire}\"", JsonSerializer.Serialize(view, ApiResults.Json));
+		Assert.DoesNotContain("connected", json);
+		Assert.Null(typeof(OnlinePlayer).GetProperty("ConnectedAt"));
 	}
 
 	[Fact]
@@ -495,7 +490,7 @@ public class PlayerListTests
 		{
 			Assert.Equal(property.Value.GetRawText(), view.GetProperty(property.Name).GetRawText());
 		}
-		Assert.Equal(KeysOf(plain).Concat(["activity", "connected_at"]), KeysOf(view));
+		Assert.Equal(KeysOf(plain).Concat(["activity"]), KeysOf(view));
 	}
 
 	private static string CallersOf(Type controller, string action)
@@ -632,7 +627,7 @@ public class PlayerListTests
 		Assert.Equal("match", players[1].GetProperty("activity").GetString());
 		Assert.Equal("custom", players[1].GetProperty("lobby_type").GetString());
 		Assert.Equal("Running game", players[1].GetProperty("lobby_name").GetString());
-		Assert.True(players[1].TryGetProperty("connected_at", out _));
+		Assert.False(players[1].TryGetProperty("connected_at", out _));
 
 		// the name search and every other route of a player answer the token as they did before
 		foreach (string path in new[] { "/api/v1/players?search=zqroute", "/api/v1/players/9361", "/api/v1/players/9361/stats", "/api/v1/players/stats?ids=9361", "/api/v1/lobbies" })
@@ -660,10 +655,15 @@ public class PlayerListTests
 		Assert.Equal(400, (await host.Get(Session(), "/api/v1/players?online=true&per_page=1000")).Status);
 		(int lobbiesStatus, string lobbiesBody, _) = await host.Get(Token(Permissions.LobbiesRead), "/api/v1/lobbies");
 		Assert.Equal(200, lobbiesStatus);
-		Assert.Contains("\"name\":\"Open 2v2\"", lobbiesBody);
-		// the lobby list shows what it showed: a running game is named for the players list only
-		Assert.DoesNotContain("Running game", lobbiesBody);
-		Assert.Equal(1, JsonDocument.Parse(lobbiesBody).RootElement.GetProperty("lobbies").GetArrayLength());
+		// the website's lobby list also shows the running match, which its state tells apart
+		JsonElement[] listed = JsonDocument.Parse(lobbiesBody).RootElement.GetProperty("lobbies").EnumerateArray().ToArray();
+		Assert.Equal(["Open 2v2", "Running game"], listed.Select(lobby => lobby.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+		Assert.Equal("in_game", listed.Single(lobby => lobby.GetProperty("name").GetString() == "Running game").GetProperty("state").GetString());
+		Assert.Equal("setup", listed.Single(lobby => lobby.GetProperty("name").GetString() == "Open 2v2").GetProperty("state").GetString());
+		// a player's lobby list keeps only lobbies one can join
+		(int playerLobbiesStatus, string playerLobbiesBody, _) = await host.Get(Session(), "/api/v1/lobbies");
+		Assert.Equal(200, playerLobbiesStatus);
+		Assert.DoesNotContain("Running game", playerLobbiesBody);
 	}
 
 	[Fact]
@@ -689,10 +689,9 @@ public class PlayerListTests
 
 		JsonElement schemas = document.GetProperty("components").GetProperty("schemas");
 		JsonElement player = schemas.GetProperty("OnlinePlayerListResponse").GetProperty("properties").GetProperty("players").GetProperty("items").GetProperty("properties");
-		Assert.Equal(["id", "name", "tag", "badges", "client", "clan", "activity", "lobby_type", "lobby_name", "connected_at"], player.EnumerateObject().Select(property => property.Name));
+		Assert.Equal(["id", "name", "tag", "badges", "client", "clan", "activity", "lobby_type", "lobby_name"], player.EnumerateObject().Select(property => property.Name));
 		Assert.Equal(["menus", "lobby", "match"], player.GetProperty("activity").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
 		Assert.Equal(["custom", "quick_match"], player.GetProperty("lobby_type").GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
-		Assert.Equal("date-time", player.GetProperty("connected_at").GetProperty("format").GetString());
 		// the answer of a session is the member it always was
 		Assert.Equal("#/components/schemas/Member", schemas.GetProperty("PlayerListResponse").GetProperty("properties").GetProperty("players").GetProperty("items").GetProperty("$ref").GetString());
 		Assert.Equal(["id", "name", "tag", "badges", "client", "status", "clan"], schemas.GetProperty("Member").GetProperty("properties").EnumerateObject().Select(property => property.Name));

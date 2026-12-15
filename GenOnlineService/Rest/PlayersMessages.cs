@@ -55,9 +55,6 @@ namespace GenOnlineService.Rest
 		// never of a quick match or friends-only lobby
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? LobbyName { get; init; }
-
-		// When the earliest of the player's current sessions began
-		public DateTime ConnectedAt { get; init; }
 	}
 
 	[ApiFixture("get-players-online.response")]

@@ -105,7 +105,7 @@ namespace GenOnlineService
 		public const string MatchHistoryRead = "match_history.read";
 		public const string LobbiesRead = "lobbies.read";
 
-		// The connected players with where each one is: activity, lobby and time connected
+		// The connected players with where each one is: activity and lobby
 		public const string PlayersRead = "players.read";
 
 		// Held by the user account a bot runner signs in with, never by a staff role

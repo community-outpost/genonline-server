@@ -254,12 +254,21 @@ namespace GenOnlineService.Realtime
 			return lobby.LobbyType == ELobbyType.CustomGame && lobby.LobbyJoinability != ELobbyJoinability.FriendsOnly;
 		}
 
-		// What a caller without a session sees (GET /api/v1/lobbies with a token): no viewer to be a friend of the host, so never a friends-only lobby,
+		// What a player without a hub connection sees (GET /api/v1/lobbies): no viewer to be a friend of the host, so never a friends-only lobby,
 		// and as for a player only a lobby that is still open
 		public static bool IsPublicListed(Lobby lobby)
 		{
 			return IsNamePublic(lobby)
 				&& (lobby.State == ELobbyState.GAME_SETUP || lobby.State == ELobbyState.COUNTDOWN)
+				&& lobby.GetNumberOfHumans() > 0;
+		}
+
+		// What a lobbies.read token sees (the website): the open lobbies and the matches running in them, which `state` tells apart.
+		// A player's list keeps only lobbies one can join
+		public static bool IsListedForWebsite(Lobby lobby)
+		{
+			return IsNamePublic(lobby)
+				&& (lobby.State == ELobbyState.GAME_SETUP || lobby.State == ELobbyState.COUNTDOWN || lobby.State == ELobbyState.INGAME)
 				&& lobby.GetNumberOfHumans() > 0;
 		}
 
