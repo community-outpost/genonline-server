@@ -49,5 +49,5 @@ requires this notice: This product includes GeoLite2 data created by MaxMind, av
 - Title: FingerprintJS v5.3.0, by FingerprintJS, Inc.
 - Source: https://github.com/fingerprintjs/fingerprintjs, npm package `@fingerprintjs/fingerprintjs` 5.3.0, file `dist/fp.umd.min.js`
 - License: MIT, Copyright (c) 2025 FingerprintJS, Inc; the license notice is in the header of the file
-- Used in: the sign-up and sign-in pages, which post the browser visitor id as a weak ban evasion signal
+- Used in: the sign-up and sign-in pages, which send the browser visitor id as a weak ban evasion signal: in the password and sign-up forms, and in a half-hour `go_fp` cookie that provider and passkey sign-ins read
 - Modified: no, served from this host and loaded with `monitoring` off so it never contacts the vendor

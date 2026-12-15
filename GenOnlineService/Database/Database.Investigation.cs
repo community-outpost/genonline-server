@@ -43,7 +43,7 @@ namespace Database
 			prefix.CopyTo(low, 0);
 			prefix.CopyTo(high, 0);
 			var found = new List<(string Kind, byte[] Hash)>();
-			foreach (string kind in new[] { IdentifierKinds.MachineGuid, IdentifierKinds.Mac, IdentifierKinds.VolumeSerial })
+			foreach (string kind in new[] { IdentifierKinds.MachineGuid, IdentifierKinds.Mac, IdentifierKinds.VolumeSerial, IdentifierKinds.BrowserFingerprint })
 			{
 				List<byte[]> hashes = await db.Devices
 					.FromSql($"SELECT * FROM devices WHERE kind = {kind} AND value_hmac >= {low} AND value_hmac <= {high}")
@@ -114,6 +114,11 @@ namespace Database
 		public static async Task<List<IdentifierMatch>> MatchesOf(AppDbContext db, IdentifierQuery query, CancellationToken cancellationToken = default)
 		{
 			IQueryable<SessionEvent> events = db.SessionEvents.AsNoTracking();
+			if (query.Kind == IdentifierKinds.BrowserFingerprint)
+			{
+				// recorded on the account site, never part of a game sign-in's machine
+				return [];
+			}
 			if (IdentifierKinds.IsDevice(query.Kind))
 			{
 				List<byte[]> hashes = query.Hashes.ToList();

@@ -271,4 +271,51 @@ public class SignUpAbuseTests
 		Assert.Equal(302, (await Post(new AccountsBrowser(probe, PasswordPagesTests.Enabled()), "Junk", "junk@example.org", ("fp_visitor_id", "not a visitor id"))).Status);
 		Assert.Empty(await BrowserDevices(probe, "junk@example.org"));
 	}
+
+	[Fact]
+	public void TheFormFieldWinsOverTheLoadersCookieAndBothAreChecked()
+	{
+		var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+		context.Request.Headers.Cookie = $"{BrowserFingerprints.Cookie}=ABCDEF0123456789ABCDEF0123456789";
+		Assert.Equal(VisitorId, BrowserFingerprints.FromRequest(context.Request, VisitorId));
+		Assert.Equal("abcdef0123456789abcdef0123456789", BrowserFingerprints.FromRequest(context.Request, null));
+		Assert.Equal("abcdef0123456789abcdef0123456789", BrowserFingerprints.FromRequest(context.Request, "not a visitor id"));
+
+		var junk = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+		junk.Request.Headers.Cookie = $"{BrowserFingerprints.Cookie}=x'%3B--";
+		Assert.Null(BrowserFingerprints.FromRequest(junk.Request, null));
+		Assert.Null(BrowserFingerprints.FromRequest(new Microsoft.AspNetCore.Http.DefaultHttpContext().Request, null));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheSignInPageLoadsTheFingerprintScriptsEvenWithoutAPasswordForm(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		// passkeys only: the page has no password form, yet the loader must run for the passkey and provider buttons
+		PageResponse page = await new AccountsBrowser(probe, new Dictionary<string, string?>()).Get("/users/sign_in");
+		Assert.Equal(200, page.Status);
+		Assert.DoesNotContain("name=\"fp_visitor_id\"", page.Body);
+		Assert.Matches(@"<script src=""/portal/browser-fingerprint(\.\w+)?\.js""", page.Body);
+
+		PageResponse withPassword = await new AccountsBrowser(probe, PasswordPagesTests.Enabled()).Get("/users/sign_in");
+		Assert.Contains("name=\"fp_visitor_id\"", withPassword.Body);
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(withPassword.Body, @"browser-fingerprint(\.\w+)?\.js"));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ASignInWithoutTheFieldTakesTheLoadersCookie(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		Assert.Equal(302, (await Post(new AccountsBrowser(probe, PasswordPagesTests.Enabled()), "Cookie", "cookie@example.org")).Status);
+		Assert.Empty(await BrowserDevices(probe, "cookie@example.org"));
+
+		var browser = new AccountsBrowser(probe, PasswordPagesTests.Enabled());
+		browser.SetCookie(BrowserFingerprints.Cookie, VisitorId);
+		Assert.Equal(302, (await PasswordPagesTests.SignIn(browser, "cookie@example.org", "a long enough password")).Status);
+		Assert.Equal(DeviceHasher.HashRaw(VisitorId), Assert.Single(await BrowserDevices(probe, "cookie@example.org")).ValueHmac);
+	}
 }

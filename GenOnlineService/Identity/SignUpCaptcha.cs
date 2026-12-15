@@ -115,13 +115,27 @@ namespace GenOnlineService.Identity
 		public const string LibraryPath = "/portal/fp.umd.min.js";
 		public const string LoaderPath = "/portal/browser-fingerprint.js";
 
+		// The loader also keeps the id in this cookie for half an hour, so a sign-in that posts no form of ours carries it: a provider
+		// button (a link) and the passkey button. Read only by this host; the value is checked like the field
+		public const string Cookie = "go_fp";
+		// where a provider sign-in keeps it through the provider's round trip
+		public const string ChallengeItem = "go_fp";
+
 		private static readonly Regex s_valid = new("^[0-9a-fA-F]{16,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
 		public static string? Clean(string? visitorId)
 			=> visitorId != null && s_valid.IsMatch(visitorId) ? visitorId.ToLowerInvariant() : null;
 
 		// Both files are served by this host, so the page works without a CDN and without a script policy change
-		public static string Markup()
-			=> $"<input type=\"hidden\" name=\"{Field}\" id=\"{Field}\"><script src=\"{PortalAssets.Url(LibraryPath)}\" defer></script><script src=\"{PortalAssets.Url(LoaderPath)}\" defer></script>";
+		public static string Markup() => FieldMarkup() + Scripts();
+
+		public static string FieldMarkup() => $"<input type=\"hidden\" name=\"{Field}\" id=\"{Field}\">";
+
+		public static string Scripts()
+			=> $"<script src=\"{PortalAssets.Url(LibraryPath)}\" defer></script><script src=\"{PortalAssets.Url(LoaderPath)}\" defer></script>";
+
+		// The form's field when it came, else the cookie the loader left; null when neither is a visitor id
+		public static string? FromRequest(Microsoft.AspNetCore.Http.HttpRequest request, string? formValue)
+			=> Clean(formValue) ?? Clean(request.Cookies[Cookie]);
 	}
 }

@@ -100,6 +100,8 @@ namespace GenOnlineService.Identity
 
 			AppMetrics.RecordAuthentication(Passkeys.Method, Passkeys.Method, "success");
 			await m_users.AddOrUpdatePasskeyAsync(user, result.Passkey);
+			// the passkey button posts no field of ours: the sign-in page's loader left the id in its cookie
+			await RecordBrowserFingerprint(user, null);
 			await EvasionCheck.CheckAsync(user.ID);
 			await m_passwords.RecordSignIn(user);
 			RaiseSignIn(user.ID, Passkeys.Method);
@@ -136,7 +138,7 @@ namespace GenOnlineService.Identity
 
 			await AcceptRequiredAgreements(result.User!.ID);
 			await m_passwords.RecordSignIn(result.User!);
-			await m_passwords.RecordBrowserFingerprint(result.User!, visitorId);
+			await RecordBrowserFingerprint(result.User!, visitorId);
 			await EvasionCheck.CheckAsync(result.User!.ID);
 			RaiseSignIn(result.User!.ID, Passkeys.Method);
 			await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: Passkeys.Method);

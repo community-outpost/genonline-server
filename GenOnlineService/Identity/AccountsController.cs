@@ -236,7 +236,7 @@ namespace GenOnlineService.Identity
 				// self-service reset needs mail; without it an operator resets (users password-reset)
 				string? forgot = m_mail.Enabled ? $"<a href=\"{ResetRequestPath}\">{WebUtility.HtmlEncode(T("SignIn.Forgot"))}</a>" : null;
 				body.Append(PortalLook.Field("password", T("Field.Password"), "type=\"password\" name=\"password\" autocomplete=\"current-password\" required", aside: forgot));
-				body.Append(BrowserFingerprints.Markup());
+				body.Append(BrowserFingerprints.FieldMarkup());
 				body.Append(PortalLook.Submit(T("SignIn.Submit"))).Append("</form>");
 				if (collapsed)
 				{
@@ -245,8 +245,13 @@ namespace GenOnlineService.Identity
 			}
 			string? register = m_settings.SignUpOpen()
 				? PortalLook.Link($"/users/sign_up?{ReturnUrlField}={Uri.EscapeDataString(target)}", T("SignIn.SignUpLink"), T("SignIn.NoAccount")) : null;
+			// once for the whole page: fills the password form's field and leaves the cookie a provider or passkey sign-in reads
+			body.Append(BrowserFingerprints.Scripts());
 			return Page(status, T("SignIn.Title"), body.ToString(), below: register, heading: T("SignIn.Heading"));
 		}
+
+		// The page's visitor id, from the form when it posted one, else the loader's cookie
+		private Task RecordBrowserFingerprint(User user, string? field) => m_passwords.RecordBrowserFingerprint(user, BrowserFingerprints.FromRequest(Request, field));
 
 		[HttpPost("~/users/sign_in")]
 		public async Task<IActionResult> SignInWithPassword([FromForm] string? email, [FromForm] string? password, [FromForm(Name = ReturnUrlField)] string? returnUrl,
@@ -268,7 +273,7 @@ namespace GenOnlineService.Identity
 			if (result.Error == null)
 			{
 				await m_passwords.RecordSignIn(result.User!);
-				await m_passwords.RecordBrowserFingerprint(result.User!, visitorId);
+				await RecordBrowserFingerprint(result.User!, visitorId);
 				await EvasionCheck.CheckAsync(result.User!.ID);
 				RaiseSignIn(result.User!.ID, PasswordAccounts.PasswordMethod);
 				await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: PasswordAccounts.PasswordMethod);
@@ -277,7 +282,7 @@ namespace GenOnlineService.Identity
 
 			if (result.Error == PasswordAccounts.ErrorTwoFactorRequired)
 			{
-				await m_passwords.RecordBrowserFingerprint(result.User!, visitorId);
+				await RecordBrowserFingerprint(result.User!, visitorId);
 				await EvasionCheck.CheckAsync(result.User!.ID);
 				// the right password only earns the code page: the same short-lived cookie as Identity's own two-factor sign-in (Name claim is the user id)
 				var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
@@ -667,7 +672,7 @@ namespace GenOnlineService.Identity
 
 			await AcceptRequiredAgreements(result.User!.ID);
 			await m_passwords.RecordSignIn(result.User!);
-			await m_passwords.RecordBrowserFingerprint(result.User!, visitorId);
+			await RecordBrowserFingerprint(result.User!, visitorId);
 			await EvasionCheck.CheckAsync(result.User!.ID);
 			RaiseSignIn(result.User!.ID, PasswordAccounts.PasswordMethod);
 			await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: "password");
@@ -778,6 +783,7 @@ namespace GenOnlineService.Identity
 				{
 					RedirectUri = "/" + settings.CallbackPath
 				};
+				CarryBrowserFingerprint(steam);
 				return Challenge(steam, settings.Name);
 			}
 
@@ -788,8 +794,19 @@ namespace GenOnlineService.Identity
 			{
 				RedirectUri = SafeReturnUrl(returnUrl)
 			};
+			CarryBrowserFingerprint(properties);
 
 			return Challenge(properties, OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
+		}
+
+		// The sign-in page's id rides in the sign-in's own protected state: the provider's callback may be a cross-site post that brings no cookie of ours
+		private void CarryBrowserFingerprint(AuthenticationProperties properties)
+		{
+			string? visitorId = BrowserFingerprints.FromRequest(Request, null);
+			if (visitorId != null)
+			{
+				properties.Items[BrowserFingerprints.ChallengeItem] = visitorId;
+			}
 		}
 
 		private const string SteamProviderItem = "go_provider";
@@ -826,7 +843,8 @@ namespace GenOnlineService.Identity
 				return BadRequest();
 			}
 
-			UpstreamSignInResult signIn = await m_upstream.SignIn(settings, result.Principal);
+			string? visitorId = result.Properties?.Items.TryGetValue(BrowserFingerprints.ChallengeItem, out string? carried) == true ? carried : null;
+			UpstreamSignInResult signIn = await m_upstream.SignIn(settings, result.Principal, visitorId);
 			AppMetrics.RecordAuthentication("upstream", provider, signIn.User != null ? "success" : signIn.Error ?? "refused");
 
 			if (signIn.User == null)
