@@ -50,6 +50,11 @@ namespace GenOnlineService.Realtime
 		private readonly TimeProvider m_time;
 		private DateTime m_pausedUntil = DateTime.MinValue;
 
+		// Chat repeats itself, so an answer is kept for a while, also the answer that a line needs no translation
+		public const int MaximumCached = 2000;
+		public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(1);
+		private readonly Dictionary<string, (TranslatedText? Answer, DateTime Until)> m_cache = [];
+
 		internal ChatTranslator(Settings settings, HttpClient http, IDbContextFactory<AppDbContext>? dbFactory, Func<IReadOnlyList<long>, IRealtimeClient> usersOf, Func<IEnumerable<long>> staff, TimeProvider time)
 		{
 			m_settings = settings;
@@ -130,10 +135,11 @@ namespace GenOnlineService.Realtime
 					return;
 				}
 
+				string labelled = Labelled(translated);
 				if (m_dbFactory != null)
 				{
 					await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-					await Database.Chat.SetTranslation(db, stored.ID, translated.Text);
+					await Database.Chat.SetTranslation(db, stored.ID, labelled);
 				}
 
 				long[] recipients = Recipients(m_staff(), audience);
@@ -146,7 +152,7 @@ namespace GenOnlineService.Realtime
 						AuthorId = stored.SenderID,
 						Content = stored.Content,
 						Language = translated.Language,
-						Translation = translated.Text
+						Translation = labelled
 					});
 				}
 			}
@@ -157,6 +163,49 @@ namespace GenOnlineService.Realtime
 		}
 
 		public sealed record TranslatedText(string Language, string Text);
+
+		// What staff read: the English text behind the language it came from, as "[FR] Good game everyone"
+		public static string Labelled(TranslatedText translated)
+		{
+			string text = "[" + translated.Language.ToUpperInvariant() + "] " + translated.Text;
+			return text.Length > Database.Chat.MaximumTranslationLength ? text[..Database.Chat.MaximumTranslationLength] : text;
+		}
+
+		private static string CacheKey(string text) => String.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+
+		private bool TryCached(string key, out TranslatedText? answer)
+		{
+			lock (m_cache)
+			{
+				if (m_cache.TryGetValue(key, out (TranslatedText? Answer, DateTime Until) entry) && m_time.GetUtcNow().UtcDateTime < entry.Until)
+				{
+					answer = entry.Answer;
+					return true;
+				}
+			}
+			answer = null;
+			return false;
+		}
+
+		private void Cache(string key, TranslatedText? answer)
+		{
+			DateTime now = m_time.GetUtcNow().UtcDateTime;
+			lock (m_cache)
+			{
+				if (m_cache.Count >= MaximumCached)
+				{
+					foreach (string old in m_cache.Where(e => e.Value.Until <= now).Select(e => e.Key).ToList())
+					{
+						m_cache.Remove(old);
+					}
+					if (m_cache.Count >= MaximumCached)
+					{
+						m_cache.Clear();
+					}
+				}
+				m_cache[key] = (answer, now + CacheLifetime);
+			}
+		}
 
 		// Null for English, for text with no detected language, for a translation equal to the original and while paused
 		internal async Task<TranslatedText?> TranslateAsync(string text, CancellationToken cancellationToken = default)
@@ -182,31 +231,49 @@ namespace GenOnlineService.Realtime
 		// For staff asking for one line: ignores the pause and throws what IsFailure names, so the caller can say the call failed
 		public async Task<TranslatedText?> TranslateNowAsync(string text, CancellationToken cancellationToken = default)
 		{
-			(string? language, string? translation) = m_settings.Provider == Azure ? await AzureAsync(text, cancellationToken) : await LibreTranslateAsync(text, cancellationToken);
-			translation = translation?.Trim();
-			if (String.IsNullOrEmpty(language) || language == TargetLanguage || String.IsNullOrEmpty(translation) || String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
+			// Slang, names, links and numbers alone give a translator nothing to work with, so such a line costs no call
+			if (!ChatGlossary.WorthTranslating(text))
 			{
 				return null;
 			}
-			return new TranslatedText(language, translation.Length > Database.Chat.MaximumTranslationLength ? translation[..Database.Chat.MaximumTranslationLength] : translation);
+			string key = CacheKey(text);
+			if (TryCached(key, out TranslatedText? cached))
+			{
+				return cached;
+			}
+
+			// Glossary terms, mentions and links travel in spans the translator leaves alone, which needs the HTML form of the call
+			bool html = ChatGlossary.HasKeptTokens(text);
+			string query = html ? ChatGlossary.Protect(text) : text;
+			(string? language, string? translation) = m_settings.Provider == Azure ? await AzureAsync(query, html, cancellationToken) : await LibreTranslateAsync(text, query, html, cancellationToken);
+			translation = (html && translation != null ? ChatGlossary.Unprotect(translation) : translation)?.Trim();
+
+			TranslatedText? answer = null;
+			if (!String.IsNullOrEmpty(language) && language != TargetLanguage && !String.IsNullOrEmpty(translation) && !String.Equals(translation, text.Trim(), StringComparison.OrdinalIgnoreCase))
+			{
+				answer = new TranslatedText(language, translation.Length > Database.Chat.MaximumTranslationLength ? translation[..Database.Chat.MaximumTranslationLength] : translation);
+			}
+			Cache(key, answer);
+			return answer;
 		}
 
-		private async Task<(string? Language, string? Translation)> LibreTranslateAsync(string text, CancellationToken cancellationToken)
+		// The language is detected on the words outside the glossary, as English slang in a line misleads the detector
+		private async Task<(string? Language, string? Translation)> LibreTranslateAsync(string text, string query, bool html, CancellationToken cancellationToken)
 		{
-			DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = text, api_key = m_settings.ApiKey }, cancellationToken);
+			DetectedLanguage[]? detected = await PostAsync<DetectedLanguage[]>("detect", new { q = ChatGlossary.Core(text), api_key = m_settings.ApiKey }, cancellationToken);
 			string? language = detected?.OrderByDescending(d => d.Confidence).FirstOrDefault()?.Language;
 			if (String.IsNullOrEmpty(language) || language == TargetLanguage)
 			{
 				return (language, null);
 			}
-			TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = text, source = language, target = TargetLanguage, format = "text", api_key = m_settings.ApiKey }, cancellationToken);
+			TranslateResponse? response = await PostAsync<TranslateResponse>("translate", new { q = query, source = language, target = TargetLanguage, format = html ? "html" : "text", api_key = m_settings.ApiKey }, cancellationToken);
 			return (language, response?.TranslatedText);
 		}
 
 		// Azure detects and translates in one billed call, so English lines cost characters too
-		private async Task<(string? Language, string? Translation)> AzureAsync(string text, CancellationToken cancellationToken)
+		private async Task<(string? Language, string? Translation)> AzureAsync(string text, bool html, CancellationToken cancellationToken)
 		{
-			using HttpRequestMessage request = new(HttpMethod.Post, new Uri(m_settings.Url, "translate?api-version=3.0&to=" + TargetLanguage))
+			using HttpRequestMessage request = new(HttpMethod.Post, new Uri(m_settings.Url, "translate?api-version=3.0&to=" + TargetLanguage + (html ? "&textType=html" : "")))
 			{
 				Content = JsonContent.Create(new[] { new { Text = text } }, options: JsonSerializerOptions.Default)
 			};

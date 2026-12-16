@@ -216,8 +216,8 @@ namespace GenOnlineService.Rest
 					ChatTranslator.TranslatedText? translated = await translator.TranslateNowAsync(row.Content, cancellationToken);
 					if (translated != null)
 					{
-						await Database.Chat.SetTranslation(db, row.ID, translated.Text, cancellationToken);
-						row.Translation = translated.Text;
+						row.Translation = ChatTranslator.Labelled(translated);
+						await Database.Chat.SetTranslation(db, row.ID, row.Translation, cancellationToken);
 					}
 				}
 				catch (Exception ex) when (ChatTranslator.IsFailure(ex) && !cancellationToken.IsCancellationRequested)

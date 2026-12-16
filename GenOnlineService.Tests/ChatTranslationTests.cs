@@ -144,8 +144,8 @@ public class ChatTranslationTests
 
 		(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine);
 		Assert.Null(failure);
-		Assert.Equal("Good game everyone", line?.Translation);
-		Assert.Equal("Good game everyone", (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine)).Line?.Translation);
+		Assert.Equal("[FR] Good game everyone", line?.Translation);
+		Assert.Equal("[FR] Good game everyone", (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine)).Line?.Translation);
 		Assert.Equal(2, handler.Requests.Count);
 
 		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), directLine)).Failure?.Code);
@@ -175,7 +175,8 @@ public class ChatTranslationTests
 		Assert.Equal("lobby:12", translation.ChannelId);
 		Assert.Equal("41", translation.MessageId);
 		Assert.Equal(300, translation.AuthorId);
-		Assert.Equal("Good game everyone", translation.Translation);
+		Assert.Equal("fr", translation.Language);
+		Assert.Equal("[FR] Good game everyone", translation.Translation);
 	}
 
 	[Fact]
@@ -309,5 +310,114 @@ public class ChatTranslationTests
 		Assert.Equal(7, only.AuthorId);
 		Assert.Equal("شو تقييم المحترف", only.Content);
 		Assert.Equal("What is the pro rating", only.Translation);
+	}
+
+	[Theory]
+	[InlineData("gg wp")]
+	[InlineData("gl hf!!")]
+	[InlineData("lol")]
+	[InlineData("no")]
+	[InlineData("12345 ??? :)")]
+	[InlineData("@Leo_Fan gg https://example.com/replay/41")]
+	[InlineData("GLA rush lol")]
+	[InlineData("я")]
+	public async Task ALineOfSlangNamesLinksOrNumbersCostsNoCall(string text)
+	{
+		FakeLibreTranslate handler = new(French);
+		Assert.False(ChatGlossary.WorthTranslating(text));
+		Assert.Null(await Translator(handler).TranslateNowAsync(text));
+		Assert.Empty(handler.Requests);
+	}
+
+	[Theory]
+	[InlineData("Bonjour")]
+	[InlineData("gg everyone")]
+	[InlineData("да")]
+	[InlineData("你好")]
+	[InlineData("gg bien joué")]
+	public void ALineWithWordsOutsideTheGlossaryIsWorthTranslating(string text)
+	{
+		Assert.True(ChatGlossary.WorthTranslating(text));
+	}
+
+	[Fact]
+	public async Task GlossaryTermsMentionsAndLinksAreKeptOutOfDetectionAndProtectedInTheCall()
+	{
+		string sent = "";
+		FakeLibreTranslate handler = new(path => path == "detect" ? "[{\"confidence\":92.0,\"language\":\"fr\"}]"
+			: "{\"translatedText\":\"<span class=\\\"notranslate\\\" translate=\\\"no\\\">gg</span> <span class=\\\"notranslate\\\" translate=\\\"no\\\">@Leo</span>, the <span class=\\\"notranslate\\\" translate=\\\"no\\\">SCUD</span> was too strong &amp; fast\"}");
+		ChatTranslator.TranslatedText? translated = await Translator(handler).TranslateNowAsync("gg @Leo, le SCUD était trop fort & rapide");
+
+		Assert.Equal(new ChatTranslator.TranslatedText("fr", "gg @Leo, the SCUD was too strong & fast"), translated);
+		Assert.Equal("le était trop fort rapide", handler.Requests[0].Body.GetProperty("q").GetString());
+		JsonElement body = handler.Requests[1].Body;
+		Assert.Equal("html", body.GetProperty("format").GetString());
+		sent = body.GetProperty("q").GetString()!;
+		Assert.Equal("<span class=\"notranslate\" translate=\"no\">gg</span> <span class=\"notranslate\" translate=\"no\">@Leo</span>, le <span class=\"notranslate\" translate=\"no\">SCUD</span> était trop fort &amp; rapide", sent);
+	}
+
+	[Fact]
+	public async Task ALineWithoutGlossaryTermsStaysPlainText()
+	{
+		FakeLibreTranslate handler = new(French);
+		await Translator(handler).TranslateNowAsync("Bien joué <3 tout le monde");
+		Assert.Equal("text", handler.Requests[1].Body.GetProperty("format").GetString());
+		Assert.Equal("Bien joué <3 tout le monde", handler.Requests[1].Body.GetProperty("q").GetString());
+	}
+
+	[Fact]
+	public async Task AzureProtectsGlossaryTermsWithTheHtmlTextType()
+	{
+		FakeAzure handler = new(HttpStatusCode.OK, "[{\"detectedLanguage\":{\"language\":\"de\",\"score\":1.0},\"translations\":[{\"text\":\"The <span class=\\\"notranslate\\\" translate=\\\"no\\\">dozer</span> is dead\",\"to\":\"en\"}]}]");
+		Assert.Equal(new ChatTranslator.TranslatedText("de", "The dozer is dead"), await Azure(handler).TranslateNowAsync("Der dozer ist tot"));
+		Assert.Equal("https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=en&textType=html", handler.Requests[0].RequestUri!.ToString());
+		Assert.Equal("Der <span class=\"notranslate\" translate=\"no\">dozer</span> ist tot", handler.Bodies[0][0].GetProperty("Text").GetString());
+	}
+
+	private sealed class Clock : TimeProvider
+	{
+		public DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+		public override DateTimeOffset GetUtcNow() => Now;
+	}
+
+	[Fact]
+	public async Task ARepeatedLineIsAnsweredFromTheCacheUntilItExpires()
+	{
+		Clock time = new();
+		FakeLibreTranslate handler = new(French);
+		ChatTranslator translator = Translator(handler, time: time);
+
+		Assert.Equal("Good game everyone", (await translator.TranslateAsync("Bien joué tout le monde"))?.Text);
+		Assert.Equal("Good game everyone", (await translator.TranslateNowAsync("  bien JOUÉ   tout le monde "))?.Text);
+		Assert.Equal(2, handler.Requests.Count);
+
+		time.Now += ChatTranslator.CacheLifetime + TimeSpan.FromSeconds(1);
+		Assert.Equal("Good game everyone", (await translator.TranslateAsync("Bien joué tout le monde"))?.Text);
+		Assert.Equal(4, handler.Requests.Count);
+	}
+
+	[Fact]
+	public async Task AnEnglishLineIsRememberedAndAFailureIsNot()
+	{
+		FakeLibreTranslate english = new(_ => "[{\"confidence\":88.0,\"language\":\"en\"}]");
+		ChatTranslator translator = Translator(english);
+		Assert.Null(await translator.TranslateNowAsync("good game everyone"));
+		Assert.Null(await translator.TranslateNowAsync("good game everyone"));
+		Assert.Single(english.Requests);
+
+		bool down = true;
+		FakeLibreTranslate flaky = new(path => down ? throw new HttpRequestException("down") : French(path));
+		translator = Translator(flaky);
+		await Assert.ThrowsAsync<HttpRequestException>(() => translator.TranslateNowAsync("Bonjour"));
+		down = false;
+		Assert.Equal("Good game everyone", (await translator.TranslateNowAsync("Bonjour"))?.Text);
+	}
+
+	[Fact]
+	public void TheStaffTextNamesTheLanguageAndFitsTheColumn()
+	{
+		Assert.Equal("[RU] Good game", ChatTranslator.Labelled(new ChatTranslator.TranslatedText("ru", "Good game")));
+		Assert.Equal(Database.Chat.MaximumTranslationLength, ChatTranslator.Labelled(new ChatTranslator.TranslatedText("zh-Hans", new string('a', Database.Chat.MaximumTranslationLength))).Length);
 	}
 }
