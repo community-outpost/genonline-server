@@ -1,0 +1,51 @@
+<BbDialog Open="@Open" OpenChanged="@OpenChanged">
+    <BbDialogContent>
+        <BbDialogHeader>
+            <BbDialogTitle>@Title</BbDialogTitle>
+            <BbDialogDescription>@Description</BbDialogDescription>
+        </BbDialogHeader>
+        @ChildContent
+        <BbDialogFooter>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@Busy" data-testid="@(TestId + "-cancel")">Cancel</BbButton>
+            <BbButton Variant="@(Destructive ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="@(() => Confirm.InvokeAsync())" Loading="@Busy" Disabled="@(!CanConfirm)" data-testid="@TestId">@ConfirmText</BbButton>
+        </BbDialogFooter>
+    </BbDialogContent>
+</BbDialog>
+
+@code {
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    // The title is a question, such as "Delete the playlist?"
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    // The button names the action verb first, such as "Delete playlist"
+    [Parameter, EditorRequired]
+    public string ConfirmText { get; set; } = "";
+
+    [Parameter]
+    public bool Destructive { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public bool CanConfirm { get; set; } = true;
+
+    [Parameter]
+    public string TestId { get; set; } = "confirm";
+
+    [Parameter]
+    public EventCallback Confirm { get; set; }
+
+    // Holds the fields the action needs, such as a note
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

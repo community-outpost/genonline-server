@@ -1,0 +1,105 @@
+<div class="go-setting@(Changed ? " go-setting-changed" : "")" role="listitem" data-testid="@TestId">
+    <div class="go-setting-text">
+        <div class="go-setting-label">
+            @if (Changed)
+            {
+                <span class="go-setting-dot" aria-hidden="true"></span>
+            }
+            @if (ControlId != null)
+            {
+                <label for="@ControlId" id="@(ControlId + "-label")">@Name</label>
+            }
+            else
+            {
+                <span class="go-setting-name" id="@(TestId + "-label")">@Name</span>
+            }
+            @if (Changed)
+            {
+                <span class="go-setting-status" data-testid="@(TestId + "-status")">@StatusText</span>
+            }
+            @Badges
+        </div>
+        @if (!String.IsNullOrWhiteSpace(Description))
+        {
+            <p class="go-setting-help">@Description</p>
+        }
+        else if (MissingDescription != null)
+        {
+            <p class="go-setting-help go-setting-help-missing">@MissingDescription</p>
+        }
+        @if (Key != null)
+        {
+            <code class="go-setting-key">@Key</code>
+        }
+        @if (Error != null)
+        {
+            <p class="go-setting-error" role="alert" data-testid="@(TestId + "-error")">@Error</p>
+        }
+    </div>
+    <div class="go-setting-side">
+        <div class="go-setting-control">
+            @Control
+        </div>
+        @if (Meta != null || (Changed && Undo.HasDelegate))
+        {
+            <p class="go-setting-meta">
+                @Meta
+                @if (Changed && Undo.HasDelegate)
+                {
+                    @if (Meta != null)
+                    {
+                        <span aria-hidden="true"> · </span>
+                    }
+                    <button type="button" class="go-link-button" @onclick="@(() => Undo.InvokeAsync())" disabled="@Busy" aria-label="@($"Undo the change to {Name}")" data-testid="@(TestId + "-undo")">Undo</button>
+                }
+            </p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    // Shows in place of a missing description, so staff see that it is missing
+    [Parameter]
+    public string? MissingDescription { get; set; }
+
+    [Parameter]
+    public string? Key { get; set; }
+
+    // The name labels the control with this id
+    [Parameter]
+    public string? ControlId { get; set; }
+
+    [Parameter]
+    public bool Changed { get; set; }
+
+    [Parameter]
+    public string StatusText { get; set; } = "Changed, not published";
+
+    [Parameter]
+    public RenderFragment? Badges { get; set; }
+
+    [Parameter]
+    public RenderFragment? Control { get; set; }
+
+    // The line under the control, such as its range or the live value
+    [Parameter]
+    public string? Meta { get; set; }
+
+    [Parameter]
+    public EventCallback Undo { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public string TestId { get; set; } = "setting";
+}

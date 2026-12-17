@@ -91,6 +91,7 @@ namespace GenOnlineService.Portal.Client
 		public const string InvestigatePage = "/admin/investigate";
 		public const string ChatLogsPage = "/admin/chat";
 		public const string ConfigPage = "/admin/config";
+		public const string ConfigReviewPage = "/admin/config/review";
 		public const string PlaylistsPage = "/admin/playlists";
 		public const string LeaderboardsPage = "/admin/leaderboards";
 		public const string RulesPage = "/admin/rules";

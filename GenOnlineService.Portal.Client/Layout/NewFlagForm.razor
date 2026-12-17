@@ -1,0 +1,380 @@
+@using System.Globalization
+@using System.Text.Json
+@inject PortalApi Api
+@inject ToastService Toasts
+
+<BbSheet Open="@Open" OpenChanged="@OpenChanged">
+    <BbSheetContent Class="go-panel go-panel-wide" data-testid="new-setting">
+        <BbSheetHeader>
+            <BbSheetTitle>New setting</BbSheetTitle>
+            <BbSheetDescription>It goes into the draft like any other change, and nothing goes live until you publish.</BbSheetDescription>
+        </BbSheetHeader>
+        <div class="go-panel-body">
+            <div class="bb:space-y-2">
+                <BbLabel For="new-group">Group</BbLabel>
+                <BbInput Id="new-group" @bind-Value="m_group" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumGroupLength" list="new-groups" Placeholder="Pick a group or type a new one" autocomplete="off" />
+                <datalist id="new-groups">
+                    @foreach (string group in Groups)
+                    {
+                        <option value="@group"></option>
+                    }
+                </datalist>
+            </div>
+
+            <div class="bb:space-y-2">
+                <BbLabel For="new-name">Name</BbLabel>
+                <BbInput Id="new-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumLabelLength" Placeholder="Remove a player after" autocomplete="off" />
+                @if (m_editKey)
+                {
+                    <BbLabel For="new-key">Key</BbLabel>
+                    <BbInput Id="new-key" @bind-Value="m_key" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumKeyLength" AriaInvalid="@(KeyProblem() != null ? true : null)" Class="bb:font-mono" autocomplete="off" spellcheck="false" />
+                    <p class="bb:text-xs bb:text-muted-foreground">Lower case letters, digits and _, parts joined by dots. The game reads keys that start with client.</p>
+                }
+                else
+                {
+                    <p class="bb:text-xs bb:text-muted-foreground">
+                        Key: <code class="go-setting-key go-inline">@(Key() is { Length: > 0 } key ? key : "—")</code>
+                        · <button type="button" class="go-link-button" @onclick="EditKey" data-testid="edit-key">Edit the key</button>
+                    </p>
+                }
+                @if (m_tried && KeyProblem() is string keyProblem)
+                {
+                    <p class="go-setting-error" role="alert">@keyProblem</p>
+                }
+            </div>
+
+            <div class="bb:space-y-2">
+                <BbLabel For="new-description">What it does</BbLabel>
+                <BbTextarea Id="new-description" @bind-Value="m_description" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumDescriptionLength" Placeholder="One sentence a staff member understands without reading code" autocomplete="off" />
+            </div>
+
+            <fieldset class="go-fieldset">
+                <legend class="bb:text-sm bb:font-medium bb:mb-2">Kind of value</legend>
+                <div class="go-segmented" role="radiogroup" aria-label="Kind of value">
+                    @foreach ((string type, string label) in Kinds)
+                    {
+                        <label class="go-segment">
+                            <input type="radio" class="go-segment-input" name="new-kind" value="@type" checked="@(m_type == type)" @onchange="@(() => ChooseKind(type))" />
+                            <span class="go-segment-text">@label</span>
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            @if (m_type == "number")
+            {
+                <div class="go-field-grid">
+                    <div class="bb:space-y-2">
+                        <BbLabel For="new-unit">Unit</BbLabel>
+                        <BbNativeSelect TValue="string" Id="new-unit" @bind-Value="m_unit">
+                            @foreach ((string value, string label) in PortalConfig.Units)
+                            {
+                                <option value="@value">@label</option>
+                            }
+                        </BbNativeSelect>
+                    </div>
+                    <div class="bb:space-y-2">
+                        <BbLabel For="new-min">Lowest</BbLabel>
+                        <BbInput Id="new-min" @bind-Value="m_min" UpdateTiming="UpdateTiming.Immediate" inputmode="decimal" autocomplete="off" />
+                    </div>
+                    <div class="bb:space-y-2">
+                        <BbLabel For="new-max">Highest</BbLabel>
+                        <BbInput Id="new-max" @bind-Value="m_max" UpdateTiming="UpdateTiming.Immediate" inputmode="decimal" autocomplete="off" />
+                    </div>
+                </div>
+                <label class="go-check-row">
+                    <BbCheckbox Id="new-whole" @bind-Checked="m_whole" />
+                    <span>Whole numbers only</span>
+                </label>
+            }
+            else if (m_type == "choice")
+            {
+                <div class="bb:space-y-2">
+                    <BbLabel For="new-choices">Choices</BbLabel>
+                    <BbInput Id="new-choices" @bind-Value="m_choices" UpdateTiming="UpdateTiming.Immediate" Placeholder="original=Original, fixed=Fixed" autocomplete="off" spellcheck="false" />
+                    <p class="bb:text-xs bb:text-muted-foreground">Separate them with commas. Each is the value the code reads, then = and the label staff see.</p>
+                </div>
+            }
+            else if (m_type == "string")
+            {
+                <div class="bb:space-y-2">
+                    <BbLabel For="new-max">Longest text</BbLabel>
+                    <BbInput Id="new-max" @bind-Value="m_max" UpdateTiming="UpdateTiming.Immediate" inputmode="numeric" Placeholder="4000" autocomplete="off" />
+                </div>
+            }
+
+            @if (Preview() is PortalFlag preview)
+            {
+                <div class="bb:space-y-2">
+                    <BbLabel For="new-value" id="new-value-label">Value</BbLabel>
+                    <FlagControl Flag="@preview" @bind-Text="m_value" Immediate="true" Id="new-value" LabelledBy="new-value-label" />
+                </div>
+            }
+
+            <fieldset class="go-fieldset">
+                <legend class="bb:text-sm bb:font-medium bb:mb-2">Who reads it</legend>
+                <label class="go-choice-card@(m_scope == PortalConfig.ScopeGame ? " go-choice-card-on" : "")">
+                    <input type="radio" name="new-scope" value="client" checked="@(m_scope == PortalConfig.ScopeGame)" @onchange="@(() => ChooseScope(PortalConfig.ScopeGame))" />
+                    <span>
+                        <span class="go-choice-card-title">The game</span>
+                        <span class="go-choice-card-text">Players get it at sign in. Targeting by role, game client, country or a share of players is available.</span>
+                    </span>
+                </label>
+                <label class="go-choice-card@(m_scope == PortalConfig.ScopeService ? " go-choice-card-on" : "")">
+                    <input type="radio" name="new-scope" value="service" checked="@(m_scope == PortalConfig.ScopeService)" @onchange="@(() => ChooseScope(PortalConfig.ScopeService))" />
+                    <span>
+                        <span class="go-choice-card-title">The service only</span>
+                        <span class="go-choice-card-text">Never sent to players.</span>
+                    </span>
+                </label>
+            </fieldset>
+
+            <BbAlert Variant="AlertVariant.Info">
+                <Icon>
+                    <LucideIcon Name="info" Class="bb:h-4 bb:w-4" />
+                </Icon>
+                <ChildContent>
+                    <BbAlertDescription>The game only uses keys its code reads. A new key does nothing until a release reads it, so add it when that release ships, or ahead of it with the value the release expects.</BbAlertDescription>
+                </ChildContent>
+            </BbAlert>
+
+            @if (m_error != null)
+            {
+                <p class="go-setting-error" role="alert" data-testid="new-setting-error">@m_error</p>
+            }
+        </div>
+        <BbSheetFooter Class="go-panel-footer">
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="AddAsync" Loading="@m_saving" data-testid="add-setting">Add to the draft</BbButton>
+        </BbSheetFooter>
+    </BbSheetContent>
+</BbSheet>
+
+@code {
+    private static readonly IReadOnlyList<(string Type, string Label)> Kinds = [("bool", "On or off"), ("number", "Number"), ("string", "Text"), ("choice", "Choice")];
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string> Groups { get; set; } = [];
+
+    // The group the page shows is offered first
+    [Parameter]
+    public string? Group { get; set; }
+
+    [Parameter]
+    public EventCallback<string> Added { get; set; }
+
+    private string? m_group;
+    private string? m_name;
+    private string? m_key;
+    private bool m_editKey;
+    private string? m_description;
+    private string m_type = "bool";
+    private string m_unit = "";
+    private string? m_min;
+    private string? m_max;
+    private bool m_whole = true;
+    private string? m_choices;
+    private string m_value = "false";
+    private string m_scope = PortalConfig.ScopeGame;
+    private string? m_error;
+    private bool m_saving;
+    private bool m_tried;
+    private bool m_wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !m_wasOpen)
+        {
+            m_group = Group;
+            m_name = m_key = m_description = m_min = m_max = m_choices = m_error = null;
+            m_editKey = m_tried = false;
+            m_type = "bool";
+            m_unit = "";
+            m_whole = true;
+            m_value = "false";
+            m_scope = PortalConfig.ScopeGame;
+        }
+        m_wasOpen = Open;
+    }
+
+    private string Key() => m_editKey ? (m_key ?? "").Trim() : PortalConfig.SuggestKey(m_scope, m_group, m_name, m_type == "number" ? m_unit : null);
+
+    private void EditKey()
+    {
+        m_key = Key();
+        m_editKey = true;
+    }
+
+    private string? KeyProblem()
+    {
+        string key = Key();
+        if (key.Length == 0)
+        {
+            return "Give the setting a group and a name, so it has a key.";
+        }
+        if (!PortalConfig.IsValidKey(key))
+        {
+            return "The key takes lower case letters, digits and _, in parts joined by dots, and starts with a letter.";
+        }
+        if (m_scope == PortalConfig.ScopeGame && !key.StartsWith("client.", StringComparison.Ordinal))
+        {
+            return "The game only gets keys that start with client.";
+        }
+        return null;
+    }
+
+    private void ChooseKind(string type)
+    {
+        m_type = type;
+        m_value = type switch
+        {
+            "bool" => "false",
+            "number" => "0",
+            _ => ""
+        };
+        m_min = m_max = null;
+    }
+
+    private void ChooseScope(string scope) => m_scope = scope;
+
+    // Returns null while the choices are not valid, so the value box shows only for a known kind
+    private PortalFlag? Preview()
+    {
+        string type = Type();
+        List<PortalFlagChoice>? choices = null;
+        if (type == "choice")
+        {
+            if (!PortalConfig.TryParseChoices(m_choices, out choices, out _))
+            {
+                return null;
+            }
+            if (!choices.Any(c => c.Value.GetRawText() == m_value))
+            {
+                m_value = choices[0].Value.GetRawText();
+            }
+        }
+        return new PortalFlag
+        {
+            Key = Key(),
+            Label = (m_name ?? "").Trim(),
+            Type = type,
+            Unit = type is "int" or "number" && m_unit.Length > 0 ? m_unit : null,
+            Choices = choices
+        };
+    }
+
+    private string Type() => m_type == "number" ? (m_whole ? "int" : "number") : m_type;
+
+    private async Task AddAsync()
+    {
+        m_tried = true;
+        m_error = null;
+        if (!TryBuild(out PortalFlag? flag, out string? problem))
+        {
+            m_error = problem;
+            return;
+        }
+        m_saving = true;
+        PortalFlagOutcome<PortalDraftFlag> outcome = await Api.CreateFlagAsync(flag!);
+        m_saving = false;
+        if (!outcome.Ok)
+        {
+            m_error = PortalText.FlagError(outcome.Error, outcome.Field);
+            return;
+        }
+        Toasts.Success("Publish the draft to make it live.", "Added to the draft");
+        await OpenChanged.InvokeAsync(false);
+        await Added.InvokeAsync(flag!.Key);
+    }
+
+    private bool TryBuild(out PortalFlag? flag, out string? problem)
+    {
+        flag = null;
+        string group = (m_group ?? "").Trim();
+        string name = (m_name ?? "").Trim();
+        if (group.Length == 0)
+        {
+            problem = "Pick a group or type a new one.";
+            return false;
+        }
+        if (name.Length == 0)
+        {
+            problem = "Give the setting a name.";
+            return false;
+        }
+        problem = KeyProblem();
+        if (problem != null)
+        {
+            return false;
+        }
+
+        string type = Type();
+        double? min = null;
+        double? max = null;
+        if (type is "int" or "number" or "string")
+        {
+            if (!TryNumber(m_min, out min) || !TryNumber(m_max, out max))
+            {
+                problem = "The limits must be numbers, with a dot for decimals.";
+                return false;
+            }
+            if (type == "string")
+            {
+                min = null;
+            }
+            if (min != null && max != null && min > max)
+            {
+                problem = "The lowest value is above the highest.";
+                return false;
+            }
+        }
+
+        List<PortalFlagChoice>? choices = null;
+        if (type == "choice" && !PortalConfig.TryParseChoices(m_choices, out choices, out problem))
+        {
+            return false;
+        }
+
+        var shape = new PortalFlag
+        {
+            Key = Key(),
+            Scope = m_scope,
+            Label = name,
+            Description = String.IsNullOrWhiteSpace(m_description) ? null : m_description.Trim(),
+            Group = group,
+            Type = type,
+            Unit = type is "int" or "number" && m_unit.Length > 0 ? m_unit : null,
+            Min = min,
+            Max = max,
+            Choices = choices
+        };
+        if (!PortalFlagText.TryParse(shape, m_value, out JsonElement value, out problem))
+        {
+            problem = "Value: " + problem;
+            return false;
+        }
+        flag = shape with { Value = value };
+        return true;
+    }
+
+    private static bool TryNumber(string? text, out double? number)
+    {
+        number = null;
+        if (String.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+        if (!double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) || !double.IsFinite(parsed))
+        {
+            return false;
+        }
+        number = parsed;
+        return true;
+    }
+}

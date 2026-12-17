@@ -1,0 +1,45 @@
+<BbAlert Variant="AlertVariant.Danger" Class="@Class" data-testid="load-failure">
+    <Icon>
+        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+    </Icon>
+    <ChildContent>
+        <BbAlertTitle>@Title</BbAlertTitle>
+        <BbAlertDescription>
+            <span>@PortalText.Error(Error)</span>
+            @if (Retry.HasDelegate)
+            {
+                <span class="go-load-failure-retry">
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="RetryAsync" Loading="@m_retrying" data-testid="load-retry">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Try again
+                    </BbButton>
+                </span>
+            }
+        </BbAlertDescription>
+    </ChildContent>
+</BbAlert>
+
+@code {
+    // The title names what failed, such as "The chat rooms could not load"
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    // The service error code, which PortalText turns into a sentence
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public EventCallback Retry { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private bool m_retrying;
+
+    private async Task RetryAsync()
+    {
+        m_retrying = true;
+        await Retry.InvokeAsync();
+        m_retrying = false;
+    }
+}

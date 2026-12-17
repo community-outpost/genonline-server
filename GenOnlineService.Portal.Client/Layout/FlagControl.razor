@@ -1,0 +1,85 @@
+@* Text holds the value as PortalFlagText.TextOf writes it *@
+@switch (Flag.Type)
+{
+    case "bool":
+        <span class="go-flag-switch">
+            <BbSwitch Id="@Id" Checked="@(Text == "true")" CheckedChanged="@((bool on) => SetAsync(on ? "true" : "false"))" Disabled="@Disabled" aria-labelledby="@LabelledBy" />
+            <span class="go-flag-switch-text" aria-hidden="true">@(Text == "true" ? "On" : "Off")</span>
+        </span>
+        break;
+    case "choice" when (Flag.Choices?.Count ?? 0) <= MaximumSegments:
+        <div class="go-segmented" role="radiogroup" id="@Id" aria-labelledby="@LabelledBy" aria-label="@(LabelledBy == null ? Flag.Label : null)">
+            @foreach (PortalFlagChoice choice in Flag.Choices ?? [])
+            {
+                string raw = choice.Value.GetRawText();
+                <label class="go-segment">
+                    <input type="radio" class="go-segment-input" name="@($"{Id}-choice")" value="@raw" checked="@(Text == raw)" disabled="@Disabled" @onchange="@(() => SetAsync(raw))" />
+                    <span class="go-segment-text">@choice.Label</span>
+                </label>
+            }
+        </div>
+        break;
+    case "choice":
+        <BbNativeSelect TValue="string" Id="@Id" Value="@Text" ValueChanged="@((string v) => SetAsync(v))" Disabled="@Disabled" aria-labelledby="@LabelledBy" AriaLabel="@(LabelledBy == null ? Flag.Label : null)" Class="go-flag-select">
+            @foreach (PortalFlagChoice choice in Flag.Choices ?? [])
+            {
+                <option value="@choice.Value.GetRawText()">@choice.Label</option>
+            }
+        </BbNativeSelect>
+        break;
+    case "int":
+    case "number":
+        <span class="go-flag-number@(Invalid ? " go-flag-invalid" : "")">
+            <input id="@Id" class="go-flag-number-input" type="text" inputmode="decimal" value="@Text" @onchange="@(e => SetAsync(e.Value?.ToString() ?? ""))" @oninput="@(e => InputAsync(e.Value?.ToString() ?? ""))" disabled="@Disabled" aria-invalid="@(Invalid ? "true" : null)" aria-labelledby="@LabelledBy" aria-label="@(LabelledBy == null ? Flag.Label : null)" autocomplete="off" spellcheck="false" />
+            @if (Flag.Unit != null)
+            {
+                <span class="go-flag-unit">@Flag.Unit</span>
+            }
+        </span>
+        break;
+    default:
+        <BbInput Id="@Id" Value="@Text" ValueChanged="@((string? v) => SetAsync(v ?? ""))" UpdateTiming="@(Immediate ? UpdateTiming.Immediate : UpdateTiming.OnChange)" Disabled="@Disabled" AriaInvalid="@(Invalid ? true : null)" aria-labelledby="@LabelledBy" AriaLabel="@(LabelledBy == null ? Flag.Label : null)" MaxLength="@(Flag.Max is double max ? (int)max : null)" Class="go-flag-text" autocomplete="off" spellcheck="false" />
+        break;
+}
+
+@code {
+    private const int MaximumSegments = 4;
+
+    [Parameter, EditorRequired]
+    public PortalFlag Flag { get; set; } = new();
+
+    [Parameter]
+    public string Text { get; set; } = "";
+
+    // A switch or a choice commits at once, and a box commits on blur, or on every key when Immediate is set
+    [Parameter]
+    public EventCallback<string> TextChanged { get; set; }
+
+    [Parameter]
+    public bool Immediate { get; set; }
+
+    [Parameter]
+    public string? Id { get; set; }
+
+    // Without it the control carries the setting name as its own label
+    [Parameter]
+    public string? LabelledBy { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public bool Invalid { get; set; }
+
+    private Task SetAsync(string value)
+    {
+        if (value == Text)
+        {
+            return Task.CompletedTask;
+        }
+        Text = value;
+        return TextChanged.InvokeAsync(value);
+    }
+
+    private Task InputAsync(string value) => Immediate ? SetAsync(value) : Task.CompletedTask;
+}

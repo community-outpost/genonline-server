@@ -1,0 +1,61 @@
+@* An action that removes the record, such as Delete, goes in Start, apart from Undo and Save *@
+<div class="go-save-bar" data-testid="@TestId">
+    @if (Start != null)
+    {
+        <div class="go-save-bar-start">@Start</div>
+    }
+    <span class="go-save-bar-note" role="status" data-testid="@(TestId + "-note")">@(Note ?? CountText(Changes))</span>
+    <div class="go-save-bar-actions">
+        @if (Undo.HasDelegate)
+        {
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => Undo.InvokeAsync())" Disabled="@(Changes == 0 || Saving)" data-testid="@(TestId + "-undo")">
+                <LucideIcon Name="undo-2" Class="bb:h-4 bb:w-4" />
+                @UndoText
+            </BbButton>
+        }
+        <BbButton OnClick="@(() => Save.InvokeAsync())" Loading="@Saving" Disabled="@(!CanSave)" data-testid="@(TestId + "-save")">
+            <LucideIcon Name="save" Class="bb:h-4 bb:w-4" />
+            @SaveText
+        </BbButton>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Changes { get; set; }
+
+    // Replaces the count for a form that cannot count its changes
+    [Parameter]
+    public string? Note { get; set; }
+
+    [Parameter]
+    public bool Saving { get; set; }
+
+    [Parameter]
+    public bool CanSave { get; set; }
+
+    [Parameter]
+    public string SaveText { get; set; } = "Save changes";
+
+    [Parameter]
+    public string UndoText { get; set; } = "Undo changes";
+
+    [Parameter]
+    public EventCallback Save { get; set; }
+
+    [Parameter]
+    public EventCallback Undo { get; set; }
+
+    [Parameter]
+    public RenderFragment? Start { get; set; }
+
+    [Parameter]
+    public string TestId { get; set; } = "save-bar";
+
+    public static string CountText(int changes) => changes switch
+    {
+        0 => "No unsaved changes",
+        1 => "1 unsaved change",
+        _ => $"{PortalText.Count(changes)} unsaved changes"
+    };
+}

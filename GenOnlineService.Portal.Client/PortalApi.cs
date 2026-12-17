@@ -843,6 +843,8 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalFlagDraft>> GetFlagsAsync(CancellationToken cancellationToken = default) => GetAsync<PortalFlagDraft>(PortalRoutes.Flags, cancellationToken);
 
+		public Task<PortalFlagOutcome<PortalDraftFlag>> CreateFlagAsync(PortalFlag flag) => SendFlagAsync<PortalDraftFlag>(HttpMethod.Post, PortalRoutes.Flags, flag, null);
+
 		// One field of the draft; version is the If-Match value, so a change made meanwhile is refused (conflict.stale)
 		public Task<PortalFlagOutcome<PortalDraftFlag>> SaveFlagAsync(PortalFlag flag, int version)
 		{
