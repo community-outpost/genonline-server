@@ -321,20 +321,20 @@ namespace GenOnlineService.Api
 
 		[EndpointSummary("Lists the sanction offences in picker order, the disabled ones included.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.ModerationOffencesManage)]
+		[RequirePermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.ModerationOffencesManage)]
 		[HttpGet("~/api/v1/offences")]
 		public async Task<IActionResult> List() => ApiResults.Answer(await OffenceActions.ListAsync(m_dbFactory, RequirePermissionAsync));
 
 		[EndpointSummary("Suggests the outcome of an offence for a player from their earlier sanctions for it.")]
 		[ProducesResponseType<OffenceSuggestionResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpGet("~/api/v1/players/{userID:long}/offences/{offenceID:long}/suggestion")]
 		public async Task<IActionResult> Suggest(long userID, long offenceID) => ApiResults.Answer(await OffenceActions.SuggestAsync(m_dbFactory, userID, offenceID, RequirePermissionAsync));
 
 		[EndpointSummary("Adds a sanction offence at the end of the list.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(OffenceRequest))]
-		[ApiPermission(Permissions.ModerationOffencesManage)]
+		[RequirePermission(Permissions.ModerationOffencesManage)]
 		[HttpPost("~/api/v1/offences")]
 		public async Task<IActionResult> Create()
 		{
@@ -347,7 +347,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Replaces a sanction offence, which enables or disables it too.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(OffenceRequest))]
-		[ApiPermission(Permissions.ModerationOffencesManage)]
+		[RequirePermission(Permissions.ModerationOffencesManage)]
 		[HttpPut("~/api/v1/offences/{offenceID:long}")]
 		public async Task<IActionResult> Update(long offenceID)
 		{
@@ -360,7 +360,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Sets the picker order of every sanction offence.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(OffenceReorderRequest))]
-		[ApiPermission(Permissions.ModerationOffencesManage)]
+		[RequirePermission(Permissions.ModerationOffencesManage)]
 		[HttpPost("~/api/v1/offences/reorder")]
 		public async Task<IActionResult> Reorder()
 		{
@@ -372,7 +372,7 @@ namespace GenOnlineService.Api
 
 		[EndpointSummary("Deletes a sanction offence that no sanction carries.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationOffencesManage)]
+		[RequirePermission(Permissions.ModerationOffencesManage)]
 		[HttpDelete("~/api/v1/offences/{offenceID:long}")]
 		public async Task<IActionResult> Delete(long offenceID) => ApiResults.Answer(await OffenceActions.DeleteAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), offenceID, RequirePermissionAsync));
 	}

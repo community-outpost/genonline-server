@@ -9,7 +9,7 @@
     <Title>Audit log</Title>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.AuditRead))
+@if (!Session.Can(PermissionNames.AuditRead))
 {
     <Refusal Title="Audit log" Description="Reading the audit log needs the audit.read permission." Icon="lock" />
 }
@@ -93,7 +93,7 @@ else
                                 else if (entry.ActorKind == "automation" && PortalText.RuleActor(entry.ActorName) is (long ruleID, _))
                                 {
                                     @* rules.manage opens the rule page, others read the rule by its number *@
-                                    @if (Session.Can(PortalPermissions.RulesManage))
+                                    @if (Session.Can(PermissionNames.RulesManage))
                                     {
                                         <BbLink Href="@PortalRoutes.RulePage(ruleID)" title="@entry.ActorName">@PortalText.RuleActorText(entry.ActorName, m_ruleNames.GetValueOrDefault(ruleID))</BbLink>
                                     }
@@ -213,7 +213,7 @@ else
     private async ValueTask<BlazorBlueprint.Primitives.DataGrid.DataGridResult<PortalAuditEvent>> LoadPageAsync(DataGridRequest request)
     {
         PortalAnswer<PortalPage<PortalAuditEvent>> answer = await Api.GetAuditAsync(m_query, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken);
-        if (!m_ruleNamesRead && Session.Can(PortalPermissions.RulesManage) && answer.Value?.Items.Any(e => e.ActorKind == "automation") == true)
+        if (!m_ruleNamesRead && Session.Can(PermissionNames.RulesManage) && answer.Value?.Items.Any(e => e.ActorKind == "automation") == true)
         {
             m_ruleNamesRead = true;
             foreach (bool archived in new[] { false, true })
@@ -247,8 +247,8 @@ else
         "lobby" when entry.TargetId is long id => PortalRoutes.LobbyPage(id),
         "case" when entry.TargetId is long id => PortalRoutes.DecidedCasePage(id),
         "service_account" when entry.TargetId is long id => PortalRoutes.IntegrationPage(id),
-        "group" when entry.TargetId is long id && entry.Action != "group_disband" && Session.Can(PortalPermissions.GroupsManage) => PortalRoutes.ClanPage(id),
-        "rule" when entry.TargetId is long id && Session.Can(PortalPermissions.RulesManage) => PortalRoutes.RulePage(id),
+        "group" when entry.TargetId is long id && entry.Action != "group_disband" && Session.Can(PermissionNames.GroupsManage) => PortalRoutes.ClanPage(id),
+        "rule" when entry.TargetId is long id && Session.Can(PermissionNames.RulesManage) => PortalRoutes.RulePage(id),
         "role" when entry.Action != "role_delete" && RoleNameOf(entry) is string name => PortalRoutes.RolePage(name),
         _ => null
     };

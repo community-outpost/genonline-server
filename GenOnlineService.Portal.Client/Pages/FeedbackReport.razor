@@ -21,7 +21,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Api.Session!.Can(PortalPermissions.FeedbackRead))
+@if (!Api.Session!.Can(PermissionNames.FeedbackRead))
 {
     <Refusal Title="Feedback" Description="Reading player feedback needs the feedback.read permission." Icon="lock" />
 }
@@ -48,7 +48,7 @@ else if (m_report is PortalFeedbackReport report)
             <BbCardContent>
                 <p style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-description">@report.Description</p>
             </BbCardContent>
-            @if (Api.Session!.Can(PortalPermissions.FeedbackReview))
+            @if (Api.Session!.Can(PermissionNames.FeedbackReview))
             {
                 <BbCardFooter Class="bb:flex bb:flex-wrap bb:items-center bb:gap-2" data-testid="feedback-review">
                     @if (report.Status != "spam")
@@ -150,7 +150,7 @@ else if (m_report is PortalFeedbackReport report)
     {
         m_report = null;
         m_error = null;
-        if (!Api.Session!.Can(PortalPermissions.FeedbackRead))
+        if (!Api.Session!.Can(PermissionNames.FeedbackRead))
         {
             return;
         }

@@ -7,7 +7,7 @@
 <PageHeader Description="Every clan by name. Search by a part of the name or tag, a tag that looks the same, a clan id or the player id of a member. Open a clan to rename, retag or disband it, change its member limit or remove members. Every change is in the audit log.">
     <Title>Clans</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.GroupsManage))
+        @if (Session.Can(PermissionNames.GroupsManage))
         {
             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="LoadAsync">
                 <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
@@ -17,7 +17,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.GroupsManage))
+@if (!Session.Can(PermissionNames.GroupsManage))
 {
     <Refusal Title="Clans" Description="Managing clans needs the groups.manage permission." Icon="lock" />
 }
@@ -124,7 +124,7 @@ else
 
     private async Task LoadAsync()
     {
-        if (!Session.Can(PortalPermissions.GroupsManage))
+        if (!Session.Can(PermissionNames.GroupsManage))
         {
             return;
         }

@@ -174,6 +174,7 @@ namespace GenOnlineService.Portal.Client
 			"roles.upstream" => "That role comes from a sign-in provider and follows its sign-ins.",
 			"roles.locked" => "The owner role cannot be deleted, renamed or moved.",
 			"roles.permission_protected" => "The owner role always keeps the permission to manage roles.",
+			"roles.permission_needs_rank" => "A role without staff rank cannot carry a permission that acts on other players. Turn on staff rank or remove that permission.",
 			"roles.builtin" => "A built-in role cannot be deleted or moved.",
 			"roles.exists" => "A role with this name exists already.",
 			"roles.position_taken" => "There is no free place there. Pick another place for the role.",

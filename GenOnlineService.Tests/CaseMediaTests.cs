@@ -149,9 +149,9 @@ public class CaseMediaFileTests
 	public void TheRemoveControlShowsForTheAdderAndForWhoMayDeleteSanctionRecords()
 	{
 		var media = new PortalCaseMedia { Id = 1, AddedByKind = "user", AddedBy = new PortalMember { Id = 7, Name = "Warden" } };
-		var adder = new PortalSessionInfo { UserId = 7, Staff = true, Permissions = [PortalPermissions.Kick] };
-		var colleague = new PortalSessionInfo { UserId = 8, Staff = true, Permissions = [PortalPermissions.Kick] };
-		var senior = new PortalSessionInfo { UserId = 9, Staff = true, Permissions = [PortalPermissions.SanctionsDelete] };
+		var adder = new PortalSessionInfo { UserId = 7, Staff = true, Permissions = [PermissionNames.ModerationKick] };
+		var colleague = new PortalSessionInfo { UserId = 8, Staff = true, Permissions = [PermissionNames.ModerationKick] };
+		var senior = new PortalSessionInfo { UserId = 9, Staff = true, Permissions = [PermissionNames.SanctionsDelete] };
 		Assert.True(PortalCaseMediaText.MayRemove(media, adder));
 		Assert.False(PortalCaseMediaText.MayRemove(media, colleague));
 		Assert.True(PortalCaseMediaText.MayRemove(media, senior));

@@ -16,7 +16,7 @@
                 Match @match
             </BbButton>
         }
-        @if (Api.Session!.Can(PortalPermissions.ChatLogs))
+        @if (Api.Session!.Can(PermissionNames.ChatLogs))
         {
             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("lobby:" + Id)" data-testid="lobby-chat-log">
                 <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
@@ -137,7 +137,7 @@
     public long Id { get; set; }
 
     // Staff act on a lobby in setup only, a match in progress is left alone
-    private bool CanAct => m_lobby?.State == "setup" && Api.Session!.Can(PortalPermissions.Kick);
+    private bool CanAct => m_lobby?.State == "setup" && Api.Session!.Can(PermissionNames.ModerationKick);
 
     private PortalMember? m_removing;
     private bool m_closeOpen;

@@ -37,27 +37,25 @@ public class StaffFeedbackTests
 	{
 		foreach (string route in new[] { nameof(StaffFeedbackController.List), nameof(StaffFeedbackController.Get), nameof(StaffFeedbackController.ClientVersions) })
 		{
-			Assert.Equal([Permissions.FeedbackRead], typeof(StaffFeedbackController).GetMethod(route)!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+			Assert.Equal([Permissions.FeedbackRead], typeof(StaffFeedbackController).GetMethod(route)!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 		}
 		Assert.Contains(Permissions.FeedbackRead, Permissions.Human);
 		Assert.Contains(Permissions.FeedbackRead, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
 		Assert.Contains(Permissions.FeedbackRead, RoleCatalog.Defaults.Roles[RoleCatalog.Owner].Permissions);
 		Assert.DoesNotContain(Permissions.FeedbackRead, RoleCatalog.Defaults.Roles[RoleCatalog.Moderator].Permissions);
 		Assert.Contains(PermissionCatalog.Entries, e => e.Name == Permissions.FeedbackRead);
-		Assert.Equal(Permissions.FeedbackRead, Portal.Client.PortalPermissions.FeedbackRead);
 	}
 
 	[Fact]
 	public void OnlyFeedbackReviewMarksAReportAndAdminsHoldItByDefault()
 	{
-		Assert.Equal([Permissions.FeedbackReview], typeof(StaffFeedbackController).GetMethod(nameof(StaffFeedbackController.SetStatus))!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.FeedbackReview], typeof(StaffFeedbackController).GetMethod(nameof(StaffFeedbackController.SetStatus))!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 		Assert.Equal("feedback.review", Permissions.FeedbackReview);
 		Assert.Contains(Permissions.FeedbackReview, Permissions.Human);
 		Assert.Contains(Permissions.FeedbackReview, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
 		Assert.Contains(Permissions.FeedbackReview, RoleCatalog.Defaults.Roles[RoleCatalog.Owner].Permissions);
 		Assert.DoesNotContain(Permissions.FeedbackReview, RoleCatalog.Defaults.Roles[RoleCatalog.Moderator].Permissions);
 		Assert.Contains(PermissionCatalog.Entries, e => e.Name == Permissions.FeedbackReview);
-		Assert.Equal(Permissions.FeedbackReview, Portal.Client.PortalPermissions.FeedbackReview);
 	}
 
 	[Fact]
@@ -133,9 +131,6 @@ public class StaffFeedbackProbeTests
 		long balance = await Add(db, other, "balance", "Overlords are too cheap.", faction: "china", match: 42, map: "Tournament Desert", at: now.AddDays(-1));
 		long newBug = await Add(db, other, "bug", "Crash when the score screen opens.", game: "generals", at: now);
 
-		Assert.Equal(403, Read(await Staff(probe, "").List(null, null, null, null, null, null, null)).Status);
-		Assert.Equal(403, Read(await Staff(probe, "").Get(newBug)).Status);
-
 		(int status, JsonElement all) = Read(await Staff(probe, "", Permissions.FeedbackRead).List(null, null, null, null, null, null, null));
 		Assert.Equal(200, status);
 		Assert.Equal([newBug, balance, oldBug], all.GetProperty("reports").EnumerateArray().Select(r => r.GetProperty("id").GetInt64()).ToArray());
@@ -184,8 +179,6 @@ public class StaffFeedbackProbeTests
 		long second = await Add(db, reporter, "feedback", "buy gold now", at: now.AddMinutes(-2));
 		long third = await Add(db, reporter, "feature", "Let observers pause.", at: now.AddMinutes(-1));
 
-		Assert.Equal(403, Read(await Mark(probe, first, "spam")).Status);
-		Assert.Equal(403, Read(await Mark(probe, first, "spam", Permissions.FeedbackRead)).Status);
 		Assert.Equal(400, Read(await Mark(probe, first, "deleted", Permissions.FeedbackReview)).Status);
 		Assert.Equal(400, Read(await Mark(probe, first, null, Permissions.FeedbackReview)).Status);
 		Assert.Equal(404, Read(await Mark(probe, third + 1000, "spam", Permissions.FeedbackReview)).Status);
@@ -239,8 +232,8 @@ public class StaffFeedbackProbeTests
 		await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, review) - 1]);
 
 		DateTime now = DateTime.UtcNow;
-		db.StoredRoles.Add(new StoredRole { Name = "reader", DisplayName = "Reader", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
-		db.StoredRoles.Add(new StoredRole { Name = "banner", DisplayName = "Banner", Position = 101, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		await OldSchemaRoles.AddAsync(db, "reader", "Reader", 100, now);
+		await OldSchemaRoles.AddAsync(db, "banner", "Banner", 101, now);
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "reader", Permission = Permissions.FeedbackRead });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "banner", Permission = Permissions.ModerationBan });
 		await db.SaveChangesAsync();
@@ -263,8 +256,8 @@ public class StaffFeedbackProbeTests
 		await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, feedback) - 1]);
 
 		DateTime now = DateTime.UtcNow;
-		db.StoredRoles.Add(new StoredRole { Name = "auditor", DisplayName = "Auditor", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
-		db.StoredRoles.Add(new StoredRole { Name = "banner", DisplayName = "Banner", Position = 101, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		await OldSchemaRoles.AddAsync(db, "auditor", "Auditor", 100, now);
+		await OldSchemaRoles.AddAsync(db, "banner", "Banner", 101, now);
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "auditor", Permission = Permissions.AuditRead });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "banner", Permission = Permissions.ModerationBan });
 		await db.SaveChangesAsync();

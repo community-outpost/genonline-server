@@ -199,7 +199,7 @@ namespace GenOnlineService.Portal.Client
 
 		// The host's rule for a delete: the staff member who added the media, or anyone who may delete sanction records
 		public static bool MayRemove(PortalCaseMedia media, PortalSessionInfo? session) =>
-			session != null && (session.Can(PortalPermissions.SanctionsDelete) || (media.AddedByKind == "user" && media.AddedBy?.Id == session.UserId));
+			session != null && (session.Can(PermissionNames.SanctionsDelete) || (media.AddedByKind == "user" && media.AddedBy?.Id == session.UserId));
 
 		// The host's refusal of an upload as a sentence
 		public static string UploadError(PortalError failure, string kind)

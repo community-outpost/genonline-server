@@ -39,7 +39,7 @@ namespace GenOnlineService.Rest
 	// The Discord account the bot treats as a player for its staff commands only, never a sign-in, and setting it hands that
 	// Discord user the player's staff permissions in the bot, so it takes roles.manage and the rank rule of roles
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.RolesManage)]
+	[RequirePermission(Permissions.RolesManage)]
 	public sealed class DiscordBotLinksController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -112,7 +112,7 @@ namespace GenOnlineService.Rest
 			}
 
 			Database.ModerationActor actor = CallerActors.Of(User);
-			Failure? failure = RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), id, await RoleRules.RankAsync(db, id), []);
+			Failure? failure = RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), id, await RoleRules.StaffPositionAsync(db, id), []);
 			return failure != null ? RestResults.Fail(failure.Value) : null;
 		}
 	}

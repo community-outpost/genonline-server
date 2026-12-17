@@ -74,22 +74,15 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<StaffPlayer> Players { get; init; } = [];
 	}
 
-	// moderation.kick or higher, the rule of the report queue
+	// Permission checks a route makes in its own code because the answer depends on the request
 	public static class StaffAccess
 	{
-		private static readonly string[] s_permissions = [Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan];
+		public static async Task<bool> HasAnyAsync(IAuthorizationService authorization, ClaimsPrincipal user, params string[] anyOf)
+			=> (await authorization.AuthorizeAsync(user, PermissionPolicies.ForAny(PermissionGroups.Expand(anyOf)))).Succeeded;
 
-		public static async Task<bool> IsStaffAsync(IAuthorizationService authorization, ClaimsPrincipal user)
-		{
-			foreach (string permission in s_permissions)
-			{
-				if ((await authorization.AuthorizeAsync(user, PermissionPolicies.For(permission))).Succeeded)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
+		// Any permission that opens a page of the staff area (Permissions.StaffPages)
+		public static async Task<bool> InStaffAreaAsync(IAuthorizationService authorization, ClaimsPrincipal user)
+			=> (await authorization.AuthorizeAsync(user, RequireStaffAreaAttribute.AreaPolicy)).Succeeded;
 	}
 
 	public static class StaffPlayerActions
@@ -557,15 +550,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Searches player accounts for the staff pages.")]
 		[ProducesResponseType<StaffPlayerListResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequireStaffArea]
 		[HttpGet("~/api/v1/players/search")]
 		public async Task<IActionResult> Search()
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
-
 			(StaffPlayerListArgs args, Failure? failure) = StaffPlayerActions.ReadList(Request.Query);
 			if (failure == null)
 			{
@@ -593,14 +581,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads a player account as staff see it.")]
 		[ProducesResponseType<PortalPlayer>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.PlayerRecords)]
 		[HttpGet("~/api/v1/players/{userID:long}/staff_view")]
 		public async Task<IActionResult> StaffView(long userID)
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
 			Result<PortalPlayer> player = await StaffPlayerActions.GetAsync(m_dbFactory, userID, HttpContext.RequestAborted, m_accounts.Agreements);
 			if (player.Ok)
 			{
@@ -632,7 +616,7 @@ namespace GenOnlineService.Rest
 		// The personal data of a player, players.inspect and audited before it is read; ?raw=true adds the raw device
 		// values, which only admins and owners hold players.inspect for, and writes a device_reveal row on every call
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.PlayersInspect)]
+		[RequirePermission(Permissions.PlayersInspect)]
 		[EndpointSummary("Reads the devices and addresses of a player account.")]
 		[ProducesResponseType<PortalInspection>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/players/{userID:long}/inspection")]

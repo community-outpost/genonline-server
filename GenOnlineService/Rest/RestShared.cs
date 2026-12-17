@@ -65,6 +65,8 @@ namespace GenOnlineService.Rest
 
 		// A change to the owner role would drop a permission the owner role must keep
 		public const string RolePermissionProtected = "roles.permission_protected";
+		// an unranked role may not carry a permission that acts on a player
+		public const string RolePermissionNeedsRank = "roles.permission_needs_rank";
 		public const string RoleBuiltIn = "roles.builtin";
 	}
 

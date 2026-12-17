@@ -246,7 +246,7 @@ namespace GenOnlineService.Rest
 		}
 
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.SettingsManage)]
+		[RequirePermission(Permissions.SettingsManage)]
 		[EndpointSummary("Stores a PNG or JPEG for the message of the day and answers its id.")]
 		[ProducesResponseType<MotdImageResponse>(StatusCodes.Status200OK)]
 		[HttpPost("~/api/v1/application/motd-images")]

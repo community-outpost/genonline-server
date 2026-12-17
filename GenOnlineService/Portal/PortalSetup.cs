@@ -60,7 +60,7 @@ namespace GenOnlineService.Portal
 				.AddAdditionalAssemblies(typeof(Routes).Assembly);
 		}
 
-		public static Task<bool> IsStaffAsync(IAuthorizationService authorization, ClaimsPrincipal user) => StaffAccess.IsStaffAsync(authorization, user);
+		public static Task<bool> IsStaffAsync(IAuthorizationService authorization, ClaimsPrincipal user) => StaffAccess.InStaffAreaAsync(authorization, user);
 
 		public static PortalHostData? HostDataOf(HttpContext? context) => context?.Items[HostDataItem] as PortalHostData;
 

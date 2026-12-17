@@ -47,7 +47,7 @@ namespace GenOnlineService.Rest
 			+ "A 400 names its reason: `invalid_cursor`, `invalid_parameter` (`params.parameter`), `unknown_parameter`, "
 			+ "`filter_requires_player` (`faction` or `result` without `player`) or `filter_requires_game` (`faction` without `game`).";
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.MatchHistoryRead)]
+		[RequirePermission(Permissions.MatchHistoryRead)]
 		[EndpointSummary("Lists finished matches, newest finished first.")]
 		[EndpointDescription(FeedDescription)]
 		[ProducesResponseType<MatchListResponse>(StatusCodes.Status200OK)]
@@ -55,7 +55,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/matches")]
 		public Task<IActionResult> List() => Feed(null);
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.MatchHistoryRead)]
+		[RequirePermission(Permissions.MatchHistoryRead)]
 		[EndpointSummary("Lists the finished matches of one player, newest finished first.")]
 		[EndpointDescription(FeedDescription + "\n\nThe player of the path is the first player, `player` adds up to 3 more.")]
 		[ProducesResponseType<MatchListResponse>(StatusCodes.Status200OK)]
@@ -104,7 +104,7 @@ namespace GenOnlineService.Rest
 		public async Task<IActionResult> Get(long matchID)
 		{
 			if (!(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.MatchHistoryRead))).Succeeded
-				&& !(ApiAuthentication.IsSignInCookie(User) && await StaffAccess.IsStaffAsync(m_authorization, User)))
+				&& !(ApiAuthentication.IsSignInCookie(User) && await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.PlayerRecords)))
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.MatchHistoryRead));
 			}

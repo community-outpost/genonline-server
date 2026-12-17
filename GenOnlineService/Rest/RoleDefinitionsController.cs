@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 {
 	// Giving a role to a player stays with the player routes (RolesController). Every change is audited and applies at once
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.RolesManage)]
+	[RequirePermission(Permissions.RolesManage)]
 	public sealed class RoleDefinitionsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -60,6 +60,7 @@ namespace GenOnlineService.Rest
 			Description = role.Description,
 			Position = role.Position,
 			BuiltIn = role.BuiltIn,
+			Ranked = role.Ranked,
 			Locked = role.Name == RoleCatalog.Owner,
 			ProtectedPermissions = role.Name == RoleCatalog.Owner ? RoleCatalog.OwnerProtected.Order(StringComparer.Ordinal).ToList() : [],
 			Manageable = RoleDefinitionRules.CanManage(callerPosition, role),
@@ -165,7 +166,7 @@ namespace GenOnlineService.Rest
 				return body.Above != null ? RestResults.Fail(RestCodes.RolePositionTaken, new { Above = body.Above }) : RestResults.Invalid("position");
 			}
 
-			var wanted = new RoleChange(name, Clean(body.DisplayName) ?? name, Clean(body.Color), Clean(body.Description), position.Value, permissions, Clean(body.Tag));
+			var wanted = new RoleChange(name, Clean(body.DisplayName) ?? name, Clean(body.Color), Clean(body.Description), position.Value, permissions, Clean(body.Tag), body.Ranked ?? true);
 			Failure? failure = RoleDefinitionRules.CheckCreate(catalog, callerPosition, held, wanted);
 			if (failure != null)
 			{
@@ -229,7 +230,8 @@ namespace GenOnlineService.Rest
 				body.Description == null ? existing.Description : Clean(body.Description),
 				position.Value,
 				permissions,
-				body.Tag == null ? existing.Tag : Clean(body.Tag));
+				body.Tag == null ? existing.Tag : Clean(body.Tag),
+				body.Ranked ?? existing.Ranked);
 			if (body.Name != null && !String.Equals(body.Name.Trim(), existing.Name, StringComparison.OrdinalIgnoreCase))
 			{
 				return RestResults.Invalid("name");
@@ -242,7 +244,7 @@ namespace GenOnlineService.Rest
 			}
 
 			if (wanted.DisplayName == existing.DisplayName && wanted.Color == existing.Color && wanted.Tag == existing.Tag && wanted.Description == existing.Description
-				&& wanted.Position == existing.Position && wanted.Permissions.SetEquals(existing.Permissions))
+				&& wanted.Position == existing.Position && wanted.Ranked == existing.Ranked && wanted.Permissions.SetEquals(existing.Permissions))
 			{
 				return RestResults.Ok(Describe(existing, callerPosition, await Database.StoredRoles.MemberCountsAsync(db)));
 			}

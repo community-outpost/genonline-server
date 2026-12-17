@@ -16,7 +16,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.AppealsReview))
+@if (!Session.Can(PermissionNames.AppealsReview))
 {
     <Refusal Title="Appeals" Description="Reading appeals needs the appeals.review permission." Icon="lock" />
 }

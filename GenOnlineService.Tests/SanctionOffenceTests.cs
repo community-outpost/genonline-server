@@ -137,7 +137,7 @@ public class OffenceSuggestionRuleTests
 	[Fact]
 	public void ChangingTheListNeedsTheManagePermissionAndReadingItAnySanctionPermission()
 	{
-		static IReadOnlyList<string> AnyOf(string method) => typeof(OffencesController).GetMethod(method)!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf;
+		static IReadOnlyList<string> AnyOf(string method) => typeof(OffencesController).GetMethod(method)!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf;
 
 		Assert.Equal([Permissions.ModerationOffencesManage], AnyOf(nameof(OffencesController.Create)));
 		Assert.Equal([Permissions.ModerationOffencesManage], AnyOf(nameof(OffencesController.Update)));

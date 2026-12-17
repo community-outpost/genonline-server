@@ -8,7 +8,7 @@
 <PageHeader Description="What each role may do and who holds it. You can change the roles below your own highest role. Every change is in the audit log.">
     <Title>Roles</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.RolesManage))
+        @if (Session.Can(PermissionNames.RolesManage))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" Disabled="@(m_permissions == null)" data-testid="new-role">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -18,7 +18,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.RolesManage))
+@if (!Session.Can(PermissionNames.RolesManage))
 {
     <Refusal Title="Roles" Description="Managing roles needs the roles.manage permission." Icon="lock" />
 }
@@ -195,7 +195,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PortalPermissions.RolesManage))
+        if (!Session.Can(PermissionNames.RolesManage))
         {
             return;
         }

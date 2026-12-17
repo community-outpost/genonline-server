@@ -103,11 +103,11 @@ namespace GenOnlineService.Rest
 			return await DatabaseAnswers() ? RestResults.Ok(new ProbeResponse()) : RestResults.Fail(RestCodes.ServiceUnavailable, new { What = "database" });
 		}
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.OpsDatabase)]
+		[RequirePermission(Permissions.OpsDatabase)]
 		[HttpGet("~/-/database")]
 		public async Task<IActionResult> DatabaseState() => RestResults.Ok(new DatabaseStateResponse { Ok = await DatabaseAnswers() });
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ServerStats)]
+		[RequirePermission(Permissions.ServerStats)]
 		[HttpGet("~/-/self_check/version")]
 		public async Task<IActionResult> VersionSelfCheck()
 		{

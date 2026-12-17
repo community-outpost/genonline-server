@@ -189,7 +189,7 @@
         if (Open && !m_wasOpen && Appeal != null)
         {
             DateTime now = DateTime.UtcNow;
-            m_canChange = Session.Can(String.Equals(Appeal.SanctionType, "mute", StringComparison.OrdinalIgnoreCase) ? PortalPermissions.Mute : PortalPermissions.Ban);
+            m_canChange = Session.Can(String.Equals(Appeal.SanctionType, "mute", StringComparison.OrdinalIgnoreCase) ? PermissionNames.ModerationMute : PermissionNames.ModerationBan);
             m_shortenDays = ShortenDays.Where(days => Appeal.SanctionExpiresAt is not DateTime ends || now.AddDays(days) < ends.ToUniversalTime()).ToList();
             m_decision = "uphold";
             m_days = m_shortenDays.Count > 0 ? m_shortenDays[^1].ToString(System.Globalization.CultureInfo.InvariantCulture) : "";

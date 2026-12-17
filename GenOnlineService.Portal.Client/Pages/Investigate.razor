@@ -8,7 +8,7 @@
     <Title>Investigate</Title>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.PlayersInspect))
+@if (!Session.Can(PermissionNames.PlayersInspect))
 {
     <Refusal Title="Investigate" Description="Searching accounts by device and network identifiers needs the players.inspect permission." Icon="lock" />
 }
@@ -285,7 +285,7 @@ else
         m_found = null;
         m_error = null;
         m_raw = false;
-        if (!Session.Can(PortalPermissions.PlayersInspect) || (String.IsNullOrWhiteSpace(Value) && Key == null))
+        if (!Session.Can(PermissionNames.PlayersInspect) || (String.IsNullOrWhiteSpace(Value) && Key == null))
         {
             return;
         }

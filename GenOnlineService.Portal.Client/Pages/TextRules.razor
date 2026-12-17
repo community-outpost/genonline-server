@@ -10,7 +10,7 @@
 <PageHeader Description="Word lists and checks for player names, lobby names and chat. Every change is in the audit log.">
     <Title>Chat filter</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.TextRulesManage) && m_tab == "words")
+        @if (Session.Can(PermissionNames.TextRulesManage) && m_tab == "words")
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenAdd" data-testid="new-word">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -20,7 +20,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.TextRulesManage))
+@if (!Session.Can(PermissionNames.TextRulesManage))
 {
     <Refusal Title="Name and chat filter" Description="Changing the word lists and checks needs the permission to manage text rules." Icon="lock" />
 }
@@ -482,7 +482,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         m_terms = new PortalPaging<PortalTextTerm>(Navigation);
-        if (!Session.Can(PortalPermissions.TextRulesManage))
+        if (!Session.Can(PermissionNames.TextRulesManage))
         {
             return;
         }

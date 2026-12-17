@@ -14,7 +14,7 @@
     </Actions>
 </PageHeader>
 
-@if (!(Session.Can(PortalPermissions.Kick) || Session.Can(PortalPermissions.Mute) || Session.Can(PortalPermissions.Ban)))
+@if (!(Session.Can(PermissionNames.ModerationKick) || Session.Can(PermissionNames.ModerationMute) || Session.Can(PermissionNames.ModerationBan)))
 {
     <Refusal Title="Watchlist" Description="The watchlist needs the moderation.kick, moderation.mute or moderation.ban permission." Icon="lock" />
 }

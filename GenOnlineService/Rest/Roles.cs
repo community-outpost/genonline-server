@@ -63,6 +63,9 @@ namespace GenOnlineService.Rest
 		// failed read throws instead of ranking the user as a player
 		public static async Task<int> RankAsync(AppDbContext db, long userID) => StaffRoles.RankOf((await Database.Moderation.GetRoles(db, userID)).Select(r => r.Role));
 
+		// The highest staff place of a user from the role rows in the database, for changes that hand over the account
+		public static async Task<int> StaffPositionAsync(AppDbContext db, long userID) => StaffRoles.StaffPositionOf((await Database.Moderation.GetRoles(db, userID)).Select(r => r.Role));
+
 		// The account acting: a session or a user's token; a service account token stores its own id in UserID
 		internal static long? AccountOf(Database.ModerationActor actor) => actor.Kind == AuditActorKinds.User ? actor.UserID : null;
 
@@ -103,7 +106,7 @@ namespace GenOnlineService.Rest
 	// Staff roles of one player; PUT and DELETE manage the local rows, rows from an upstream provider follow its sign-ins.
 	// Every change follows the rank rule (RoleRules.Check); the routes of one role also take the sign-in cookie
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.RolesManage)]
+	[RequirePermission(Permissions.RolesManage)]
 	public sealed class RolesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

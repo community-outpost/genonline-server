@@ -45,6 +45,9 @@ namespace GenOnlineService.Rest
 		public int Position { get; init; }
 		public bool BuiltIn { get; init; }
 
+		// When true the position is the holders' staff rank, otherwise the role gives permissions only
+		public bool Ranked { get; init; } = true;
+
 		// Owner: never deleted, renamed or moved
 		public bool Locked { get; init; }
 
@@ -74,6 +77,9 @@ namespace GenOnlineService.Rest
 		public string? Description { get; init; }
 		public int? Position { get; init; }
 		public string? Above { get; init; }
+
+		// Whether the position is its holders' staff rank: true unless set, kept on an update that leaves it out
+		public bool? Ranked { get; init; }
 		public IReadOnlyList<string?>? Permissions { get; init; }
 	}
 
@@ -96,63 +102,9 @@ namespace GenOnlineService.Rest
 
 	public static class PermissionCatalog
 	{
-		public static readonly IReadOnlyList<(string Name, string Area, string Label, string Description)> Entries = new[]
-		{
-			(Permissions.ModerationKick, "Moderation", "Kick players", "Remove a player from a lobby or the service for now."),
-			(Permissions.ModerationMute, "Moderation", "Mute players", "Stop a player from chatting, and lift the mute."),
-			(Permissions.ModerationBan, "Moderation", "Ban players", "Ban an account and lift the ban."),
-			(Permissions.ModerationRename, "Moderation", "Rename players", "Replace a name that breaks the rules with a placeholder."),
-			(Permissions.AppealsReview, "Moderation", "Review appeals", "Read the appeals of players. Deciding one that lifts or shortens a ban or mute also needs the ban or mute permission."),
-			(Permissions.ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases other staff escalated for a second opinion, and hand them back."),
-			(Permissions.ModerationStats, "Moderation", "Read moderator stats", "See per staff member how many decisions they made and how many were overturned, edited or escalated later."),
-			(Permissions.AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
-			(Permissions.RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the review queue, kick, mute or ban them."),
-			(Permissions.RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),
-			(Permissions.SanctionsDelete, "Moderation", "Delete sanctions", "Remove a sanction record for good, with its appeal and evidence. An active mute or ban ends first."),
-			(Permissions.TextRulesManage, "Moderation", "Manage text rules", "Change the word lists, exceptions and rules of the name and chat checks."),
-			(Permissions.ChatDeleteAny, "Chat", "Delete any message", "Delete a message of any player."),
-			(Permissions.ChatLogs, "Chat", "Read chat logs", "Read the chat of public channels, lobbies and matches, never direct or group messages. Every read is audited."),
-			(Permissions.ChatMessageAnyone, "Chat", "Message anyone", "Write to a player who blocked or muted direct messages."),
-			(Permissions.ChatObserverEveryone, "Chat", "Observer chat to everyone", "Chat to all players while observing a match. Never makes the role staff."),
-			(Permissions.ChatStaffBadge, "Chat", "Staff badge in chat", "Show the role badge next to the name in chat."),
-			(Permissions.ChannelsManage, "Chat", "Manage channels", "Create and change chat channels."),
-			(Permissions.BroadcastsManage, "Chat", "Manage broadcasts", "Create and change service broadcasts."),
-			(Permissions.GroupsManage, "Chat", "Manage groups", "Create staff groups and link roles to them, change member limits, and rename, retag or disband any clan. A group never grants a permission."),
-			(Permissions.ClansCreate, "Chat", "Create clans", "Create a clan. Never makes the role staff, so it can go to the everyone role to open clans to all players."),
-			(Permissions.ClansTagsUnrestricted, "Chat", "Any clan tag", "Pick a clan tag the reserved list refuses, such as the tag of an official team."),
-			(Permissions.AnnouncementsSend, "Chat", "Send announcements", "Send an announcement to every connected player."),
-			(Permissions.NamesProtected, "Players", "Reserved words in own name", "The name of this account may contain words the reserved word list refuses. The length and character rules still apply."),
-			(Permissions.NamesUnrestricted, "Players", "Any name", "Choose or give any name, also one the reserved word list refuses. The length and character rules still apply."),
-			(Permissions.SocialUnblockable, "Players", "Cannot be blocked", "Players cannot block this account."),
-			(Permissions.PlayersInspect, "Players", "Inspect players", "Read the sign-ins, devices, addresses and possible duplicate accounts of a player."),
-			(Permissions.AccountsSupport, "Players", "Account support", "Reset the password or two-factor sign-in of a player, from the staff pages only."),
-			(Permissions.RolesManage, "Access", "Manage roles", "Create and edit roles below your own and give them to players."),
-			(Permissions.TokensManage, "Access", "Manage integration tokens", "Create integration accounts and their access tokens."),
-			(Permissions.IntegrationsDelete, "Access", "Delete integrations", "Remove an integration for good, with its tokens, clients and sign-ins."),
-			(Permissions.AuditRead, "Server", "Read the audit log", "Read every audited staff action."),
-			(Permissions.ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
-			(Permissions.FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
-			(Permissions.FeedbackReview, "Server", "Review player feedback", "Keep feedback reports or mark them as spam. A player whose reports are often spam may send fewer a day."),
-			(Permissions.SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
-			(Permissions.FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
-			(Permissions.PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),
-			(Permissions.BotsRun, "Server", "Run a bot", "Queue as a bot runner on a bot opponent playlist only. Never makes the role staff."),
-			(Permissions.LaddersManage, "Server", "Manage ladders", "Edit the ladders."),
-			(Permissions.LobbyTwelveSlots, "Lobbies", "Host 12 slot lobbies", "Create lobbies with 12 slots. Anyone can join one."),
-			(Permissions.LocalApiMatch, "Local API", "Match info", "Receive the match, match summary and UI state frames."),
-			(Permissions.LocalApiStats, "Local API", "Statistics", "Receive the statistics snapshot and in-view statistics frames."),
-			(Permissions.LocalApiEvents, "Local API", "Game events", "Receive the event frames."),
-			(Permissions.LocalApiInterest, "Local API", "Interest map", "Receive the interest map frames."),
-			(Permissions.LocalApiCameraRead, "Local API", "Read the camera", "Receive the camera frames."),
-			(Permissions.LocalApiChatRead, "Local API", "Read chat", "Receive the chat message frames."),
-			(Permissions.LocalApiChatSend, "Local API", "Send chat", "Send chat messages through the local API."),
-			(Permissions.LocalApiQuery, "Local API", "Run queries", "Ask the catalog, object, objects, player and map queries."),
-			(Permissions.LocalApiCameraControl, "Local API", "Control the camera", "Move and follow with the camera control and camera follow queries."),
-			(Permissions.LocalApiReplayControl, "Local API", "Control replays", "Use the replay control query."),
-			(Permissions.LocalApiObserve, "Local API", "Observe", "Use the observe query."),
-			(Permissions.LocalApiLobbyRead, "Local API", "Read the lobby", "Receive the lobby state frames."),
-			(Permissions.LocalApiLobbyControl, "Local API", "Control the lobby", "Use the lobby control query.")
-		};
+		// The permissions a role may carry, in the registry's order (Permissions.Registry)
+		public static readonly IReadOnlyList<(string Name, string Area, string Label, string Description)> Entries =
+			Permissions.Registry.Where(p => Permissions.IsRoleAssignable(p.Name)).Select(p => (p.Name, p.Area, p.Label, p.Description)).ToList();
 
 		public static IReadOnlyList<PermissionEntry> For(IReadOnlySet<string> held) =>
 			Entries.Select(e => new PermissionEntry { Name = e.Name, Area = e.Area, Label = e.Label, Description = e.Description, Held = held.Contains(e.Name) }).ToList();

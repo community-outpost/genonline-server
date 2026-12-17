@@ -6,7 +6,7 @@
 
 <PageTitle>@(m_detail?.Rule.Name ?? "Rule") · Generals Online</PageTitle>
 
-@if (!Api.Session!.Can(PortalPermissions.RulesManage))
+@if (!Api.Session!.Can(PermissionNames.RulesManage))
 {
     <Refusal Title="Administrators only" Description="Your account does not hold the rules.manage permission." Icon="shield-x" />
 }
@@ -61,14 +61,14 @@ else
                 <LucideIcon Name="@(rule.Archived ? "archive-restore" : "archive")" Class="bb:h-4 bb:w-4" />
                 @(rule.Archived ? "Restore" : "Archive")
             </BbButton>
-            @if (Api.Session!.Can(PortalPermissions.RulesDelete))
+            @if (Api.Session!.Can(PermissionNames.RulesDelete))
             {
                 <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => m_deleteOpen = true)" Disabled="@m_busy" data-testid="delete-rule">
                     <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
                     Delete
                 </BbButton>
             }
-            @if (Api.Session!.Can(PortalPermissions.AnticheatReview))
+            @if (Api.Session!.Can(PermissionNames.AnticheatReview))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.RuleMatchesOf(rule.Id)" data-testid="rule-hits">
                     <LucideIcon Name="workflow" Class="bb:h-4 bb:w-4" />
@@ -550,7 +550,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!Api.Session!.Can(PortalPermissions.RulesManage))
+        if (!Api.Session!.Can(PermissionNames.RulesManage))
         {
             return;
         }

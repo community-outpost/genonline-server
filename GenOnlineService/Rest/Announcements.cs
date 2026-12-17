@@ -73,7 +73,7 @@ namespace GenOnlineService.Rest
 	}
 
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.AnnouncementsSend)]
+	[RequirePermission(Permissions.AnnouncementsSend)]
 	public sealed class AnnouncementsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

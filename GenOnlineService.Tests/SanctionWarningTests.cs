@@ -76,7 +76,7 @@ public class SanctionWarningRuleTests
 		Assert.NotNull(OffenceActions.Validate(request with { Ladder = [new OffenceStep { Type = SanctionType.Warn, Permanent = true }] }));
 		Assert.True(new OffenceStep { Type = SanctionType.Warn }.Matches(SanctionType.Warn, null));
 		Assert.False(new OffenceStep { Type = SanctionType.Warn }.Matches(SanctionType.Kick, null));
-		Assert.Contains(Permissions.ModerationWarn, typeof(OffencesController).GetMethod(nameof(OffencesController.Suggest))!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Contains(Permissions.ModerationWarn, typeof(OffencesController).GetMethod(nameof(OffencesController.Suggest))!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 	}
 
 	[Fact]
@@ -355,8 +355,8 @@ public class SanctionWarningProbeTests
 		await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, warning) - 1]);
 
 		DateTime now = DateTime.UtcNow;
-		db.StoredRoles.Add(new StoredRole { Name = "kicker", DisplayName = "Kicker", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
-		db.StoredRoles.Add(new StoredRole { Name = "muter", DisplayName = "Muter", Position = 101, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		await OldSchemaRoles.AddAsync(db, "kicker", "Kicker", 100, now);
+		await OldSchemaRoles.AddAsync(db, "muter", "Muter", 101, now);
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "kicker", Permission = Permissions.ModerationKick });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "muter", Permission = Permissions.ModerationMute });
 		await db.SaveChangesAsync();

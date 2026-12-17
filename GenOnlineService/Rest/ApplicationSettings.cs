@@ -78,7 +78,7 @@ namespace GenOnlineService.Rest
 
 	// Every other application_settings row stays internal
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.SettingsManage)]
+	[RequirePermission(Permissions.SettingsManage)]
 	public sealed class ApplicationSettingsController : ControllerBase
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(ApplicationSettingsController));

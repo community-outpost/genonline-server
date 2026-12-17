@@ -85,7 +85,7 @@ public class SanctionExpiryRuleTests
 	{
 		MethodInfo edit = typeof(ModerationController).GetMethod(nameof(ModerationController.EditSanction))!;
 		Assert.Equal("~/api/v1/sanctions/{sanctionID:long}", edit.GetCustomAttribute<Microsoft.AspNetCore.Mvc.HttpPatchAttribute>()!.Template);
-		Assert.Equal([Permissions.ModerationMute, Permissions.ModerationBan], edit.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.ModerationMute, Permissions.ModerationBan], edit.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 	}
 }
 

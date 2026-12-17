@@ -178,7 +178,7 @@ namespace GenOnlineService.Playlists
 
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.PlaylistsManage)]
+	[RequirePermission(Permissions.PlaylistsManage)]
 	public sealed class PlaylistsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

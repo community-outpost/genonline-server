@@ -10,7 +10,7 @@
 <PageHeader Description="@("The chat of public channels, lobbies and matches, opening on the newest lines of all of them. " + OrderText + " Direct and group messages are never shown. Every read is written to the audit log. Times are UTC.")">
     <Title>Chat logs</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.ChatLogs))
+        @if (Session.Can(PermissionNames.ChatLogs))
         {
             @if (m_live)
             {
@@ -34,7 +34,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.ChatLogs))
+@if (!Session.Can(PermissionNames.ChatLogs))
 {
     <Refusal Title="Chat logs" Description="Reading chat logs needs the chat.logs permission." Icon="lock" />
 }
@@ -188,13 +188,13 @@ else
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => "")" Header="Actions">
                             <CellTemplate Context="line">
                                 <div class="bb:flex bb:items-center bb:gap-1">
-                                    @if (Session.Can(PortalPermissions.Mute))
+                                    @if (Session.Can(PermissionNames.ModerationMute))
                                     {
                                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => OpenSanction(line, "mute"))" aria-label="@("Mute " + NameOf(line.Sender))" title="Mute" data-testid="chat-mute">
                                             <LucideIcon Name="mic-off" Class="bb:h-4 bb:w-4" />
                                         </BbButton>
                                     }
-                                    @if (Session.Can(PortalPermissions.Kick))
+                                    @if (Session.Can(PermissionNames.ModerationKick))
                                     {
                                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => OpenSanction(line, "kick"))" aria-label="@("Kick " + NameOf(line.Sender))" title="Kick" data-testid="chat-kick">
                                             <LucideIcon Name="log-out" Class="bb:h-4 bb:w-4" />
@@ -225,14 +225,14 @@ else
                                                     Translate to English
                                                 </BbDropdownMenuItem>
                                             }
-                                            @if (Session.Can(PortalPermissions.Mute) && RoomOf(line) != null)
+                                            @if (Session.Can(PermissionNames.ModerationMute) && RoomOf(line) != null)
                                             {
                                                 <BbDropdownMenuItem OnClick="@(_ => OpenSanction(line, "room_mute"))" data-testid="chat-room-mute">
                                                     <LucideIcon Name="mic-off" Class="bb:h-4 bb:w-4 bb:me-2" />
                                                     Mute in this room
                                                 </BbDropdownMenuItem>
                                             }
-                                            @if (Session.Can(PortalPermissions.ChatDeleteAny))
+                                            @if (Session.Can(PermissionNames.ChatDeleteAny))
                                             {
                                                 <BbDropdownMenuItem OnClick="@(_ => m_deleting = line)" Disabled="@line.Deleted" title="@(line.Deleted ? "Already deleted" : null)" data-testid="chat-delete">
                                                     <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4 bb:me-2" />
@@ -356,7 +356,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Can(PortalPermissions.ChatLogs))
+        if (Session.Can(PermissionNames.ChatLogs))
         {
             PortalAnswer<PortalChatConversations> found = await Api.GetChatConversationsAsync();
             m_conversations = found.Ok ? found.Value : null;
@@ -376,7 +376,7 @@ else
         bool live = m_live;
         StopLive();
         m_lines = null;
-        if (Session.Can(PortalPermissions.ChatLogs))
+        if (Session.Can(PermissionNames.ChatLogs))
         {
             await LoadAsync(null);
         }

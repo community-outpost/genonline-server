@@ -87,28 +87,28 @@ else
                     Open the waiting case
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.Kick) && player.Online)
+            @if (Session.Can(PermissionNames.ModerationKick) && player.Online)
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("kick"))" data-testid="kick">
                     <LucideIcon Name="log-out" Class="bb:h-4 bb:w-4" />
                     Kick
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.Mute))
+            @if (Session.Can(PermissionNames.ModerationMute))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("mute"))" data-testid="mute">
                     <LucideIcon Name="mic-off" Class="bb:h-4 bb:w-4" />
                     Mute
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.Warn))
+            @if (Session.Can(PermissionNames.ModerationWarn))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("warn"))" data-testid="warn">
                     <LucideIcon Name="triangle-alert" Class="bb:h-4 bb:w-4" />
                     Warn
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.Rename) || Session.Can(PortalPermissions.AccountsSupport) || Session.Can(PortalPermissions.AuditRead) || Session.Can(PortalPermissions.ChatLogs) || Session.Can(PortalPermissions.AnticheatReview) || (Session.Can(PortalPermissions.Kick) && !player.Online))
+            @if (Session.Can(PermissionNames.ModerationRename) || Session.Can(PermissionNames.AccountsSupport) || Session.Can(PermissionNames.AuditRead) || Session.Can(PermissionNames.ChatLogs) || Session.Can(PermissionNames.AnticheatReview) || (Session.Can(PermissionNames.ModerationKick) && !player.Online))
             {
                 <BbDropdownMenu>
                     <BbDropdownMenuTrigger>
@@ -118,19 +118,19 @@ else
                         </BbButton>
                     </BbDropdownMenuTrigger>
                     <BbDropdownMenuContent Align="PopoverAlign.End">
-                        @if (Session.Can(PortalPermissions.Kick) && !player.Online)
+                        @if (Session.Can(PermissionNames.ModerationKick) && !player.Online)
                         {
                             <BbDropdownMenuItem Disabled="true" title="Not connected" data-testid="kick">
                                 <LucideIcon Name="log-out" Class="bb:h-4 bb:w-4 bb:me-2" />
                                 Kick
                                 <span class="bb:ms-2 bb:text-xs bb:text-muted-foreground">Not connected</span>
                             </BbDropdownMenuItem>
-                            @if (Session.Can(PortalPermissions.Rename) || Session.Can(PortalPermissions.AccountsSupport))
+                            @if (Session.Can(PermissionNames.ModerationRename) || Session.Can(PermissionNames.AccountsSupport))
                             {
                                 <BbDropdownMenuSeparator />
                             }
                         }
-                        @if (Session.Can(PortalPermissions.Rename))
+                        @if (Session.Can(PermissionNames.ModerationRename))
                         {
                             <BbDropdownMenuItem OnClick="@(_ => Open("rename"))" Disabled="@(!player.CanRename)" title="@(player.CanRename ? null : RenameBlocked)" data-testid="rename">
                                 <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4 bb:me-2" />
@@ -149,11 +149,11 @@ else
                                 }
                             </BbDropdownMenuItem>
                         }
-                        @if (Session.Can(PortalPermissions.Rename) && Session.Can(PortalPermissions.AccountsSupport))
+                        @if (Session.Can(PermissionNames.ModerationRename) && Session.Can(PermissionNames.AccountsSupport))
                         {
                             <BbDropdownMenuSeparator />
                         }
-                        @if (Session.Can(PortalPermissions.AccountsSupport))
+                        @if (Session.Can(PermissionNames.AccountsSupport))
                         {
                             <BbDropdownMenuItem OnClick="@(_ => Open("password_reset"))" data-testid="reset-password">
                                 <LucideIcon Name="key-round" Class="bb:h-4 bb:w-4 bb:me-2" />
@@ -164,27 +164,27 @@ else
                                 Reset two-factor
                             </BbDropdownMenuItem>
                         }
-                        @if (Session.Can(PortalPermissions.AuditRead) || Session.Can(PortalPermissions.ChatLogs) || Session.Can(PortalPermissions.AnticheatReview))
+                        @if (Session.Can(PermissionNames.AuditRead) || Session.Can(PermissionNames.ChatLogs) || Session.Can(PermissionNames.AnticheatReview))
                         {
-                            @if (Session.Can(PortalPermissions.Rename) || Session.Can(PortalPermissions.AccountsSupport) || (Session.Can(PortalPermissions.Kick) && !player.Online))
+                            @if (Session.Can(PermissionNames.ModerationRename) || Session.Can(PermissionNames.AccountsSupport) || (Session.Can(PermissionNames.ModerationKick) && !player.Online))
                             {
                                 <BbDropdownMenuSeparator />
                             }
-                            @if (Session.Can(PortalPermissions.AuditRead))
+                            @if (Session.Can(PermissionNames.AuditRead))
                             {
                                 <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.AuditOf(player.Id)))" data-testid="player-audit">
                                     <LucideIcon Name="scroll-text" Class="bb:h-4 bb:w-4 bb:me-2" />
                                     Audit log
                                 </BbDropdownMenuItem>
                             }
-                            @if (Session.Can(PortalPermissions.ChatLogs))
+                            @if (Session.Can(PermissionNames.ChatLogs))
                             {
                                 <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.ChatLogsOfPlayer(player.Id)))" data-testid="player-chat">
                                     <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4 bb:me-2" />
                                     Chat
                                 </BbDropdownMenuItem>
                             }
-                            @if (Session.Can(PortalPermissions.AnticheatReview))
+                            @if (Session.Can(PermissionNames.AnticheatReview))
                             {
                                 <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.RuleMatchesOfPlayer(player.Id)))" data-testid="player-rule-hits">
                                     <LucideIcon Name="shield-alert" Class="bb:h-4 bb:w-4 bb:me-2" />
@@ -195,7 +195,7 @@ else
                     </BbDropdownMenuContent>
                 </BbDropdownMenu>
             }
-            @if (Session.Can(PortalPermissions.Ban))
+            @if (Session.Can(PermissionNames.ModerationBan))
             {
                 <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => Open("ban"))" data-testid="ban">
                     <LucideIcon Name="gavel" Class="bb:h-4 bb:w-4" />
@@ -256,7 +256,7 @@ else
                 <BbTabsTrigger Value="proof" data-testid="tab-proof">Proof</BbTabsTrigger>
             }
             <BbTabsTrigger Value="matches">Matches (@PortalText.Count(player.Matches))</BbTabsTrigger>
-            @if (Session.Can(PortalPermissions.PlayersInspect))
+            @if (Session.Can(PermissionNames.PlayersInspect))
             {
                 <BbTabsTrigger Value="signins">Sign-ins and devices</BbTabsTrigger>
                 <BbTabsTrigger Value="duplicates">Possible duplicates@(m_inspection is PortalInspection counted ? $" ({counted.Duplicates.Count})" : "")</BbTabsTrigger>
@@ -304,7 +304,7 @@ else
                     </BbCardContent>
                 </BbCard>
 
-                @if (Session.Can(PortalPermissions.PlayersInspect))
+                @if (Session.Can(PermissionNames.PlayersInspect))
                 {
                     <BbCard>
                         <BbCardHeader>
@@ -390,7 +390,7 @@ else
                                     {
                                         <BbBadge Variant="BadgeVariant.SoftDestructive" title="@SanctionDecision.HardwareNote"><BbBadgeIcon Name="cpu" />hardware</BbBadge>
                                     }
-                                    @if ((sanction.Hardware || sanction.AddressBlock) && Session.Can(PortalPermissions.Ban))
+                                    @if ((sanction.Hardware || sanction.AddressBlock) && Session.Can(PermissionNames.ModerationBan))
                                     {
                                         <div>
                                             <BbButton Variant="ButtonVariant.Link" Size="ButtonSize.Small" Class="bb:h-auto bb:p-0 bb:text-xs" OnClick="@(() => ToggleTargetsAsync(sanction))" aria-expanded="@(m_targets.ContainsKey(sanction.Id) ? "true" : "false")" data-testid="sanction-targets-toggle">@(m_targets.ContainsKey(sanction.Id) ? "hide devices and addresses" : "devices and addresses")</BbButton>
@@ -423,7 +423,7 @@ else
                                     else if (sanction.CreatedByKind == "automation" && PortalText.RuleActor(sanction.CreatedByName) is (long ruleID, _))
                                     {
                                         @* rules.manage opens the rule page, others read the rule by its number *@
-                                        @if (Session.Can(PortalPermissions.RulesManage))
+                                        @if (Session.Can(PermissionNames.RulesManage))
                                         {
                                             <BbLink Href="@PortalRoutes.RulePage(ruleID)" title="@sanction.CreatedByName">@PortalText.RuleActorText(sanction.CreatedByName, m_ruleNames.GetValueOrDefault(ruleID))</BbLink>
                                         }
@@ -510,19 +510,19 @@ else
                             <BbDataTableColumn TData="PortalSanction" TValue="long" Property="@(s => s.Id)" Header="Actions" HeaderClass="go-sr-header">
                                 <CellTemplate Context="sanction">
                                     <div class="go-row-actions">
-                                        @if (sanction.Active && Session.Can(sanction.Type is "mute" or "room_mute" ? PortalPermissions.Mute : PortalPermissions.Ban))
+                                        @if (sanction.Active && Session.Can(sanction.Type is "mute" or "room_mute" ? PermissionNames.ModerationMute : PermissionNames.ModerationBan))
                                         {
                                             @if (sanction.CreatedByKind != "upstream")
                                             {
                                                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => { m_editing = sanction; m_editOpen = true; })" data-testid="edit-sanction">Edit</BbButton>
-                                                @if (sanction.Type == "mute" && Session.Can(PortalPermissions.Ban))
+                                                @if (sanction.Type == "mute" && Session.Can(PermissionNames.ModerationBan))
                                                 {
                                                     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => { m_escalating = sanction; m_escalateOpen = true; })" data-testid="escalate-sanction">Escalate</BbButton>
                                                 }
                                             }
                                             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("lift", sanction))">Lift</BbButton>
                                         }
-                                        @if (Session.Can(PortalPermissions.SanctionsDelete))
+                                        @if (Session.Can(PermissionNames.SanctionsDelete))
                                         {
                                             <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => Open("delete_sanction", sanction))" data-testid="delete-sanction">Delete</BbButton>
                                         }
@@ -734,7 +734,7 @@ else
                                 <CellTemplate Context="grant">
                                     <span class="bb:inline-flex bb:items-center bb:gap-2" data-testid="role-row">
                                         <LucideIcon Name="shield" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                        @if (Session.Can(PortalPermissions.RolesManage))
+                                        @if (Session.Can(PermissionNames.RolesManage))
                                         {
                                             <BbLink Href="@PortalRoutes.RolePage(grant.Role)">@grant.Role</BbLink>
                                         }
@@ -775,7 +775,7 @@ else
                         </EmptyTemplate>
                     </BbDataTable>
 
-                    @if (Session.Can(PortalPermissions.RolesManage))
+                    @if (Session.Can(PermissionNames.RolesManage))
                     {
                         string[] grantable = Grantable(player);
                         @if (player.AssignableRoles.Count == 0)
@@ -804,7 +804,7 @@ else
                 </BbCardContent>
             </BbCard>
 
-            @if (Session.Can(PortalPermissions.RolesManage))
+            @if (Session.Can(PermissionNames.RolesManage))
             {
                 <BbCard Class="bb:mt-4">
                     <BbCardHeader>
@@ -1158,7 +1158,7 @@ else
             {
                 <BbCard>
                     <BbCardContent Class="bb:pt-6">
-                        <InspectionNote Permitted="@Session.Can(PortalPermissions.PlayersInspect)" Error="@m_inspectionError" />
+                        <InspectionNote Permitted="@Session.Can(PermissionNames.PlayersInspect)" Error="@m_inspectionError" />
                     </BbCardContent>
                 </BbCard>
             }
@@ -1252,7 +1252,7 @@ else
                     }
                     else
                     {
-                        <InspectionNote Permitted="@Session.Can(PortalPermissions.PlayersInspect)" Error="@m_inspectionError" />
+                        <InspectionNote Permitted="@Session.Can(PermissionNames.PlayersInspect)" Error="@m_inspectionError" />
                     }
                 </BbCardContent>
             </BbCard>
@@ -1426,9 +1426,9 @@ else
     private string m_tab = "activity";
     private PortalPaging<PortalMatchRow> m_matches = default!;
 
-    private bool CanSeeCases => Session.Can(PortalPermissions.Kick) || Session.Can(PortalPermissions.Mute) || Session.Can(PortalPermissions.Ban) || Session.Can(PortalPermissions.AnticheatReview);
+    private bool CanSeeCases => Session.Can(PermissionNames.ModerationKick) || Session.Can(PermissionNames.ModerationMute) || Session.Can(PermissionNames.ModerationBan) || Session.Can(PermissionNames.AnticheatReview);
 
-    private bool ShowsRoles(PortalPlayer player) => player.RoleGrants.Count > 0 || Session.Can(PortalPermissions.RolesManage);
+    private bool ShowsRoles(PortalPlayer player) => player.RoleGrants.Count > 0 || Session.Can(PermissionNames.RolesManage);
 
     // An address tab the viewer cannot see falls back to activity
     private IEnumerable<string> VisibleTabs(PortalPlayer player)
@@ -1441,7 +1441,7 @@ else
             yield return "proof";
         }
         yield return "matches";
-        if (Session.Can(PortalPermissions.PlayersInspect))
+        if (Session.Can(PermissionNames.PlayersInspect))
         {
             yield return "signins";
             yield return "duplicates";
@@ -1499,7 +1499,7 @@ else
     // A ban whose devices, or the player's devices on other bans, would ban the player again; without the whole device list (no
     // players.inspect, or more devices than the inspection or one lookup holds) the choice shows for every ban, as the host
     // checks every stored device
-    private bool OffersHardwareLift => m_action == "lift" && m_lifting?.Type == "ban" && Session.Can(PortalPermissions.Ban)
+    private bool OffersHardwareLift => m_action == "lift" && m_lifting?.Type == "ban" && Session.Can(PermissionNames.ModerationBan)
         && (m_lifting.Hardware || m_deviceBans == null || m_deviceBansPartial || m_deviceBans.Count > 0);
 
     // The other bans that hold the player's devices, one group per ban
@@ -1539,7 +1539,7 @@ else
         await LoadAsync();
 
         // the host audits this read, so it runs once per opened page and not after each action
-        if (m_player != null && Session.Can(PortalPermissions.PlayersInspect))
+        if (m_player != null && Session.Can(PermissionNames.PlayersInspect))
         {
             PortalAnswer<PortalInspection> answer = await Api.GetInspectionAsync(Id);
             m_inspection = answer.Value;
@@ -1635,7 +1635,7 @@ else
         }
 
         // a sanction an automated rule made names the rule, which staff with rules.manage read by its name
-        if (m_ruleNames.Count == 0 && Session.Can(PortalPermissions.RulesManage) && m_player?.Sanctions.Any(s => s.CreatedByKind == "automation") == true)
+        if (m_ruleNames.Count == 0 && Session.Can(PermissionNames.RulesManage) && m_player?.Sanctions.Any(s => s.CreatedByKind == "automation") == true)
         {
             foreach (bool archived in new[] { false, true })
             {
@@ -1700,7 +1700,7 @@ else
     // a link with ?action=mute opens the mute dialog, the same dialog and reason rules apply
     private void OpenFromQuery()
     {
-        if (Action == "mute" && m_player != null && Session.Can(PortalPermissions.Mute))
+        if (Action == "mute" && m_player != null && Session.Can(PermissionNames.ModerationMute))
         {
             Open("mute");
         }
@@ -1764,7 +1764,7 @@ else
     // The service refuses more in one step
     private const int MaximumLinked = 10;
 
-    private bool CanSanctionLinked => Session.Can(PortalPermissions.PlayersInspect) && new[] { "warn", "mute", "ban" }.Any(t => PortalOffences.CanGive(Session, t));
+    private bool CanSanctionLinked => Session.Can(PermissionNames.PlayersInspect) && new[] { "warn", "mute", "ban" }.Any(t => PortalOffences.CanGive(Session, t));
 
     private void ToggleLinked(long id, bool on)
     {
@@ -1897,7 +1897,7 @@ else
 
     private async Task LoadDeviceBansAsync()
     {
-        if (m_inspection == null || !Session.Can(PortalPermissions.Ban))
+        if (m_inspection == null || !Session.Can(PermissionNames.ModerationBan))
         {
             return;
         }

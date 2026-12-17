@@ -9,7 +9,7 @@
 <PageHeader Description="Service accounts of integration sites and tools, their gopat- API tokens and their sign-in clients. Every change is in the audit log.">
     <Title>Integrations</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.TokensManage))
+        @if (Session.Can(PermissionNames.TokensManage))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" data-testid="new-integration">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -19,7 +19,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.TokensManage))
+@if (!Session.Can(PermissionNames.TokensManage))
 {
     <Refusal Title="Integrations" Description="Managing integrations and their API tokens needs the tokens.manage permission." Icon="lock" />
 }
@@ -162,7 +162,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Can(PortalPermissions.TokensManage))
+        if (Session.Can(PermissionNames.TokensManage))
         {
             await LoadAsync();
         }

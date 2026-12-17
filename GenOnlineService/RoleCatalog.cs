@@ -20,7 +20,8 @@ using System.Text.RegularExpressions;
 
 namespace GenOnlineService
 {
-	public sealed record RoleDefinition(string Name, string DisplayName, string? Color, string? Description, int Position, bool BuiltIn, IReadOnlySet<string> Permissions, string? Tag = null);
+	// A ranked role's position is its holders' staff rank, and an unranked role gives only its permissions, so lower ranked staff still moderate its holders
+	public sealed record RoleDefinition(string Name, string DisplayName, string? Color, string? Description, int Position, bool BuiltIn, IReadOnlySet<string> Permissions, string? Tag = null, bool Ranked = true);
 
 	public sealed class RoleCatalog
 	{
@@ -103,16 +104,18 @@ namespace GenOnlineService
 				HashSet<string> permissions = new(definition.Permissions.Where(Permissions.IsRoleAssignable), StringComparer.Ordinal);
 				int position = definition.Position;
 
+				bool ranked = definition.Ranked;
 				if (IsBuiltIn(definition.Name))
 				{
 					position = BuiltInDefinitions.First(b => b.Name == definition.Name).Position;
+					ranked = true;
 				}
 				if (definition.Name == Owner)
 				{
 					permissions.UnionWith(OwnerProtected);
 				}
 
-				roles[definition.Name] = definition with { Position = position, Permissions = permissions };
+				roles[definition.Name] = definition with { Position = position, Permissions = permissions, Ranked = ranked };
 			}
 
 			foreach (RoleDefinition builtIn in BuiltInDefinitions.Where(b => !roles.ContainsKey(b.Name)))
@@ -131,11 +134,22 @@ namespace GenOnlineService
 		public int RankOf(IEnumerable<string> roles)
 		{
 			int rank = 0;
-			foreach (string role in roles.Where(IsStaff))
+			foreach (string role in roles.Where(r => IsStaff(r) && Roles[r].Ranked))
 			{
 				rank = Math.Max(rank, Roles[role].Position);
 			}
 			return rank;
+		}
+
+		// The highest place among staff roles, ranked or not, so no lower rank takes over an account that holds one
+		public int StaffPositionOf(IEnumerable<string> roles)
+		{
+			int position = 0;
+			foreach (string role in roles.Where(IsStaff))
+			{
+				position = Math.Max(position, Roles[role].Position);
+			}
+			return position;
 		}
 
 		public int PositionOf(IEnumerable<string> roles)

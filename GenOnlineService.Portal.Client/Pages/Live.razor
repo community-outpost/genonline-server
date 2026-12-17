@@ -259,11 +259,11 @@
                     <BbDataTableColumn TData="PortalLiveRoom" TValue="long" Property="@(r => r.Id)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="room">
                             <div class="go-row-actions">
-                                @if (Api.Session!.Can(PortalPermissions.ChatLogs))
+                                @if (Api.Session!.Can(PermissionNames.ChatLogs))
                                 {
                                     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("channel:" + room.Id)">Chat log</BbButton>
                                 }
-                                @if (Api.Session!.Can(PortalPermissions.ChatDeleteAny))
+                                @if (Api.Session!.Can(PermissionNames.ChatDeleteAny))
                                 {
                                     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => { m_clearing = room; m_clearSince = "900"; })" data-testid="room-clear">Clear</BbButton>
                                 }
@@ -304,7 +304,7 @@
     private string m_clearSince = "900";
     private bool m_busy;
 
-    private bool CanMute => Api.Session?.Can(PortalPermissions.Mute) == true;
+    private bool CanMute => Api.Session?.Can(PermissionNames.ModerationMute) == true;
 
     private async Task SetRoomAsync(PortalLiveRoom room, PortalRoomModeration change)
     {
@@ -336,7 +336,7 @@
     private bool m_paused;
     private readonly CancellationTokenSource m_stop = new();
 
-    private bool CanStats => Api.Session?.Can(PortalPermissions.ServerStats) == true;
+    private bool CanStats => Api.Session?.Can(PermissionNames.ServerStats) == true;
 
     protected override async Task OnInitializedAsync()
     {

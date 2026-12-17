@@ -35,7 +35,7 @@ public class LinkedSanctionRouteTests
 	{
 		MethodInfo linked = typeof(ModerationController).GetMethod(nameof(ModerationController.CreateLinkedSanctions))!;
 		Assert.Equal("~/api/v1/players/{userID:long}/sanctions/linked", linked.GetCustomAttribute<Microsoft.AspNetCore.Mvc.HttpPostAttribute>()!.Template);
-		Assert.Equal([Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan], linked.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan], linked.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 	}
 }
 

@@ -134,7 +134,7 @@ namespace GenOnlineService.Rest
 		// ?kind=&value= (or &key= for a device of the inspection), offset paged; every search writes an audit row. &raw=true
 		// with a key also reveals the value the client sent, players.inspect being an admin and owner permission
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.PlayersInspect)]
+		[RequirePermission(Permissions.PlayersInspect)]
 		[EndpointSummary("Finds every account that used a MAC address, machine id, volume serial, device fingerprint, IP address, IP range or country.")]
 		[ProducesResponseType<PortalInvestigation>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/admin/investigate")]

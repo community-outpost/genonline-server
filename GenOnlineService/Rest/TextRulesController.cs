@@ -139,7 +139,7 @@ namespace GenOnlineService.Rest
 	// Every change is audited and applies to this copy at once and to every other copy within the 5 s reload.
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.TextRulesManage)]
+	[RequirePermission(Permissions.TextRulesManage)]
 	public sealed class TextRulesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

@@ -215,15 +215,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Searches matches for the staff pages.")]
 		[ProducesResponseType<StaffMatchListResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.PlayerRecords)]
 		[HttpGet("~/api/v1/matches/search")]
 		public async Task<IActionResult> Search()
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
-
 			(StaffMatchListArgs args, Failure? failure) = StaffMatchActions.ReadList(Request.Query);
 			if (failure == null)
 			{

@@ -43,7 +43,7 @@ namespace GenOnlineService.Portal.Client
 			$"{Ordinal(suggestion.Count + 1)} {title.ToLowerInvariant()} in {suggestion.LookbackDays} days, suggested {StepText(suggestion.Suggested)}";
 
 		public static bool CanGive(PortalSessionInfo session, string type) =>
-			session.Can(type switch { "kick" => PortalPermissions.Kick, "warn" => PortalPermissions.Warn, "mute" => PortalPermissions.Mute, _ => PortalPermissions.Ban });
+			session.Can(type switch { "kick" => PermissionNames.ModerationKick, "warn" => PermissionNames.ModerationWarn, "mute" => PermissionNames.ModerationMute, _ => PermissionNames.ModerationBan });
 
 		// The duration field of SanctionDecision holds seconds, and an empty value is a ban without an end
 		public static string DurationField(PortalOffenceStep step) => step.Type is "kick" or "warn" || step.Permanent == true ? "" : step.DurationS?.ToString() ?? "";

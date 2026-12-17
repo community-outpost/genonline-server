@@ -68,7 +68,7 @@ namespace GenOnlineService.Rest
 		// playersOnline and lobbiesOpen are this process's live counts, the rest comes from the database.
 		// Matches today are the ones finished since 00:00 UTC, the day of the faction numbers of /api/v1/stats/global,
 		// counted on the finished_at index rather than a scan of every match ever started.
-		public static async Task<StaffOverviewResponse> GetAsync(IDbContextFactory<AppDbContext> dbFactory, int playersOnline, int lobbiesOpen, IReadOnlyCollection<string> kinds, long me, DateTime utcNow, bool appeals, CancellationToken cancellationToken = default)
+		public static async Task<StaffOverviewResponse> GetAsync(IDbContextFactory<AppDbContext> dbFactory, int playersOnline, int lobbiesOpen, IReadOnlyCollection<string> kinds, long me, DateTime utcNow, bool appeals, CancellationToken cancellationToken = default, bool recentSanctions = true)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
@@ -80,7 +80,8 @@ namespace GenOnlineService.Rest
 			(_, CasesResponse next) = await CaseActions.QueueAsync(db, kinds, me, "all", 0, RecentCount, cancellationToken);
 
 			// the primary key orders by creation without an index on created_at
-			List<Sanction> sanctions = await db.Sanctions.AsNoTracking().OrderByDescending(s => s.ID).Take(RecentCount).ToListAsync(cancellationToken);
+			// only for staff who read players' records (PermissionGroups.PlayerRecords)
+			List<Sanction> sanctions = recentSanctions ? await db.Sanctions.AsNoTracking().OrderByDescending(s => s.ID).Take(RecentCount).ToListAsync(cancellationToken) : [];
 
 			HashSet<long> userIDs = sanctions.Select(s => s.UserID)
 				.Concat(sanctions.Where(s => s.CreatedByID != null).Select(s => s.CreatedByID!.Value))
@@ -130,24 +131,31 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads the counts of the staff overview page.")]
 		[ProducesResponseType<StaffOverviewResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/overview")]
 		public async Task<IActionResult> Get()
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
+			List<string> kinds = await CaseKindsAsync();
+			int lobbies = HttpContext.RequestServices.GetService<LobbyManager>()?.GetNumLobbies() ?? 0;
+			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
+			bool records = await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.PlayerRecords);
+			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, WebSocketManager.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
+		}
 
-			List<string> kinds = [CaseSignalKinds.Report];
+		// The waiting case kinds the caller works, as the case queue counts them: none for staff who work no cases
+		private async Task<List<string>> CaseKindsAsync()
+		{
+			List<string> kinds = [];
+			if (await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.Moderate))
+			{
+				kinds.Add(CaseSignalKinds.Report);
+			}
 			if ((await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded)
 			{
 				kinds.AddRange(CaseSignalKinds.AntiCheat);
 				kinds.Add(CaseSignalKinds.RuleMatch);
 			}
-			int lobbies = HttpContext.RequestServices.GetService<LobbyManager>()?.GetNumLobbies() ?? 0;
-			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
-			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, WebSocketManager.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted));
+			return kinds;
 		}
 
 		// One counts event when a number changes and a comment line otherwise, until the stream ends and the portal opens a new one
@@ -155,21 +163,16 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Streams the sidebar counts of the staff portal as server-sent events.")]
 		[EndpointDescription("Each counts event holds players_to_review, open_appeals, escalated and unseen_notices. The numbers are read every 15 seconds and sent when one changes.")]
 		[Produces("text/event-stream")]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/overview/live")]
 		public async Task<IActionResult> Live()
 		{
 			// the unseen notices belong to a person, so a service account token is refused
-			if (RoleRules.AccountOf(CallerActors.Of(User)) is not long me || !await StaffAccess.IsStaffAsync(m_authorization, User))
+			if (RoleRules.AccountOf(CallerActors.Of(User)) is not long me)
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			List<string> kinds = [CaseSignalKinds.Report];
-			if ((await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded)
-			{
-				kinds.AddRange(CaseSignalKinds.AntiCheat);
-				kinds.Add(CaseSignalKinds.RuleMatch);
-			}
+			List<string> kinds = await CaseKindsAsync();
 			StaffCountsScope scope = new(me, kinds,
 				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded,
 				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.ModerationEscalations))).Succeeded);

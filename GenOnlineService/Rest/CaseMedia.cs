@@ -484,7 +484,7 @@ namespace GenOnlineService.Rest
 
 		private async Task<bool> MayWorkAsync(string signalKind) => Account != null && (CaseSignalKinds.NeedsAntiCheatReview(signalKind)
 			? (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded
-			: await StaffAccess.IsStaffAsync(m_authorization, User));
+			: await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.Moderate));
 
 		// may work some signal kind, as the case pages
 		private async Task<bool> MayWorkAnyAsync() => await MayWorkAsync(CaseSignalKinds.Report) || await MayWorkAsync(CaseSignalKinds.RuleMatch);
@@ -514,7 +514,7 @@ namespace GenOnlineService.Rest
 		[EndpointDescription("A multipart/form-data body: signal_kind and signal_id name a signal of the player (leave both out for a media of the player only, at most 200), kind is screenshot or video, file is a PNG, JPEG or WebP screenshot or an MP4 or WebM video (the type is read from the file's first bytes). "
 			+ "Optional: caption, match_id and at_s (seconds into the game). 413 past CaseMedia:max_screenshot_bytes or max_video_bytes, or past 50 media on one signal. 503 while no store is configured.")]
 		[ProducesResponseType<CaseMediaView>(StatusCodes.Status201Created)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[ApiRequestBody(typeof(CaseMediaUpload))]
 		[DisableRequestSizeLimit]
 		[HttpPost("~/api/v1/admin/players/{userID:long}/case/media")]
@@ -661,7 +661,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Reads the file of a case video or screenshot.")]
 		[EndpointDescription("The file is private. With a bucket that signs links the answer is a 302 to a link that lives 5 minutes, otherwise the file itself (ranges allowed). 503 while no store is configured.")]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpGet("~/api/v1/admin/case-media/{mediaID:long}/file")]
 		public async Task<IActionResult> File(long mediaID)
 		{
@@ -714,7 +714,7 @@ namespace GenOnlineService.Rest
 			+ "and without a case 90 days after it was added, unless its signal still waits. Until then closing a case, lifting a sanction and the purge of resolved reports keep it listed. "
 			+ "A report's media is listed for any staff member, the other kinds for anticheat.review. Every call is in the audit log (case_media_view).")]
 		[ProducesResponseType<PlayerMediaResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[ApiQueryParameter("kind", "string", "video or screenshot", Enum = ["video", "screenshot"])]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/media")]
 		public async Task<IActionResult> History(long userID, [FromQuery] string? kind)
@@ -752,7 +752,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists the player's open and past signals that a media can be linked to, newest first.")]
 		[EndpointDescription("At most 100. Only the signal kinds the caller works: reports for any staff member, the other kinds for anticheat.review. Every call is in the audit log (case_media_view).")]
 		[ProducesResponseType<PlayerSignalsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/media/signals")]
 		public async Task<IActionResult> Signals(long userID)
 		{
@@ -778,7 +778,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Links a video or screenshot of the player only to one of the player's signals.")]
 		[EndpointDescription("The media then shows on the case of that signal. 409 when it is already linked; a linked media is not moved.")]
 		[ProducesResponseType<CaseMediaView>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[ApiRequestBody(typeof(CaseMediaLinkRequest))]
 		[HttpPost("~/api/v1/admin/case-media/{mediaID:long}/link")]
 		public async Task<IActionResult> Link(long mediaID)
@@ -840,7 +840,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Removes a video or screenshot from a case, with its file.")]
 		[EndpointDescription("The staff member who added the media removes it; anyone else also needs sanctions.delete (403 with that permission).")]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpDelete("~/api/v1/admin/case-media/{mediaID:long}")]
 		public async Task<IActionResult> Delete(long mediaID)
 		{

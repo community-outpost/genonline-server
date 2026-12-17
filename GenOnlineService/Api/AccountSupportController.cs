@@ -47,7 +47,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Resets the password of a player to a new random one as staff.")]
 		[ProducesResponseType<PasswordResetResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(AccountSupportRequest))]
-		[ApiPermission(Permissions.AccountsSupport)]
+		[RequirePermission(Permissions.AccountsSupport)]
 		[HttpPost("~/api/v1/players/{userID:long}/password_reset")]
 		public async Task<IActionResult> ResetPassword(long userID)
 		{
@@ -77,7 +77,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Turns off the two-factor sign-in of a player as staff.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(AccountSupportRequest))]
-		[ApiPermission(Permissions.AccountsSupport)]
+		[RequirePermission(Permissions.AccountsSupport)]
 		[HttpPost("~/api/v1/players/{userID:long}/two_factor_reset")]
 		public async Task<IActionResult> ResetTwoFactor(long userID)
 		{
@@ -124,7 +124,7 @@ namespace GenOnlineService.Api
 				return (null, Result.Invalid("reason"));
 			}
 
-			return (reason, PlayerNames.CheckStaff(Me, StaffRoles.Rank(Me), userID, StaffRoles.Rank(userID), reason));
+			return (reason, PlayerNames.CheckStaff(Me, StaffRoles.Rank(Me), userID, StaffRoles.StaffPosition(userID), reason));
 		}
 	}
 }

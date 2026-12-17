@@ -6,7 +6,7 @@
 <PageHeader Description="@(m_match is PortalMatch shown ? $"{shown.Name} on {shown.Map.Name}{(shown.Map.Official ? "" : " (unofficial map)")}" : "A match, running or finished.")">
     <Title>Match @Id</Title>
     <Actions>
-        @if (Api.Session!.Can(PortalPermissions.ChatLogs))
+        @if (Api.Session!.Can(PermissionNames.ChatLogs))
         {
             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("match:" + Id)" data-testid="match-chat-log">
                 <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
@@ -145,7 +145,7 @@ else
                             }
                         </CellTemplate>
                     </BbDataTableColumn>
-                    @if (Api.Session!.Can(PortalPermissions.PlayersInspect))
+                    @if (Api.Session!.Can(PermissionNames.PlayersInspect))
                     {
                         <BbDataTableColumn TData="PortalMatchSlot" TValue="string" Property="@(s => s.Session?.Ip ?? "")" Header="Session">
                             <CellTemplate Context="slot">
@@ -240,7 +240,7 @@ else
         </BbCardContent>
     </BbCard>
 
-    @if (Api.Session!.Can(PortalPermissions.AnticheatReview))
+    @if (Api.Session!.Can(PermissionNames.AnticheatReview))
     {
         <BbCard>
             <BbCardHeader>

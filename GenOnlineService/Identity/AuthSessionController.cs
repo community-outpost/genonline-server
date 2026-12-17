@@ -198,7 +198,7 @@ namespace GenOnlineService.Identity
 		[EndpointSummary("Signs a user out everywhere.")]
 		[ProducesResponseType<GenOnlineService.OpenApi.RevokeSessionsResponse>(StatusCodes.Status200OK)]
 		[HttpPost("~/api/v1/users/{id:long}/revoke_sessions")]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.UsersRevoke)]
+		[RequirePermission(Permissions.UsersRevoke)]
 		public async Task<IActionResult> RevokeSessions(Int64 id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();

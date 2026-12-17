@@ -298,7 +298,8 @@ internal sealed class AdminBrowser
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			List<string> roles = await db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
-			if (StaffRoles.PermissionsFor(roles).Contains(requirement.Permission))
+			HashSet<string> held = StaffRoles.PermissionsFor(roles);
+			if (requirement.AnyOf.Any(held.Contains))
 			{
 				context.Succeed(requirement);
 			}
@@ -309,7 +310,7 @@ internal sealed class AdminBrowser
 	{
 		protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
 		{
-			if (ApiTokenPrincipals.HasPermission(context.User, requirement.Permission))
+			if (requirement.AnyOf.Any(permission => ApiTokenPrincipals.HasPermission(context.User, permission)))
 			{
 				context.Succeed(requirement);
 			}

@@ -171,42 +171,6 @@ namespace GenOnlineService.Portal.Client
 		public static string InvestigateDevice(string kind, string key) => InvestigatePage + "?kind=" + Uri.EscapeDataString(kind) + "&key=" + Uri.EscapeDataString(key);
 	}
 
-	public static class PortalPermissions
-	{
-		public const string Kick = "moderation.kick";
-		public const string Warn = "moderation.warn";
-		public const string Mute = "moderation.mute";
-		public const string Ban = "moderation.ban";
-		public const string Rename = "moderation.rename";
-		public const string OffencesManage = "moderation.offences_manage";
-		public const string Escalations = "moderation.escalations";
-		public const string Stats = "moderation.stats";
-		public const string AnticheatReview = "anticheat.review";
-		public const string AppealsReview = "appeals.review";
-		public const string FeedbackRead = "feedback.read";
-		public const string FeedbackReview = "feedback.review";
-		public const string PlayersInspect = "players.inspect";
-		public const string RolesManage = "roles.manage";
-		public const string AuditRead = "audit.read";
-		public const string TokensManage = "tokens.manage";
-		public const string ChatDeleteAny = "chat.delete_any";
-		public const string ChatLogs = "chat.logs";
-		public const string AnnouncementsSend = "announcements.send";
-		public const string SettingsManage = "settings.manage";
-		public const string ServerStats = "server.stats";
-		public const string AccountsSupport = "accounts.support";
-		public const string TextRulesManage = "textrules.manage";
-		public const string FlagsManage = "flags.manage";
-		public const string PlaylistsManage = "playlists.manage";
-		public const string RulesManage = "rules.manage";
-		public const string RulesDelete = "rules.delete";
-		public const string SanctionsDelete = "sanctions.delete";
-		public const string IntegrationsDelete = "integrations.delete";
-		public const string ChannelsManage = "channels.manage";
-		public const string GroupsManage = "groups.manage";
-		public const string ClansTagsUnrestricted = "clans.tags_unrestricted";
-	}
-
 	public static class PortalIntegrationPermissions
 	{
 		public const string Machine = "machine";
@@ -460,6 +424,9 @@ namespace GenOnlineService.Portal.Client
 		public string FullName => Tag == null ? DisplayName : DisplayName + "#" + Tag;
 
 		public bool Can(string permission) => Permissions.Contains(permission);
+
+		// Any permission of the list or PermissionGroups entry, as the service's [RequirePermission] checks it
+		public bool CanAny(params string[] permissionsOrGroups) => PermissionGroups.Expand(permissionsOrGroups).Any(Can);
 	}
 
 	public sealed record PortalMember
@@ -836,6 +803,9 @@ namespace GenOnlineService.Portal.Client
 		public int Position { get; init; }
 		public bool BuiltIn { get; init; }
 
+		// When true the position is the holders' staff rank, otherwise the role gives permissions only
+		public bool Ranked { get; init; } = true;
+
 		// Owner: never deleted, renamed or moved
 		public bool Locked { get; init; }
 
@@ -897,6 +867,7 @@ namespace GenOnlineService.Portal.Client
 		public int? Position { get; init; }
 
 		public string? Above { get; init; }
+		public bool? Ranked { get; init; }
 		public IReadOnlyList<string>? Permissions { get; init; }
 	}
 

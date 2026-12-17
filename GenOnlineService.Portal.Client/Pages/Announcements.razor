@@ -8,7 +8,7 @@
     <Title>Announcements</Title>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.AnnouncementsSend))
+@if (!Session.Can(PermissionNames.AnnouncementsSend))
 {
     <Refusal Title="Announcements" Description="Sending an announcement needs the announcements.send permission." Icon="lock" />
 }
@@ -31,7 +31,7 @@ else
                 </BbButton>
             </BbCardContent>
         </BbCard>
-        @if (Session.Can(PortalPermissions.AuditRead))
+        @if (Session.Can(PermissionNames.AuditRead))
         {
             <BbCard>
                 <BbCardHeader>
@@ -120,7 +120,7 @@ else
 
     private async Task LoadRecentAsync()
     {
-        if (!Session.Can(PortalPermissions.AnnouncementsSend) || !Session.Can(PortalPermissions.AuditRead))
+        if (!Session.Can(PermissionNames.AnnouncementsSend) || !Session.Can(PermissionNames.AuditRead))
         {
             return;
         }

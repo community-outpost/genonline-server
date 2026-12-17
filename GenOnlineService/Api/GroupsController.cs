@@ -166,7 +166,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Sets the member limit of a group.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(MemberLimitRequest))]
-		[ApiPermission(Permissions.GroupsManage)]
+		[RequirePermission(Permissions.GroupsManage)]
 		[AllowSignInCookie]
 		[HttpPut("~/api/v1/groups/{groupID:long}/member_limit")]
 		public async Task<IActionResult> SetMemberLimit(long groupID)
@@ -182,7 +182,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Replaces the roles linked to a staff group.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(SetGroupRolesRequest))]
-		[ApiPermission(Permissions.GroupsManage)]
+		[RequirePermission(Permissions.GroupsManage)]
 		[HttpPut("~/api/v1/groups/{groupID:long}/roles")]
 		public async Task<IActionResult> SetRoles(long groupID)
 		{

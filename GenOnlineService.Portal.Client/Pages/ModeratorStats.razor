@@ -8,7 +8,7 @@
     <Title>Moderator stats</Title>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.Stats))
+@if (!Session.Can(PermissionNames.ModerationStats))
 {
     <Refusal Title="Moderator stats" Description="Reading the moderator stats needs the moderation.stats permission." Icon="lock" />
 }
@@ -118,7 +118,7 @@ else
     {
         m_from = From;
         m_to = To;
-        if (!Session.Can(PortalPermissions.Stats))
+        if (!Session.Can(PermissionNames.ModerationStats))
         {
             return;
         }

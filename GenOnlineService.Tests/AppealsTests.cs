@@ -212,7 +212,11 @@ public class AppealsProbeTests
 		Assert.Equal(200, status);
 		Assert.Equal(3, queue.GetProperty("appeals").GetArrayLength());
 
-		Assert.Equal(403, Read(await StaffSide(probe, null).List(null)).Status);
+		// the routes themselves ask for appeals.review, before the action runs
+		foreach (string action in new[] { nameof(StaffAppealsController.List), nameof(StaffAppealsController.Get), nameof(StaffAppealsController.Decide) })
+		{
+			Assert.Equal([Permissions.AppealsReview], typeof(StaffAppealsController).GetMethod(action)!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
+		}
 		var lift = new DecideAppealRequest { Decision = "lift", Reason = "first offence" };
 		Assert.Equal(403, Read(await StaffSide(probe, lift, Permissions.AppealsReview, Permissions.ModerationMute).Decide(banAppeal)).Status);
 		Assert.Equal(400, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "lift" }, Permissions.AppealsReview, Permissions.ModerationBan).Decide(banAppeal)).Status);
