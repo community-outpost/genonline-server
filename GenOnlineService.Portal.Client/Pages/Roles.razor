@@ -24,15 +24,7 @@
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The roles could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The roles could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else
 {

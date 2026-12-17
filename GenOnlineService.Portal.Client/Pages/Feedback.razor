@@ -99,15 +99,7 @@ else
 
             @if (m_error != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The feedback could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The feedback could not load" Error="@m_error" />
             }
             else
             {
@@ -137,7 +129,7 @@ else
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Report">
                             <ChildContent Context="row">
-                                <span style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-text">@Preview(row.Description)</span>
+                                <span class="go-prose" data-testid="feedback-text">@Preview(row.Description)</span>
                             </ChildContent>
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Context">

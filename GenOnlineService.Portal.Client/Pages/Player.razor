@@ -597,15 +597,7 @@ else
                 <BbCardContent>
                     @if (m_casesError != null)
                     {
-                        <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-                            <Icon>
-                                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                            </Icon>
-                            <ChildContent>
-                                <BbAlertTitle>The cases could not load</BbAlertTitle>
-                                <BbAlertDescription>@PortalText.Error(m_casesError)</BbAlertDescription>
-                            </ChildContent>
-                        </BbAlert>
+                        <LoadFailure Title="The cases could not load" Error="@m_casesError" Class="bb:mb-4" />
                     }
                     @if (m_cases == null)
                     {
@@ -867,15 +859,7 @@ else
                 <BbCardContent>
                     @if (m_matchesError != null)
                     {
-                        <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-                            <Icon>
-                                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                            </Icon>
-                            <ChildContent>
-                                <BbAlertTitle>The matches could not load</BbAlertTitle>
-                                <BbAlertDescription>@PortalText.Error(m_matchesError)</BbAlertDescription>
-                            </ChildContent>
-                        </BbAlert>
+                        <LoadFailure Title="The matches could not load" Error="@m_matchesError" Class="bb:mb-4" />
                     }
                     <PortalGridCount Paging="m_matches" One="match" Many="matches" Beyond="10,000+" />
                     <BbDataGrid @key="player.Id" @ref="m_matches.Grid" TData="PortalMatchRow" State="@m_matches.State" ShowPagination="false" ItemsProvider="@LoadMatchesAsync" ItemKey="@(m => m.Id)" AriaLabel="Recent matches" data-testid="player-matches">
@@ -1368,9 +1352,9 @@ else
                         }
                         @if (edit.FromReason != edit.ToReason)
                         {
-                            <div style="overflow-wrap: anywhere">Reason: @(edit.FromReason ?? "none") → @(edit.ToReason ?? "none")</div>
+                            <div class="go-wrap">Reason: @(edit.FromReason ?? "none") → @(edit.ToReason ?? "none")</div>
                         }
-                        <div class="bb:text-muted-foreground" style="overflow-wrap: anywhere">Why: @edit.Why</div>
+                        <div class="bb:text-muted-foreground go-wrap">Why: @edit.Why</div>
                     </li>
                 }
             </ol>

@@ -61,7 +61,7 @@ else
                             @foreach (PortalAuditEvent entry in m_recent)
                             {
                                 <li class="bb:space-y-1">
-                                    <p class="bb:text-sm" style="white-space: pre-wrap; overflow-wrap: anywhere">@MessageOf(entry)</p>
+                                    <p class="bb:text-sm go-prose">@MessageOf(entry)</p>
                                     <p class="bb:text-xs bb:text-muted-foreground">@PortalText.Date(entry.CreatedAt) · @(entry.Actor?.DisplayName ?? entry.ActorName)</p>
                                 </li>
                             }
@@ -89,7 +89,7 @@ else
                 <BbDialogTitle>Send this announcement?</BbDialogTitle>
                 <BbDialogDescription>Every connected player sees it at once. It cannot be taken back.</BbDialogDescription>
             </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@Text</p>
+            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@Text</p>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmOpen = false)" Disabled="@m_sending">Cancel</BbButton>
                 <BbButton OnClick="SendAsync" Loading="@m_sending" data-testid="confirm">Send</BbButton>

@@ -125,7 +125,7 @@ else
             <ChildContent>
                 <BbAlertTitle>Escalated by @(escalation.By?.FullName ?? "staff"), <When Value="@escalation.At" /></BbAlertTitle>
                 <BbAlertDescription>
-                    <div style="white-space: pre-wrap; overflow-wrap: anywhere">@escalation.Note</div>
+                    <div class="go-prose">@escalation.Note</div>
                     @if (Waiting && Session.Can(PermissionNames.ModerationEscalations) && escalation.By != null)
                     {
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="@(() => m_returning = true)" data-testid="hand-back">Hand back to @escalation.By.FullName</BbButton>
@@ -145,14 +145,14 @@ else
                 </BbCardDescription>
             </BbCardHeader>
             <BbCardContent Class="bb:space-y-3">
-                <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@appeal.Text</p>
+                <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@appeal.Text</p>
                 @if (appeal.Status != "open")
                 {
                     <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2 bb:text-sm">
                         <BbBadge Variant="@PortalBadges.OfAppeal(appeal.Status)">@appeal.Status</BbBadge>
                         @if (!String.IsNullOrEmpty(appeal.DecisionReason))
                         {
-                            <span style="overflow-wrap: anywhere">@appeal.DecisionReason</span>
+                            <span class="go-wrap">@appeal.DecisionReason</span>
                         }
                     </div>
                 }
@@ -188,7 +188,7 @@ else
                     }
                     @if (!String.IsNullOrEmpty(decided.Note))
                     {
-                        <div style="white-space: pre-wrap; overflow-wrap: anywhere">@decided.Note</div>
+                        <div class="go-prose">@decided.Note</div>
                     }
                 </BbAlertDescription>
             </ChildContent>
@@ -448,7 +448,7 @@ else
                                     }
                                     @if (!String.IsNullOrEmpty(prior.Note))
                                     {
-                                        <div class="bb:text-xs bb:text-muted-foreground" style="overflow-wrap: anywhere">@prior.Note</div>
+                                        <div class="bb:text-xs bb:text-muted-foreground go-wrap">@prior.Note</div>
                                     }
                                 </li>
                             }

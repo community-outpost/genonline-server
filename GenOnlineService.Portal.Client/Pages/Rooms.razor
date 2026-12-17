@@ -11,7 +11,7 @@
         {
             <BbButton Size="ButtonSize.Small" OnClick="@(() => OpenAdd(null))" Disabled="@(m_rooms == null || m_busy)" data-testid="new-room">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                Add room
+                New room
             </BbButton>
         }
     </Actions>
@@ -23,15 +23,7 @@
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The chat rooms could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The chat rooms could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else if (m_rooms == null)
 {
@@ -46,7 +38,7 @@ else
                 PortalRoom shown = room;
                 IReadOnlyList<PortalRoom> siblings = SiblingsOf(shown);
                 int at = siblings.ToList().FindIndex(r => r.Id == shown.Id);
-                <li class="go-room-row" style="@($"padding-left: {Depth(shown) * 24 + 12}px")" data-testid="room-row">
+                <li class="go-room-row" style="@($"--go-room-depth: {Depth(shown)}")" data-testid="room-row">
                     <span class="go-room-name">
                         <span class="@(shown.Enabled ? "" : "go-room-disabled")" title="@($"Room id {shown.Id}")">@shown.Name</span>
                         @if (shown.IsDefault)
@@ -69,26 +61,31 @@ else
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(shown, 1))" Disabled="@(m_busy || at >= siblings.Count - 1)" AriaLabel="@($"Move {shown.Name} down")">
                             <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
                         </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenRename(shown))" Disabled="@m_busy" AriaLabel="@($"Rename {shown.Name}")">
-                            <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenAdd(shown))" Disabled="@m_busy" AriaLabel="@($"Add a room inside {shown.Name}")">
-                            <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        @if (shown.ParentId != null)
-                        {
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => ChangeAsync(shown, new { is_default = true }))" Disabled="@(m_busy || shown.IsDefault || !shown.Enabled)" AriaLabel="@($"Make {shown.Name} the default room")">
-                                <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
-                            </BbButton>
-                        }
-                        else
-                        {
-                            @* A hidden button keeps the slot, so the controls of every row line up *@
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Disabled="true" aria-hidden="true" tabindex="-1" style="visibility: hidden">
-                                <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
-                            </BbButton>
-                        }
-                        <BbNativeSelect TValue="string" Id="@($"room-game-{shown.Id}")" Value="@(shown.Game ?? "")" ValueChanged="@((string game) => ChangeAsync(shown, new { game }))" Disabled="@m_busy" AriaLabel="@($"Game of {shown.Name}")">
+                        <BbDropdownMenu>
+                            <BbDropdownMenuTrigger>
+                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Disabled="@m_busy" AriaLabel="@($"More for {shown.Name}")" data-testid="room-more">
+                                    <LucideIcon Name="ellipsis" Class="bb:h-4 bb:w-4" />
+                                </BbButton>
+                            </BbDropdownMenuTrigger>
+                            <BbDropdownMenuContent Align="PopoverAlign.End" Class="go-admin-menu">
+                                <BbDropdownMenuItem OnClick="@(_ => OpenRename(shown))">
+                                    <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                                    Rename
+                                </BbDropdownMenuItem>
+                                <BbDropdownMenuItem OnClick="@(_ => OpenAdd(shown))">
+                                    <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                                    New room inside
+                                </BbDropdownMenuItem>
+                                @if (shown.ParentId != null)
+                                {
+                                    <BbDropdownMenuItem OnClick="@(_ => ChangeAsync(shown, new { is_default = true }))" Disabled="@(shown.IsDefault || !shown.Enabled)">
+                                        <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
+                                        Make it the default room
+                                    </BbDropdownMenuItem>
+                                }
+                            </BbDropdownMenuContent>
+                        </BbDropdownMenu>
+                        <BbNativeSelect TValue="string" Class="go-room-game" Id="@($"room-game-{shown.Id}")" Value="@(shown.Game ?? "")" ValueChanged="@((string game) => ChangeAsync(shown, new { game }))" Disabled="@m_busy" AriaLabel="@($"Game of {shown.Name}")">
                             <option value="">Both games</option>
                             <option value="zerohour">Zero Hour</option>
                             <option value="generals">Generals</option>
@@ -110,7 +107,7 @@ else
     <BbDialog @bind-Open="m_dialogOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@(m_renaming != null ? "Rename room" : "Add room")</BbDialogTitle>
+                <BbDialogTitle>@(m_renaming != null ? "Rename room" : "New room")</BbDialogTitle>
                 <BbDialogDescription>
                     @if (m_renaming != null)
                     {
@@ -133,33 +130,12 @@ else
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename" : "Add")</BbButton>
+                <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename" : "Create")</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog Open="@(m_disabling != null)" OpenChanged="@((bool open) => { if (!open) KeepEnabled(); })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Disable @(m_disabling?.Name)?</BbDialogTitle>
-                <BbDialogDescription>
-                    @if (m_disabling != null && MoveTargetOf(m_disabling) is PortalRoom target)
-                    {
-                        <text>Players in @m_disabling.Name and the rooms inside it move to @target.Name at once.</text>
-                    }
-                    else
-                    {
-                        <text>Players in @(m_disabling?.Name) and the rooms inside it leave the chat rooms at once.</text>
-                    }
-                    Its old messages and lobbies stay on record.
-                </BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="KeepEnabled" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DisableAsync" Loading="@m_busy" data-testid="confirm-disable-room">Disable room</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_disabling != null)" OpenChanged="@((bool open) => { if (!open) KeepEnabled(); })" Title="@($"Disable {m_disabling?.Name}?")" Description="@DisableText()" ConfirmText="Disable room" Destructive="true" Busy="@m_busy" Confirm="DisableAsync" TestId="confirm-disable-room" />
 }
 
 @code {
@@ -206,6 +182,18 @@ else
         PortalAnswer<PortalRoomList> answer = await Api.ListRoomsAsync();
         m_rooms = answer.Value?.Rooms.ToList();
         m_error = answer.Ok ? null : answer.Error;
+    }
+
+    private string DisableText()
+    {
+        if (m_disabling == null)
+        {
+            return "";
+        }
+        string moves = MoveTargetOf(m_disabling) is PortalRoom target
+            ? $"Players in {m_disabling.Name} and the rooms inside it move to {target.Name} at once."
+            : $"Players in {m_disabling.Name} and the rooms inside it leave the chat rooms at once.";
+        return moves + " Its old messages and lobbies stay on record.";
     }
 
     private void OpenAdd(PortalRoom? parent)

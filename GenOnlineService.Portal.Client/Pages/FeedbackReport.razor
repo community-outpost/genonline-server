@@ -27,15 +27,7 @@
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The report could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The report could not load" Error="@m_error" Retry="LoadAsync" />
 }
 else if (m_report is PortalFeedbackReport report)
 {
@@ -46,7 +38,7 @@ else if (m_report is PortalFeedbackReport report)
                 <BbCardDescription>Sent <When Value="@report.CreatedAt" Exact="true" /></BbCardDescription>
             </BbCardHeader>
             <BbCardContent>
-                <p style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-description">@report.Description</p>
+                <p class="go-prose" data-testid="feedback-description">@report.Description</p>
             </BbCardContent>
             @if (Api.Session!.Can(PermissionNames.FeedbackReview))
             {

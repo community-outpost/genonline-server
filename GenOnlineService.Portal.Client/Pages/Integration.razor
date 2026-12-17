@@ -297,15 +297,7 @@ else
         <BbCardContent>
             @if (m_clientsError != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The clients could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_clientsError)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The clients could not load" Error="@m_clientsError" Retry="LoadAsync" />
             }
             else
             {
@@ -438,15 +430,7 @@ else
         <BbCardContent>
             @if (m_auditError != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The audit log could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_auditError)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The audit log could not load" Error="@m_auditError" Retry="RetryAudit" />
             }
             else
             {
@@ -725,7 +709,7 @@ else
     <BbDialog @bind-Open="m_deleteOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>Delete @integration.Name</BbDialogTitle>
+                <BbDialogTitle>Delete @integration.Name?</BbDialogTitle>
                 <BbDialogDescription>The integration is removed for good with its @integration.Permissions.Count permissions, its @m_tokens.Count API tokens and its @(m_clients?.Count ?? 0) clients. Players signed in through those clients are signed out. This cannot be undone. The audit log keeps one row with what was removed and the reason given. To stop an integration for a while, disable it instead.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-2">
@@ -771,6 +755,13 @@ else
     private bool m_linking;
     private string? m_auditError;
     private long m_auditKey;
+
+    // The grid is not mounted while the failure shows, so clearing it mounts the grid and asks again
+    private void RetryAudit()
+    {
+        m_auditError = null;
+        m_auditKey = DateTime.UtcNow.Ticks;
+    }
     private PortalPaging<PortalAuditEvent> m_audit = default!;
 
     [CascadingParameter]

@@ -14,7 +14,7 @@
                 }
                 @if (!String.IsNullOrEmpty(Signal.Reason))
                 {
-                    <p class="bb:mt-1" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="report-reason">“@Signal.Reason”</p>
+                    <p class="bb:mt-1 go-prose" data-testid="report-reason">“@Signal.Reason”</p>
                 }
             </div>
             @if (Signal.Conversation is { Count: > 0 } lines)
@@ -27,7 +27,7 @@
                                 <BbLink Href="@PortalRoutes.PlayerPage(line.Author.Id)">@line.Author.FullName</BbLink>
                                 <When Value="@line.At" />
                             </span>
-                            <span class="@(line.Deleted ? "go-thread-deleted" : "")" style="white-space: pre-wrap; overflow-wrap: anywhere">@line.Content</span>
+                            <span class="go-prose @(line.Deleted ? "go-thread-deleted" : "")">@line.Content</span>
                             @if (line.Deleted)
                             {
                                 <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
@@ -49,7 +49,7 @@
     case "modules":
         <dl class="go-case-facts">
             <dt>Module</dt><dd class="bb:font-mono">@Signal.ModuleName</dd>
-            <dt>Folder</dt><dd class="bb:font-mono" style="overflow-wrap: anywhere">@Signal.ModulePath</dd>
+            <dt>Folder</dt><dd class="bb:font-mono go-wrap">@Signal.ModulePath</dd>
             <dt>Size</dt><dd>@PortalText.Bytes(Signal.ModuleSize)</dd>
         </dl>
         break;

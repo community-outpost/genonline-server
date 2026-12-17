@@ -29,15 +29,7 @@
 
 @if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The live view could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The live view could not load" Error="@m_error" Class="bb:mb-4" />
 }
 
 <div class="go-stats">

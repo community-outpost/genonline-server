@@ -14,7 +14,7 @@
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenAdd" data-testid="new-word">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                Add word
+                New word
             </BbButton>
         }
     </Actions>
@@ -22,7 +22,7 @@
 
 @if (!Session.Can(PermissionNames.TextRulesManage))
 {
-    <Refusal Title="Name and chat filter" Description="Changing the word lists and checks needs the permission to manage text rules." Icon="lock" />
+    <Refusal Title="Chat filter" Description="Changing the word lists and checks needs the textrules.manage permission." Icon="lock" />
 }
 else
 {
@@ -68,15 +68,7 @@ else
 
                     @if (m_termsError != null)
                     {
-                        <BbAlert Variant="AlertVariant.Danger">
-                            <Icon>
-                                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                            </Icon>
-                            <ChildContent>
-                                <BbAlertTitle>The words could not load</BbAlertTitle>
-                                <BbAlertDescription>@PortalText.Error(m_termsError)</BbAlertDescription>
-                            </ChildContent>
-                        </BbAlert>
+                        <LoadFailure Title="The words could not load" Error="@m_termsError" />
                     }
                     else
                     {
@@ -211,15 +203,7 @@ else
                 <BbCardContent Class="bb:space-y-4">
                     @if (m_decisionsError != null)
                     {
-                        <BbAlert Variant="AlertVariant.Danger">
-                            <Icon>
-                                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                            </Icon>
-                            <ChildContent>
-                                <BbAlertTitle>The decisions could not load</BbAlertTitle>
-                                <BbAlertDescription>@PortalText.Error(m_decisionsError)</BbAlertDescription>
-                            </ChildContent>
-                        </BbAlert>
+                        <LoadFailure Title="The decisions could not load" Error="@m_decisionsError" />
                     }
                     else if (m_decisions == null)
                     {
@@ -354,7 +338,7 @@ else
     <BbDialog @bind-Open="m_editOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@(m_editing == null ? "Add a word" : "Edit a word")</BbDialogTitle>
+                <BbDialogTitle>@(m_editing == null ? "New word" : "Edit word")</BbDialogTitle>
                 <BbDialogDescription>Folding reads through case, accents, tashkeel, tatweel, look-alike letters, leetspeak, Arabizi digits, spacing and repeated letters, so list each word once in its plain form.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
@@ -414,23 +398,12 @@ else
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">Save</BbButton>
+                <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">@(m_editing == null ? "Create" : "Save")</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Remove a word</BbDialogTitle>
-                <BbDialogDescription>@(m_removing == null ? "" : $"\"{m_removing.Term}\" stops matching on every service copy within about 5 seconds.")</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_removing = null)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="RemoveTermAsync" Loading="@m_saving" data-testid="remove-word">Remove</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="Remove this word?" Description="@(m_removing == null ? "" : $"\"{m_removing.Term}\" stops matching on every service copy within about 5 seconds.")" ConfirmText="Remove word" Destructive="true" Busy="@m_saving" Confirm="RemoveTermAsync" TestId="remove-word" />
 }
 
 @code {

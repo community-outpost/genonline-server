@@ -9,7 +9,7 @@
 
 @if (!Api.Session!.Can(PermissionNames.AnticheatReview))
 {
-    <Refusal Title="Administrators only" Description="Your account does not hold the anticheat.review permission." Icon="shield-x" />
+    <Refusal Title="Rule hits" Description="Reading rule hits needs the anticheat.review permission." Icon="lock" />
 }
 else
 {
@@ -36,15 +36,7 @@ else
 
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The rule hits could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The rule hits could not load" Error="@m_error" />
     }
 
     <BbCard Class="go-filtered">

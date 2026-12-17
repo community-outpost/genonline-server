@@ -22,15 +22,7 @@ else
 {
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The watchlist could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The watchlist could not load" Error="@m_error" Retry="LoadAsync" />
     }
 
     <div class="bb:grid bb:gap-4 bb:lg:grid-cols-2">
@@ -55,7 +47,7 @@ else
                         <div data-testid="watch-row">
                             <BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink>
                             <span class="go-muted"> · last sign-in @PortalText.Date(watch.LastSignInAt)</span>
-                            <div class="bb:text-sm" style="overflow-wrap: anywhere">@watch.Reason</div>
+                            <div class="bb:text-sm go-wrap">@watch.Reason</div>
                             <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
                         </div>
                     }
@@ -88,7 +80,7 @@ else
                                 <span> @Describe(item)</span>
                                 @if (!String.IsNullOrEmpty(item.Reason))
                                 {
-                                    <div class="bb:text-sm bb:text-muted-foreground" style="overflow-wrap: anywhere">@item.Reason</div>
+                                    <div class="bb:text-sm bb:text-muted-foreground go-wrap">@item.Reason</div>
                                 }
                                 <div class="bb:text-xs bb:text-muted-foreground"><When Value="@item.At" /></div>
                             </div>

@@ -7,7 +7,7 @@
 
 @if (!Api.Session!.Can(PermissionNames.RulesManage))
 {
-    <Refusal Title="Administrators only" Description="Your account does not hold the rules.manage permission." Icon="shield-x" />
+    <Refusal Title="Rules" Description="Managing automated rules needs the rules.manage permission." Icon="lock" />
 }
 else
 {
@@ -30,15 +30,7 @@ else
 
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The rules could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The rules could not load" Error="@m_error" Retry="LoadAsync" />
     }
 
     <BbCard>
@@ -144,31 +136,9 @@ else
         </BbCardContent>
     </BbCard>
 
-    <BbDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Delete @m_deleting?.Name?</BbDialogTitle>
-                <BbDialogDescription>The rule, every version of it and every hit it recorded are removed for good. Archive it instead to keep them. The audit log keeps one row with the counts.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-rule">Delete</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })" Title="@($"Delete {m_deleting?.Name}?")" Description="The rule, every version of it and every hit it recorded are removed for good. Archive it instead to keep them. The audit log keeps one row with the counts." ConfirmText="Delete rule" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-rule" />
 
-    <BbDialog Open="@(m_archiving != null)" OpenChanged="@((bool open) => { if (!open) m_archiving = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Archive @m_archiving?.Name?</BbDialogTitle>
-                <BbDialogDescription>The rule is on and in @PortalRuleWords.ModeLabel(m_archiving?.Mode) mode. Archiving it stops it acting on players. Its versions and hits are kept, and you can restore it later.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_archiving = null)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="@(() => ArchiveAsync(m_archiving!))" Loading="@m_busy" data-testid="confirm-archive-rule">Archive</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_archiving != null)" OpenChanged="@((bool open) => { if (!open) m_archiving = null; })" Title="@($"Archive {m_archiving?.Name}?")" Description="@($"The rule is on and in {PortalRuleWords.ModeLabel(m_archiving?.Mode)} mode. Archiving it stops it acting on players. Its versions and hits are kept, and you can restore it later.")" ConfirmText="Archive rule" Busy="@m_busy" Confirm="@(() => ArchiveAsync(m_archiving!))" TestId="confirm-archive-rule" />
 
     <BbDialog @bind-Open="m_createOpen">
         <BbDialogContent>

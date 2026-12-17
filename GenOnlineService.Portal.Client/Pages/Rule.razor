@@ -8,7 +8,7 @@
 
 @if (!Api.Session!.Can(PermissionNames.RulesManage))
 {
-    <Refusal Title="Administrators only" Description="Your account does not hold the rules.manage permission." Icon="shield-x" />
+    <Refusal Title="Rules" Description="Managing automated rules needs the rules.manage permission." Icon="lock" />
 }
 else if (m_loadError != null)
 {
@@ -347,7 +347,7 @@ else
                 {
                     <BbButton Variant="ButtonVariant.Outline" OnClick="ArchiveAsync" Disabled="@m_busy" data-testid="archive-instead">Archive instead</BbButton>
                 }
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-rule">Delete</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-rule">Delete rule</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
@@ -418,18 +418,7 @@ else
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog @bind-Open="m_sweepOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Sweep every player with version @rule.CurrentVersion?</BbDialogTitle>
-                <BbDialogDescription>@SweepConsequence(rule)</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_sweepOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="StartSweepAsync" Loading="@m_busy" data-testid="confirm-sweep">Start the sweep</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_sweepOpen" Title="@($"Sweep every player with version {rule.CurrentVersion}?")" Description="@SweepConsequence(rule)" ConfirmText="Start the sweep" Busy="@m_busy" Confirm="StartSweepAsync" TestId="confirm-sweep" />
 
     <BbSheet @bind-Open="m_versionsOpen">
         <BbSheetContent Class="go-panel go-panel-wide">

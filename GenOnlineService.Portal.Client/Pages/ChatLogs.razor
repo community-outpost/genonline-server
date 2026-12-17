@@ -174,14 +174,14 @@ else
                         </BbDataTableColumn>
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => l.Text)" Header="Text">
                             <CellTemplate Context="line">
-                                <span class="@(line.Deleted ? "bb:text-muted-foreground bb:line-through" : "")" style="white-space: pre-wrap; overflow-wrap: anywhere">@line.Text</span>
+                                <span class="go-prose @(line.Deleted ? "bb:text-muted-foreground bb:line-through" : "")">@line.Text</span>
                                 @if (line.Deleted)
                                 {
                                     <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
                                 }
                                 @if (line.Translation != null)
                                 {
-                                    <div class="bb:text-sm bb:text-muted-foreground" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="chat-translation">English: @line.Translation</div>
+                                    <div class="bb:text-sm bb:text-muted-foreground go-prose" data-testid="chat-translation">English: @line.Translation</div>
                                 }
                             </CellTemplate>
                         </BbDataTableColumn>
@@ -274,10 +274,10 @@ else
                 <BbDialogTitle>Delete this line?</BbDialogTitle>
                 <BbDialogDescription>Players see a removed message. The text stays here for staff and the change is audited.</BbDialogDescription>
             </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@m_deleting?.Text</p>
+            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@m_deleting?.Text</p>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="chat-delete-confirm">Delete</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="chat-delete-confirm">Delete line</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>

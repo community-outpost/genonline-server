@@ -9,16 +9,6 @@
 
 <PageHeader Description="The game shows players the message of the day on its welcome screen. Each change is in the audit log.">
     <Title>Message of the day</Title>
-    <Actions>
-        @if (m_saved != null)
-        {
-            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_motd = m_saved.Motd)" Disabled="@(!Changed || m_saving)">Undo changes</BbButton>
-            <BbButton OnClick="SaveAsync" Loading="@m_saving" Disabled="@(!Changed)" data-testid="save">
-                <LucideIcon Name="save" Class="bb:h-4 bb:w-4" />
-                Save
-            </BbButton>
-        }
-    </Actions>
 </PageHeader>
 
 @if (!Session.Can(PermissionNames.SettingsManage))
@@ -27,15 +17,7 @@
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The message of the day could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The message of the day could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else if (m_saved == null)
 {
@@ -122,6 +104,7 @@ else
             </div>
         </section>
     </div>
+    <SaveBar Changes="@(Changed ? 1 : 0)" Note="@(Changed ? "The message has unsaved changes" : SaveBar.CountText(0))" CanSave="@Changed" Saving="@m_saving" Save="SaveAsync" Undo="@(() => m_motd = m_saved!.Motd)" TestId="motd-save-bar" />
 }
 
 @code {
