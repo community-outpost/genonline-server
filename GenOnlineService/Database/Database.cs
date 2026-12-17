@@ -218,6 +218,7 @@ public abstract partial class AppDbContext : DbContext
 	{
 		configure(modelBuilder.Entity<PlayerStat>().Property(e => e.Stats));
 		configure(modelBuilder.Entity<MatchPlayer>().Property(e => e.Details));
+		configure(modelBuilder.Entity<MatchEvent>().Property(e => e.Details));
 		configure(modelBuilder.Entity<AuditLogEntry>().Property(e => e.Details));
 		configure(modelBuilder.Entity<SanctionOffence>().Property(e => e.Ladder));
 		configure(modelBuilder.Entity<ApplicationSetting>().Property(e => e.Value));

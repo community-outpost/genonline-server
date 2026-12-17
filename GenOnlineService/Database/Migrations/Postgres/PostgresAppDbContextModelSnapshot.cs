@@ -2374,6 +2374,10 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Details")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details");
+
                     b.Property<long>("Frame")
                         .HasColumnType("bigint")
                         .HasColumnName("frame");

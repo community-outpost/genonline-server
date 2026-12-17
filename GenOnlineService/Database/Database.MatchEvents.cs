@@ -24,8 +24,9 @@ public static class MatchEventTypes
 	public const string PlayerRemoved = "player_removed";
 	public const string Vote = "vote";
 	public const string Desync = "desync";
+	public const string LocalApi = "local_api";
 
-	public static readonly string[] All = { PlayerRemoved, Vote, Desync };
+	public static readonly string[] All = { PlayerRemoved, Vote, Desync, LocalApi };
 }
 
 public static class MatchRemovalReasons
@@ -60,6 +61,9 @@ public class MatchEvent
 	public Int64? ActorUserID { get; set; }
 	public string? Reason { get; set; }
 
+	// The local_api object of a local_api event, as JSON
+	public string? Details { get; set; }
+
 	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
 }
 
@@ -86,6 +90,7 @@ public class MatchEventConfiguration : IEntityTypeConfiguration<MatchEvent>
 		builder.Property(e => e.SubjectUserID).HasColumnName("subject_user_id");
 		builder.Property(e => e.ActorUserID).HasColumnName("actor_user_id");
 		builder.Property(e => e.Reason).HasColumnName("reason").HasMaxLength(32);
+		builder.Property(e => e.Details).HasColumnName("details");
 		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
 	}
 }
@@ -138,6 +143,7 @@ namespace Database
 						SubjectUserID = e.SubjectUserID,
 						ActorUserID = e.ActorUserID,
 						Reason = e.Reason,
+						Details = e.Details,
 						CreatedAt = now
 					});
 				}

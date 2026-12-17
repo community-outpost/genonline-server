@@ -453,7 +453,7 @@ namespace GenOnlineService.Api
 		public string MessageId { get; init; } = "";
 	}
 
-	// subject_user_id is the removed player or the player voted against, actor_user_id the voter, reason belongs to player_removed
+	// subject_user_id is the removed player or the player voted against, actor_user_id the voter, reason belongs to player_removed and local_api to the local_api type
 	public sealed record MatchEventItem
 	{
 		public int? Seq { get; init; }
@@ -465,6 +465,18 @@ namespace GenOnlineService.Api
 		public long? ActorUserId { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Reason { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public MatchEventLocalApi? LocalApi { get; init; }
+	}
+
+	// The local API use the reporter saw in one match, uses holds the call count per local_api permission name
+	public sealed record MatchEventLocalApi
+	{
+		public long? PlayerS { get; init; }
+		public long? ObserverS { get; init; }
+		public long? MaxReaders { get; init; }
+		public long? NotAllowed { get; init; }
+		public IReadOnlyDictionary<string, long>? Uses { get; init; }
 	}
 
 	[ApiFixture("post-matches-events.request")]

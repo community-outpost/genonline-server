@@ -145,6 +145,39 @@ public class MatchEventsTests
 		Assert.Equal("type", FieldOf(Check(new MatchEventItem { Seq = 1, Type = type, Frame = 1 })));
 	}
 
+	private static MatchEventItem LocalApi(MatchEventLocalApi? localApi) =>
+		new() { Seq = 1, Type = "local_api", Frame = 36000, LocalApi = localApi };
+
+	[Fact]
+	public void TakesTheLocalApiUseOfTheClient()
+	{
+		const string body = """{"events":[{"seq":4,"type":"local_api","frame":36000,"local_api":{"player_s":0,"observer_s":1520,"max_readers":1,"not_allowed":2,"uses":{"local_api.stats":9120,"local_api.query":37}}}]}""";
+		MatchEventsRequest request = JsonSerializer.Deserialize<MatchEventsRequest>(body, RealtimeJson.Create())!;
+		Result<List<MatchEvent>> result = MatchEventActions.Validate(request, s_roster);
+		Assert.True(result.Ok);
+		MatchEvent row = result.Data![0];
+		Assert.Equal(MatchEventTypes.LocalApi, row.Type);
+		Assert.Null(row.SubjectUserID);
+		JsonElement details = JsonSerializer.Deserialize<JsonElement>(row.Details!);
+		Assert.Equal(1520, details.GetProperty("observer_s").GetInt64());
+		Assert.Equal(1, details.GetProperty("max_readers").GetInt64());
+		Assert.Equal(2, details.GetProperty("not_allowed").GetInt64());
+		Assert.Equal(9120, details.GetProperty("uses").GetProperty("local_api.stats").GetInt64());
+		Assert.Equal(37, details.GetProperty("uses").GetProperty("local_api.query").GetInt64());
+	}
+
+	[Fact]
+	public void RefusesALocalApiEventOutOfRange()
+	{
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(null))));
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(new MatchEventLocalApi { ObserverS = -1 }))));
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(new MatchEventLocalApi { MaxReaders = 5 }))));
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(new MatchEventLocalApi { Uses = new Dictionary<string, long> { ["local_api.stats"] = -1 } }))));
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(new MatchEventLocalApi { Uses = new Dictionary<string, long> { ["local_api.everything"] = 1 } }))));
+		Assert.Equal("local_api", FieldOf(Check(LocalApi(new MatchEventLocalApi { Uses = new Dictionary<string, long> { ["users.revoke"] = 1 } }))));
+		Assert.True(Check(LocalApi(new MatchEventLocalApi { MaxReaders = 4 })).Ok);
+	}
+
 	[Fact]
 	public void ARetryStoresOnlyWhatIsNotStoredYet()
 	{

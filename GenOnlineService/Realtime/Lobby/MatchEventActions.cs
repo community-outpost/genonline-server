@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Text.Json;
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +24,39 @@ namespace GenOnlineService.Realtime
 {
 	public static class MatchEventActions
 	{
+		// The client serves at most this many local API readers at once
+		internal const long MaximumLocalApiReaders = 4;
+
+		private static readonly JsonSerializerOptions s_detailsJson = RealtimeJson.Create();
+
+		// The stored JSON of a local_api object, or null when it is missing or out of range
+		internal static string? LocalApiDetails(MatchEventLocalApi? localApi)
+		{
+			if (localApi == null)
+			{
+				return null;
+			}
+			long playerS = localApi.PlayerS ?? 0;
+			long observerS = localApi.ObserverS ?? 0;
+			long maxReaders = localApi.MaxReaders ?? 0;
+			long notAllowed = localApi.NotAllowed ?? 0;
+			if (playerS < 0 || observerS < 0 || notAllowed < 0 || maxReaders < 0 || maxReaders > MaximumLocalApiReaders)
+			{
+				return null;
+			}
+			SortedDictionary<string, long> uses = new SortedDictionary<string, long>(StringComparer.Ordinal);
+			foreach (KeyValuePair<string, long> use in localApi.Uses ?? new Dictionary<string, long>())
+			{
+				if (!Permissions.IsLocalApi(use.Key) || !Permissions.IsKnown(use.Key) || use.Value < 0)
+				{
+					return null;
+				}
+				uses[use.Key] = use.Value;
+			}
+			MatchEventLocalApi stored = new MatchEventLocalApi { PlayerS = playerS, ObserverS = observerS, MaxReaders = maxReaders, NotAllowed = notAllowed, Uses = uses };
+			return JsonSerializer.Serialize(stored, s_detailsJson);
+		}
+
 		// A field that does not belong to the type is dropped
 		internal static Result<List<MatchEvent>> Validate(MatchEventsRequest request, IReadOnlyCollection<long> roster)
 		{
@@ -83,6 +117,16 @@ namespace GenOnlineService.Realtime
 
 					case MatchEventTypes.Desync:
 						row.Type = MatchEventTypes.Desync;
+						break;
+
+					case MatchEventTypes.LocalApi:
+						string? details = LocalApiDetails(e.LocalApi);
+						if (details == null)
+						{
+							return Result.Invalid("local_api");
+						}
+						row.Type = MatchEventTypes.LocalApi;
+						row.Details = details;
 						break;
 
 					default:
