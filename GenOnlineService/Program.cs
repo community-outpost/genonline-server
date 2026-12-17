@@ -675,7 +675,7 @@ namespace GenOnlineService
 			return string.IsNullOrWhiteSpace(configured) ? environment.Name : configured;
 		}
 
-		private static bool TryConfigureForwardedHeaders(IServiceCollection services, IConfiguration configuration)
+		internal static bool TryConfigureForwardedHeaders(IServiceCollection services, IConfiguration configuration)
 		{
 			string[] trustedProxyValues = (configuration.GetSection("TrustedProxies").Get<string[]>() ?? Array.Empty<string>())
 				.Where(value => !string.IsNullOrWhiteSpace(value))
@@ -715,10 +715,8 @@ namespace GenOnlineService
 
 			services.Configure<ForwardedHeadersOptions>(options =>
 			{
-				options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
-					| ForwardedHeaders.XForwardedProto
-					| ForwardedHeaders.XForwardedHost
-					| ForwardedHeaders.XForwardedPrefix;
+				// No proxy sets X-Forwarded-Host or X-Forwarded-Prefix, so a client's own value would reach the host and the path base
+				options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
 				options.KnownProxies.Clear();
 				options.KnownIPNetworks.Clear();
 
