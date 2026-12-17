@@ -552,6 +552,8 @@ namespace GenOnlineService.Realtime
 		public int Attempt { get; init; }
 		public IReadOnlyList<long> Connected { get; init; } = [];
 		public IReadOnlyList<long> Connecting { get; init; } = [];
+		// the peers whose match key the reporter holds and who reported holding the reporter's key, null from clients without match keys
+		public IReadOnlyList<long>? Keyed { get; init; }
 	}
 
 	public sealed record LinkReport
