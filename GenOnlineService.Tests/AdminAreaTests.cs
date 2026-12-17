@@ -116,6 +116,8 @@ internal sealed class AdminBrowser
 
 	public AccountsSettings Settings { get; }
 
+	public IServiceProvider Services => m_services;
+
 	public IPAddress? RemoteAddress { get; set; }
 
 	public Task SeedClients() => AccountsSetup.SeedClients(m_services, Settings);

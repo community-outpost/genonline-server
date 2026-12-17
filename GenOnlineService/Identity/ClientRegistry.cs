@@ -314,6 +314,11 @@ namespace GenOnlineService.Identity
 					OidcPermissions.GrantTypes.RefreshToken,
 					OidcPermissions.ResponseTypes.Code
 				});
+
+				if (DeviceFlow.Clients.Contains(clientID))
+				{
+					descriptor.Permissions.UnionWith(DeviceFlow.Permissions);
+				}
 			}
 
 			foreach (string scope in scopes.Where(s => s != Scopes.OpenId))

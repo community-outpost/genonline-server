@@ -1697,4 +1697,56 @@
     <value>Zurückziehen</value>
     <comment>needs native review</comment>
   </data>
+  <data name="Device.Title" xml:space="preserve">
+    <value>Im Spiel anmelden</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Description" xml:space="preserve">
+    <value>Gib den Code ein, den dein Spiel anzeigt.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Code" xml:space="preserve">
+    <value>Code</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.CodeHint" xml:space="preserve">
+    <value>Acht Buchstaben, zum Beispiel BCDF-GHJK. Er gilt 10 Minuten.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Unknown" xml:space="preserve">
+    <value>Dieser Code ist ungültig oder abgelaufen. Prüfe den Code in deinem Spiel oder starte dort neu, um einen neuen zu erhalten.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Expired" xml:space="preserve">
+    <value>Die Seite ist abgelaufen. Bitte gib den Code noch einmal ein.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Asks" xml:space="preserve">
+    <value>Mit diesem Code bei {0} anmelden?</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Warning" xml:space="preserve">
+    <value>Mach nur weiter, wenn dein Spiel gerade genau diesen Code anzeigt. Gib nie einen Code ein, den dir jemand anderes gegeben hat.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Allow" xml:space="preserve">
+    <value>Anmelden</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Title" xml:space="preserve">
+    <value>Dein Spiel ist angemeldet</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Body" xml:space="preserve">
+    <value>Geh zurück zu deinem Spiel: Es macht von selbst weiter. Du kannst diese Seite schließen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Title" xml:space="preserve">
+    <value>Anmeldung abgebrochen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Body" xml:space="preserve">
+    <value>Dein Spiel wurde nicht angemeldet. Du kannst diese Seite schließen.</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

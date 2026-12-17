@@ -1506,4 +1506,43 @@
   <data name="Clan.Invite.Revoke" xml:space="preserve">
     <value>Withdraw</value>
   </data>
+  <data name="Device.Title" xml:space="preserve">
+    <value>Sign in to your game</value>
+  </data>
+  <data name="Device.Description" xml:space="preserve">
+    <value>Enter the code your game shows.</value>
+  </data>
+  <data name="Device.Code" xml:space="preserve">
+    <value>Code</value>
+  </data>
+  <data name="Device.CodeHint" xml:space="preserve">
+    <value>Eight letters, such as BCDF-GHJK. It stays valid for 10 minutes.</value>
+  </data>
+  <data name="Device.Unknown" xml:space="preserve">
+    <value>This code is not valid or has expired. Check the code in your game, or start again there for a new one.</value>
+  </data>
+  <data name="Device.Expired" xml:space="preserve">
+    <value>The page expired. Please enter the code again.</value>
+  </data>
+  <data name="Device.Asks" xml:space="preserve">
+    <value>Sign in to {0} with this code?</value>
+  </data>
+  <data name="Device.Warning" xml:space="preserve">
+    <value>Only continue if this code is on your game screen right now. Never enter a code that someone else gave you.</value>
+  </data>
+  <data name="Device.Allow" xml:space="preserve">
+    <value>Sign in</value>
+  </data>
+  <data name="Device.Approved.Title" xml:space="preserve">
+    <value>Your game is signed in</value>
+  </data>
+  <data name="Device.Approved.Body" xml:space="preserve">
+    <value>Go back to your game: it continues by itself. You can close this page.</value>
+  </data>
+  <data name="Device.Denied.Title" xml:space="preserve">
+    <value>Sign-in cancelled</value>
+  </data>
+  <data name="Device.Denied.Body" xml:space="preserve">
+    <value>Your game was not signed in. You can close this page.</value>
+  </data>
 </root>
