@@ -1697,4 +1697,56 @@
     <value>سحب</value>
     <comment>needs native review</comment>
   </data>
+  <data name="Device.Title" xml:space="preserve">
+    <value>تسجيل الدخول إلى لعبتك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Description" xml:space="preserve">
+    <value>أدخل الرمز الذي تعرضه لعبتك.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Code" xml:space="preserve">
+    <value>الرمز</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.CodeHint" xml:space="preserve">
+    <value>ثمانية أحرف، مثل BCDF-GHJK. يبقى صالحًا لمدة 10 دقائق.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Unknown" xml:space="preserve">
+    <value>هذا الرمز غير صالح أو انتهت صلاحيته. تحقّق من الرمز في لعبتك، أو ابدأ من جديد هناك للحصول على رمز جديد.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Expired" xml:space="preserve">
+    <value>انتهت صلاحية الصفحة. يُرجى إدخال الرمز مرة أخرى.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Asks" xml:space="preserve">
+    <value>تسجيل الدخول إلى {0} بهذا الرمز؟</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Warning" xml:space="preserve">
+    <value>لا تتابع إلا إذا كان هذا الرمز معروضًا على شاشة لعبتك الآن. لا تُدخل أبدًا رمزًا أعطاك إياه شخص آخر.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Allow" xml:space="preserve">
+    <value>تسجيل الدخول</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Title" xml:space="preserve">
+    <value>تم تسجيل دخول لعبتك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Body" xml:space="preserve">
+    <value>ارجع إلى لعبتك، فهي تتابع تلقائيًا. يمكنك إغلاق هذه الصفحة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Title" xml:space="preserve">
+    <value>تم إلغاء تسجيل الدخول</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Body" xml:space="preserve">
+    <value>لم يتم تسجيل دخول لعبتك. يمكنك إغلاق هذه الصفحة.</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

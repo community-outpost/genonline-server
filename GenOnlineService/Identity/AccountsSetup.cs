@@ -253,6 +253,11 @@ namespace GenOnlineService.Identity
 			services.TryAddSingleton<SignUpLimiter>();
 			services.TryAddSingleton<Names.PlayerNames>();
 
+			// the device flow's slow_down check reads this clock and cache
+			services.TryAddSingleton(TimeProvider.System);
+			services.TryAddSingleton<DeviceFlow.Polls>();
+			services.AddMemoryCache();
+
 			services.AddAntiforgery(options =>
 			{
 				options.Cookie.Name = "go_antiforgery";
@@ -277,6 +282,8 @@ namespace GenOnlineService.Identity
 				options.AllowAuthorizationCodeFlow()
 					.AllowRefreshTokenFlow()
 					.RequireProofKeyForCodeExchange();
+
+				DeviceFlow.Configure(options);
 
 				options.RegisterScopes(RegisteredScopes.ToArray());
 				options.RegisterAudiences(settings.Audience);
@@ -303,6 +310,7 @@ namespace GenOnlineService.Identity
 					.EnableAuthorizationEndpointPassthrough()
 					.EnableTokenEndpointPassthrough()
 					.EnableUserInfoEndpointPassthrough()
+					.EnableEndUserVerificationEndpointPassthrough()
 					.EnableStatusCodePagesIntegration();
 
 				if (!settings.RequireHttps)
@@ -623,6 +631,8 @@ namespace GenOnlineService.Identity
 				s_log.LogInformation("Seeded first-party client {ClientId}", client.ClientID);
 			}
 
+			await GrantDeviceFlow(manager, db);
+
 			// the portal's return address follows Hosts:portal, whatever an earlier start registered; never of an integration's app that holds the id
 			if (settings.Hosts.Split && !await db.Clients.AnyAsync(c => c.ClientID == PortalSession.ClientID && c.IntegrationID != null)
 				&& await manager.FindByClientIdAsync(PortalSession.ClientID) is { } portal
@@ -635,6 +645,30 @@ namespace GenOnlineService.Identity
 
 			await ClientRegistry.Reload(db);
 			return heldByIntegrations;
+		}
+
+		// Game clients registered without the device flow get its permissions, a disabled client stays without them as Descriptor leaves it
+		private static async Task GrantDeviceFlow(IOpenIddictApplicationManager manager, AppDbContext db)
+		{
+			foreach (string clientID in DeviceFlow.Clients)
+			{
+				object? application = await manager.FindByClientIdAsync(clientID);
+				if (application == null || !await db.Clients.AnyAsync(c => c.ClientID == clientID && c.Enabled))
+				{
+					continue;
+				}
+
+				var descriptor = new OpenIddictApplicationDescriptor();
+				await manager.PopulateAsync(descriptor, application);
+				if (DeviceFlow.Permissions.All(descriptor.Permissions.Contains))
+				{
+					continue;
+				}
+
+				descriptor.Permissions.UnionWith(DeviceFlow.Permissions);
+				await manager.UpdateAsync(application, descriptor);
+				s_log.LogInformation("Client {ClientId} may now use the device flow", clientID);
+			}
 		}
 
 		public static List<string> DefaultScopes(string kind) => kind == ClientKinds.App

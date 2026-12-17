@@ -107,7 +107,8 @@ namespace GenOnlineService.Identity
 			{
 				return SiteHosts.Login | SiteHosts.Portal;
 			}
-			if (path.StartsWithSegments("/users") || path.StartsWithSegments("/oauth") || path.StartsWithSegments("/.well-known/openid-configuration"))
+			if (path.StartsWithSegments("/users") || path.StartsWithSegments("/oauth") || path.StartsWithSegments(DeviceFlow.VerificationPath)
+				|| path.StartsWithSegments("/.well-known/openid-configuration"))
 			{
 				return SiteHosts.Login;
 			}

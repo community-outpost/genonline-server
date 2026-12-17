@@ -1697,4 +1697,56 @@
     <value>Отозвать</value>
     <comment>needs native review</comment>
   </data>
+  <data name="Device.Title" xml:space="preserve">
+    <value>Вход в игру</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Description" xml:space="preserve">
+    <value>Введите код, который показывает ваша игра.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Code" xml:space="preserve">
+    <value>Код</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.CodeHint" xml:space="preserve">
+    <value>Восемь букв, например BCDF-GHJK. Код действует 10 минут.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Unknown" xml:space="preserve">
+    <value>Этот код недействителен или его срок истёк. Проверьте код в игре или начните там заново, чтобы получить новый.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Expired" xml:space="preserve">
+    <value>Срок действия страницы истёк. Введите код ещё раз.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Asks" xml:space="preserve">
+    <value>Войти в {0} с этим кодом?</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Warning" xml:space="preserve">
+    <value>Продолжайте, только если именно этот код сейчас на экране вашей игры. Никогда не вводите код, который вам дал кто-то другой.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Allow" xml:space="preserve">
+    <value>Войти</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Title" xml:space="preserve">
+    <value>Игра вошла в учётную запись</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Approved.Body" xml:space="preserve">
+    <value>Вернитесь в игру: она продолжит сама. Эту страницу можно закрыть.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Title" xml:space="preserve">
+    <value>Вход отменён</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Device.Denied.Body" xml:space="preserve">
+    <value>Ваша игра не вошла в учётную запись. Эту страницу можно закрыть.</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

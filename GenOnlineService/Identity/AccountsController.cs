@@ -1012,7 +1012,7 @@ namespace GenOnlineService.Identity
 		public async Task<IActionResult> Exchange()
 		{
 			OpenIddictRequest request = HttpContext.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The OpenID Connect request cannot be retrieved.");
-			if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
+			if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType() && !request.IsDeviceCodeGrantType())
 			{
 				return Forbid(Error(Errors.UnsupportedGrantType, "The grant type is not supported."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
