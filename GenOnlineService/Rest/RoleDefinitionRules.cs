@@ -20,7 +20,7 @@ using GenOnlineService.Realtime;
 
 namespace GenOnlineService.Rest
 {
-	public sealed record RoleChange(string Name, string DisplayName, string? Color, string? Description, int Position, IReadOnlySet<string> Permissions, string? Tag = null);
+	public sealed record RoleChange(string Name, string DisplayName, string? Color, string? Description, int Position, IReadOnlySet<string> Permissions, string? Tag = null, bool Ranked = true);
 
 	// The hierarchy rules of editing roles, as in Discord: a caller manages only roles below their own highest role, puts a role only
 	// below it, and adds or removes only permissions they hold themselves. Only an owner edits the owner role, which keeps its
@@ -33,6 +33,8 @@ namespace GenOnlineService.Rest
 			if (wanted.Color != null && !RoleCatalog.IsValidColor(wanted.Color)) return Result.Invalid("color");
 			if (!String.IsNullOrEmpty(wanted.Tag) && !RoleCatalog.IsValidTag(wanted.Tag)) return Result.Invalid("tag");
 			if (wanted.Description != null && wanted.Description.Length > RoleCatalog.DescriptionMaxLength) return Result.Invalid("description");
+			// a permission that acts on a player is used only on players its holder outranks, so it needs a ranked role
+			if (!wanted.Ranked && wanted.Permissions.FirstOrDefault(Permissions.NeedsRank) is string acts) return Result.Fail(RestCodes.RolePermissionNeedsRank, new { Permission = acts });
 			return null;
 		}
 
@@ -86,6 +88,8 @@ namespace GenOnlineService.Rest
 			if (callerPosition < needed) return Result.Fail(RestCodes.RoleRank, new { Role = existing.Name });
 
 			if (wanted.Name != existing.Name) return Result.Invalid("name");
+			// the built-in roles always give rank
+			if (existing.BuiltIn && !wanted.Ranked) return Result.Invalid("ranked");
 
 			Failure? failure = ValidateFields(wanted);
 			if (failure != null) return failure;

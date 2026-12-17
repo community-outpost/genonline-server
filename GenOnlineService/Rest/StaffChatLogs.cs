@@ -279,7 +279,7 @@ namespace GenOnlineService.Rest
 		// ?conversation=channel:<id>|lobby:<id>|match:<id>&user_id=&from=&to=&before_id=&limit= (default 50, at most 200), newest first, keyset paged
 		// by before_id, where no filter or a player alone spans the channel, lobby and match lines, direct and group messages are never readable and every read writes an audit row
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[RequirePermission(Permissions.ChatLogs)]
 		[EndpointSummary("Reads the chat of public channels, lobbies and matches, newest first.")]
 		[ProducesResponseType<PortalChatLogPage>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/admin/chat")]
@@ -294,7 +294,7 @@ namespace GenOnlineService.Rest
 		}
 
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[RequirePermission(Permissions.ChatLogs)]
 		[EndpointSummary("Lists the public channels and the lobbies and matches that chatted last, to pick a chat log.")]
 		[ProducesResponseType<PortalChatConversations>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/admin/chat/conversations")]
@@ -303,7 +303,7 @@ namespace GenOnlineService.Rest
 
 		// The line comes back with its English translation, or without one when it is English already. 503 while translation is off or the translator fails
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[RequirePermission(Permissions.ChatLogs)]
 		[EndpointSummary("Translates one public chat line to English and keeps the translation.")]
 		[ProducesResponseType<PortalChatLogLine>(StatusCodes.Status200OK)]
 		[HttpPost("~/api/v1/admin/chat/{id:long}/translate")]
@@ -315,7 +315,7 @@ namespace GenOnlineService.Rest
 
 		// ?conversation=&user_id=&after_id=, both filters optional, as server-sent events of the new lines oldest first, with one audit row per opened stream
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatLogs)]
+		[RequirePermission(Permissions.ChatLogs)]
 		[EndpointSummary("Streams new chat lines of public channels, lobbies and matches as server-sent events.")]
 		[Produces("text/event-stream")]
 		[HttpGet("~/api/v1/admin/chat/live")]

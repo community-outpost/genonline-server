@@ -25,7 +25,8 @@ public class LocalApiPermissionTests
 	private static readonly string[] s_localApi =
 	{
 		"local_api.match", "local_api.stats", "local_api.events", "local_api.interest", "local_api.camera.read", "local_api.chat.read", "local_api.chat.send",
-		"local_api.query", "local_api.camera.control", "local_api.replay.control", "local_api.observe", "local_api.lobby.read", "local_api.lobby.control"
+		"local_api.query", "local_api.camera.control", "local_api.replay.control", "local_api.observe", "local_api.lobby.read", "local_api.lobby.control",
+		"local_api.lighting.control"
 	};
 
 	private static readonly IReadOnlyDictionary<string, string[]> s_noConfig = new Dictionary<string, string[]>(StringComparer.Ordinal);
@@ -34,7 +35,7 @@ public class LocalApiPermissionTests
 		new RoleDefinition("helper", "Helper", null, null, 1500, false, new HashSet<string>(permissions, StringComparer.Ordinal))));
 
 	[Fact]
-	public void TheCatalogListsAllThirteenAndTheHumanSetHoldsThem()
+	public void TheCatalogListsAllFourteenAndTheHumanSetHoldsThem()
 	{
 		string[] listed = PermissionCatalog.Entries.Where(e => e.Area == "Local API").Select(e => e.Name).Order(StringComparer.Ordinal).ToArray();
 
@@ -52,6 +53,21 @@ public class LocalApiPermissionTests
 		Assert.Empty(ClientFeatures.For(s_noConfig, With(Permissions.ModerationKick), ["helper"]));
 		Assert.Empty(ClientFeatures.For(s_noConfig, catalog, ["caster"]));
 		Assert.Equal(new[] { ClientFeatures.LocalApi }, ClientFeatures.For(ClientFeatures.Defaults, With(), ["caster"]));
+	}
+
+	// Lighting control starts with the built-in admin and owner like the other local API controls, never with casters or every player
+	[Fact]
+	public void LightingControlIsOffForPlayersAndCastersAndSwitchesOnTheLocalApiAlone()
+	{
+		Assert.Equal("local_api.lighting.control", Permissions.LocalApiLightingControl);
+		Assert.True(Permissions.ConfersNoStaff(Permissions.LocalApiLightingControl));
+		Assert.Contains(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
+		Assert.Contains(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Owner].Permissions);
+		Assert.DoesNotContain(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Caster].Permissions);
+		Assert.DoesNotContain(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.EveryoneRole.Permissions);
+
+		Assert.Equal(new[] { ClientFeatures.LocalApi }, ClientFeatures.For(s_noConfig, With(Permissions.LocalApiLightingControl), ["helper"]));
+		Assert.False(With(Permissions.LocalApiLightingControl).IsStaff("helper"));
 	}
 
 	[Fact]

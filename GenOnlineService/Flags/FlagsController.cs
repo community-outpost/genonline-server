@@ -82,7 +82,7 @@ namespace GenOnlineService.Flags
 	// Every route also takes the staff sign-in cookie, so the game config page calls them under the cookie rules
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.FlagsManage)]
+	[RequirePermission(Permissions.FlagsManage)]
 	public sealed class FlagsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

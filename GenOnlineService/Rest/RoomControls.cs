@@ -182,18 +182,14 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Lists the enabled chat rooms with their slow mode, lock and the players in each on this copy.")]
 		[ProducesResponseType<LiveRoomsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.ChatModeration)]
 		[HttpGet("~/api/v1/admin/rooms/live")]
 		public async Task<IActionResult> Live()
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
 			return RestResults.Ok(RoomControls.Live());
 		}
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ModerationMute)]
+		[RequirePermission(Permissions.ModerationMute)]
 		[EndpointSummary("Sets the slow mode or the lock of a chat room. A locked room takes messages from staff only.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPatch("~/api/v1/admin/rooms/{id:int}/moderation")]
@@ -202,7 +198,7 @@ namespace GenOnlineService.Rest
 			return ApiResults.NoContent(await RoomControls.SetAsync(m_dbFactory, CallerActors.Of(User), id, body ?? new RoomModerationRequest()));
 		}
 
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChatDeleteAny)]
+		[RequirePermission(Permissions.ChatDeleteAny)]
 		[EndpointSummary("Deletes the messages of a chat room from the last since_s seconds for every player. Staff who outrank the caller keep theirs.")]
 		[ProducesResponseType<RoomClearResponse>(StatusCodes.Status200OK)]
 		[HttpPost("~/api/v1/admin/rooms/{id:int}/clear")]

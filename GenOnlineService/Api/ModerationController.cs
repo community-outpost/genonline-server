@@ -45,15 +45,10 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Renames a player as staff.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(RenamePlayerRequest))]
-		[ApiPermission(Permissions.ModerationRename)]
+		[RequirePermission(Permissions.ModerationRename)]
 		[HttpPatch("~/api/v1/players/{userID:long}")]
 		public async Task<IActionResult> RenamePlayer(long userID)
 		{
-			if (await RequirePermissionAsync(Permissions.ModerationRename) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			(RenamePlayerRequest? body, Failure? malformed) = await ReadBodyAsync<RenamePlayerRequest>();
 			if (malformed != null)
 			{
@@ -67,15 +62,10 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Resets a player name to a generated one as staff.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ResetNameRequest))]
-		[ApiPermission(Permissions.ModerationRename)]
+		[RequirePermission(Permissions.ModerationRename)]
 		[HttpPost("~/api/v1/players/{userID:long}/reset_name")]
 		public async Task<IActionResult> ResetPlayerName(long userID)
 		{
-			if (await RequirePermissionAsync(Permissions.ModerationRename) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			(ResetNameRequest? body, Failure? malformed) = await ReadBodyAsync<ResetNameRequest>();
 			if (malformed != null)
 			{
@@ -88,7 +78,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Kicks, warns, mutes or bans a player.")]
 		[ProducesResponseType<CreateSanctionResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(CreateSanctionRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpPost("~/api/v1/players/{userID:long}/sanctions")]
 		public async Task<IActionResult> CreateSanction(long userID)
 		{
@@ -104,7 +94,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Warns, mutes or bans a player and linked accounts in one step, one sanction each.")]
 		[ProducesResponseType<CreateLinkedSanctionsResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(CreateLinkedSanctionsRequest))]
-		[ApiPermission(Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpPost("~/api/v1/players/{userID:long}/sanctions/linked")]
 		public async Task<IActionResult> CreateLinkedSanctions(long userID)
 		{
@@ -116,18 +106,13 @@ namespace GenOnlineService.Api
 			return ApiResults.Answer(await SanctionActions.CreateLinkedAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), userID, body ?? new CreateLinkedSanctionsRequest(), RequirePermissionAsync));
 		}
 
-		// moderation.kick or higher reads the list
+		// everyone who decides about a player reads the list
 		[EndpointSummary("Lists the sanctions of a player.")]
 		[ProducesResponseType<SanctionsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.PlayerRecords)]
 		[HttpGet("~/api/v1/players/{userID:long}/sanctions")]
 		public async Task<IActionResult> GetSanctions(long userID, [FromQuery] string? active)
 		{
-			if (await RequireStaffAsync() is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			bool activeOnly = false;
 			if (active != null && !Boolean.TryParse(active, out activeOnly))
 			{
@@ -141,16 +126,10 @@ namespace GenOnlineService.Api
 		[EndpointDescription("remove_hardware (bans only, needs a reason) also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step. Those bans stay, and the player's other active bans keep their devices; one audit row per changed ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(LiftSanctionRequest))]
-		[ApiPermission(Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpDelete("~/api/v1/sanctions/{sanctionID:long}")]
 		public async Task<IActionResult> LiftSanction(long sanctionID)
 		{
-			// a caller who can lift neither kind learns nothing about the sanction
-			if (await RequirePermissionAsync(Permissions.ModerationMute) != null && await RequirePermissionAsync(Permissions.ModerationBan) != null)
-			{
-				return ApiResults.Fail(Result.Forbidden(Permissions.ModerationMute));
-			}
-
 			(LiftSanctionRequest? body, Failure? malformed) = await ReadBodyAsync<LiftSanctionRequest>();
 			if (malformed != null)
 			{
@@ -162,7 +141,7 @@ namespace GenOnlineService.Api
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the devices and addresses a ban covers.")]
 		[ProducesResponseType<SanctionTargetsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationBan)]
 		[HttpGet("~/api/v1/sanctions/{sanctionID:long}/targets")]
 		public async Task<IActionResult> GetSanctionTargets(long sanctionID)
 		{
@@ -174,7 +153,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Removes one device or address from a ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]
-		[ApiPermission(Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationBan)]
 		[HttpDelete("~/api/v1/sanctions/{sanctionID:long}/targets/{targetID:long}")]
 		public async Task<IActionResult> RemoveSanctionTarget(long sanctionID, long targetID)
 		{
@@ -190,7 +169,7 @@ namespace GenOnlineService.Api
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the active bans that target any of the given device keys.")]
 		[ProducesResponseType<SanctionTargetsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationBan)]
 		[HttpGet("~/api/v1/sanction_targets")]
 		public async Task<IActionResult> GetDeviceBans([FromQuery] string[] key)
 		{
@@ -201,16 +180,10 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Changes the end or the reason of an active mute or ban.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(EditSanctionRequest))]
-		[ApiPermission(Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpPatch("~/api/v1/sanctions/{sanctionID:long}")]
 		public async Task<IActionResult> EditSanction(long sanctionID)
 		{
-			// a caller who can edit neither kind learns nothing about the sanction
-			if (await RequirePermissionAsync(Permissions.ModerationMute) != null && await RequirePermissionAsync(Permissions.ModerationBan) != null)
-			{
-				return ApiResults.Fail(Result.Forbidden(Permissions.ModerationMute));
-			}
-
 			(EditSanctionRequest? body, Failure? malformed) = await ReadBodyAsync<EditSanctionRequest>();
 			if (malformed != null)
 			{
@@ -223,7 +196,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Lifts an active mute and adds the ban that replaces it.")]
 		[ProducesResponseType<CreateSanctionResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(EscalateSanctionRequest))]
-		[ApiPermission(Permissions.ModerationBan)]
+		[RequirePermission(Permissions.ModerationBan)]
 		[HttpPost("~/api/v1/sanctions/{sanctionID:long}/escalate")]
 		public async Task<IActionResult> EscalateSanction(long sanctionID)
 		{
@@ -239,7 +212,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Deletes a sanction record with its appeal and evidence, after ending it when it is active.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]
-		[ApiPermission(Permissions.SanctionsDelete)]
+		[RequirePermission(Permissions.SanctionsDelete)]
 		[HttpDelete("~/api/v1/sanctions/{sanctionID:long}/record")]
 		public async Task<IActionResult> DeleteSanction(long sanctionID)
 		{
@@ -256,7 +229,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Keeps a match's screenshots of the sanctioned player as evidence for a sanction.")]
 		[ProducesResponseType<HoldEvidenceResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(HoldEvidenceRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpPost("~/api/v1/sanctions/{sanctionID:long}/evidence")]
 		public async Task<IActionResult> HoldEvidence(long sanctionID)
 		{
@@ -303,7 +276,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Deletes a chat message for everyone.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]
-		[ApiPermission(Permissions.ChatDeleteAny)]
+		[RequirePermission(Permissions.ChatDeleteAny)]
 		[HttpDelete("~/api/v1/messages/{messageID}")]
 		public async Task<IActionResult> DeleteMessage(string messageID)
 		{
@@ -313,17 +286,6 @@ namespace GenOnlineService.Api
 				return ApiResults.Fail(malformed.Value);
 			}
 			return ApiResults.NoContent(await MessageActions.DeleteAsync(m_dbFactory, Me, messageID, body?.Reason, RequirePermissionAsync));
-		}
-
-		private async Task<Failure?> RequireStaffAsync()
-		{
-			if (await RequirePermissionAsync(Permissions.ModerationKick) != null
-				&& await RequirePermissionAsync(Permissions.ModerationMute) != null
-				&& await RequirePermissionAsync(Permissions.ModerationBan) != null)
-			{
-				return Result.Forbidden(Permissions.ModerationKick);
-			}
-			return null;
 		}
 
 		[EndpointSummary("Reports a player or a chat message.")]

@@ -33,7 +33,7 @@ public class ApiPermissionAuthorizeTests
 		List<string> open = typeof(ApiPermissionAttribute).Assembly.GetTypes()
 			.Where(type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract)
 			.SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(method => (type, method)))
-			.Where(pair => pair.method.GetCustomAttribute<ApiPermissionAttribute>() != null)
+			.Where(pair => pair.method.GetCustomAttribute<RequirePermissionAttribute>() != null)
 			.Where(pair => pair.method.GetCustomAttribute<AllowAnonymousAttribute>() != null
 				|| (pair.method.GetCustomAttributes<AuthorizeAttribute>().Count() == 0 && pair.type.GetCustomAttributes<AuthorizeAttribute>(true).Count() == 0))
 			.Select(pair => $"{pair.type.Name}.{pair.method.Name}")

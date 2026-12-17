@@ -165,12 +165,12 @@ namespace GenOnlineService.Rest
 		// A watch names the staff member who added it, so a service account token is refused
 		private long? Me => RoleRules.AccountOf(CallerActors.Of(User));
 
-		private async Task<Failure?> DeniedAsync() =>
-			Me == null || !await StaffAccess.IsStaffAsync(m_authorization, User) ? Result.Forbidden(Permissions.ModerationKick) : null;
+		// The attribute checks the permission, and a watch always names a person
+		private Task<Failure?> DeniedAsync() => Task.FromResult<Failure?>(Me == null ? Result.Forbidden(Permissions.ModerationKick) : null);
 
 		[EndpointSummary("Lists the watched players.")]
 		[ProducesResponseType<WatchlistResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpGet("~/api/v1/admin/watchlist")]
 		public async Task<IActionResult> List()
 		{
@@ -185,7 +185,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists the reports, sanctions and sign-ins of the watched players since each watch began, newest first.")]
 		[EndpointDescription("before (an ISO 8601 time) pages back, 50 events a page. Sign-ins need players.inspect and write an inspection audit row per player.")]
 		[ProducesResponseType<WatchFeedResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpGet("~/api/v1/admin/watchlist/feed")]
 		public async Task<IActionResult> Feed([FromQuery] string? before)
 		{
@@ -209,7 +209,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Reads whether a player is watched, with the reason.")]
 		[ProducesResponseType<WatchView>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/watch")]
 		public async Task<IActionResult> Get(long userID)
 		{
@@ -233,7 +233,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Watches a player, or changes the reason of a watch.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(WatchRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpPut("~/api/v1/admin/players/{userID:long}/watch")]
 		public async Task<IActionResult> Watch(long userID)
 		{
@@ -266,7 +266,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Stops watching a player.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpDelete("~/api/v1/admin/players/{userID:long}/watch")]
 		public async Task<IActionResult> Unwatch(long userID)
 		{

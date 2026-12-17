@@ -44,8 +44,6 @@ public class StaffClanPagesTests
 		Assert.False(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMin - 1));
 		Assert.True(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMax));
 		Assert.False(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMax + 1));
-		Assert.Equal(Permissions.GroupsManage, PortalPermissions.GroupsManage);
-		Assert.Equal(Permissions.ClansTagsUnrestricted, PortalPermissions.ClansTagsUnrestricted);
 
 		// the portal lets through every tag the rules take, and turns away what is plainly too short, too long or ends in punctuation
 		foreach (string tag in new[] { "NR", "B0B", "A.B", "Xyz", "ABCDE" })
@@ -65,10 +63,7 @@ public class StaffClanPagesTests
 		AuthorizeAttribute authorize = typeof(StaffClansController).GetCustomAttribute<AuthorizeAttribute>()!;
 		Assert.Equal(PermissionPolicies.For(Permissions.GroupsManage), authorize.Policy);
 		Assert.NotNull(typeof(StaffClansController).GetCustomAttribute<AllowSignInCookieAttribute>());
-		foreach (string action in new[] { "List", "Get" })
-		{
-			Assert.Equal([Permissions.GroupsManage], typeof(StaffClansController).GetMethod(action)!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
-		}
+		Assert.Equal([Permissions.GroupsManage], typeof(StaffClansController).GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 
 		// the routes the clan page calls, and no other group route, admit the cookie
 		string[] cookie = typeof(GroupsController).GetMethods().Where(m => m.GetCustomAttribute<AllowSignInCookieAttribute>() != null).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();

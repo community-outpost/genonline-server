@@ -56,7 +56,7 @@ else
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_takingOver = true)" Loading="@m_claiming" data-testid="take-over">Take over</BbButton>
                     }
                 }
-                else if (found.Case?.Escalation != null && !Session.Can(PortalPermissions.Escalations))
+                else if (found.Case?.Escalation != null && !Session.Can(PermissionNames.ModerationEscalations))
                 {
                     <span class="bb:text-sm bb:text-muted-foreground" data-testid="escalated-wait">Waiting for a senior</span>
                 }
@@ -68,14 +68,14 @@ else
                     </BbButton>
                 }
             }
-            @if (Session.Can(PortalPermissions.ChatLogs))
+            @if (Session.Can(PermissionNames.ChatLogs))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOfPlayer(found.Player.Id, found.Signals.Min(s => s.At))" data-testid="case-chat">
                     <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
                     Chat of this player
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.PlayersInspect))
+            @if (Session.Can(PermissionNames.PlayersInspect))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerTab(found.Player.Id, "duplicates")" data-testid="check-duplicates">
                     <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
@@ -126,7 +126,7 @@ else
                 <BbAlertTitle>Escalated by @(escalation.By?.FullName ?? "staff"), <When Value="@escalation.At" /></BbAlertTitle>
                 <BbAlertDescription>
                     <div style="white-space: pre-wrap; overflow-wrap: anywhere">@escalation.Note</div>
-                    @if (Waiting && Session.Can(PortalPermissions.Escalations) && escalation.By != null)
+                    @if (Waiting && Session.Can(PermissionNames.ModerationEscalations) && escalation.By != null)
                     {
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="@(() => m_returning = true)" data-testid="hand-back">Hand back to @escalation.By.FullName</BbButton>
                     }
@@ -342,19 +342,19 @@ else
                                 <BbLabel For="case-outcome">Outcome</BbLabel>
                                 <BbNativeSelect TValue="string" Id="case-outcome" Value="@m_outcome" ValueChanged="@((string? v) => ChooseOutcome(v))" Class="bb:w-full" data-testid="case-outcome">
                                     <option value="no_action">No action</option>
-                                    @if (Session.Can(PortalPermissions.Kick))
+                                    @if (Session.Can(PermissionNames.ModerationKick))
                                     {
                                         <option value="kick">Kick</option>
                                     }
-                                    @if (Session.Can(PortalPermissions.Warn))
+                                    @if (Session.Can(PermissionNames.ModerationWarn))
                                     {
                                         <option value="warn">Warn</option>
                                     }
-                                    @if (Session.Can(PortalPermissions.Mute))
+                                    @if (Session.Can(PermissionNames.ModerationMute))
                                     {
                                         <option value="mute">Mute</option>
                                     }
-                                    @if (Session.Can(PortalPermissions.Ban))
+                                    @if (Session.Can(PermissionNames.ModerationBan))
                                     {
                                         <option value="ban">Ban</option>
                                     }
@@ -540,7 +540,7 @@ else
         {
             Shell?.SetCrumb("Case of " + m_case.Player.FullName);
         }
-        if (m_catalog == null && Session.Can(PortalPermissions.RulesManage) && m_case?.Signals.Any(s => s.Kind == PortalCaseKinds.RuleMatch) == true)
+        if (m_catalog == null && Session.Can(PermissionNames.RulesManage) && m_case?.Signals.Any(s => s.Kind == PortalCaseKinds.RuleMatch) == true)
         {
             m_catalog = (await Api.GetRuleCatalogAsync()).Value;
         }
@@ -566,7 +566,7 @@ else
 
     private async Task LoadAppealAsync()
     {
-        m_appeal = !Waiting && AppealId is long appealID && Session.Can(PortalPermissions.AppealsReview) ? (await Api.GetAppealAsync(appealID)).Value : null;
+        m_appeal = !Waiting && AppealId is long appealID && Session.Can(PermissionNames.AppealsReview) ? (await Api.GetAppealAsync(appealID)).Value : null;
     }
 
     private void Toggle(IEnumerable<PortalCaseSignal> signals, bool on)

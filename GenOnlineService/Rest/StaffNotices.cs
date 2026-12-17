@@ -88,7 +88,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Lists the caller's staff notices, unseen first.")]
 		[ProducesResponseType<StaffNoticesResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/notices")]
 		public async Task<IActionResult> List()
 		{
@@ -102,7 +102,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Marks every staff notice of the caller seen.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequireStaffArea]
 		[HttpPost("~/api/v1/admin/notices/seen")]
 		public async Task<IActionResult> Seen()
 		{

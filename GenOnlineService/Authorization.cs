@@ -26,136 +26,213 @@ namespace GenOnlineService
 	// Code checks these permissions, never role names, so a new role only changes the mapping below
 	public static class Permissions
 	{
-		public const string ModerationKick = "moderation.kick";
-		public const string ModerationWarn = "moderation.warn";
-		public const string ModerationBan = "moderation.ban";
-		public const string ModerationMute = "moderation.mute";
-		public const string ModerationRename = "moderation.rename";
-		public const string ModerationOffencesManage = "moderation.offences_manage";
-		public const string ModerationStats = "moderation.stats";
+		public const string ModerationKick = PermissionNames.ModerationKick;
+		public const string ModerationWarn = PermissionNames.ModerationWarn;
+		public const string ModerationBan = PermissionNames.ModerationBan;
+		public const string ModerationMute = PermissionNames.ModerationMute;
+		public const string ModerationRename = PermissionNames.ModerationRename;
+		public const string ModerationOffencesManage = PermissionNames.ModerationOffencesManage;
+		public const string ModerationStats = PermissionNames.ModerationStats;
 
 		// A senior: sees, claims and decides the cases a holder escalated, and hands them back
-		public const string ModerationEscalations = "moderation.escalations";
-		public const string ChatDeleteAny = "chat.delete_any";
-		public const string ChatLogs = "chat.logs";
-		public const string ChatMessageAnyone = "chat.message_anyone";
-		public const string ChatStaffBadge = "chat.staff_badge";
-		public const string ChatObserverEveryone = "chat.observer_everyone";
-		public const string NamesProtected = "names.protected";
-		public const string NamesUnrestricted = "names.unrestricted";
-		public const string SocialUnblockable = "social.unblockable";
-		public const string RolesManage = "roles.manage";
-		public const string ServerStats = "server.stats";
-		public const string AnnouncementsSend = "announcements.send";
-		public const string TokensManage = "tokens.manage";
-		public const string AuditRead = "audit.read";
-		public const string SettingsManage = "settings.manage";
-		public const string FlagsManage = "flags.manage";
-		public const string PlaylistsManage = "playlists.manage";
-		public const string LaddersManage = "ladders.manage";
-		public const string ChannelsManage = "channels.manage";
-		public const string BroadcastsManage = "broadcasts.manage";
+		public const string ModerationEscalations = PermissionNames.ModerationEscalations;
+		public const string ChatDeleteAny = PermissionNames.ChatDeleteAny;
+		public const string ChatLogs = PermissionNames.ChatLogs;
+		public const string ChatMessageAnyone = PermissionNames.ChatMessageAnyone;
+		public const string ChatStaffBadge = PermissionNames.ChatStaffBadge;
+		public const string ChatObserverEveryone = PermissionNames.ChatObserverEveryone;
+		public const string NamesProtected = PermissionNames.NamesProtected;
+		public const string NamesUnrestricted = PermissionNames.NamesUnrestricted;
+		public const string SocialUnblockable = PermissionNames.SocialUnblockable;
+		public const string RolesManage = PermissionNames.RolesManage;
+		public const string ServerStats = PermissionNames.ServerStats;
+		public const string AnnouncementsSend = PermissionNames.AnnouncementsSend;
+		public const string TokensManage = PermissionNames.TokensManage;
+		public const string AuditRead = PermissionNames.AuditRead;
+		public const string SettingsManage = PermissionNames.SettingsManage;
+		public const string FlagsManage = PermissionNames.FlagsManage;
+		public const string PlaylistsManage = PermissionNames.PlaylistsManage;
+		public const string LaddersManage = PermissionNames.LaddersManage;
+		public const string ChannelsManage = PermissionNames.ChannelsManage;
+		public const string BroadcastsManage = PermissionNames.BroadcastsManage;
 
 		// Staff groups, their linked roles, member limits, and renaming, retagging or disbanding any clan
-		public const string GroupsManage = "groups.manage";
+		public const string GroupsManage = PermissionNames.GroupsManage;
 
 		// Picking a clan tag the reserved list refuses
-		public const string ClansTagsUnrestricted = "clans.tags_unrestricted";
-		public const string ClansCreate = "clans.create";
+		public const string ClansTagsUnrestricted = PermissionNames.ClansTagsUnrestricted;
+		public const string ClansCreate = PermissionNames.ClansCreate;
 
-		public const string AnticheatReview = "anticheat.review";
+		public const string AnticheatReview = PermissionNames.AnticheatReview;
 
-		public const string PlayersInspect = "players.inspect";
+		public const string PlayersInspect = PermissionNames.PlayersInspect;
 
-		public const string AccountsSupport = "accounts.support";
+		public const string AccountsSupport = PermissionNames.AccountsSupport;
 
-		public const string TextRulesManage = "textrules.manage";
+		public const string TextRulesManage = PermissionNames.TextRulesManage;
 
-		public const string RulesManage = "rules.manage";
+		public const string RulesManage = PermissionNames.RulesManage;
 
-		public const string AppealsReview = "appeals.review";
+		public const string AppealsReview = PermissionNames.AppealsReview;
 
 		// The bug reports, balance notes, feature requests and feedback players send from the game
-		public const string FeedbackRead = "feedback.read";
+		public const string FeedbackRead = PermissionNames.FeedbackRead;
 
 		// Keeping a feedback report or marking it as spam, which lowers the daily feedback cap of a sender whose reports are often spam
-		public const string FeedbackReview = "feedback.review";
+		public const string FeedbackReview = PermissionNames.FeedbackReview;
 
 		// A real delete, which only owner and admin hold, where lifting a sanction or archiving a rule keeps the row
-		public const string SanctionsDelete = "sanctions.delete";
-		public const string RulesDelete = "rules.delete";
-		public const string IntegrationsDelete = "integrations.delete";
+		public const string SanctionsDelete = PermissionNames.SanctionsDelete;
+		public const string RulesDelete = PermissionNames.RulesDelete;
+		public const string IntegrationsDelete = PermissionNames.IntegrationsDelete;
 
 		// Hosting a 12 slot lobby, a player permission that never marks staff
-		public const string LobbyTwelveSlots = "lobby.twelve_slots";
+		public const string LobbyTwelveSlots = PermissionNames.LobbyTwelveSlots;
 
 		// What the game's local API allows, held by players and never a mark of staff
 		public const string LocalApiPrefix = "local_api.";
-		public const string LocalApiMatch = "local_api.match";
-		public const string LocalApiStats = "local_api.stats";
-		public const string LocalApiEvents = "local_api.events";
-		public const string LocalApiInterest = "local_api.interest";
-		public const string LocalApiCameraRead = "local_api.camera.read";
-		public const string LocalApiChatRead = "local_api.chat.read";
-		public const string LocalApiChatSend = "local_api.chat.send";
-		public const string LocalApiQuery = "local_api.query";
-		public const string LocalApiCameraControl = "local_api.camera.control";
-		public const string LocalApiReplayControl = "local_api.replay.control";
-		public const string LocalApiObserve = "local_api.observe";
-		public const string LocalApiLobbyRead = "local_api.lobby.read";
-		public const string LocalApiLobbyControl = "local_api.lobby.control";
+		public const string LocalApiMatch = PermissionNames.LocalApiMatch;
+		public const string LocalApiStats = PermissionNames.LocalApiStats;
+		public const string LocalApiEvents = PermissionNames.LocalApiEvents;
+		public const string LocalApiInterest = PermissionNames.LocalApiInterest;
+		public const string LocalApiCameraRead = PermissionNames.LocalApiCameraRead;
+		public const string LocalApiChatRead = PermissionNames.LocalApiChatRead;
+		public const string LocalApiChatSend = PermissionNames.LocalApiChatSend;
+		public const string LocalApiQuery = PermissionNames.LocalApiQuery;
+		public const string LocalApiCameraControl = PermissionNames.LocalApiCameraControl;
+		public const string LocalApiReplayControl = PermissionNames.LocalApiReplayControl;
+		public const string LocalApiObserve = PermissionNames.LocalApiObserve;
+		public const string LocalApiLobbyRead = PermissionNames.LocalApiLobbyRead;
+		public const string LocalApiLobbyControl = PermissionNames.LocalApiLobbyControl;
+		public const string LocalApiLightingControl = PermissionNames.LocalApiLightingControl;
 
 		// Machine permissions are held only by service accounts, never by a staff role
-		public const string UsersRevoke = "users.revoke";
-		public const string OpsDatabase = "ops.database";
-		public const string MatchHistoryRead = "match_history.read";
-		public const string LobbiesRead = "lobbies.read";
+		public const string UsersRevoke = PermissionNames.UsersRevoke;
+		public const string OpsDatabase = PermissionNames.OpsDatabase;
+		public const string MatchHistoryRead = PermissionNames.MatchHistoryRead;
+		public const string LobbiesRead = PermissionNames.LobbiesRead;
 
 		// The connected players with where each one is: activity and lobby
-		public const string PlayersRead = "players.read";
+		public const string PlayersRead = PermissionNames.PlayersRead;
 
 		// Held by the user account a bot runner signs in with, never by a staff role
-		public const string BotsRun = "bots.run";
+		public const string BotsRun = PermissionNames.BotsRun;
 
-		public static readonly IReadOnlySet<string> Human = new HashSet<string>(StringComparer.Ordinal)
-		{
-			ModerationKick, ModerationWarn, ModerationBan, ModerationMute, ModerationRename, ModerationOffencesManage, ModerationEscalations, ModerationStats, ChatDeleteAny, ChatLogs, ChatMessageAnyone, ChatStaffBadge, ChatObserverEveryone, NamesProtected, NamesUnrestricted, SocialUnblockable, RolesManage, ServerStats, AnnouncementsSend, TokensManage, AuditRead, SettingsManage, AnticheatReview, PlayersInspect, AccountsSupport, TextRulesManage, RulesManage, AppealsReview, FeedbackRead, FeedbackReview, SanctionsDelete, RulesDelete, IntegrationsDelete, FlagsManage, PlaylistsManage, LaddersManage, ChannelsManage, BroadcastsManage, GroupsManage, ClansTagsUnrestricted, ClansCreate, LobbyTwelveSlots,
-			LocalApiMatch, LocalApiStats, LocalApiEvents, LocalApiInterest, LocalApiCameraRead, LocalApiChatRead, LocalApiChatSend, LocalApiQuery, LocalApiCameraControl, LocalApiReplayControl, LocalApiObserve, LocalApiLobbyRead, LocalApiLobbyControl
-		};
+		// The one list of every permission with its kind, labels and pages, from which every other permission set is read
+		public static IReadOnlyList<PermissionDefinition> Registry { get; } =
+		[
+			Staff(ModerationKick, "Moderation", "Kick players", "Remove a player from a lobby or the service for now.") with { NeedsRank = true },
+			Staff(ModerationWarn, "Moderation", "Warn players", "Give a player a warning that counts towards their offences.") with { NeedsRank = true },
+			Staff(ModerationMute, "Moderation", "Mute players", "Stop a player from chatting, and lift the mute.") with { NeedsRank = true },
+			Staff(ModerationBan, "Moderation", "Ban players", "Ban an account and lift the ban.") with { NeedsRank = true },
+			Staff(ModerationRename, "Moderation", "Rename players", "Replace a name that breaks the rules with a placeholder.") with { NeedsRank = true },
+			Staff(ModerationOffencesManage, "Moderation", "Manage offences", "Edit the offence ladder that decides what a repeated offence costs a player."),
+			Staff(AppealsReview, "Moderation", "Review appeals", "Read the appeals of players. Deciding one that lifts or shortens a ban or mute also needs the ban or mute permission."),
+			Staff(ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases other staff escalated for a second opinion, and hand them back."),
+			Staff(ModerationStats, "Moderation", "Read moderator stats", "See per staff member how many decisions they made and how many were overturned, edited or escalated later."),
+			Staff(AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
+			Staff(RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the review queue, kick, mute or ban them."),
+			Staff(RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),
+			Staff(SanctionsDelete, "Moderation", "Delete sanctions", "Remove a sanction record for good, with its appeal and evidence. An active mute or ban ends first.") with { NeedsRank = true },
+			Staff(TextRulesManage, "Moderation", "Manage text rules", "Change the word lists, exceptions and rules of the name and chat checks."),
+			Staff(ChatDeleteAny, "Chat", "Delete any message", "Delete a message of any player.") with { NeedsRank = true },
+			Staff(ChatLogs, "Chat", "Read chat logs", "Read the chat of public channels, lobbies and matches, never direct or group messages. Every read is audited."),
+			Staff(ChatMessageAnyone, "Chat", "Message anyone", "Write to a player who blocked or muted direct messages.", pages: false),
+			Feature(ChatObserverEveryone, "Chat", "Observer chat to everyone", "Chat to all players while observing a match. Never makes the role staff."),
+			Staff(ChatStaffBadge, "Chat", "Staff badge in chat", "Show the role badge next to the name in chat.", pages: false),
+			Staff(ChannelsManage, "Chat", "Manage channels", "Create and change chat channels."),
+			// No page edits broadcasts, so it opens none
+			Staff(BroadcastsManage, "Chat", "Manage broadcasts", "Create and change service broadcasts.", pages: false),
+			Staff(GroupsManage, "Chat", "Manage groups", "Create staff groups and link roles to them, change member limits, and rename, retag or disband any clan. A group never grants a permission.") with { NeedsRank = true },
+			Feature(ClansCreate, "Chat", "Create clans", "Create a clan. Never makes the role staff, so it can go to the everyone role to open clans to all players."),
+			Staff(ClansTagsUnrestricted, "Chat", "Any clan tag", "Pick a clan tag the reserved list refuses, such as the tag of an official team.", pages: false),
+			Staff(AnnouncementsSend, "Chat", "Send announcements", "Send an announcement to every connected player."),
+			Staff(NamesProtected, "Players", "Reserved words in own name", "The name of this account may contain words the reserved word list refuses. The length and character rules still apply.", pages: false),
+			Staff(NamesUnrestricted, "Players", "Any name", "Choose or give any name, also one the reserved word list refuses. The length and character rules still apply.", pages: false),
+			Staff(SocialUnblockable, "Players", "Cannot be blocked", "Players cannot block this account.", pages: false),
+			Staff(PlayersInspect, "Players", "Inspect players", "Read the sign-ins, devices, addresses and possible duplicate accounts of a player."),
+			Staff(AccountsSupport, "Players", "Account support", "Reset the password or two-factor sign-in of a player, from the staff pages only.") with { StaffPagesOnly = true, NeedsRank = true },
+			Staff(RolesManage, "Access", "Manage roles", "Create and edit roles below your own and give them to players.") with { NeedsRank = true },
+			Staff(TokensManage, "Access", "Manage integration tokens", "Create integration accounts and their access tokens.") with { NeedsRank = true },
+			Staff(IntegrationsDelete, "Access", "Delete integrations", "Remove an integration for good, with its tokens, clients and sign-ins."),
+			Staff(AuditRead, "Server", "Read the audit log", "Read every audited staff action."),
+			Staff(ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
+			Staff(FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
+			Staff(FeedbackReview, "Server", "Review player feedback", "Keep feedback reports or mark them as spam. A player whose reports are often spam may send fewer a day."),
+			Staff(SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
+			Staff(FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
+			Staff(PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),
+			// No page edits ladders, so it opens none
+			Staff(LaddersManage, "Server", "Manage ladders", "Edit the ladders.", pages: false),
+			new(BotsRun, PermissionKind.Bot, "Server", "Run a bot", "Queue as a bot runner on a bot opponent playlist only. Never makes the role staff."),
+			Feature(LobbyTwelveSlots, "Lobbies", "Host 12 slot lobbies", "Create lobbies with 12 slots. Anyone can join one."),
+			Feature(LocalApiMatch, "Local API", "Match info", "Receive the match, match summary and UI state frames."),
+			Feature(LocalApiStats, "Local API", "Statistics", "Receive the statistics snapshot and in-view statistics frames."),
+			Feature(LocalApiEvents, "Local API", "Game events", "Receive the event frames."),
+			Feature(LocalApiInterest, "Local API", "Interest map", "Receive the interest map frames."),
+			Feature(LocalApiCameraRead, "Local API", "Read the camera", "Receive the camera frames."),
+			Feature(LocalApiChatRead, "Local API", "Read chat", "Receive the chat message frames."),
+			Feature(LocalApiChatSend, "Local API", "Send chat", "Send chat messages through the local API."),
+			Feature(LocalApiQuery, "Local API", "Run queries", "Ask the catalog, object, objects, player and map queries."),
+			Feature(LocalApiCameraControl, "Local API", "Control the camera", "Move and follow with the camera control and camera follow queries."),
+			Feature(LocalApiReplayControl, "Local API", "Control replays", "Use the replay control query."),
+			Feature(LocalApiObserve, "Local API", "Observe", "Use the observe query."),
+			Feature(LocalApiLobbyRead, "Local API", "Read the lobby", "Receive the lobby state frames."),
+			Feature(LocalApiLobbyControl, "Local API", "Control the lobby", "Use the lobby control query."),
+			Feature(LocalApiLightingControl, "Local API", "Control the lighting", "Change the map lighting through the local API in LAN and online matches. Skirmish and replays never need it."),
+			MachineOnly(UsersRevoke, "Revoke sign-ins", "End every sign-in of any user.") with { Privileged = true },
+			MachineOnly(OpsDatabase, "Database operations", "Run the database maintenance operations.") with { Privileged = true },
+			MachineOnly(MatchHistoryRead, "Read match history", "Read the finished matches and their results."),
+			MachineOnly(LobbiesRead, "Read lobbies", "Read the open lobbies."),
+			MachineOnly(PlayersRead, "Read connected players", "Read the connected players with their activity and lobby.")
+		];
 
-		public static readonly IReadOnlySet<string> Machine = new HashSet<string>(StringComparer.Ordinal)
-		{
-			UsersRevoke, OpsDatabase, MatchHistoryRead, LobbiesRead, PlayersRead
-		};
+		private static PermissionDefinition Staff(string name, string area, string label, string description, bool pages = true)
+			=> new(name, PermissionKind.Staff, area, label, description) { OpensStaffPages = pages };
+
+		private static PermissionDefinition Feature(string name, string area, string label, string description)
+			=> new(name, PermissionKind.Feature, area, label, description);
+
+		private static PermissionDefinition MachineOnly(string name, string label, string description)
+			=> new(name, PermissionKind.Machine, "Integrations", label, description);
+
+		private static readonly Dictionary<string, PermissionDefinition> s_byName = Registry.ToDictionary(p => p.Name, StringComparer.Ordinal);
+
+		private static HashSet<string> Where(Func<PermissionDefinition, bool> predicate) => new(Registry.Where(predicate).Select(p => p.Name), StringComparer.Ordinal);
+
+		public static PermissionDefinition? Find(string permission) => s_byName.GetValueOrDefault(permission);
+
+		// What staff and the built-in staff roles hold: staff permissions and client features, never machine or bot ones
+		public static readonly IReadOnlySet<string> Human = Where(p => p.Kind is PermissionKind.Staff or PermissionKind.Feature);
+
+		public static readonly IReadOnlySet<string> Machine = Where(p => p.Kind == PermissionKind.Machine);
 
 		// Permissions a custom role may carry although no built-in role does
-		public static readonly IReadOnlySet<string> Bot = new HashSet<string>(StringComparer.Ordinal)
-		{
-			BotsRun
-		};
+		public static readonly IReadOnlySet<string> Bot = Where(p => p.Kind == PermissionKind.Bot);
 
 		// Privileged permissions act on any user's account and are granted and minted only through the CLI on the host
-		public static readonly IReadOnlySet<string> Privileged = new HashSet<string>(StringComparer.Ordinal)
-		{
-			UsersRevoke, OpsDatabase
-		};
+		public static readonly IReadOnlySet<string> Privileged = Where(p => p.Privileged);
 
 		// Human permissions that act only through the staff pages, so no service account is ever granted them
-		public static readonly IReadOnlySet<string> StaffOnly = new HashSet<string>(StringComparer.Ordinal)
-		{
-			AccountsSupport
-		};
+		public static readonly IReadOnlySet<string> StaffOnly = Where(p => p.StaffPagesOnly);
 
-		public static IEnumerable<string> All => Human.Concat(Machine).Concat(Bot);
+		// The permissions that open a page of the staff area, and so its door
+		public static readonly IReadOnlySet<string> StaffPages = Where(p => p.OpensStaffPages);
+
+		public static IEnumerable<string> All => Registry.Select(p => p.Name);
 
 		public static bool IsLocalApi(string permission) => permission.StartsWith(LocalApiPrefix, StringComparison.Ordinal);
 
 		// These permissions only switch on a client feature, so holding them alone never makes a user staff or gives rank
-		public static bool ConfersNoStaff(string permission) => IsLocalApi(permission) || permission == ChatObserverEveryone || permission == ClansCreate || permission == BotsRun || permission == LobbyTwelveSlots;
+		public static bool ConfersNoStaff(string permission) => Find(permission)?.Kind is PermissionKind.Feature or PermissionKind.Bot;
 
 		public static bool AnyStaff(IEnumerable<string> permissions) => permissions.Any(p => !ConfersNoStaff(p));
 
-		public static bool IsKnown(string permission) => Human.Contains(permission) || Machine.Contains(permission) || Bot.Contains(permission);
+		public static bool NeedsRank(string permission) => Find(permission)?.NeedsRank == true;
+
+		public static bool OpensStaffArea(IEnumerable<string> permissions) => permissions.Any(StaffPages.Contains);
+
+		public static bool IsKnown(string permission) => s_byName.ContainsKey(permission);
 
 		public static bool IsRoleAssignable(string permission) => Human.Contains(permission) || Bot.Contains(permission);
 
@@ -164,6 +241,32 @@ namespace GenOnlineService
 		public static bool IsPrivileged(string permission) => Privileged.Contains(permission);
 
 		public static bool IsStaffOnly(string permission) => StaffOnly.Contains(permission);
+	}
+
+	public enum PermissionKind
+	{
+		// Staff work: holding one makes a role staff and gives it rank
+		Staff,
+		// Only switches on something in the game, so it never makes staff
+		Feature,
+		// Held by service accounts only, never by a role
+		Machine,
+		// Held by the account a bot runner signs in with
+		Bot
+	}
+
+	public sealed record PermissionDefinition(string Name, PermissionKind Kind, string Area, string Label, string Description)
+	{
+		public bool Privileged { get; init; }
+
+		// Never on a token: acts through the staff pages only
+		public bool StaffPagesOnly { get; init; }
+
+		// Opens a page of the staff area, which badge and name permissions never do
+		public bool OpensStaffPages { get; init; }
+
+		// Acts on another player only when the holder outranks them, so only a ranked role carries it
+		public bool NeedsRank { get; init; }
 	}
 
 	// The in-memory copy is reloaded on the reconcile tick, so a change made in the database applies without a restart
@@ -221,6 +324,10 @@ namespace GenOnlineService
 		public static int RankOf(IEnumerable<string> roles) => s_catalog.RankOf(roles);
 
 		public static int PositionOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
+
+		public static int StaffPosition(Int64 userID) => s_catalog.StaffPositionOf(RolesOf(userID));
+
+		public static int StaffPositionOf(IEnumerable<string> roles) => s_catalog.StaffPositionOf(roles);
 
 		// Only a strictly higher rank may act on a user, so staff never moderate their peers or seniors
 		public static bool Outranks(int actorRank, Int64 targetID) => actorRank > Rank(targetID);
@@ -303,7 +410,44 @@ namespace GenOnlineService
 	{
 		public const string Prefix = "perm:";
 
+		// any one of the permissions is enough: perm:a|b
+		public const char AnyOfSeparator = '|';
+
 		public static string For(string permission) => Prefix + permission;
+
+		public static string ForAny(IEnumerable<string> permissions) => Prefix + String.Join(AnyOfSeparator, permissions);
+
+		// The permissions of a perm: policy, or none for any other policy
+		public static IReadOnlyList<string> Of(string? policy) => policy != null && policy.StartsWith(Prefix, StringComparison.Ordinal) && policy.Length > Prefix.Length
+			? policy.Substring(Prefix.Length).Split(AnyOfSeparator)
+			: [];
+	}
+
+	// Any one of the permissions is enough, and a check that depends on the request stays in the action
+	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
+	public sealed class RequirePermissionAttribute : AuthorizeAttribute
+	{
+		public RequirePermissionAttribute(params string[] anyOf) : base(PermissionPolicies.ForAny(PermissionGroups.Expand(anyOf)))
+		{
+			AnyOf = PermissionGroups.Expand(anyOf);
+			if (AnyOf.Count == 0 || AnyOf.Any(p => !Permissions.IsKnown(p)))
+			{
+				throw new ArgumentException("RequirePermission names one or more known permissions or a PermissionGroups list.", nameof(anyOf));
+			}
+		}
+
+		public IReadOnlyList<string> AnyOf { get; }
+	}
+
+	// Any permission that opens a staff page, for the staff area's own pages and the routes every page uses such as the overview and the top bar search
+	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+	public sealed class RequireStaffAreaAttribute : AuthorizeAttribute
+	{
+		public static readonly string AreaPolicy = PermissionPolicies.ForAny(Permissions.Registry.Where(p => p.OpensStaffPages).Select(p => p.Name));
+
+		public RequireStaffAreaAttribute() : base(AreaPolicy)
+		{
+		}
 	}
 
 	// Identities created by the API token scheme use this authentication type and carry their permissions as claims
@@ -315,12 +459,15 @@ namespace GenOnlineService
 
 	public sealed class PermissionRequirement : IAuthorizationRequirement
 	{
-		public PermissionRequirement(string permission)
+		public PermissionRequirement(params string[] anyOf)
 		{
-			Permission = permission;
+			AnyOf = anyOf;
 		}
 
-		public string Permission { get; }
+		public IReadOnlyList<string> AnyOf { get; }
+
+		// the one a refusal names
+		public string Permission => AnyOf[0];
 	}
 
 	public sealed class PermissionPolicyProvider : IAuthorizationPolicyProvider
@@ -338,11 +485,12 @@ namespace GenOnlineService
 
 		public Task<AuthorizationPolicy?> GetPolicyAsync(string policyName)
 		{
-			if (policyName.StartsWith(PermissionPolicies.Prefix, StringComparison.Ordinal) && policyName.Length > PermissionPolicies.Prefix.Length)
+			IReadOnlyList<string> anyOf = PermissionPolicies.Of(policyName);
+			if (anyOf.Count > 0)
 			{
 				AuthorizationPolicy policy = new AuthorizationPolicyBuilder()
 					.RequireAuthenticatedUser()
-					.AddRequirements(new PermissionRequirement(policyName.Substring(PermissionPolicies.Prefix.Length)))
+					.AddRequirements(new PermissionRequirement(anyOf.ToArray()))
 					.Build();
 				return Task.FromResult<AuthorizationPolicy?>(policy);
 			}
@@ -359,7 +507,7 @@ namespace GenOnlineService
 			ClaimsIdentity? tokenIdentity = context.User.Identities.FirstOrDefault(i => i.IsAuthenticated && i.AuthenticationType == TokenPrincipal.AuthenticationType);
 			if (tokenIdentity != null)
 			{
-				if (tokenIdentity.HasClaim(TokenPrincipal.PermissionClaim, requirement.Permission))
+				if (requirement.AnyOf.Any(permission => tokenIdentity.HasClaim(TokenPrincipal.PermissionClaim, permission)))
 				{
 					context.Succeed(requirement);
 				}
@@ -376,7 +524,7 @@ namespace GenOnlineService
 			}
 
 			string? subject = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && StaffRoles.HasPermission(userID, requirement.Permission))
+			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => StaffRoles.HasPermission(userID, permission)))
 			{
 				context.Succeed(requirement);
 			}

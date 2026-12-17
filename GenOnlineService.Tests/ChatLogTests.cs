@@ -158,7 +158,6 @@ public class ChatLogTests
 		Assert.Equal("Chat", entry.Area);
 		Assert.Equal("Read chat logs", entry.Label);
 		Assert.Contains("never direct or group", entry.Description);
-		Assert.Equal(Permissions.ChatLogs, PortalPermissions.ChatLogs);
 	}
 
 	[Fact]

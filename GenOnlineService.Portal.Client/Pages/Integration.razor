@@ -7,7 +7,7 @@
 
 <PageTitle>@(m_integration?.Name ?? "Integration") · Generals Online</PageTitle>
 
-@if (!Session.Can(PortalPermissions.TokensManage))
+@if (!Session.Can(PermissionNames.TokensManage))
 {
     <Refusal Title="Integrations" Description="Managing integrations and their API tokens needs the tokens.manage permission." Icon="lock" />
 }
@@ -75,7 +75,7 @@ else
                     Enable
                 </BbButton>
             }
-            @if (Session.Can(PortalPermissions.IntegrationsDelete))
+            @if (Session.Can(PermissionNames.IntegrationsDelete))
             {
                 <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="OpenDelete" data-testid="delete-integration">
                     <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
@@ -827,7 +827,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Session.Can(PortalPermissions.TokensManage))
+        if (Session.Can(PermissionNames.TokensManage))
         {
             await LoadAsync();
         }

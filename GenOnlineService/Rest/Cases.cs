@@ -643,7 +643,7 @@ namespace GenOnlineService.Rest
 			{
 				return kinds;
 			}
-			if (await StaffAccess.IsStaffAsync(m_authorization, User))
+			if (await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.Moderate))
 			{
 				kinds.Add(CaseSignalKinds.Report);
 			}
@@ -658,7 +658,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists the players with waiting moderation signals, most urgent first.")]
 		[EndpointDescription("kind narrows to some signal kinds (comma separated), claimed is all (default), mine or unclaimed, escalated is all (default), only or exclude.")]
 		[ProducesResponseType<CasesResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpGet("~/api/v1/admin/cases")]
 		public async Task<IActionResult> List([FromQuery] string? kind, [FromQuery] string? claimed, [FromQuery] string? escalated)
 		{
@@ -696,7 +696,7 @@ namespace GenOnlineService.Rest
 		// Shows chat and anti-cheat evidence of a player, so every read is audited
 		[EndpointSummary("Reads what waits about one player, with its evidence, matches and the player's standing.")]
 		[ProducesResponseType<CaseResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/case")]
 		public async Task<IActionResult> Waiting(long userID)
 		{
@@ -718,7 +718,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Reads one decided case with the signals it covered.")]
 		[ProducesResponseType<CaseResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpGet("~/api/v1/admin/cases/{caseID:long}")]
 		public async Task<IActionResult> Decided(long caseID)
 		{
@@ -742,7 +742,7 @@ namespace GenOnlineService.Rest
 		[EndpointDescription("A claim idle for 30 minutes is free to take. A live claim of another staff member answers conflict unless take_over is set with a note. Every takeover is audited and the previous holder gets a staff notice.")]
 		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(ClaimCaseRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpPut("~/api/v1/admin/players/{userID:long}/case/claim")]
 		public async Task<IActionResult> Claim(long userID)
 		{
@@ -793,7 +793,7 @@ namespace GenOnlineService.Rest
 		[EndpointDescription("kind narrows to some signal kinds (comma separated), claimed is unclaimed (default) or mine. A claim of another staff member is never taken over. No content when nothing is left.")]
 		[ProducesResponseType<ClaimedCaseResponse>(StatusCodes.Status200OK)]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpPost("~/api/v1/admin/cases/claim-next")]
 		public async Task<IActionResult> ClaimNext([FromQuery] string? kind, [FromQuery] string? claimed)
 		{
@@ -824,7 +824,7 @@ namespace GenOnlineService.Rest
 		[EndpointDescription("Only the holder escalates. The claim ends, and the case waits for a holder of moderation.escalations, who sees it first in the queue.")]
 		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(EscalateCaseRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpPost("~/api/v1/admin/players/{userID:long}/case/escalate")]
 		public async Task<IActionResult> Escalate(long userID)
 		{
@@ -862,7 +862,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Hands an escalated case back to the staff member who escalated it, who gets a notice.")]
 		[ProducesResponseType<CaseSummary>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(EscalateCaseRequest))]
-		[ApiPermission(Permissions.ModerationEscalations)]
+		[RequirePermission(Permissions.ModerationEscalations)]
 		[HttpDelete("~/api/v1/admin/players/{userID:long}/case/escalate")]
 		public async Task<IActionResult> Return(long userID)
 		{
@@ -908,7 +908,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Releases the caller's own claim on the waiting case of one player. Another holder's claim answers conflict.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpDelete("~/api/v1/admin/players/{userID:long}/case/claim")]
 		public async Task<IActionResult> Release(long userID)
 		{
@@ -929,7 +929,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Closes the waiting case of one player with no action or a sanction.")]
 		[ProducesResponseType<CloseCaseResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(CloseCaseRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.AnticheatReview)]
+		[RequirePermission(PermissionGroups.Cases)]
 		[HttpPost("~/api/v1/admin/players/{userID:long}/case/close")]
 		public async Task<IActionResult> Close(long userID)
 		{

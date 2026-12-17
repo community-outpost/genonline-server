@@ -248,7 +248,7 @@ namespace GenOnlineService.Rest
 	// Every change is audited and reaches every copy and every connected client at once
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ChannelsManage)]
+	[RequirePermission(Permissions.ChannelsManage)]
 	public sealed class RoomsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

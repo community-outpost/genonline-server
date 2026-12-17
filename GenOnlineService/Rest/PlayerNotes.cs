@@ -109,12 +109,12 @@ namespace GenOnlineService.Rest
 		// A note has a person as author, so a service account token is refused rather than given an id that may name a player
 		private long? Me => RoleRules.AccountOf(CallerActors.Of(User));
 
-		private async Task<Failure?> DeniedAsync() =>
-			Me == null || !await StaffAccess.IsStaffAsync(m_authorization, User) ? Result.Forbidden(Permissions.ModerationKick) : null;
+		// The attribute checks the permission, and a note always has a person as its author
+		private Task<Failure?> DeniedAsync() => Task.FromResult<Failure?>(Me == null ? Result.Forbidden(Permissions.ModerationKick) : null);
 
 		[EndpointSummary("Lists the staff notes about a player, newest first.")]
 		[ProducesResponseType<PlayerNotesResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpGet("~/api/v1/admin/players/{userID:long}/notes")]
 		public async Task<IActionResult> List(long userID)
 		{
@@ -133,7 +133,7 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Adds a staff note about a player.")]
 		[ProducesResponseType<PlayerNotesResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(PlayerNoteRequest))]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpPost("~/api/v1/admin/players/{userID:long}/notes")]
 		public async Task<IActionResult> Add(long userID)
 		{
@@ -166,7 +166,7 @@ namespace GenOnlineService.Rest
 
 		[EndpointSummary("Removes a staff note about a player. The author and staff ranked above the author may.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate)]
 		[HttpDelete("~/api/v1/admin/players/{userID:long}/notes/{noteID:long}")]
 		public async Task<IActionResult> Remove(long userID, long noteID)
 		{

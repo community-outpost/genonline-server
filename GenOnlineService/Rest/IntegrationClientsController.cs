@@ -28,7 +28,7 @@ using System.Text.Json;
 namespace GenOnlineService.Rest
 {
 	// The OAuth clients, the audit trail and the delete of an integration, where every route also takes the staff pages sign-in cookie
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.TokensManage)]
+	[RequirePermission(Permissions.TokensManage)]
 	public sealed class IntegrationClientsController : ApiTokenAdminControllerBase
 	{
 		public IntegrationClientsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
@@ -186,7 +186,7 @@ namespace GenOnlineService.Rest
 
 		// Needs integrations.delete as well as tokens.manage, which owner and admin hold
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.IntegrationsDelete)]
+		[RequirePermission(Permissions.IntegrationsDelete)]
 		[EndpointSummary("Deletes a service account with its tokens and clients, and signs its clients out.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(ReasonRequest))]

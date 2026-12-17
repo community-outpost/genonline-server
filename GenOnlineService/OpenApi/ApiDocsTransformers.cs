@@ -212,9 +212,8 @@ namespace GenOnlineService.OpenApi
 			bool sessionOnly = authorize.Any(a => a.AuthenticationSchemes == Identity.SessionTokenHandler.SchemeName);
 			bool webSession = action is ControllerActionDescriptor controller && typeof(ApiTokenAdminControllerBase).IsAssignableFrom(controller.ControllerTypeInfo);
 
-			List<string> fromPolicies = authorize.Select(a => a.Policy).OfType<string>()
-				.Where(policy => policy.StartsWith(PermissionPolicies.Prefix, StringComparison.Ordinal))
-				.Select(policy => policy.Substring(PermissionPolicies.Prefix.Length)).ToList();
+			List<IReadOnlyList<string>> policies = authorize.Select(a => PermissionPolicies.Of(a.Policy)).Where(p => p.Count > 0).ToList();
+			List<string> fromPolicies = policies.SelectMany(p => p).Distinct(StringComparer.Ordinal).ToList();
 			IReadOnlyList<string> inCode = metadata.OfType<ApiPermissionAttribute>().FirstOrDefault()?.AnyOf ?? [];
 			IReadOnlyList<string> permissions = fromPolicies.Count > 0 ? fromPolicies : inCode;
 			bool machineOnly = permissions.Count > 0 && permissions.All(GenOnlineService.Permissions.IsMachine);
@@ -228,7 +227,7 @@ namespace GenOnlineService.OpenApi
 				GameSessionOrTokenWith = tokenPermission,
 				WebSession = webSession,
 				Permissions = permissions,
-				PermissionsAnyOf = fromPolicies.Count == 0 && inCode.Count > 1
+				PermissionsAnyOf = fromPolicies.Count == 0 ? inCode.Count > 1 : policies.Any(p => p.Count > 1)
 			};
 		}
 

@@ -212,14 +212,10 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists appeals, oldest first.")]
 		[EndpointDescription("Filter with status (open, upheld, lifted or shortened); paged like the other lists.")]
 		[ProducesResponseType<StaffAppealsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.AppealsReview)]
+		[RequirePermission(Permissions.AppealsReview)]
 		[HttpGet("~/api/v1/appeals")]
 		public async Task<IActionResult> List([FromQuery] string? status)
 		{
-			if (await RequirePermissionAsync(Permissions.AppealsReview) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
 			if (status != null && status != AppealStatuses.Open && status != AppealStatuses.Upheld && status != AppealStatuses.Lifted && status != AppealStatuses.Shortened)
 			{
 				return RestResults.Invalid("status");
@@ -239,15 +235,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads one appeal.")]
 		[ProducesResponseType<StaffAppealResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.AppealsReview)]
+		[RequirePermission(Permissions.AppealsReview)]
 		[HttpGet("~/api/v1/appeals/{appealID:long}")]
 		public async Task<IActionResult> Get(long appealID)
 		{
-			if (await RequirePermissionAsync(Permissions.AppealsReview) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			Appeal? appeal = await Database.Appeals.Get(db, appealID, HttpContext.RequestAborted);
 			if (appeal == null)
@@ -262,15 +253,10 @@ namespace GenOnlineService.Rest
 		[EndpointDescription("uphold keeps the sanction, lift ends it, shorten ends it at expires_at. reason is the answer the player reads. remove_hardware with lift of a ban also removes the player's own machine ids, volume serials and MACs from every active ban of another account, in the same step; those bans stay, and the player's other active bans keep their devices.")]
 		[ProducesResponseType<StaffAppealResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(DecideAppealRequest))]
-		[ApiPermission(Permissions.AppealsReview)]
+		[RequirePermission(Permissions.AppealsReview)]
 		[HttpPost("~/api/v1/appeals/{appealID:long}/decision")]
 		public async Task<IActionResult> Decide(long appealID)
 		{
-			if (await RequirePermissionAsync(Permissions.AppealsReview) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			(DecideAppealRequest? body, Failure? malformed) = await ReadBodyAsync<DecideAppealRequest>();
 			if (malformed != null)
 			{

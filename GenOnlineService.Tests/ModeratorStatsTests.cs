@@ -42,11 +42,10 @@ public class ModeratorStatsRuleTests
 	[Fact]
 	public void OnlyItsOwnPermissionOpensTheStatsAndAdminsHoldItByDefault()
 	{
-		Assert.Equal([Permissions.ModerationStats], typeof(ModeratorStatsController).GetMethod(nameof(ModeratorStatsController.Get))!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.ModerationStats], typeof(ModeratorStatsController).GetMethod(nameof(ModeratorStatsController.Get))!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 		Assert.Contains(Permissions.ModerationStats, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
 		Assert.DoesNotContain(Permissions.ModerationStats, RoleCatalog.Defaults.Roles[RoleCatalog.Moderator].Permissions);
 		Assert.Contains(PermissionCatalog.Entries, e => e.Name == Permissions.ModerationStats);
-		Assert.Equal(Permissions.ModerationStats, Portal.Client.PortalPermissions.Stats);
 	}
 }
 
@@ -136,8 +135,8 @@ public class ModeratorStatsProbeTests
 		await migrator.MigrateAsync(migrations[Array.IndexOf(migrations, stats) - 1]);
 
 		DateTime now = DateTime.UtcNow;
-		db.StoredRoles.Add(new StoredRole { Name = "auditor", DisplayName = "Auditor", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
-		db.StoredRoles.Add(new StoredRole { Name = "banner", DisplayName = "Banner", Position = 101, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		await OldSchemaRoles.AddAsync(db, "auditor", "Auditor", 100, now);
+		await OldSchemaRoles.AddAsync(db, "banner", "Banner", 101, now);
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "auditor", Permission = Permissions.AuditRead });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "banner", Permission = Permissions.ModerationBan });
 		await db.SaveChangesAsync();

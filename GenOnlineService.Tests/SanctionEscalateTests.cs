@@ -34,7 +34,7 @@ public class SanctionEscalateRouteTests
 	{
 		MethodInfo escalate = typeof(ModerationController).GetMethod(nameof(ModerationController.EscalateSanction))!;
 		Assert.Equal("~/api/v1/sanctions/{sanctionID:long}/escalate", escalate.GetCustomAttribute<Microsoft.AspNetCore.Mvc.HttpPostAttribute>()!.Template);
-		Assert.Equal([Permissions.ModerationBan], escalate.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.ModerationBan], escalate.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 	}
 }
 

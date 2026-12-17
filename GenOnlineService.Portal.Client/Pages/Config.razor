@@ -48,7 +48,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.FlagsManage))
+@if (!Session.Can(PermissionNames.FlagsManage))
 {
     <Refusal Title="Game config" Description="Changing the game config needs the flags.manage permission." Icon="lock" />
 }
@@ -590,7 +590,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PortalPermissions.FlagsManage))
+        if (!Session.Can(PermissionNames.FlagsManage))
         {
             return;
         }

@@ -8,7 +8,7 @@
 <PageHeader Description="The offences staff pick when they kick, mute or ban a player. Each one fills the reason the player reads and suggests an outcome from the player's earlier sanctions for it. A disabled offence is no longer offered and still counts in the history. Every change is in the audit log.">
     <Title>Offences</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.OffencesManage))
+        @if (Session.Can(PermissionNames.ModerationOffencesManage))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenAdd" Disabled="@(m_offences == null || m_busy)" data-testid="new-offence">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -18,7 +18,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.OffencesManage))
+@if (!Session.Can(PermissionNames.ModerationOffencesManage))
 {
     <Refusal Title="Offences" Description="Managing offences needs the moderation.offences_manage permission." Icon="lock" />
 }
@@ -232,7 +232,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PortalPermissions.OffencesManage))
+        if (!Session.Can(PermissionNames.ModerationOffencesManage))
         {
             return;
         }

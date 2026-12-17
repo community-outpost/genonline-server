@@ -171,7 +171,7 @@ else
 
     private PortalSessionInfo Session => Api.Session!;
 
-    private bool CanReviewAntiCheat => Session.Can(PortalPermissions.AnticheatReview);
+    private bool CanReviewAntiCheat => Session.Can(PermissionNames.AnticheatReview);
 
     private IEnumerable<string> Kinds => PortalCaseKinds.All.Where(kind => CanReviewAntiCheat || !PortalCaseKinds.IsAntiCheat(kind));
 

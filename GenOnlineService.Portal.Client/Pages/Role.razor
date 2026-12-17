@@ -7,7 +7,7 @@
 
 <PageTitle>@(m_role?.DisplayName ?? "Role") · Generals Online</PageTitle>
 
-@if (!Session.Can(PortalPermissions.RolesManage))
+@if (!Session.Can(PermissionNames.RolesManage))
 {
     <Refusal Title="Roles" Description="Managing roles needs the roles.manage permission." Icon="lock" />
 }
@@ -143,6 +143,16 @@ else
                                     <option value="@value">@label</option>
                                 }
                             </BbNativeSelect>
+                        </div>
+                    }
+                    @if (!role.BuiltIn)
+                    {
+                        <div class="bb:space-y-1">
+                            <div class="bb:flex bb:items-center bb:gap-2">
+                                <BbSwitch Id="role-ranked" Checked="@m_ranked" CheckedChanged="@((bool on) => m_ranked = on)" Disabled="@ReadOnly" data-testid="role-ranked" />
+                                <BbLabel For="role-ranked">Gives staff rank</BbLabel>
+                            </div>
+                            <p class="bb:text-xs bb:text-muted-foreground">A ranked role's place is its holders' staff rank: only higher ranked staff may act on them. Turn it off for a role that only opens pages, such as feedback or content, so moderators can still act on its holders. A role without rank cannot kick, warn, mute, ban, rename or manage other players.</p>
                         </div>
                     }
                     <div class="bb:space-y-2 bb:border-t bb:border-border bb:pt-4">
@@ -315,6 +325,7 @@ else
     private string? m_tag;
     private string? m_description;
     private string m_above = "";
+    private bool m_ranked = true;
     private string? m_playerId;
     private readonly HashSet<string> m_chosen = new(StringComparer.Ordinal);
 
@@ -325,11 +336,11 @@ else
     private bool ColorValid => String.IsNullOrWhiteSpace(m_color) || PortalRoleText.IsValidColor(m_color.Trim());
 
     private bool Changed => m_role != null && (Trimmed(m_displayName) != m_role.DisplayName || Trimmed(m_color) != (m_role.Color ?? "") || Trimmed(m_tag) != (m_role.Tag ?? "") || Trimmed(m_description) != (m_role.Description ?? "")
-        || m_above != "" || !PortalRoleText.SameSet(m_chosen, m_role.Permissions));
+        || m_above != "" || m_ranked != m_role.Ranked || !PortalRoleText.SameSet(m_chosen, m_role.Permissions));
 
     // Each changed field and each switched permission counts as one change
     private int ChangeCount => m_role == null ? 0
-        : new[] { Trimmed(m_displayName) != m_role.DisplayName, Trimmed(m_color) != (m_role.Color ?? ""), Trimmed(m_tag) != (m_role.Tag ?? ""), Trimmed(m_description) != (m_role.Description ?? ""), m_above != "" }.Count(c => c)
+        : new[] { Trimmed(m_displayName) != m_role.DisplayName, Trimmed(m_color) != (m_role.Color ?? ""), Trimmed(m_tag) != (m_role.Tag ?? ""), Trimmed(m_description) != (m_role.Description ?? ""), m_above != "", m_ranked != m_role.Ranked }.Count(c => c)
             + m_chosen.Except(m_role.Permissions, StringComparer.Ordinal).Count() + m_role.Permissions.Except(m_chosen, StringComparer.Ordinal).Count();
 
     private bool CanSave => Changed && ColorValid && PortalRoleText.IsValidTag(m_tag) && Trimmed(m_displayName).Length > 0;
@@ -357,7 +368,7 @@ else
         m_membersTotal = null;
         m_error = null;
         m_tab = "settings";
-        if (Session.Can(PortalPermissions.RolesManage))
+        if (Session.Can(PermissionNames.RolesManage))
         {
             await LoadAsync();
         }
@@ -398,6 +409,7 @@ else
         m_tag = role.Tag;
         m_description = role.Description;
         m_above = "";
+        m_ranked = role.Ranked;
         m_chosen.Clear();
         m_chosen.UnionWith(role.Permissions);
         Shell?.SetCrumb(role.DisplayName);
@@ -443,6 +455,7 @@ else
             Tag = Trimmed(m_tag) != (role.Tag ?? "") ? Trimmed(m_tag) : null,
             Description = Trimmed(m_description) != (role.Description ?? "") ? Trimmed(m_description) : null,
             Above = m_above != "" ? m_above : null,
+            Ranked = m_ranked != role.Ranked ? m_ranked : null,
             Permissions = PortalRoleText.SameSet(m_chosen, role.Permissions) ? null : m_chosen.Order(StringComparer.Ordinal).ToList()
         };
         PortalRuleOutcome<PortalRoleDefinition> saved = await Api.UpdateRoleAsync(role.Name, change);

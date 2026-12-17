@@ -160,7 +160,7 @@ namespace GenOnlineService.Rest
 
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.GroupsManage)]
+	[RequirePermission(Permissions.GroupsManage)]
 	public sealed class StaffClansController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -175,7 +175,6 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists the clans by name, or those a search finds.")]
 		[EndpointDescription("query: a number finds the clan with that id and the clan of the account with that id; text finds clans whose name or tag holds it, and a tag that looks the same. Paged (page, per_page up to 100, X-Total).")]
 		[ProducesResponseType<StaffClanList>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.GroupsManage)]
 		[HttpGet("~/api/v1/admin/clans")]
 		public async Task<IActionResult> List([FromQuery] string? query)
 		{
@@ -197,7 +196,6 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Shows a clan with its members and its open invites.")]
 		[EndpointDescription("Rename, retag, disband, the member limit and removing a member go through the group routes: PATCH /api/v1/groups/{id}/clan, DELETE /api/v1/groups/{id}, PUT /api/v1/groups/{id}/member_limit and DELETE /api/v1/groups/{id}/members/{user_id}.")]
 		[ProducesResponseType<StaffClanDetail>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.GroupsManage)]
 		[HttpGet("~/api/v1/admin/clans/{clanID:long}")]
 		public async Task<IActionResult> Get(long clanID)
 		{

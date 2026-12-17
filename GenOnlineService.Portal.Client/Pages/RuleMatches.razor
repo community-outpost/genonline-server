@@ -7,7 +7,7 @@
 
 <PageTitle>Rule hits · Generals Online</PageTitle>
 
-@if (!Api.Session!.Can(PortalPermissions.AnticheatReview))
+@if (!Api.Session!.Can(PermissionNames.AnticheatReview))
 {
     <Refusal Title="Administrators only" Description="Your account does not hold the anticheat.review permission." Icon="shield-x" />
 }
@@ -20,7 +20,7 @@ else
                 <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
                 Review queue
             </BbButton>
-            @if (Api.Session.Can(PortalPermissions.RulesManage))
+            @if (Api.Session.Can(PermissionNames.RulesManage))
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.RulesPage">
                     <LucideIcon Name="git-fork" Class="bb:h-4 bb:w-4" />
@@ -111,7 +111,7 @@ else
                     </BbDataGridTemplateColumn>
                     <BbDataGridTemplateColumn TData="PortalRuleMatch" Title="Rule">
                         <ChildContent Context="match">
-                            @if (Api.Session.Can(PortalPermissions.RulesManage))
+                            @if (Api.Session.Can(PermissionNames.RulesManage))
                             {
                                 <BbLink Href="@PortalRoutes.RulePage(match.RuleId)">@(match.RuleName.Length > 0 ? match.RuleName : "Rule #" + match.RuleId)</BbLink>
                             }
@@ -217,12 +217,12 @@ else
             Navigation.NavigateTo(PortalRoutes.RuleMatchesPage + new Uri(Navigation.Uri).Query, replace: true);
             return;
         }
-        if (!Api.Session!.Can(PortalPermissions.AnticheatReview))
+        if (!Api.Session!.Can(PermissionNames.AnticheatReview))
         {
             return;
         }
         // the rule names and field labels need rules.manage, without it the rows carry their own names
-        if (Api.Session.Can(PortalPermissions.RulesManage))
+        if (Api.Session.Can(PermissionNames.RulesManage))
         {
             m_catalog = (await Api.GetRuleCatalogAsync()).Value;
             m_rules = (await Api.ListRulesAsync(false)).Value?.Rules.ToList() ?? [];
@@ -247,7 +247,7 @@ else
         m_query = query;
         m_error = null;
         m_viewKey = m_query.ToString();
-        if (m_query.PlayerId is long playerID && playerID != m_playerNameOf && Api.Session!.Can(PortalPermissions.AnticheatReview))
+        if (m_query.PlayerId is long playerID && playerID != m_playerNameOf && Api.Session!.Can(PermissionNames.AnticheatReview))
         {
             m_playerNameOf = playerID;
             m_playerName = null;

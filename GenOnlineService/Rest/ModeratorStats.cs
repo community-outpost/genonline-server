@@ -80,14 +80,10 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Counts the decisions of each staff member over a period.")]
 		[EndpointDescription("from and to are dates or times, the last 30 days by default and at most 366 days. Sanctions count by the one who gave them, overturned means lifted or shortened on appeal, and an escalated mute is counted apart.")]
 		[ProducesResponseType<ModeratorStatsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationStats)]
+		[RequirePermission(Permissions.ModerationStats)]
 		[HttpGet("~/api/v1/admin/moderation/stats")]
 		public async Task<IActionResult> Get([FromQuery] string? from, [FromQuery] string? to)
 		{
-			if (await RequirePermissionAsync(Permissions.ModerationStats) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
 			(DateTime start, DateTime end, Failure? invalid) = ReadPeriod(from, to, DateTime.UtcNow);
 			if (invalid != null)
 			{

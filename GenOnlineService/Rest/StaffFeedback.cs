@@ -133,15 +133,11 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Lists the feedback players sent from the game, newest first.")]
 		[EndpointDescription("Filter with category (bug, balance, feature, feedback), game (zerohour, generals), faction (usa, china, gla, none), client_version, player (the reporter's id), match, q (words in the description or map, at most 100 characters) and status (open, kept, spam), and the reports marked as spam are left out unless status asks for them. Paged like the other lists.")]
 		[ProducesResponseType<StaffFeedbackReports>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.FeedbackRead)]
+		[RequirePermission(Permissions.FeedbackRead)]
 		[HttpGet("~/api/v1/feedback_reports")]
 		public async Task<IActionResult> List([FromQuery] string? category, [FromQuery] string? game, [FromQuery] string? faction, [FromQuery(Name = "client_version")] string? clientVersion,
 			[FromQuery] long? player, [FromQuery] long? match, [FromQuery] string? q, [FromQuery] string? status = null)
 		{
-			if (await RequirePermissionAsync(Permissions.FeedbackRead) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
 			(Database.Feedback.Filter? filter, string? invalid) = ReadFilter(category, game, faction, clientVersion, player, match, q, status);
 			if (invalid != null)
 			{
@@ -162,15 +158,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads one feedback report.")]
 		[ProducesResponseType<StaffFeedbackReport>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.FeedbackRead)]
+		[RequirePermission(Permissions.FeedbackRead)]
 		[HttpGet("~/api/v1/feedback_reports/{reportID:long}")]
 		public async Task<IActionResult> Get(long reportID)
 		{
-			if (await RequirePermissionAsync(Permissions.FeedbackRead) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			FeedbackReport? report = await Database.Feedback.Get(db, reportID, HttpContext.RequestAborted);
 			if (report == null)
@@ -184,14 +175,10 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Keeps a feedback report, marks it as spam, or opens it again.")]
 		[EndpointDescription("The body is { \"status\": \"kept\" | \"spam\" | \"open\" }. Kept and spam record who reviewed the report and when, open clears both. How often staff keep the reports of a sender sets its band, and a sender in the often_spam band may send fewer reports a day.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[ApiPermission(Permissions.FeedbackReview)]
+		[RequirePermission(Permissions.FeedbackReview)]
 		[HttpPut("~/api/v1/feedback_reports/{reportID:long}/status")]
 		public async Task<IActionResult> SetStatus(long reportID, [FromBody] StaffFeedbackStatusRequest? body)
 		{
-			if (await RequirePermissionAsync(Permissions.FeedbackReview) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
 			if (body?.Status is not string status || !FeedbackStatuses.All.Contains(status))
 			{
 				return RestResults.Invalid("status");
@@ -208,15 +195,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the client versions feedback came from, newest first.")]
 		[ProducesResponseType<StaffFeedbackVersions>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.FeedbackRead)]
+		[RequirePermission(Permissions.FeedbackRead)]
 		[HttpGet("~/api/v1/feedback_reports/client_versions")]
 		public async Task<IActionResult> ClientVersions()
 		{
-			if (await RequirePermissionAsync(Permissions.FeedbackRead) is Failure denied)
-			{
-				return ApiResults.Fail(denied);
-			}
-
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			return RestResults.Ok(new StaffFeedbackVersions { ClientVersions = await Database.Feedback.ClientVersions(db, cancellationToken: HttpContext.RequestAborted) });
 		}

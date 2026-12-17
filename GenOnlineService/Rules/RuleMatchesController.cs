@@ -53,7 +53,7 @@ namespace GenOnlineService.Rules
 
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.AnticheatReview)]
+	[RequirePermission(Permissions.AnticheatReview)]
 	public sealed class RuleMatchesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;

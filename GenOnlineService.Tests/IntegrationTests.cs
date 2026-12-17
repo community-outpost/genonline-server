@@ -379,7 +379,8 @@ public class IntegrationProbeTests
 		await migrator.MigrateAsync(before);
 
 		DateTime now = DateTime.UtcNow;
-		db.StoredRoles.Add(new StoredRole { Name = "closer", DisplayName = "Closer", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+		// The roles table as that migration left it, without the columns later migrations add
+		await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO roles (name, display_name, position, built_in, created_at, updated_at, updated_by) VALUES ('closer', 'Closer', 100, false, {now}, {now}, 'test')");
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "closer", Permission = OldName });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "closer", Permission = Permissions.AuditRead });
 		ServiceAccount account = await AddIntegration(db, "strata-team");

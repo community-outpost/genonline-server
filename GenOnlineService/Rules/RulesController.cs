@@ -238,7 +238,7 @@ namespace GenOnlineService.Rules
 	// rules.manage only. Every change is audited and applies to every copy at once through CatalogSignals.
 	[ApiController]
 	[AllowSignInCookie]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.RulesManage)]
+	[RequirePermission(Permissions.RulesManage)]
 	public sealed class RulesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -345,7 +345,7 @@ namespace GenOnlineService.Rules
 
 		[EndpointSummary("Deletes a rule for good with its versions and recorded matches.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.RulesDelete)]
+		[RequirePermission(Permissions.RulesDelete)]
 		[HttpDelete("~/api/v1/rules/{id:long}")]
 		public async Task<IActionResult> Delete(long id)
 		{

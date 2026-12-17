@@ -7,7 +7,7 @@
 <PageHeader Description="The rooms players pick in the chat of the game. A change reaches every player who is online at once. A room is disabled, never deleted, because its old messages and lobbies still point to it. Every change is in the audit log.">
     <Title>Chat rooms</Title>
     <Actions>
-        @if (Session.Can(PortalPermissions.ChannelsManage))
+        @if (Session.Can(PermissionNames.ChannelsManage))
         {
             <BbButton Size="ButtonSize.Small" OnClick="@(() => OpenAdd(null))" Disabled="@(m_rooms == null || m_busy)" data-testid="new-room">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -17,7 +17,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.ChannelsManage))
+@if (!Session.Can(PermissionNames.ChannelsManage))
 {
     <Refusal Title="Chat rooms" Description="Managing chat rooms needs the channels.manage permission." Icon="lock" />
 }
@@ -198,7 +198,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PortalPermissions.ChannelsManage))
+        if (!Session.Can(PermissionNames.ChannelsManage))
         {
             return;
         }

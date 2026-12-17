@@ -6,7 +6,7 @@
 
 <PageTitle>@(m_clan?.Clan.Name ?? "Clan") · Generals Online</PageTitle>
 
-@if (!Session.Can(PortalPermissions.GroupsManage))
+@if (!Session.Can(PermissionNames.GroupsManage))
 {
     <Refusal Title="Clans" Description="Managing clans needs the groups.manage permission." Icon="lock" />
 }
@@ -252,7 +252,7 @@ else
 
     private async Task LoadAsync()
     {
-        if (!Session.Can(PortalPermissions.GroupsManage))
+        if (!Session.Can(PermissionNames.GroupsManage))
         {
             return;
         }

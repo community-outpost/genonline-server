@@ -134,7 +134,7 @@ namespace GenOnlineService.Rest
 	}
 
 	[ApiController]
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.AuditRead)]
+	[RequirePermission(Permissions.AuditRead)]
 	public sealed class AuditEventsController : ControllerBase
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(AuditEventsController));

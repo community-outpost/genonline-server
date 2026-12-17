@@ -28,6 +28,7 @@ using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Reflection;
 using System.Text.Json;
 using Xunit;
 
@@ -61,42 +62,14 @@ namespace GenOnlineService.Tests
 			Assert.Equal(ErrorCodes.ModerationReasonTooLong, PlayerNames.CheckStaff(1, 2, 2, 0, new string('r', ModerationManager.MaximumReasonLength + 1))!.Value.Code);
 		}
 
-		private sealed class DenyAll : IAuthorizationService
-		{
-			public List<string> Policies { get; } = new();
-
-			public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, IEnumerable<IAuthorizationRequirement> requirements) => Task.FromResult(AuthorizationResult.Failed());
-
-			public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object? resource, string policyName)
-			{
-				Policies.Add(policyName);
-				return Task.FromResult(AuthorizationResult.Failed());
-			}
-		}
-
-		private static ModerationController DeniedController(DenyAll authorization) => new(null!, authorization, null!)
-		{
-			ControllerContext = new ControllerContext
-			{
-				HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "7") }, "test")) }
-			}
-		};
-
-		private static void AssertNeedsModerationRename(IActionResult answer, DenyAll authorization)
-		{
-			JsonResult json = Assert.IsType<JsonResult>(answer);
-			Assert.Equal(403, json.StatusCode);
-			ApiError error = Assert.IsType<ApiError>(json.Value);
-			Assert.Equal(ErrorCodes.Forbidden, error.Error);
-			Assert.Equal(new[] { PermissionPolicies.For(Permissions.ModerationRename) }, authorization.Policies);
-		}
-
+		// the route itself asks for moderation.rename, before the action runs
 		[Fact]
-		public async Task ANameResetNeedsModerationRename()
+		public void ANameResetNeedsModerationRename()
 		{
-			DenyAll authorization = new();
-			AssertNeedsModerationRename(await DeniedController(authorization).ResetPlayerName(8), authorization);
+			foreach (string action in new[] { nameof(ModerationController.ResetPlayerName), nameof(ModerationController.RenamePlayer) })
+			{
+				Assert.Equal([Permissions.ModerationRename], typeof(ModerationController).GetMethod(action)!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
+			}
 		}
-
 	}
 }

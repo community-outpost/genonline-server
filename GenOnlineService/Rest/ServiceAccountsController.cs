@@ -26,7 +26,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// Privileged grants and tokens stay CLI only. Every route also takes the staff pages' sign-in cookie
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.TokensManage)]
+	[RequirePermission(Permissions.TokensManage)]
 	public sealed class ServiceAccountsController : ApiTokenAdminControllerBase
 	{
 		public ServiceAccountsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)

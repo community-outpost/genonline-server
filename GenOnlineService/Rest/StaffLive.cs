@@ -301,7 +301,7 @@ namespace GenOnlineService.Rest
 		private LobbyManager? LiveLobbies => HttpContext.RequestServices.GetService<LobbyManager>();
 
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ServerStats)]
+		[RequirePermission(Permissions.ServerStats)]
 		[EndpointSummary("Reads the realtime status: the failover lease, this copy, its players, lobbies and queues.")]
 		[ProducesResponseType<StaffRealtimeResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/admin/realtime")]
@@ -313,19 +313,15 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Lists every live lobby with its members for the staff pages.")]
 		[ProducesResponseType<StaffLobbyListResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.Moderate, Permissions.ServerStats)]
 		[HttpGet("~/api/v1/admin/lobbies")]
 		public async Task<IActionResult> Lobbies()
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
 			return RestResults.Ok(StaffLive.Lobbies(LiveLobbies));
 		}
 
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ModerationKick)]
+		[RequirePermission(Permissions.ModerationKick)]
 		[EndpointSummary("Removes a player from a lobby in setup on this copy. The player stays signed in and may join again.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/kick")]
@@ -335,7 +331,7 @@ namespace GenOnlineService.Rest
 		}
 
 		[AllowSignInCookie]
-		[Authorize(Policy = PermissionPolicies.Prefix + Permissions.ModerationKick)]
+		[RequirePermission(Permissions.ModerationKick)]
 		[EndpointSummary("Closes a lobby in setup on this copy. Every member leaves it.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/close")]
@@ -347,14 +343,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads the connection reports a player sent or that name the player.")]
 		[ProducesResponseType<StaffConnectionReportsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.PlayerRecords)]
 		[HttpGet("~/api/v1/players/{userID:long}/connection_reports")]
 		public async Task<IActionResult> OfPlayer(long userID)
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
 			(OffsetPage page, Failure? badPage) = Paging.ReadOffset(Request);
 			if (badPage != null)
 			{
@@ -366,14 +358,10 @@ namespace GenOnlineService.Rest
 		[AllowSignInCookie]
 		[EndpointSummary("Reads the connection reports of a lobby, pair by pair.")]
 		[ProducesResponseType<StaffConnectionReportsResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequirePermission(PermissionGroups.PlayerRecords)]
 		[HttpGet("~/api/v1/lobbies/{lobbyID:long}/connection_reports")]
 		public async Task<IActionResult> OfLobby(long lobbyID)
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
 			(OffsetPage page, Failure? badPage) = Paging.ReadOffset(Request);
 			if (badPage != null)
 			{

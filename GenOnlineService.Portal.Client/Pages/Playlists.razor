@@ -5,7 +5,7 @@
 
 <PageTitle>Playlists · Generals Online</PageTitle>
 
-@if (!Api.Session!.Can(PortalPermissions.PlaylistsManage))
+@if (!Api.Session!.Can(PermissionNames.PlaylistsManage))
 {
     <Refusal Title="Playlists" Description="Changing the playlists needs the playlists.manage permission." Icon="lock" />
 }
@@ -438,7 +438,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Api.Session!.Can(PortalPermissions.PlaylistsManage))
+        if (Api.Session!.Can(PermissionNames.PlaylistsManage))
         {
             await LoadAsync();
             if (m_list?.Playlists.Count > 0)

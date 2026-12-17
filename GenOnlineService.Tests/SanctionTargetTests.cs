@@ -24,7 +24,7 @@ public class SanctionTargetRouteTests
 	public void EveryTargetRouteNeedsThePermissionThatLiftsABan(string action)
 	{
 		MethodInfo method = typeof(ModerationController).GetMethod(action)!;
-		Assert.Equal([Permissions.ModerationBan], method.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		Assert.Equal([Permissions.ModerationBan], method.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);
 	}
 
 	// existing callers send only a reason, which keeps the old lift

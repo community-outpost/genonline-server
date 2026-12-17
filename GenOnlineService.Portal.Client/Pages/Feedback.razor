@@ -15,7 +15,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.FeedbackRead))
+@if (!Session.Can(PermissionNames.FeedbackRead))
 {
     <Refusal Title="Feedback" Description="Reading player feedback needs the feedback.read permission." Icon="lock" />
 }
@@ -216,7 +216,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         m_rows = new PortalPaging<PortalFeedbackReport>(Navigation);
-        if (Session.Can(PortalPermissions.FeedbackRead))
+        if (Session.Can(PermissionNames.FeedbackRead))
         {
             m_versions = (await Api.GetFeedbackVersionsAsync()).Value?.ClientVersions ?? [];
         }

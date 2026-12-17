@@ -289,7 +289,7 @@ namespace GenOnlineService.Rest
 	}
 
 	// Staff link players to an integration; every route also takes the staff pages sign-in cookie
-	[Authorize(Policy = PermissionPolicies.Prefix + Permissions.TokensManage)]
+	[RequirePermission(Permissions.TokensManage)]
 	public sealed class IntegrationMembersController : ApiTokenAdminControllerBase
 	{
 		public IntegrationMembersController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)

@@ -124,15 +124,10 @@ namespace GenOnlineService.Rest
 		[EndpointSummary("Looks up players and a match for the staff top bar.")]
 		[EndpointDescription("A number is looked up as an account id and as a match id; any term as the start of a player name, or Name#tag, and from 3 characters as a part of one, names that start with it first. At most 8 names; 180 lookups a minute per caller.")]
 		[ProducesResponseType<StaffLookupResponse>(StatusCodes.Status200OK)]
-		[ApiPermission(Permissions.ModerationKick, Permissions.ModerationMute, Permissions.ModerationBan)]
+		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/lookup")]
 		public async Task<IActionResult> Lookup([FromQuery] string? query)
 		{
-			if (!await StaffAccess.IsStaffAsync(m_authorization, User))
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
-			}
-
 			(string? term, Failure? invalid) = StaffLookupActions.ReadTerm(query);
 			if (invalid is Failure failure)
 			{

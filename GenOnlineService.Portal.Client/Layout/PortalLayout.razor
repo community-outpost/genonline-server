@@ -66,7 +66,8 @@
                 @if (Api.Session?.Staff == true)
                 {
                     PortalSessionInfo staff = Api.Session;
-                    bool cases = staff.Can(PortalPermissions.Kick) || staff.Can(PortalPermissions.Mute) || staff.Can(PortalPermissions.Ban) || staff.Can(PortalPermissions.AnticheatReview);
+                    bool cases = staff.CanAny(PermissionGroups.Cases);
+                    bool records = staff.CanAny(PermissionGroups.PlayerRecords);
                     <BbSidebarGroup>
                         <BbSidebarGroupLabel>Dashboard</BbSidebarGroupLabel>
                         <BbSidebarMenu>
@@ -76,15 +77,18 @@
                                     <span>Overview</span>
                                 </BbSidebarMenuButton>
                             </BbSidebarMenuItem>
-                            <BbSidebarMenuItem>
-                                <BbSidebarMenuButton Href="@PortalRoutes.LivePage" Tooltip="Live lobbies and status">
-                                    <LucideIcon Name="activity" Class="bb:h-4 bb:w-4" />
-                                    <span>Live</span>
-                                </BbSidebarMenuButton>
-                            </BbSidebarMenuItem>
+                            @if (staff.CanAny(PermissionGroups.Moderate, PermissionNames.ServerStats))
+                            {
+                                <BbSidebarMenuItem>
+                                    <BbSidebarMenuButton Href="@PortalRoutes.LivePage" Tooltip="Live lobbies and status">
+                                        <LucideIcon Name="activity" Class="bb:h-4 bb:w-4" />
+                                        <span>Live</span>
+                                    </BbSidebarMenuButton>
+                                </BbSidebarMenuItem>
+                            }
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (cases || staff.Can(PortalPermissions.AppealsReview) || staff.Can(PortalPermissions.ChatLogs) || staff.Can(PortalPermissions.TextRulesManage) || staff.Can(PortalPermissions.OffencesManage) || staff.Can(PortalPermissions.Stats))
+                    @if (cases || staff.Can(PermissionNames.AppealsReview) || staff.Can(PermissionNames.ChatLogs) || staff.Can(PermissionNames.TextRulesManage) || staff.Can(PermissionNames.ModerationOffencesManage) || staff.Can(PermissionNames.ModerationStats))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Moderation</BbSidebarGroupLabel>
@@ -101,7 +105,7 @@
                                             <BbSidebarMenuBadge>@PortalText.Count(m_playersToReview)</BbSidebarMenuBadge>
                                         }
                                     </BbSidebarMenuItem>
-                                    @if (m_escalated > 0 && staff.Can(PortalPermissions.Escalations))
+                                    @if (m_escalated > 0 && staff.Can(PermissionNames.ModerationEscalations))
                                     {
                                         <BbSidebarMenuItem>
                                             <BbSidebarMenuButton Href="@(PortalRoutes.CasesPage + "?escalated=only")" Tooltip="Escalated cases">
@@ -112,7 +116,7 @@
                                         </BbSidebarMenuItem>
                                     }
                                 }
-                                @if (staff.Can(PortalPermissions.Kick) || staff.Can(PortalPermissions.Mute) || staff.Can(PortalPermissions.Ban))
+                                @if (staff.CanAny(PermissionGroups.Moderate))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.WatchlistPage" Tooltip="Watchlist">
@@ -121,7 +125,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.AppealsReview))
+                                @if (staff.Can(PermissionNames.AppealsReview))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.AppealsPage" Tooltip="Appeals">
@@ -134,7 +138,7 @@
                                         }
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.ChatLogs))
+                                @if (staff.Can(PermissionNames.ChatLogs))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.ChatLogsPage" Tooltip="Chat logs">
@@ -143,7 +147,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.TextRulesManage))
+                                @if (staff.Can(PermissionNames.TextRulesManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.TextRulesPage" Tooltip="Chat filter">
@@ -152,7 +156,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.OffencesManage))
+                                @if (staff.Can(PermissionNames.ModerationOffencesManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.OffencesPage" Tooltip="Offences">
@@ -161,7 +165,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.Stats))
+                                @if (staff.Can(PermissionNames.ModerationStats))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.ModeratorStatsPage" Tooltip="Moderator stats">
@@ -176,25 +180,28 @@
                     <BbSidebarGroup>
                         <BbSidebarGroupLabel>Players</BbSidebarGroupLabel>
                         <BbSidebarMenu>
-                            <BbSidebarMenuItem>
-                                <BbSidebarMenuButton Href="@PortalRoutes.PlayersPage" Tooltip="Players">
-                                    <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
-                                    <span>Players</span>
-                                </BbSidebarMenuButton>
-                            </BbSidebarMenuItem>
-                            <BbSidebarMenuItem>
-                                <BbSidebarMenuButton Href="@PortalRoutes.MatchesPage" Tooltip="Matches">
-                                    <LucideIcon Name="swords" Class="bb:h-4 bb:w-4" />
-                                    <span>Matches</span>
-                                </BbSidebarMenuButton>
-                            </BbSidebarMenuItem>
+                            @if (records)
+                            {
+                                <BbSidebarMenuItem>
+                                    <BbSidebarMenuButton Href="@PortalRoutes.PlayersPage" Tooltip="Players">
+                                        <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
+                                        <span>Players</span>
+                                    </BbSidebarMenuButton>
+                                </BbSidebarMenuItem>
+                                <BbSidebarMenuItem>
+                                    <BbSidebarMenuButton Href="@PortalRoutes.MatchesPage" Tooltip="Matches">
+                                        <LucideIcon Name="swords" Class="bb:h-4 bb:w-4" />
+                                        <span>Matches</span>
+                                    </BbSidebarMenuButton>
+                                </BbSidebarMenuItem>
+                            }
                             <BbSidebarMenuItem>
                                 <BbSidebarMenuButton Href="@PortalRoutes.LeaderboardsPage" Tooltip="Leaderboards">
                                     <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4" />
                                     <span>Leaderboards</span>
                                 </BbSidebarMenuButton>
                             </BbSidebarMenuItem>
-                            @if (staff.Can(PortalPermissions.PlayersInspect))
+                            @if (staff.Can(PermissionNames.PlayersInspect))
                             {
                                 <BbSidebarMenuItem>
                                     <BbSidebarMenuButton Href="@PortalRoutes.InvestigatePage" Tooltip="Find accounts by device or address">
@@ -205,12 +212,12 @@
                             }
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (staff.Can(PortalPermissions.RulesManage) || staff.Can(PortalPermissions.AnticheatReview))
+                    @if (staff.Can(PermissionNames.RulesManage) || staff.Can(PermissionNames.AnticheatReview))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Automation</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (staff.Can(PortalPermissions.RulesManage))
+                                @if (staff.Can(PermissionNames.RulesManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.RulesPage" Tooltip="Rules">
@@ -219,7 +226,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.AnticheatReview))
+                                @if (staff.Can(PermissionNames.AnticheatReview))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.RuleMatchesPage" Tooltip="Each time a rule hit a player">
@@ -231,12 +238,12 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PortalPermissions.AnnouncementsSend) || staff.Can(PortalPermissions.SettingsManage) || staff.Can(PortalPermissions.ChannelsManage) || staff.Can(PortalPermissions.GroupsManage))
+                    @if (staff.Can(PermissionNames.AnnouncementsSend) || staff.Can(PermissionNames.SettingsManage) || staff.Can(PermissionNames.ChannelsManage) || staff.Can(PermissionNames.GroupsManage))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Community</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (staff.Can(PortalPermissions.AnnouncementsSend))
+                                @if (staff.Can(PermissionNames.AnnouncementsSend))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.AnnouncementsPage" Tooltip="Announcements">
@@ -245,7 +252,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.SettingsManage))
+                                @if (staff.Can(PermissionNames.SettingsManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.SettingsPage" Tooltip="Message of the day">
@@ -254,7 +261,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.ChannelsManage))
+                                @if (staff.Can(PermissionNames.ChannelsManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.RoomsPage" Tooltip="Chat rooms">
@@ -263,7 +270,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.GroupsManage))
+                                @if (staff.Can(PermissionNames.GroupsManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.ClansPage" Tooltip="Clans">
@@ -275,12 +282,12 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PortalPermissions.FlagsManage) || staff.Can(PortalPermissions.PlaylistsManage) || staff.Can(PortalPermissions.FeedbackRead))
+                    @if (staff.Can(PermissionNames.FlagsManage) || staff.Can(PermissionNames.PlaylistsManage) || staff.Can(PermissionNames.FeedbackRead))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Game</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (staff.Can(PortalPermissions.FlagsManage))
+                                @if (staff.Can(PermissionNames.FlagsManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.ConfigPage" Tooltip="Game config">
@@ -289,7 +296,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.PlaylistsManage))
+                                @if (staff.Can(PermissionNames.PlaylistsManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.PlaylistsPage" Tooltip="Playlists">
@@ -298,7 +305,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.FeedbackRead))
+                                @if (staff.Can(PermissionNames.FeedbackRead))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.FeedbackPage" Tooltip="Player feedback">
@@ -310,12 +317,12 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PortalPermissions.RolesManage) || staff.Can(PortalPermissions.TokensManage) || staff.Can(PortalPermissions.AuditRead))
+                    @if (staff.Can(PermissionNames.RolesManage) || staff.Can(PermissionNames.TokensManage) || staff.Can(PermissionNames.AuditRead))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Access</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (staff.Can(PortalPermissions.RolesManage))
+                                @if (staff.Can(PermissionNames.RolesManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.RolesPage" Tooltip="Roles">
@@ -324,7 +331,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.TokensManage))
+                                @if (staff.Can(PermissionNames.TokensManage))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.IntegrationsPage" Tooltip="Integrations">
@@ -333,7 +340,7 @@
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PortalPermissions.AuditRead))
+                                @if (staff.Can(PermissionNames.AuditRead))
                                 {
                                     <BbSidebarMenuItem>
                                         <BbSidebarMenuButton Href="@PortalRoutes.AuditPage" Tooltip="Audit log">
@@ -347,7 +354,7 @@
                     }
                 }
             </BbSidebarContent>
-            @if (Api.Session?.Staff == true && Api.Session.Can(PortalPermissions.TokensManage))
+            @if (Api.Session?.Staff == true && Api.Session.Can(PermissionNames.TokensManage))
             {
                 <BbSidebarFooter>
                     <BbSidebarMenu>

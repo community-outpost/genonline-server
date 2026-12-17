@@ -71,7 +71,7 @@
             <div class="bb:text-sm">
                 @if (Signal.RuleId is long ruleID)
                 {
-                    @if (Api.Session?.Can(PortalPermissions.RulesManage) == true)
+                    @if (Api.Session?.Can(PermissionNames.RulesManage) == true)
                     {
                         <BbLink Href="@PortalRoutes.RulePage(ruleID)">@(Signal.RuleName ?? "Rule " + ruleID)</BbLink>
                     }

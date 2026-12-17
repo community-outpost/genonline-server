@@ -21,7 +21,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PortalPermissions.SettingsManage))
+@if (!Session.Can(PermissionNames.SettingsManage))
 {
     <Refusal Title="Message of the day" Description="Changing the message of the day needs the settings.manage permission." Icon="lock" />
 }
@@ -162,7 +162,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PortalPermissions.SettingsManage))
+        if (!Session.Can(PermissionNames.SettingsManage))
         {
             return;
         }
@@ -175,7 +175,7 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (m_attached || m_saved == null || m_error != null || !Session.Can(PortalPermissions.SettingsManage))
+        if (m_attached || m_saved == null || m_error != null || !Session.Can(PermissionNames.SettingsManage))
         {
             return;
         }

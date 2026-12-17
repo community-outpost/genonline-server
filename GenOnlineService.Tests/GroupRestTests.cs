@@ -45,7 +45,7 @@ public class GroupRestTests
 	{
 		foreach (string action in new[] { "SetMemberLimit", "SetRoles" })
 		{
-			ApiPermissionAttribute attribute = typeof(GroupsController).GetMethod(action)!.GetCustomAttribute<ApiPermissionAttribute>()!;
+			RequirePermissionAttribute attribute = typeof(GroupsController).GetMethod(action)!.GetCustomAttribute<RequirePermissionAttribute>()!;
 			Assert.Equal([Permissions.GroupsManage], attribute.AnyOf);
 		}
 	}
