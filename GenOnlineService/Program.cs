@@ -1830,6 +1830,7 @@ namespace GenOnlineService
 
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
 				await GenOnlineService.Flags.FlagSeed.EnsureAsync(db);
+				await GenOnlineService.Flags.FlagSeed.TopUpAsync(db);
 				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
 				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
 			}

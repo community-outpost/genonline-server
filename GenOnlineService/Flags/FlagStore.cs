@@ -351,6 +351,9 @@ namespace GenOnlineService.Flags
 			return (revision, failure);
 		}
 
+		// Publishes a document built by the caller as the next revision, for the system to add settings without touching the draft
+		public static Task<(FlagRevision? Revision, Failure? Failure)> PublishDocument(AppDbContext db, JsonObject document, string? comment, FlagRevision? current, Database.ModerationActor actor) => Insert(db, document, comment, null, current, actor, FlagActions.Publish);
+
 		public static async Task<(FlagRevision? Revision, Failure? Failure)> Rollback(AppDbContext db, int number, string? comment, Database.ModerationActor actor)
 		{
 			if (comment != null && comment.Length > MaximumCommentLength)
