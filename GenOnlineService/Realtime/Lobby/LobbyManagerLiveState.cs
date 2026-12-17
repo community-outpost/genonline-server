@@ -92,6 +92,7 @@ namespace GenOnlineService
 
 			// the host of a restored or moved lobby has no session here yet, the list filter reads the sets kept for the lobby
 			LobbyHosts.Prefetch(lobby.Owner, lobby.LobbyID);
+			_ = Task.Run(() => SeatConnectedMembersAsync(lobby));
 			return true;
 		}
 
@@ -164,12 +165,13 @@ namespace GenOnlineService
 			}
 		}
 
-		private async Task DropUnclaimedRestoredMembersAsync()
+		internal async Task DropUnclaimedRestoredMembersAsync()
 		{
 			if (m_restoredMembers.IsEmpty && !MatchmakingManager.HasRestoredTickets)
 			{
 				return;
 			}
+			await ReattachConnectedTicketsAsync();
 			if (Environment.TickCount64 < Interlocked.Read(ref m_restoredDeadline))
 			{
 				return;
@@ -183,16 +185,111 @@ namespace GenOnlineService
 					continue;
 				}
 
-				using (await AcquireMembershipGateAsync(userID))
+				try
 				{
-					Lobby? lobby = GetLobby(lobbyID);
-					if (lobby != null && !lobby.IsMovingAway && await lobby.DropRestoredMemberAsync(userID))
+					using (await AcquireMembershipGateAsync(userID))
 					{
-						_logger.LogInformation("User {UserId} did not reconnect to restored lobby {LobbyId} and left it", userID, lobbyID);
+						Lobby? lobby = GetLobby(lobbyID);
+						if (lobby != null && await SeatConnectedMemberAsync(lobby, userID))
+						{
+							_logger.LogInformation("User {UserId} was connected before restored lobby {LobbyId} arrived and took its seat", userID, lobbyID);
+						}
+						else if (lobby != null && !lobby.IsMovingAway && await lobby.DropRestoredMemberAsync(userID))
+						{
+							_logger.LogInformation("User {UserId} did not reconnect to restored lobby {LobbyId} and left it", userID, lobbyID);
+						}
+
+						// a player who never came back is offline for friends here, no other copy says so
+						MatchmakingManager.PublishPresence(userID);
+					}
+				}
+				catch (Exception ex)
+				{
+					// The seat is tried again on the next tick, a seat already taken or dropped is left alone then
+					m_restoredMembers.TryAdd(userID, lobbyID);
+					_logger.LogWarning(ex, "Settling the restored seat of user {UserId} in lobby {LobbyId} failed", userID, lobbyID);
+				}
+			}
+		}
+
+		// Links the connected game client of a restored seat to it, false when the user has no such client or is in another lobby
+		private async Task<bool> SeatConnectedMemberAsync(Lobby lobby, long userID)
+		{
+			UserSession? session = membershipConnections.GetSession(userID, EUserSessionType.GameClient);
+			if (session == null || session.IsRetired || session.currentLobbyID != -1 || !await lobby.AttachRestoredMemberAsync(session))
+			{
+				return false;
+			}
+
+			if (RealtimeLobbies.ConnectionOf(session) is string connectionID)
+			{
+				await RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Lobby(lobby.LobbyID));
+			}
+			await RealtimeHub.ResumeLobbyAsync(lobby, session, RealtimeOut.Session(session));
+			return true;
+		}
+
+		// Players already connected when their restored tickets arrive get them back on the next tick, until the grace ends
+		private async Task ReattachConnectedTicketsAsync()
+		{
+			// a queue that this copy is handing over forms no match, its tickets wait for the copy that takes it
+			if (MatchmakingManager.HoldFormation)
+			{
+				return;
+			}
+
+			foreach (long userID in MatchmakingManager.RestoredTicketUsers())
+			{
+				try
+				{
+					// a connection still before its group joins would miss the queued status, its own connect hands the ticket back after the joins
+					UserSession? session = membershipConnections.GetSession(userID, EUserSessionType.GameClient);
+					if (session == null || session.IsRetired || WebSocketManager.GetWebSocketForSession(session)?.GroupsJoined != true)
+					{
+						continue;
 					}
 
-					// a player who never came back is offline for friends here, no other copy says so
-					MatchmakingManager.PublishPresence(userID);
+					using (await AcquireMembershipGateAsync(userID))
+					{
+						if (IsCurrentSession(session) && !session.IsRetired && await MatchmakingManager.ReattachRestoredTicketAsync(session))
+						{
+							_logger.LogInformation("User {UserId} was connected when its restored matchmaking ticket arrived and got it back", userID);
+						}
+					}
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Giving user {UserId} its restored matchmaking ticket back failed", userID);
+				}
+			}
+		}
+
+		// Players already connected when their restored lobby arrives take their seats at once, the grace end checks again for any missed here
+		internal async Task SeatConnectedMembersAsync(Lobby lobby)
+		{
+			foreach (long userID in lobby.MembersWithoutSession())
+			{
+				try
+				{
+					bool seated = false;
+					using (await AcquireMembershipGateAsync(userID))
+					{
+						if (m_restoredMembers.TryGetValue(userID, out long held) && held == lobby.LobbyID && await SeatConnectedMemberAsync(lobby, userID))
+						{
+							m_restoredMembers.TryRemove(new KeyValuePair<long, long>(userID, lobby.LobbyID));
+							seated = true;
+						}
+					}
+
+					if (seated)
+					{
+						_logger.LogInformation("User {UserId} was connected when restored lobby {LobbyId} arrived and took its seat", userID, lobby.LobbyID);
+						RealtimeHub.PublishPresence(userID);
+					}
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Seating connected user {UserId} in restored lobby {LobbyId} failed, the grace end tries again", userID, lobby.LobbyID);
 				}
 			}
 		}

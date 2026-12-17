@@ -40,6 +40,8 @@ static partial class MatchmakingManager
 
 	internal static bool HasRestoredTicket(long userID) => s_restoredTickets.ContainsKey(userID);
 
+	internal static long[] RestoredTicketUsers() => s_restoredTickets.Keys.ToArray();
+
 	// How a seat or a ticket that ended unclaimed tells friends, tests replace it
 	internal static Action<long> PublishPresence { get; set; } = RealtimeHub.PublishPresence;
 

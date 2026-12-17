@@ -52,9 +52,22 @@ namespace GenOnlineService.Realtime
 			}
 
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Lobby(lobby.LobbyID));
-			await SendLobbySnapshotAsync(lobby, session.m_UserID);
+			await ResumeLobbyAsync(lobby, session, Clients.Caller, () => SendLobbyHistoryAsync(lobby));
+		}
+
+		// Sends a member back in its lobby the lobby state, then restarts signalling for its unconnected pairs once its transports are known
+		internal static async Task ResumeLobbyAsync(Lobby lobby, UserSession session, IRealtimeClient client, Func<Task>? sendHistory = null)
+		{
+			await client.LobbyState(new LobbyStateEvent { Lobby = RealtimeLobbies.StateOf(lobby) with { Start = lobby.StartFor(session.m_UserID) } });
+			if (sendHistory != null)
+			{
+				await sendHistory();
+			}
 			session.MarkSignallingResendPending();
-			await ResendSignallingIfDueAsync(session);
+			if (session.TakeSignallingResend())
+			{
+				await lobby.ResendSignallingAfterReconnectAsync(session.m_UserID);
+			}
 		}
 
 		private async Task ResendSignallingIfDueAsync(UserSession session)

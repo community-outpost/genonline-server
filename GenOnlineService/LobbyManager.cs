@@ -214,6 +214,10 @@ namespace GenOnlineService
 		[JsonIgnore]
 		private Dictionary<Int64, HashSet<Int64>> m_FullMeshConnecting = new();
 
+		// per reporter, the peers it is connected to but has not yet exchanged match keys with
+		[JsonIgnore]
+		private Dictionary<Int64, HashSet<Int64>> m_FullMeshAwaitingKeys = new();
+
 		private static Int64 s_NextFullMeshCheckID = ProcessCounterStart();
 
 		[JsonIgnore]
@@ -654,6 +658,7 @@ namespace GenOnlineService
 			PendingFullMeshConnectivityChecks = true;
 			FullMeshConnectivityChecks = new();
 			m_FullMeshConnecting = new();
+			m_FullMeshAwaitingKeys = new();
 			TimeStartFullMeshChecks = Environment.TickCount64;
 			m_TimeNextFullMeshSnapshotRequest = TimeStartFullMeshChecks + FullMeshCheckSettings.SnapshotIntervalMs;
 		}
@@ -663,6 +668,10 @@ namespace GenOnlineService
 			return (m_FullMeshConnecting.TryGetValue(userA, out HashSet<Int64>? fromA) && fromA.Contains(userB))
 				|| (m_FullMeshConnecting.TryGetValue(userB, out HashSet<Int64>? fromB) && fromB.Contains(userA));
 		}
+
+		// the source holds a link to the target and only the match keys are missing, so the pair waits for them instead of signalling again
+		private bool IsFullMeshLinkAwaitingKeys(Int64 sourceUserID, Int64 targetUserID) =>
+			m_FullMeshAwaitingKeys.TryGetValue(sourceUserID, out HashSet<Int64>? awaiting) && awaiting.Contains(targetUserID);
 
 		private void LogFullMeshCheckAttempt(bool bMeshComplete, List<MeshPair> lstMissingConnections)
 		{
@@ -676,11 +685,16 @@ namespace GenOnlineService
 				.Select(c => (Math.Min(c.SourceUserId, c.TargetUserId), Math.Max(c.SourceUserId, c.TargetUserId)))
 				.Distinct()
 				.Select(p => $"{p.Item1}<->{p.Item2}"));
+			string strAwaitingKeys = string.Join(", ", lstMissingConnections
+				.Where(c => IsFullMeshLinkAwaitingKeys(c.SourceUserId, c.TargetUserId))
+				.Select(c => (Math.Min(c.SourceUserId, c.TargetUserId), Math.Max(c.SourceUserId, c.TargetUserId)))
+				.Distinct()
+				.Select(p => $"{p.Item1}<->{p.Item2}"));
 
 			s_log.LogInformation("Lobby {LobbyId}: mesh check {MeshCheckId} attempt {Attempt}/{MaxAttempts} {MeshResult} after {ElapsedMs} ms with {HumanCount} humans{MeshDetail}",
 				LobbyID, FullMeshCheckID, FullMeshCheckAttempt, FullMeshCheckSettings.MaxAttempts,
 				bMeshComplete ? "complete" : "incomplete", elapsedMS, GetNumberOfHumans(),
-				bMeshComplete ? "" : $", missing {strMissing}{(strConnecting.Length > 0 ? $" (still connecting {strConnecting})" : "")}");
+				bMeshComplete ? "" : $", missing {strMissing}{(strConnecting.Length > 0 ? $" (still connecting {strConnecting})" : "")}{(strAwaitingKeys.Length > 0 ? $" (awaiting match keys {strAwaitingKeys})" : "")}");
 		}
 
 		private void SendFullMeshConnectivityCheckRequestToMembers()
@@ -1070,21 +1084,25 @@ namespace GenOnlineService
 				|| !FullMeshCheckProtocol.MatchesCurrentAttempt(response.MeshCheckId, response.Attempt, FullMeshCheckID, FullMeshCheckAttempt))
 				return Task.CompletedTask;
 			IReadOnlyList<Int64> connected = response.Connected ?? Array.Empty<Int64>();
+			// a match binds every player's key, so a peer counts for the start only once the two exchanged keys, and a reply without a keyed list counts its connected peers
+			IReadOnlyList<Int64> linked = response.Keyed is { } keyed ? connected.Where(keyed.Contains).ToArray() : connected;
 			// every valid answer of the current check counts for the reconnect pairs, also after the check finished
+			// reconnect pairs follow the transport alone, so a missing key never restarts a working link
 			RecordReportedConnections(source.m_UserID, connected);
 			if ((!PendingFullMeshConnectivityChecks && m_StartPhase != EStartPhase.Countdown) || m_TimeToRetryFullMeshChecks != -1)
 				return Task.CompletedTask;
 			if (m_StartPhase == EStartPhase.Countdown)
 			{
 				var missingLinks = m_MeshParticipants.Keys
-					.Where(target => target != source.m_UserID && !connected.Contains(target))
+					.Where(target => target != source.m_UserID && !linked.Contains(target))
 					.Select(target => new MeshPair { SourceUserId = source.m_UserID, TargetUserId = target })
 					.ToList();
 				if (missingLinks.Count > 0 && !IsFullMeshCheckDisabled()) CancelStartLocked(CountdownCancelReason.MeshIncomplete, ToUserIDs(missingLinks));
 				return Task.CompletedTask;
 			}
-			FullMeshConnectivityChecks[source.m_UserID] = new(connected);
+			FullMeshConnectivityChecks[source.m_UserID] = new(linked);
 			m_FullMeshConnecting[source.m_UserID] = new(response.Connecting ?? Array.Empty<Int64>());
+			m_FullMeshAwaitingKeys[source.m_UserID] = new(connected.Except(linked));
 			ProcessPendingFullMeshConnectivityChecksInternal();
 			return Task.CompletedTask;
 		});
@@ -1139,7 +1157,8 @@ namespace GenOnlineService
 			if (FullMeshCheckProtocol.ShouldRetry(complete, FullMeshCheckAttempt, FullMeshCheckSettings.MaxAttempts))
 			{
 				++FullMeshCheckAttempt;
-				RestartSignallingForMissingConnections(missing.Where(connection => !IsFullMeshPairStillConnecting(connection.SourceUserId, connection.TargetUserId)).ToList());
+				RestartSignallingForMissingConnections(missing.Where(connection => !IsFullMeshPairStillConnecting(connection.SourceUserId, connection.TargetUserId)
+					&& !IsFullMeshLinkAwaitingKeys(connection.SourceUserId, connection.TargetUserId)).ToList());
 				m_TimeToRetryFullMeshChecks = Environment.TickCount64 + FullMeshCheckSettings.RetryDelayMs;
 				return;
 			}

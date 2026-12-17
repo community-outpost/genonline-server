@@ -48,6 +48,11 @@ namespace GenOnlineService
 		public string ConnectionId => m_context.ConnectionId;
 		internal bool IsOpen => Volatile.Read(ref m_closed) == 0 && !m_context.ConnectionAborted.IsCancellationRequested;
 
+		// Set once the connection sits in its user and session groups, events sent to those groups reach it from then on
+		private int m_groupsJoined;
+		internal bool GroupsJoined => Volatile.Read(ref m_groupsJoined) != 0;
+		internal void MarkGroupsJoined() => Volatile.Write(ref m_groupsJoined, 1);
+
 		public Task CloseAsync(string code, bool allowReconnect, ModerationNoticeEvent? notice = null) =>
 			CloseAfterAsync(code, allowReconnect, notice == null ? null : new InvocationMessage(nameof(IRealtimeClient.ModerationNotice), new object?[] { notice }));
 

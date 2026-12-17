@@ -369,7 +369,7 @@ namespace GenOnlineService
 		internal Task<bool> AttachRestoredMemberAsync(UserSession session) => RunExclusiveAsync(() =>
 		{
 			LobbyMember? member = GetMemberFromUserID(session.m_UserID);
-			if (member == null || member.HasLiveSession() || State == ELobbyState.COMPLETE)
+			if (member == null || member.HasLiveSession() || State == ELobbyState.COMPLETE || IsMovingAway)
 			{
 				return Task.FromResult(false);
 			}

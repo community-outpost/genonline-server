@@ -131,6 +131,7 @@ namespace GenOnlineService.Realtime
 			await Clients.Caller.Ready(BuildReady(session));
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.UserSession(userID, sessionType));
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.User(userID));
+			connection.MarkGroupsJoined();
 			await SendFriendsSnapshotAsync(session);
 			await SendConversationsSnapshotAsync(session);
 			await SendUnacknowledgedWarningsAsync(userID);
