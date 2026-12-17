@@ -91,6 +91,7 @@ namespace GenOnlineService.Rest
 	[ApiController]
 	[Tags("Players")]
 	[Authorize(Policy = AuthPolicies.PlayerSessionOrPlayersRead)]
+	[TokenRateLimit]
 	public sealed class PlayerListController : ControllerBase
 	{
 		private const string TokenDescription = "A `gopat-` token with `players.read` reads the connected players only: `online=true` is required, and a name search alone is refused. "

@@ -48,6 +48,7 @@ namespace GenOnlineService.Rest
 			+ "`filter_requires_player` (`faction` or `result` without `player`) or `filter_requires_game` (`faction` without `game`).";
 
 		[RequirePermission(Permissions.MatchHistoryRead)]
+		[TokenRateLimit]
 		[EndpointSummary("Lists finished matches, newest finished first.")]
 		[EndpointDescription(FeedDescription)]
 		[ProducesResponseType<MatchListResponse>(StatusCodes.Status200OK)]
@@ -56,6 +57,7 @@ namespace GenOnlineService.Rest
 		public Task<IActionResult> List() => Feed(null);
 
 		[RequirePermission(Permissions.MatchHistoryRead)]
+		[TokenRateLimit]
 		[EndpointSummary("Lists the finished matches of one player, newest finished first.")]
 		[EndpointDescription(FeedDescription + "\n\nThe player of the path is the first player, `player` adds up to 3 more.")]
 		[ProducesResponseType<MatchListResponse>(StatusCodes.Status200OK)]
@@ -96,6 +98,7 @@ namespace GenOnlineService.Rest
 		// One match, finished or running: match_history.read, or any staff permission through the sign-in cookie, so the
 		// staff pages open a match as the first staff area did (A1); a bearer caller still needs match_history.read
 		[AllowSignInCookie]
+		[TokenRateLimit]
 		[EndpointSummary("Reads one match.")]
 		[EndpointDescription("With the sign-in cookie any staff member (moderation.kick, moderation.mute or moderation.ban) may read it.")]
 		[ProducesResponseType<MatchResponse>(StatusCodes.Status200OK)]

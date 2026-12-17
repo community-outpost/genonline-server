@@ -19,6 +19,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Claims;
+using GenOnlineService.Realtime;
+using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace GenOnlineService.Rest
 {
@@ -63,6 +65,26 @@ namespace GenOnlineService.Rest
 				retryAfterMs = 0;
 				return true;
 			}
+		}
+	}
+
+	// The machine read routes a third party calls with a gopat- token: each token has its own window, and a player's session is never counted.
+	// shortcut: the window is per copy of the service, so a token gets it once per copy across a failover, move it to Valkey if a partner abuses that
+	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false)]
+	public sealed class TokenRateLimitAttribute : ActionFilterAttribute
+	{
+		public static readonly KeyedRateLimiter Limiter = new(120, TimeSpan.FromMinutes(1));
+
+		public override void OnActionExecuting(ActionExecutingContext context)
+		{
+			if (ApiTokenPrincipals.TokenID(context.HttpContext.User) is not long tokenID
+				|| Limiter.TryConsume("token:" + tokenID.ToString(CultureInfo.InvariantCulture), 1, DateTime.UtcNow, out long retryAfterMs))
+			{
+				return;
+			}
+
+			context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (retryAfterMs + 999) / 1000).ToString(CultureInfo.InvariantCulture);
+			context.Result = RestResults.Fail(Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs }));
 		}
 	}
 }

@@ -53,7 +53,7 @@ public class PermissionRegistryTests
 	[Fact]
 	public void TheDerivedSetsKeepTheirMembers()
 	{
-		Assert.Equal(new[] { Permissions.UsersRevoke, Permissions.OpsDatabase, Permissions.MatchHistoryRead, Permissions.LobbiesRead, Permissions.PlayersRead }.Order(), Permissions.Machine.Order());
+		Assert.Equal(new[] { Permissions.UsersRevoke, Permissions.OpsDatabase, Permissions.MatchHistoryRead, Permissions.LobbiesRead, Permissions.PlayersRead, Permissions.StatsRead }.Order(), Permissions.Machine.Order());
 		Assert.Equal(new[] { Permissions.BotsRun }, Permissions.Bot);
 		Assert.Equal(new[] { Permissions.OpsDatabase, Permissions.UsersRevoke }, Permissions.Privileged.Order());
 		Assert.Equal(new[] { Permissions.AccountsSupport }, Permissions.StaffOnly);

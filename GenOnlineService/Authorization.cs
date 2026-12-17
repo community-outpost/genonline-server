@@ -115,6 +115,9 @@ namespace GenOnlineService
 		// The connected players with where each one is: activity and lobby
 		public const string PlayersRead = PermissionNames.PlayersRead;
 
+		// The public stats and ratings of players by id, the batch route only
+		public const string StatsRead = PermissionNames.StatsRead;
+
 		// Held by the user account a bot runner signs in with, never by a staff role
 		public const string BotsRun = PermissionNames.BotsRun;
 
@@ -184,7 +187,8 @@ namespace GenOnlineService
 			MachineOnly(OpsDatabase, "Database operations", "Run the database maintenance operations.") with { Privileged = true },
 			MachineOnly(MatchHistoryRead, "Read match history", "Read the finished matches and their results."),
 			MachineOnly(LobbiesRead, "Read lobbies", "Read the open lobbies."),
-			MachineOnly(PlayersRead, "Read connected players", "Read the connected players with their activity and lobby.")
+			MachineOnly(PlayersRead, "Read connected players", "Read the connected players with their activity and lobby."),
+			MachineOnly(StatsRead, "Read player stats", "Read the public stats and ratings of up to 100 players at a time.")
 		];
 
 		private static PermissionDefinition Staff(string name, string area, string label, string description, bool pages = true)

@@ -142,12 +142,38 @@ public class PlayerListTests
 	}
 
 	[Fact]
+	public void TheStatsBatchAdmitsASessionOrAStatsReadTokenAndNoOtherToken()
+	{
+		AuthorizeAttribute authorize = Assert.Single(typeof(PlayerStatsBatchController).GetCustomAttributes<AuthorizeAttribute>(true));
+		Assert.Equal(AuthPolicies.PlayerSessionOrStatsRead, authorize.Policy);
+		Assert.Empty(typeof(PlayerStatsBatchController).GetMethod(nameof(PlayerStatsBatchController.GetStatsBatch))!.GetCustomAttributes<AuthorizeAttribute>());
+		Assert.True(IntegrationSelfService.IsMintable(Permissions.StatsRead));
+
+		ClaimsPrincipal statsRead = Token(Permissions.StatsRead);
+		Assert.True(AuthPolicies.MayReadStats(statsRead));
+		Assert.True(AuthPolicies.MayReadStats(Session("GameClient")));
+		Assert.True(AuthPolicies.MayReadStats(Session("GameLauncher")));
+		Assert.True(AuthPolicies.MayReadStats(Session("ChatClient")));
+
+		Assert.False(AuthPolicies.MayReadStats(Token()));
+		Assert.False(AuthPolicies.MayReadStats(s_playersRead));
+		Assert.False(AuthPolicies.MayReadStats(Token(Permissions.LobbiesRead, Permissions.MatchHistoryRead)));
+		Assert.False(AuthPolicies.MayReadStats(new ClaimsPrincipal(new ClaimsIdentity())));
+		// a claim inside a session is no token permission
+		Assert.False(AuthPolicies.MayReadStats(new ClaimsPrincipal(new ClaimsIdentity([new Claim(TokenPrincipal.PermissionClaim, Permissions.StatsRead)], "test"))));
+
+		// and stats.read opens neither list
+		Assert.False(AuthPolicies.MayListPlayers(statsRead));
+		Assert.False(AuthPolicies.MayListLobbies(statsRead));
+	}
+
+	[Fact]
 	public async Task TheOtherPlayerRoutesStillRefuseAPlayersReadToken()
 	{
 		// every route of PlayersController is under the policy of its base class, and none is the list
 		Assert.Equal(ApiAuthentication.GameSessionOrSignInCookie, Assert.Single(typeof(PlayersController).GetCustomAttributes<AuthorizeAttribute>(true)).Policy);
 		MethodInfo[] actions = typeof(PlayersController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-		Assert.Equal(["Get", "GetStats", "GetStatsBatch"], actions.Select(action => action.Name).Order());
+		Assert.Equal(["Get", "GetStats"], actions.Select(action => action.Name).Order());
 		Assert.All(actions, action => Assert.Empty(action.GetCustomAttributes<AuthorizeAttribute>()));
 		Assert.All(actions, action => Assert.Null(action.GetCustomAttribute<AllowAnonymousAttribute>()));
 
@@ -511,6 +537,7 @@ public class PlayerListTests
 		Assert.Equal("Callers: an access token of a game client, chat client or launcher session, or a `gopat-` token with `players.read`.", CallersOf(typeof(PlayerListController), nameof(PlayerListController.List)));
 		Assert.Equal("Callers: an access token of a game client, chat client or launcher session, or a `gopat-` token with `lobbies.read`.", CallersOf(typeof(LobbiesController), nameof(LobbiesController.List)));
 		Assert.Equal("Callers: an access token of a game client, chat client or launcher session.", CallersOf(typeof(PlayersController), nameof(PlayersController.Get)));
+		Assert.Equal("Callers: an access token of a game client, chat client or launcher session, or a `gopat-` token with `stats.read`.", CallersOf(typeof(PlayerStatsBatchController), nameof(PlayerStatsBatchController.GetStatsBatch)));
 
 		MethodInfo list = typeof(PlayerListController).GetMethod(nameof(PlayerListController.List))!;
 		Assert.Equal(typeof(OnlinePlayerListResponse), list.GetCustomAttribute<ApiAlternateResponseAttribute>()!.Type);
@@ -604,6 +631,47 @@ public class PlayerListTests
 			public string EnvironmentName { get; set; } = Environments.Development;
 			public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
 			public string WebRootPath { get; set; } = AppContext.BaseDirectory;
+		}
+	}
+
+	private static ClaimsPrincipal NumberedToken(long tokenID, string permission) =>
+		new ClaimsPrincipal(new ClaimsIdentity([new Claim(TokenPrincipal.PermissionClaim, permission), new Claim(ApiTokenHandler.TokenIDClaim, tokenID.ToString(CultureInfo.InvariantCulture))], TokenPrincipal.AuthenticationType));
+
+	[Fact]
+	public void EveryMachineReadRouteCountsTheCallsOfAToken()
+	{
+		Assert.NotNull(typeof(LobbiesController).GetCustomAttribute<TokenRateLimitAttribute>());
+		Assert.NotNull(typeof(PlayerListController).GetCustomAttribute<TokenRateLimitAttribute>());
+		Assert.NotNull(typeof(PlayerStatsBatchController).GetCustomAttribute<TokenRateLimitAttribute>());
+		foreach (string action in new[] { nameof(MatchesController.List), nameof(MatchesController.OfPlayer), nameof(MatchesController.Get) })
+		{
+			Assert.NotNull(typeof(MatchesController).GetMethod(action)!.GetCustomAttribute<TokenRateLimitAttribute>());
+		}
+		Assert.Equal(120, TokenRateLimitAttribute.Limiter.Units);
+	}
+
+	[Fact]
+	public async Task ATokenGetsTheCallsOfOneMinuteAndASessionIsNeverCounted()
+	{
+		Host host = new Host();
+		ClaimsPrincipal token = NumberedToken(937001, Permissions.LobbiesRead);
+		for (int i = 0; i < TokenRateLimitAttribute.Limiter.Units; ++i)
+		{
+			Assert.Equal(StatusCodes.Status200OK, (await host.Get(token, "/api/v1/lobbies")).Status);
+		}
+
+		(int status, string body, IHeaderDictionary headers) = await host.Get(token, "/api/v1/lobbies");
+		Assert.Equal(StatusCodes.Status429TooManyRequests, status);
+		Assert.StartsWith("{\"error\":\"rate_limited\"", body);
+		Assert.InRange(int.Parse(headers.RetryAfter.ToString(), CultureInfo.InvariantCulture), 1, 60);
+
+		// another token has its own window
+		Assert.Equal(StatusCodes.Status200OK, (await host.Get(NumberedToken(937002, Permissions.LobbiesRead), "/api/v1/lobbies")).Status);
+
+		// and the sessions of players are never counted
+		for (int i = 0; i <= TokenRateLimitAttribute.Limiter.Units; ++i)
+		{
+			Assert.Equal(StatusCodes.Status200OK, (await host.Get(Session(), "/api/v1/lobbies")).Status);
 		}
 	}
 

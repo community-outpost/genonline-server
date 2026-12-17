@@ -600,10 +600,14 @@ namespace GenOnlineService
 		// The callers of the player routes (ApiAuthentication.GameSessionOrSignInCookie), or a token with players.read
 		public const string PlayerSessionOrPlayersRead = "player_session_or_players_read";
 
+		// The callers of the player routes, or a token with stats.read, on the stats batch route only
+		public const string PlayerSessionOrStatsRead = "player_session_or_stats_read";
+
 		public static void Register(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
 		{
 			options.AddPolicy(PlayerSessionOrLobbiesRead, policy => policy.RequireAssertion(context => MayListLobbies(context.User)));
 			options.AddPolicy(PlayerSessionOrPlayersRead, policy => policy.RequireAssertion(context => MayListPlayers(context.User)));
+			options.AddPolicy(PlayerSessionOrStatsRead, policy => policy.RequireAssertion(context => MayReadStats(context.User)));
 		}
 
 		public static bool IsPlayerSession(ClaimsPrincipal user) => user.IsInRole("GameClient") || user.IsInRole("ChatClient") || user.IsInRole("GameLauncher");
@@ -612,6 +616,9 @@ namespace GenOnlineService
 
 		public static bool MayListPlayers(ClaimsPrincipal user) =>
 			IsPlayerSession(user) || GenOnlineService.Api.ApiAuthentication.IsSignInCookie(user) || ApiTokenPrincipals.HasPermission(user, Permissions.PlayersRead);
+
+		public static bool MayReadStats(ClaimsPrincipal user) =>
+			IsPlayerSession(user) || GenOnlineService.Api.ApiAuthentication.IsSignInCookie(user) || ApiTokenPrincipals.HasPermission(user, Permissions.StatsRead);
 	}
 
 	// One 401 body for every authentication failure, so a response never tells why a credential was refused

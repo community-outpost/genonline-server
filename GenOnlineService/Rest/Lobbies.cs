@@ -32,6 +32,7 @@ namespace GenOnlineService.Rest
 	// A read only lobby list; clients that need changes use the hub's WatchLobbyList
 	[ApiController]
 	[Authorize(Policy = AuthPolicies.PlayerSessionOrLobbiesRead)]
+	[TokenRateLimit]
 	public sealed class LobbiesController : ControllerBase
 	{
 		private readonly LobbyManager m_lobbyManager;

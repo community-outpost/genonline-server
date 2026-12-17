@@ -82,6 +82,7 @@ namespace GenOnlineService
 		public const string MatchHistoryRead = "match_history.read";
 		public const string LobbiesRead = "lobbies.read";
 		public const string PlayersRead = "players.read";
+		public const string StatsRead = "stats.read";
 		public const string BotsRun = "bots.run";
 	}
 

@@ -189,7 +189,7 @@ namespace GenOnlineService.OpenApi
 
 		public bool GameSession { get; private init; }
 
-		// a game session, or a gopat- token with this machine permission (AuthPolicies.PlayerSessionOrLobbiesRead and PlayerSessionOrPlayersRead)
+		// a game session, or a gopat- token with this machine permission (the PlayerSessionOr policies of AuthPolicies)
 		public string? GameSessionOrTokenWith { get; private init; }
 
 		public bool WebSession { get; private init; }
@@ -235,6 +235,7 @@ namespace GenOnlineService.OpenApi
 		{
 			AuthPolicies.PlayerSessionOrLobbiesRead => GenOnlineService.Permissions.LobbiesRead,
 			AuthPolicies.PlayerSessionOrPlayersRead => GenOnlineService.Permissions.PlayersRead,
+			AuthPolicies.PlayerSessionOrStatsRead => GenOnlineService.Permissions.StatsRead,
 			_ => null
 		};
 

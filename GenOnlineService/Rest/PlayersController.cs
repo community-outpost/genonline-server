@@ -113,7 +113,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// The list of players is PlayerListController, the one player route a token may call
+	// The list of players (PlayerListController) and the stats batch (PlayerStatsBatchController) are the player routes a token may call
 	public sealed class PlayersController : ApiControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -171,6 +171,21 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("user");
 			}
 			return RestResults.Ok(PlayerStatsResponse.Of(await Database.UserStats.GetPlayerStats(db, userID, game!)));
+		}
+	}
+
+	// Separate from PlayersController so a stats.read token reaches this route alone, it reads the stored ratings and never the external leaderboard
+	[ApiController]
+	[Tags("Players")]
+	[Authorize(Policy = AuthPolicies.PlayerSessionOrStatsRead)]
+	[TokenRateLimit]
+	public sealed class PlayerStatsBatchController : ControllerBase
+	{
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+
+		public PlayerStatsBatchController(IDbContextFactory<AppDbContext> dbFactory)
+		{
+			m_dbFactory = dbFactory;
 		}
 
 		// Up to 100 players in one bulk read of the caller's game; unknown ids are left out
