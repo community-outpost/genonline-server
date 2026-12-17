@@ -1337,4 +1337,364 @@
   <data name="Consent.NoStaff" xml:space="preserve">
     <value>Die Team-Berechtigungen deines Kontos erhält sie nie.</value>
   </data>
+  <data name="Clan.Title" xml:space="preserve">
+    <value>Clan</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Intro" xml:space="preserve">
+    <value>Dein Clan, deine Clan-Einladungen und die Mitglieder deines Clans. Änderungen erreichen das Spiel sofort.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Count" xml:space="preserve">
+    <value>{0} Clan-Einladungen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Created" xml:space="preserve">
+    <value>Dein Clan wurde gegründet.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Saved" xml:space="preserve">
+    <value>Der Clan wurde gespeichert.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Invited" xml:space="preserve">
+    <value>Einladung gesendet. Sie bleibt eine Woche offen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Revoked" xml:space="preserve">
+    <value>Einladung zurückgezogen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Removed" xml:space="preserve">
+    <value>Mitglied aus dem Clan entfernt.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Promoted" xml:space="preserve">
+    <value>Das Mitglied ist jetzt Offizier.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Demoted" xml:space="preserve">
+    <value>Der Offizier ist jetzt Mitglied.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Transferred" xml:space="preserve">
+    <value>Der Clan hat einen neuen Besitzer. Du bist jetzt Offizier.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Left" xml:space="preserve">
+    <value>Du hast den Clan verlassen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Disbanded" xml:space="preserve">
+    <value>Der Clan wurde aufgelöst.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Joined" xml:space="preserve">
+    <value>Du bist dem Clan beigetreten.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Declined" xml:space="preserve">
+    <value>Einladung abgelehnt.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameInvalid" xml:space="preserve">
+    <value>Der Clanname ist leer, zu lang oder enthält unerlaubte Zeichen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameReserved" xml:space="preserve">
+    <value>Dieser Clanname ist nicht erlaubt. Bitte wähle einen anderen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.DescriptionInvalid" xml:space="preserve">
+    <value>Die Beschreibung ist zu lang oder enthält unerlaubte Zeichen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagInvalid" xml:space="preserve">
+    <value>Ein Clan-Kürzel hat {0} bis {1} Buchstaben oder Ziffern.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagTaken" xml:space="preserve">
+    <value>Ein anderer Clan nutzt dieses Kürzel oder ein gleich aussehendes.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagReserved" xml:space="preserve">
+    <value>Dieses Kürzel ist dem Team und offiziellen Teams vorbehalten.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TooNew" xml:space="preserve">
+    <value>Ein Konto muss {0} Tage alt sein, um einen Clan zu gründen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotAllowed" xml:space="preserve">
+    <value>Dein Konto darf keinen Clan gründen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Restricted" xml:space="preserve">
+    <value>Dein Konto ist stummgeschaltet oder gesperrt und kann das gerade nicht.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Already" xml:space="preserve">
+    <value>Dieser Spieler ist bereits in einem Clan.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Full" xml:space="preserve">
+    <value>Der Clan ist voll.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteLimit" xml:space="preserve">
+    <value>Ein Clan hat höchstens {0} offene Einladungen. Ziehe zuerst eine zurück.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotFriends" xml:space="preserve">
+    <value>Du kannst nur deine Freunde einladen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Blocked" xml:space="preserve">
+    <value>Dieser Spieler kann nicht eingeladen werden.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteGone" xml:space="preserve">
+    <value>Diese Einladung ist nicht mehr offen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Confirm" xml:space="preserve">
+    <value>Setze zuerst das Häkchen zur Bestätigung.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Gone" xml:space="preserve">
+    <value>Der Clan hat sich inzwischen geändert. Hier ist er im aktuellen Stand.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Failed" xml:space="preserve">
+    <value>Das hat nicht geklappt. Bitte versuche es erneut.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Owner" xml:space="preserve">
+    <value>Besitzer</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Officer" xml:space="preserve">
+    <value>Offizier</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Member" xml:space="preserve">
+    <value>Mitglied</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Name" xml:space="preserve">
+    <value>Clanname</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.NameHint" xml:space="preserve">
+    <value>Bis zu {0} Zeichen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Tag" xml:space="preserve">
+    <value>Kürzel</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.TagHint" xml:space="preserve">
+    <value>{0} bis {1} Buchstaben oder Ziffern. Es steht im Spiel neben den Namen der Mitglieder.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Description" xml:space="preserve">
+    <value>Beschreibung</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.DescriptionHint" xml:space="preserve">
+    <value>Optional, bis zu {0} Zeichen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Someone" xml:space="preserve">
+    <value>ein Clan-Offizier</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Meta" xml:space="preserve">
+    <value>Eingeladen von {0} · offen bis {1}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Accept" xml:space="preserve">
+    <value>Beitreten</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Decline" xml:space="preserve">
+    <value>Ablehnen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Title" xml:space="preserve">
+    <value>Clan-Einladungen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Description" xml:space="preserve">
+    <value>Offene Einladungen: {0}. Ein Spieler ist immer nur in einem Clan.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyTitle" xml:space="preserve">
+    <value>Keine Clan-Einladungen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyBody" xml:space="preserve">
+    <value>Ein Clan-Offizier, der mit dir befreundet ist, kann dich einladen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Title" xml:space="preserve">
+    <value>Clan gründen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Description" xml:space="preserve">
+    <value>Du wirst sein Besitzer. Dein Konto muss mindestens {0} Tage alt sein.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedTitle" xml:space="preserve">
+    <value>Clans gründen ist für dein Konto nicht freigeschaltet</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedBody" xml:space="preserve">
+    <value>Du kannst trotzdem einem Clan beitreten, wenn dich ein Offizier einlädt.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Submit" xml:space="preserve">
+    <value>Clan gründen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.YourRank" xml:space="preserve">
+    <value>Dein Rang</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Founded" xml:space="preserve">
+    <value>Gegründet</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave" xml:space="preserve">
+    <value>Clan verlassen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.Hint" xml:space="preserve">
+    <value>Nach dem Verlassen kannst du einem anderen Clan beitreten.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.OwnerHint" xml:space="preserve">
+    <value>Wenn du gehst, wird der älteste Offizier Besitzer, ohne Offizier das älteste Mitglied.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.LastHint" xml:space="preserve">
+    <value>Du bist das letzte Mitglied. Wenn du gehst, endet der Clan.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Title" xml:space="preserve">
+    <value>Dein Clan</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Description" xml:space="preserve">
+    <value>Name und Kürzel, die andere Spieler sehen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Joined" xml:space="preserve">
+    <value>beigetreten am {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Promote" xml:space="preserve">
+    <value>Zum Offizier machen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Demote" xml:space="preserve">
+    <value>Zum Mitglied machen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.MakeOwner" xml:space="preserve">
+    <value>Zum Besitzer machen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Remove" xml:space="preserve">
+    <value>Aus dem Clan entfernen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.More" xml:space="preserve">
+    <value>Mehr für {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Title" xml:space="preserve">
+    <value>Mitglieder</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Description" xml:space="preserve">
+    <value>{0} von {1} Plätzen belegt.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OwnerNote" xml:space="preserve">
+    <value>Als Besitzer machst du Mitglieder zu Offizieren, übergibst den Clan und entfernst Offiziere und Mitglieder.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OfficerNote" xml:space="preserve">
+    <value>Als Offizier lädst du Freunde ein und entfernst Mitglieder.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.MemberNote" xml:space="preserve">
+    <value>Offiziere und der Besitzer laden Mitglieder ein und entfernen sie.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Title" xml:space="preserve">
+    <value>Clan bearbeiten</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Description" xml:space="preserve">
+    <value>Ein neues Kürzel erscheint sofort bei allen Mitgliedern. Lass die Beschreibung leer, um sie zu entfernen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Submit" xml:space="preserve">
+    <value>Speichern</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Title" xml:space="preserve">
+    <value>Clan auflösen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Description" xml:space="preserve">
+    <value>Alle Mitglieder verlassen den Clan, offene Einladungen enden und der Clan-Chat wird geschlossen. Das kann nicht rückgängig gemacht werden.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Confirm" xml:space="preserve">
+    <value>Ich will diesen Clan für alle auflösen.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Submit" xml:space="preserve">
+    <value>Clan auflösen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Title" xml:space="preserve">
+    <value>Freunde einladen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Description" xml:space="preserve">
+    <value>Gesendete offene Einladungen: {0} von höchstens {1}.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Friend" xml:space="preserve">
+    <value>Freund</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Submit" xml:space="preserve">
+    <value>Einladung senden</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Hint" xml:space="preserve">
+    <value>Aufgeführt sind Freunde ohne Clan. Sie nehmen die Einladung im Spiel oder in ihrem Profil an.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsTitle" xml:space="preserve">
+    <value>Kein Freund zum Einladen</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsBody" xml:space="preserve">
+    <value>Alle Freunde sind in einem Clan oder schon eingeladen. Füge auf der Seite Freunde neue hinzu.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Expires" xml:space="preserve">
+    <value>Eingeladen · offen bis {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Revoke" xml:space="preserve">
+    <value>Zurückziehen</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

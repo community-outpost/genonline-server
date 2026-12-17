@@ -66,6 +66,8 @@ namespace GenOnlineService.Portal.Client
 		public const string RuleMatches = "api/v1/rules/matches";
 		public const string Roles = "api/v1/roles";
 		public const string Permissions = "api/v1/permissions";
+		public const string Clans = "api/v1/admin/clans";
+		public const string Groups = "api/v1/groups";
 		public const string SignIn = "session/sign_in";
 		public const string SignOut = "session/sign_out";
 
@@ -97,6 +99,7 @@ namespace GenOnlineService.Portal.Client
 		public const string RoomsPage = "/admin/rooms";
 		public const string OffencesPage = "/admin/offences";
 		public const string ModeratorStatsPage = "/admin/moderation/stats";
+		public const string ClansPage = "/admin/clans";
 		public const string ModeratorStats = "api/v1/admin/moderation/stats";
 
 		public static string PlayerPage(long id) => PlayersPage + "/" + id;
@@ -148,6 +151,8 @@ namespace GenOnlineService.Portal.Client
 
 		public static string IntegrationPage(long id) => IntegrationsPage + "/" + id;
 
+		public static string ClanPage(long id) => ClansPage + "/" + id;
+
 		public static string LobbyPage(long id) => LivePage + "/" + id;
 
 		public static string MatchesOf(long player) => MatchesPage + "?player=" + player.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -198,6 +203,8 @@ namespace GenOnlineService.Portal.Client
 		public const string SanctionsDelete = "sanctions.delete";
 		public const string IntegrationsDelete = "integrations.delete";
 		public const string ChannelsManage = "channels.manage";
+		public const string GroupsManage = "groups.manage";
+		public const string ClansTagsUnrestricted = "clans.tags_unrestricted";
 	}
 
 	public static class PortalIntegrationPermissions
@@ -2492,5 +2499,68 @@ namespace GenOnlineService.Portal.Client
 		public long CaseId { get; init; }
 		public int Decided { get; init; }
 		public long? SanctionId { get; init; }
+	}
+
+	public sealed record PortalClanSummary
+	{
+		public long Id { get; init; }
+		public string Name { get; init; } = "";
+		public string Tag { get; init; } = "";
+		public string? Description { get; init; }
+		public PortalMember Owner { get; init; } = new PortalMember();
+		public int MemberCount { get; init; }
+		public int MemberLimit { get; init; }
+		public DateTime CreatedAt { get; init; }
+	}
+
+	public sealed record PortalClanList
+	{
+		public IReadOnlyList<PortalClanSummary> Clans { get; init; } = [];
+	}
+
+	public sealed record PortalClanMember
+	{
+		public PortalMember Player { get; init; } = new PortalMember();
+		public string Rank { get; init; } = "";
+		public DateTime JoinedAt { get; init; }
+	}
+
+	public sealed record PortalClanInvite
+	{
+		public PortalMember Player { get; init; } = new PortalMember();
+		public PortalMember InvitedBy { get; init; } = new PortalMember();
+		public DateTime CreatedAt { get; init; }
+		public DateTime ExpiresAt { get; init; }
+	}
+
+	public sealed record PortalClanDetail
+	{
+		public PortalClanSummary Clan { get; init; } = new PortalClanSummary();
+		public IReadOnlyList<PortalClanMember> Members { get; init; } = [];
+		public IReadOnlyList<PortalClanInvite> Invites { get; init; } = [];
+		public int DefaultMemberLimit { get; init; }
+		public bool TagsUnrestricted { get; init; }
+	}
+
+	// The limits ClanActions and GroupRules check on the host
+	public static class PortalClanRules
+	{
+		public const int NameMaxLength = 32;
+		public const int TagMinLength = 2;
+		public const int TagMaxLength = 5;
+		public const int DescriptionMaxLength = 140;
+		public const int MemberLimitMin = 2;
+		public const int MemberLimitMax = 1000;
+
+		// Checks only the length and a letter or digit at each end, the host checks the rest
+		public static bool IsTagShape(string? tag) => tag != null && tag.Length >= TagMinLength && tag.Length <= TagMaxLength && Char.IsLetterOrDigit(tag[0]) && Char.IsLetterOrDigit(tag[^1]);
+
+		public static string RankText(string rank) => rank switch
+		{
+			"owner" => "Owner",
+			"officer" => "Officer",
+			"member" => "Member",
+			_ => rank
+		};
 	}
 }

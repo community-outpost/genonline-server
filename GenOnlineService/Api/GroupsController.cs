@@ -25,6 +25,7 @@ namespace GenOnlineService.Api
 {
 	using GenOnlineService.Realtime;
 
+	// The staff clan pages of /admin call the clan changes with the sign-in cookie, under the same rules as a game client
 	public sealed class GroupsController : ApiControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -66,6 +67,7 @@ namespace GenOnlineService.Api
 
 		[EndpointSummary("Removes a member from a chat group, or leaves it.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[AllowSignInCookie]
 		[HttpDelete("~/api/v1/groups/{groupID:long}/members/{userID:long}")]
 		public async Task<IActionResult> RemoveMember(long groupID, long userID) => ApiResults.NoContent(await GroupActions.RemoveMemberAsync(m_dbFactory, await CallerAsync(), groupID, userID));
 
@@ -86,6 +88,7 @@ namespace GenOnlineService.Api
 		[EndpointSummary("Changes the name, tag or description of a clan.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(UpdateClanRequest))]
+		[AllowSignInCookie]
 		[HttpPatch("~/api/v1/groups/{groupID:long}/clan")]
 		public async Task<IActionResult> UpdateClan(long groupID)
 		{
@@ -156,6 +159,7 @@ namespace GenOnlineService.Api
 
 		[EndpointSummary("Disbands a clan, its owner or groups.manage, or a staff group, groups.manage.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
+		[AllowSignInCookie]
 		[HttpDelete("~/api/v1/groups/{groupID:long}")]
 		public async Task<IActionResult> Disband(long groupID) => ApiResults.NoContent(await ClanActions.DisbandAsync(m_dbFactory, await CallerAsync(), groupID));
 
@@ -163,6 +167,7 @@ namespace GenOnlineService.Api
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[ApiRequestBody(typeof(MemberLimitRequest))]
 		[ApiPermission(Permissions.GroupsManage)]
+		[AllowSignInCookie]
 		[HttpPut("~/api/v1/groups/{groupID:long}/member_limit")]
 		public async Task<IActionResult> SetMemberLimit(long groupID)
 		{

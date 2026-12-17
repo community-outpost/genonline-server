@@ -1,0 +1,158 @@
+@page "/admin/clans"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Clans · Generals Online</PageTitle>
+
+<PageHeader Description="Every clan by name. Search by a part of the name or tag, a tag that looks the same, a clan id or the player id of a member. Open a clan to rename, retag or disband it, change its member limit or remove members. Every change is in the audit log.">
+    <Title>Clans</Title>
+    <Actions>
+        @if (Session.Can(PortalPermissions.GroupsManage))
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="LoadAsync">
+                <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                Refresh
+            </BbButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (!Session.Can(PortalPermissions.GroupsManage))
+{
+    <Refusal Title="Clans" Description="Managing clans needs the groups.manage permission." Icon="lock" />
+}
+else
+{
+    <BbCard>
+        <BbCardContent Class="bb:pt-6 bb:space-y-4">
+            <form class="bb:flex bb:flex-wrap bb:items-end bb:gap-2" role="search" aria-label="Search clans" @onsubmit="SearchAsync" data-testid="clan-search">
+                <div class="bb:space-y-2 bb:min-w-0 bb:flex-1" style="max-width: 28rem">
+                    <BbLabel For="clan-query">Search</BbLabel>
+                    <BbInput Id="clan-query" @bind-Value="m_typed" Placeholder="Name, tag, clan id or player id…" MaxLength="64" autocomplete="off" spellcheck="false" />
+                </div>
+                <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
+                    <LucideIcon Name="search" Class="bb:h-4 bb:w-4" />
+                    Search
+                </BbButton>
+                @if (!String.IsNullOrEmpty(Query))
+                {
+                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="ClearAsync">
+                        <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
+                        Clear
+                    </BbButton>
+                }
+            </form>
+
+            @if (m_error != null)
+            {
+                <BbAlert Variant="AlertVariant.Danger">
+                    <Icon>
+                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
+                    </Icon>
+                    <ChildContent>
+                        <BbAlertTitle>The clans could not load</BbAlertTitle>
+                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
+                    </ChildContent>
+                </BbAlert>
+            }
+            else if (m_page == null)
+            {
+                <FeedSkeleton />
+            }
+            else if (m_page.Items.Count == 0)
+            {
+                <BbEmpty Size="EmptySize.Small" Title="No clans" Description="@(String.IsNullOrEmpty(Query) ? "Nobody has created a clan yet." : "No clan matches this search.")">
+                    <Icon>
+                        <LucideIcon Name="shield" />
+                    </Icon>
+                </BbEmpty>
+            }
+            else
+            {
+                <div class="go-table-frame">
+                    <table aria-label="Clans" data-testid="clans">
+                        <thead>
+                            <tr>
+                                <th scope="col">Clan</th>
+                                <th scope="col">Owner</th>
+                                <th scope="col">Members</th>
+                                <th scope="col">Founded</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (PortalClanSummary clan in m_page.Items)
+                            {
+                                <tr data-testid="clan-row">
+                                    <td>
+                                        <BbLink Href="@PortalRoutes.ClanPage(clan.Id)"><bdi>@clan.Name</bdi></BbLink>
+                                        <BbBadge Variant="BadgeVariant.Outline"><bdi dir="ltr">[@clan.Tag]</bdi></BbBadge>
+                                    </td>
+                                    <td>
+                                        <BbLink Href="@PortalRoutes.PlayerPage(clan.Owner.Id)"><bdi>@clan.Owner.FullName</bdi></BbLink>
+                                    </td>
+                                    <td><span class="go-num">@clan.MemberCount / @clan.MemberLimit</span></td>
+                                    <td><span class="go-muted">@PortalText.Day(clan.CreatedAt)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <ListPager Offset="m_offset" Limit="PageSize" Total="@(m_page.Total ?? 0)" OffsetChanged="ShowAsync" />
+            }
+        </BbCardContent>
+    </BbCard>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    [SupplyParameterFromQuery(Name = "query")]
+    public string? Query { get; set; }
+
+    private PortalSessionInfo Session => Api.Session!;
+    private PortalPage<PortalClanSummary>? m_page;
+    private string? m_error;
+    private string? m_typed;
+    private int m_offset;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        m_typed = Query;
+        m_offset = 0;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Session.Can(PortalPermissions.GroupsManage))
+        {
+            return;
+        }
+        m_page = null;
+        m_error = null;
+        PortalAnswer<PortalPage<PortalClanSummary>> answer = await Api.ListClansAsync(Query, m_offset, PageSize);
+        m_page = answer.Value;
+        m_error = answer.Ok ? null : answer.Error;
+    }
+
+    private async Task ShowAsync(int offset)
+    {
+        m_offset = offset;
+        await LoadAsync();
+    }
+
+    // The search travels in the address, so a clan page can link back to the same list
+    private Task SearchAsync()
+    {
+        string? query = String.IsNullOrWhiteSpace(m_typed) ? null : m_typed.Trim();
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("query", query));
+        return Task.CompletedTask;
+    }
+
+    private Task ClearAsync()
+    {
+        m_typed = null;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("query", (string?)null));
+        return Task.CompletedTask;
+    }
+}

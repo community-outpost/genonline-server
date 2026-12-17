@@ -1,0 +1,350 @@
+@* The changes call the group routes, the same ClanActions a game client uses, so the clan's members see each change at once and it is in the audit log *@
+@page "/admin/clans/{Id:long}"
+@inject PortalApi Api
+@inject ToastService Toasts
+@inject NavigationManager Navigation
+
+<PageTitle>@(m_clan?.Clan.Name ?? "Clan") · Generals Online</PageTitle>
+
+@if (!Session.Can(PortalPermissions.GroupsManage))
+{
+    <Refusal Title="Clans" Description="Managing clans needs the groups.manage permission." Icon="lock" />
+}
+else if (m_error != null)
+{
+    @if (m_error == "not_found")
+    {
+        <Refusal Title="@($"No clan {Id}")" Description="No clan has this id. It may be disbanded, or the id is of another kind of group." Icon="shield" />
+    }
+    else
+    {
+        <Refusal Title="The clan could not load" Description="@PortalText.Error(m_error)" Icon="circle-alert" />
+    }
+}
+else if (m_clan == null)
+{
+    <div class="bb:space-y-4">
+        <BbSkeleton Class="bb:h-8 bb:w-full bb:max-w-sm" />
+        <BbSkeleton Class="go-skeleton-panel" />
+    </div>
+}
+else
+{
+    PortalClanSummary clan = m_clan.Clan;
+    <PageHeader Description="@(clan.Description ?? "No description.")">
+        <Title>
+            <bdi data-testid="clan-name">@clan.Name</bdi>
+        </Title>
+        <Below>
+            <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2 bb:pt-1">
+                <BbBadge Variant="BadgeVariant.Secondary"><bdi dir="ltr" data-testid="clan-tag">[@clan.Tag]</bdi></BbBadge>
+                <BbBadge Variant="BadgeVariant.Outline">@clan.MemberCount of @clan.MemberLimit members</BbBadge>
+                <BbBadge Variant="BadgeVariant.Outline">founded @PortalText.Day(clan.CreatedAt)</BbBadge>
+                <BbBadge Variant="BadgeVariant.Outline">id @clan.Id</BbBadge>
+            </div>
+        </Below>
+        <Actions>
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenEdit" Disabled="@m_saving" data-testid="edit-clan">
+                <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                Rename or retag
+            </BbButton>
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenLimit" Disabled="@m_saving" data-testid="edit-limit">
+                <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
+                Member limit
+            </BbButton>
+            <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => m_disbandOpen = true)" Disabled="@m_saving" data-testid="disband-clan">
+                <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                Disband
+            </BbButton>
+        </Actions>
+    </PageHeader>
+
+    <div class="bb:grid bb:gap-4 bb:lg:grid-cols-3">
+        <BbCard Class="bb:lg:col-span-2">
+            <BbCardHeader>
+                <BbCardTitle As="h2">Members (@m_clan.Members.Count)</BbCardTitle>
+                <BbCardDescription>Owner first, then officers and members in the order they joined. A removed member can join another clan at once. Removing the owner makes the oldest officer, else the oldest member, the owner.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                <div class="go-table-frame">
+                    <table aria-label="Members" data-testid="clan-members">
+                        <thead>
+                            <tr>
+                                <th scope="col">Player</th>
+                                <th scope="col">Rank</th>
+                                <th scope="col">Joined</th>
+                                <th scope="col"><span class="go-sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (PortalClanMember member in m_clan.Members)
+                            {
+                                PortalClanMember shown = member;
+                                <tr data-testid="clan-member">
+                                    <td><BbLink Href="@PortalRoutes.PlayerPage(shown.Player.Id)"><bdi>@shown.Player.FullName</bdi></BbLink></td>
+                                    <td>
+                                        <BbBadge Variant="@(shown.Rank == "member" ? BadgeVariant.Outline : BadgeVariant.Secondary)">@PortalClanRules.RankText(shown.Rank)</BbBadge>
+                                    </td>
+                                    <td><span class="go-muted">@PortalText.Day(shown.JoinedAt)</span></td>
+                                    <td>
+                                        <div class="go-row-actions">
+                                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_removing = shown)" Disabled="@m_saving" AriaLabel="@($"Remove {shown.Player.FullName} from the clan")" data-testid="remove-member">
+                                                <LucideIcon Name="user-x" Class="bb:h-4 bb:w-4" />
+                                                Remove
+                                            </BbButton>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </BbCardContent>
+        </BbCard>
+
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Open invites (@m_clan.Invites.Count)</BbCardTitle>
+                <BbCardDescription>Officers and the owner invite their friends; an invite stays open for a week.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent Class="bb:space-y-3">
+                @if (m_clan.Invites.Count == 0)
+                {
+                    <p class="go-muted">No open invite.</p>
+                }
+                else
+                {
+                    @foreach (PortalClanInvite invite in m_clan.Invites)
+                    {
+                        <div data-testid="clan-invite">
+                            <BbLink Href="@PortalRoutes.PlayerPage(invite.Player.Id)"><bdi>@invite.Player.FullName</bdi></BbLink>
+                            <div class="bb:text-xs bb:text-muted-foreground">by <bdi>@invite.InvitedBy.FullName</bdi>, open until @PortalText.Date(invite.ExpiresAt)</div>
+                        </div>
+                    }
+                }
+            </BbCardContent>
+        </BbCard>
+    </div>
+
+    <BbDialog @bind-Open="m_editOpen">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Rename or retag @clan.Name</BbDialogTitle>
+                <BbDialogDescription>
+                    The members see the new name and tag at once. A tag has @PortalClanRules.TagMinLength to @PortalClanRules.TagMaxLength letters or digits and is unique by its look.
+                    @if (m_clan.TagsUnrestricted)
+                    {
+                        <text> You may give a tag kept for staff and official teams.</text>
+                    }
+                    else
+                    {
+                        <text> A tag kept for staff and official teams needs the clans.tags_unrestricted permission.</text>
+                    }
+                </BbDialogDescription>
+            </BbDialogHeader>
+            <div class="bb:space-y-4">
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-edit-name">Name</BbLabel>
+                    <BbInput Id="clan-edit-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.NameMaxLength" autocomplete="off" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-edit-tag">Tag</BbLabel>
+                    <BbInput Id="clan-edit-tag" @bind-Value="m_tag" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.TagMaxLength" autocomplete="off" spellcheck="false" dir="ltr" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-edit-description">Description</BbLabel>
+                    <BbTextarea Id="clan-edit-description" @bind-Value="m_description" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.DescriptionMaxLength" ShowCharacterCount="true" autocomplete="off" />
+                    <p class="bb:text-xs bb:text-muted-foreground">An empty description clears it.</p>
+                </div>
+            </div>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+                <BbButton OnClick="SaveEditAsync" Loading="@m_saving" Disabled="@(!EditValid)" data-testid="save-clan">Save</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+
+    <BbDialog @bind-Open="m_limitOpen">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Member limit of @clan.Name</BbDialogTitle>
+                <BbDialogDescription>From @PortalClanRules.MemberLimitMin to @PortalClanRules.MemberLimitMax, and never below the @clan.MemberCount members the clan has. A new clan gets @m_clan.DefaultMemberLimit.</BbDialogDescription>
+            </BbDialogHeader>
+            <div class="bb:space-y-2">
+                <BbLabel For="clan-limit">Members at most</BbLabel>
+                <BbInput Id="clan-limit" Type="InputType.Number" @bind-Value="m_limit" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
+            </div>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_limitOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+                <BbButton OnClick="SaveLimitAsync" Loading="@m_saving" Disabled="@(LimitValue == null)" data-testid="save-limit">Save</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+
+    <BbDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Remove @(m_removing?.Player.FullName) from @clan.Name?</BbDialogTitle>
+                <BbDialogDescription>
+                    @if (m_removing?.Rank == "owner")
+                    {
+                        <text>The oldest officer, else the oldest member, becomes the owner. </text>
+                    }
+                    @if (m_clan.Members.Count == 1)
+                    {
+                        <text>This is the last member, so the clan ends. </text>
+                    }
+                    The player leaves the clan chat and loses the tag at once.
+                </BbDialogDescription>
+            </BbDialogHeader>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_removing = null)" Disabled="@m_saving">Cancel</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="RemoveAsync" Loading="@m_saving" data-testid="confirm-remove">Remove</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+
+    <BbDialog @bind-Open="m_disbandOpen">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Disband @clan.Name?</BbDialogTitle>
+                <BbDialogDescription>All @clan.MemberCount members leave, the open invites end and the clan chat closes. The tag is free again. This cannot be undone.</BbDialogDescription>
+            </BbDialogHeader>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_disbandOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="DisbandAsync" Loading="@m_saving" data-testid="confirm-disband">Disband clan</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+}
+
+@code {
+    [Parameter] public long Id { get; set; }
+
+    private PortalSessionInfo Session => Api.Session!;
+    private PortalClanDetail? m_clan;
+    private string? m_error;
+    private bool m_saving;
+
+    private bool m_editOpen;
+    private string? m_name;
+    private string? m_tag;
+    private string? m_description;
+
+    private bool m_limitOpen;
+    private string? m_limit;
+
+    private PortalClanMember? m_removing;
+    private bool m_disbandOpen;
+
+    private bool EditValid => !String.IsNullOrWhiteSpace(m_name) && m_name.Length <= PortalClanRules.NameMaxLength
+        && PortalClanRules.IsTagShape(m_tag) && (m_description ?? "").Length <= PortalClanRules.DescriptionMaxLength;
+
+    private int? LimitValue => Int32.TryParse(m_limit, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int limit)
+        && limit >= Math.Max(PortalClanRules.MemberLimitMin, m_clan?.Clan.MemberCount ?? 0) && limit <= PortalClanRules.MemberLimitMax ? limit : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        m_clan = null;
+        m_error = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Session.Can(PortalPermissions.GroupsManage))
+        {
+            return;
+        }
+        PortalAnswer<PortalClanDetail> answer = await Api.GetClanAsync(Id);
+        m_clan = answer.Value;
+        m_error = answer.Ok ? null : answer.Error;
+    }
+
+    private void OpenEdit()
+    {
+        m_name = m_clan!.Clan.Name;
+        m_tag = m_clan.Clan.Tag;
+        m_description = m_clan.Clan.Description;
+        m_editOpen = true;
+    }
+
+    private void OpenLimit()
+    {
+        m_limit = m_clan!.Clan.MemberLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        m_limitOpen = true;
+    }
+
+    // Only what changed is sent, so an unchanged tag is not checked again
+    private async Task SaveEditAsync()
+    {
+        PortalClanSummary clan = m_clan!.Clan;
+        string? name = m_name == clan.Name ? null : m_name;
+        string? tag = m_tag == clan.Tag ? null : m_tag;
+        string? description = (m_description ?? "") == (clan.Description ?? "") ? null : m_description ?? "";
+        if (name == null && tag == null && description == null)
+        {
+            m_editOpen = false;
+            return;
+        }
+        if (await RunAsync(Api.UpdateClanAsync(Id, name, tag, description), "Saved", "The members see the change at once."))
+        {
+            m_editOpen = false;
+        }
+    }
+
+    private async Task SaveLimitAsync()
+    {
+        if (LimitValue is int limit && await RunAsync(Api.SetClanMemberLimitAsync(Id, limit), "Saved", "The new member limit holds at once."))
+        {
+            m_limitOpen = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        PortalClanMember member = m_removing!;
+        bool last = m_clan!.Members.Count == 1;
+        if (await RunAsync(Api.RemoveClanMemberAsync(Id, member.Player.Id), "Removed", member.Player.FullName + " left the clan.", reload: !last))
+        {
+            m_removing = null;
+            if (last)
+            {
+                Navigation.NavigateTo(PortalRoutes.ClansPage);
+            }
+        }
+    }
+
+    private async Task DisbandAsync()
+    {
+        if (await RunAsync(Api.DisbandClanAsync(Id), "Disbanded", m_clan!.Clan.Name + " is disbanded.", reload: false))
+        {
+            m_disbandOpen = false;
+            Navigation.NavigateTo(PortalRoutes.ClansPage);
+        }
+    }
+
+    private async Task<bool> RunAsync(Task<PortalOutcome> request, string done, string description, bool reload = true)
+    {
+        m_saving = true;
+        PortalOutcome outcome = await request;
+        m_saving = false;
+        if (!outcome.Ok)
+        {
+            Toasts.Error(ClanError(outcome.Error), "Not saved");
+            return false;
+        }
+        Toasts.Success(description, done);
+        if (reload)
+        {
+            await LoadAsync();
+        }
+        return true;
+    }
+
+    private static string ClanError(string? code) => code switch
+    {
+        "invalid_argument" => "The name, tag, description or member limit is not valid. A member limit cannot go below the members the clan has.",
+        _ => PortalText.Error(code)
+    };
+}

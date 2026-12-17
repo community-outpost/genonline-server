@@ -187,6 +187,12 @@ namespace GenOnlineService.Portal.Client
 			"flag.in_use" => "The service itself reads this field, so it cannot be archived or moved out of the service.",
 			"flag.exists" => "A field with this key exists already.",
 			"playlist.last_enabled" => "This is the only enabled playlist. Disable it to pause the quick match instead of deleting it.",
+			"clan.tag_invalid" => "A clan tag has 2 to 5 letters or digits.",
+			"clan.tag_taken" => "Another clan uses that tag or one that looks the same.",
+			"clan.tag_reserved" => "That tag is kept for staff and official teams; giving it needs the clans.tags_unrestricted permission.",
+			"group.not_member" => "That clan no longer exists.",
+			"group.not_owner" => "Only the owner may do this.",
+			"group.full" => "The clan is full.",
 			_ => "Something went wrong. The service gave the code " + code + "."
 		};
 

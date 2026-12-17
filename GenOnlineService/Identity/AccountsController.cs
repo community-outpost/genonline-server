@@ -122,6 +122,10 @@ namespace GenOnlineService.Identity
 			{
 				return BlockedPath;
 			}
+			if (path.StartsWith(ClanPath + "/", StringComparison.Ordinal))
+			{
+				return ClanPath;
+			}
 			if (path.StartsWith("/users/auth/", StringComparison.Ordinal) || path == "/users/sign_out" || path == PortalSession.SignOutPath)
 			{
 				return "/users/sign_in";

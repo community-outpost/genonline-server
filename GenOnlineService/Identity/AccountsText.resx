@@ -1236,4 +1236,274 @@
   <data name="Consent.NoStaff" xml:space="preserve">
     <value>It never gets the staff permissions of your account.</value>
   </data>
+  <data name="Clan.Title" xml:space="preserve">
+    <value>Clan</value>
+  </data>
+  <data name="Clan.Intro" xml:space="preserve">
+    <value>Your clan, the clan invites you got, and the members of your clan. The changes reach the game at once.</value>
+  </data>
+  <data name="Clan.Invites.Count" xml:space="preserve">
+    <value>{0} clan invites</value>
+  </data>
+  <data name="Clan.Done.Created" xml:space="preserve">
+    <value>Your clan is created.</value>
+  </data>
+  <data name="Clan.Done.Saved" xml:space="preserve">
+    <value>The clan is saved.</value>
+  </data>
+  <data name="Clan.Done.Invited" xml:space="preserve">
+    <value>Invite sent. It stays open for a week.</value>
+  </data>
+  <data name="Clan.Done.Revoked" xml:space="preserve">
+    <value>Invite withdrawn.</value>
+  </data>
+  <data name="Clan.Done.Removed" xml:space="preserve">
+    <value>Member removed from the clan.</value>
+  </data>
+  <data name="Clan.Done.Promoted" xml:space="preserve">
+    <value>The member is an officer now.</value>
+  </data>
+  <data name="Clan.Done.Demoted" xml:space="preserve">
+    <value>The officer is a member now.</value>
+  </data>
+  <data name="Clan.Done.Transferred" xml:space="preserve">
+    <value>The clan has a new owner. You are an officer now.</value>
+  </data>
+  <data name="Clan.Done.Left" xml:space="preserve">
+    <value>You left the clan.</value>
+  </data>
+  <data name="Clan.Done.Disbanded" xml:space="preserve">
+    <value>The clan is disbanded.</value>
+  </data>
+  <data name="Clan.Done.Joined" xml:space="preserve">
+    <value>You joined the clan.</value>
+  </data>
+  <data name="Clan.Done.Declined" xml:space="preserve">
+    <value>Invite declined.</value>
+  </data>
+  <data name="Clan.Error.NameInvalid" xml:space="preserve">
+    <value>The clan name is empty, too long or has characters that are not allowed.</value>
+  </data>
+  <data name="Clan.Error.NameReserved" xml:space="preserve">
+    <value>That clan name is not allowed. Please pick another.</value>
+  </data>
+  <data name="Clan.Error.DescriptionInvalid" xml:space="preserve">
+    <value>The description is too long or has characters that are not allowed.</value>
+  </data>
+  <data name="Clan.Error.TagInvalid" xml:space="preserve">
+    <value>A clan tag has {0} to {1} letters or digits.</value>
+  </data>
+  <data name="Clan.Error.TagTaken" xml:space="preserve">
+    <value>Another clan uses that tag or one that looks the same.</value>
+  </data>
+  <data name="Clan.Error.TagReserved" xml:space="preserve">
+    <value>That tag is kept for staff and official teams.</value>
+  </data>
+  <data name="Clan.Error.TooNew" xml:space="preserve">
+    <value>An account needs to be {0} days old to create a clan.</value>
+  </data>
+  <data name="Clan.Error.NotAllowed" xml:space="preserve">
+    <value>Your account may not create a clan.</value>
+  </data>
+  <data name="Clan.Error.Restricted" xml:space="preserve">
+    <value>Your account is muted or banned and cannot do this now.</value>
+  </data>
+  <data name="Clan.Error.Already" xml:space="preserve">
+    <value>That player is in a clan already.</value>
+  </data>
+  <data name="Clan.Error.Full" xml:space="preserve">
+    <value>The clan is full.</value>
+  </data>
+  <data name="Clan.Error.InviteLimit" xml:space="preserve">
+    <value>A clan holds at most {0} open invites. Withdraw one first.</value>
+  </data>
+  <data name="Clan.Error.NotFriends" xml:space="preserve">
+    <value>You can invite your friends only.</value>
+  </data>
+  <data name="Clan.Error.Blocked" xml:space="preserve">
+    <value>That player cannot be invited.</value>
+  </data>
+  <data name="Clan.Error.InviteGone" xml:space="preserve">
+    <value>That invite is no longer open.</value>
+  </data>
+  <data name="Clan.Error.Confirm" xml:space="preserve">
+    <value>Tick the box to confirm first.</value>
+  </data>
+  <data name="Clan.Error.Gone" xml:space="preserve">
+    <value>The clan changed meanwhile. Here it is as it is now.</value>
+  </data>
+  <data name="Clan.Error.Failed" xml:space="preserve">
+    <value>That did not work. Please try again.</value>
+  </data>
+  <data name="Clan.Rank.Owner" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="Clan.Rank.Officer" xml:space="preserve">
+    <value>Officer</value>
+  </data>
+  <data name="Clan.Rank.Member" xml:space="preserve">
+    <value>Member</value>
+  </data>
+  <data name="Clan.Field.Name" xml:space="preserve">
+    <value>Clan name</value>
+  </data>
+  <data name="Clan.Field.NameHint" xml:space="preserve">
+    <value>Up to {0} characters.</value>
+  </data>
+  <data name="Clan.Field.Tag" xml:space="preserve">
+    <value>Tag</value>
+  </data>
+  <data name="Clan.Field.TagHint" xml:space="preserve">
+    <value>{0} to {1} letters or digits. It shows next to the names of the members in the game.</value>
+  </data>
+  <data name="Clan.Field.Description" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="Clan.Field.DescriptionHint" xml:space="preserve">
+    <value>Optional, up to {0} characters.</value>
+  </data>
+  <data name="Clan.Invite.Someone" xml:space="preserve">
+    <value>a clan officer</value>
+  </data>
+  <data name="Clan.Invite.Meta" xml:space="preserve">
+    <value>Invited by {0} · open until {1}</value>
+  </data>
+  <data name="Clan.Invite.Accept" xml:space="preserve">
+    <value>Join</value>
+  </data>
+  <data name="Clan.Invite.Decline" xml:space="preserve">
+    <value>Decline</value>
+  </data>
+  <data name="Clan.Invites.Title" xml:space="preserve">
+    <value>Clan invites</value>
+  </data>
+  <data name="Clan.Invites.Description" xml:space="preserve">
+    <value>Open invites: {0}. A player is in one clan at a time.</value>
+  </data>
+  <data name="Clan.Invites.EmptyTitle" xml:space="preserve">
+    <value>No clan invites</value>
+  </data>
+  <data name="Clan.Invites.EmptyBody" xml:space="preserve">
+    <value>A clan officer who is your friend can invite you.</value>
+  </data>
+  <data name="Clan.Create.Title" xml:space="preserve">
+    <value>Create a clan</value>
+  </data>
+  <data name="Clan.Create.Description" xml:space="preserve">
+    <value>You become its owner. Your account needs to be at least {0} days old.</value>
+  </data>
+  <data name="Clan.Create.ClosedTitle" xml:space="preserve">
+    <value>Creating clans is not open to your account</value>
+  </data>
+  <data name="Clan.Create.ClosedBody" xml:space="preserve">
+    <value>You can still join a clan when an officer invites you.</value>
+  </data>
+  <data name="Clan.Create.Submit" xml:space="preserve">
+    <value>Create clan</value>
+  </data>
+  <data name="Clan.YourRank" xml:space="preserve">
+    <value>Your rank</value>
+  </data>
+  <data name="Clan.Founded" xml:space="preserve">
+    <value>Founded</value>
+  </data>
+  <data name="Clan.Leave" xml:space="preserve">
+    <value>Leave clan</value>
+  </data>
+  <data name="Clan.Leave.Hint" xml:space="preserve">
+    <value>You can join another clan after you leave.</value>
+  </data>
+  <data name="Clan.Leave.OwnerHint" xml:space="preserve">
+    <value>If you leave, the oldest officer becomes the owner, or the oldest member when there is no officer.</value>
+  </data>
+  <data name="Clan.Leave.LastHint" xml:space="preserve">
+    <value>You are the last member. If you leave, the clan ends.</value>
+  </data>
+  <data name="Clan.About.Title" xml:space="preserve">
+    <value>Your clan</value>
+  </data>
+  <data name="Clan.About.Description" xml:space="preserve">
+    <value>The name and tag other players see.</value>
+  </data>
+  <data name="Clan.Member.Joined" xml:space="preserve">
+    <value>joined {0}</value>
+  </data>
+  <data name="Clan.Member.Promote" xml:space="preserve">
+    <value>Make officer</value>
+  </data>
+  <data name="Clan.Member.Demote" xml:space="preserve">
+    <value>Make member</value>
+  </data>
+  <data name="Clan.Member.MakeOwner" xml:space="preserve">
+    <value>Make owner</value>
+  </data>
+  <data name="Clan.Member.Remove" xml:space="preserve">
+    <value>Remove from clan</value>
+  </data>
+  <data name="Clan.Member.More" xml:space="preserve">
+    <value>More for {0}</value>
+  </data>
+  <data name="Clan.Members.Title" xml:space="preserve">
+    <value>Members</value>
+  </data>
+  <data name="Clan.Members.Description" xml:space="preserve">
+    <value>{0} of {1} places taken.</value>
+  </data>
+  <data name="Clan.Members.OwnerNote" xml:space="preserve">
+    <value>As the owner you make members officers, hand the clan over and remove officers and members.</value>
+  </data>
+  <data name="Clan.Members.OfficerNote" xml:space="preserve">
+    <value>As an officer you invite friends and remove members.</value>
+  </data>
+  <data name="Clan.Members.MemberNote" xml:space="preserve">
+    <value>Officers and the owner invite and remove members.</value>
+  </data>
+  <data name="Clan.Edit.Title" xml:space="preserve">
+    <value>Edit clan</value>
+  </data>
+  <data name="Clan.Edit.Description" xml:space="preserve">
+    <value>A new tag shows for every member at once. Leave the description empty to remove it.</value>
+  </data>
+  <data name="Clan.Edit.Submit" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Clan.Disband.Title" xml:space="preserve">
+    <value>Disband clan</value>
+  </data>
+  <data name="Clan.Disband.Description" xml:space="preserve">
+    <value>Every member leaves, the open invites end and the clan chat closes. This cannot be undone.</value>
+  </data>
+  <data name="Clan.Disband.Confirm" xml:space="preserve">
+    <value>I want to disband this clan for everyone.</value>
+  </data>
+  <data name="Clan.Disband.Submit" xml:space="preserve">
+    <value>Disband clan</value>
+  </data>
+  <data name="Clan.Invite.Title" xml:space="preserve">
+    <value>Invite friends</value>
+  </data>
+  <data name="Clan.Invite.Description" xml:space="preserve">
+    <value>Sent invites still open: {0} of at most {1}.</value>
+  </data>
+  <data name="Clan.Invite.Friend" xml:space="preserve">
+    <value>Friend</value>
+  </data>
+  <data name="Clan.Invite.Submit" xml:space="preserve">
+    <value>Send invite</value>
+  </data>
+  <data name="Clan.Invite.Hint" xml:space="preserve">
+    <value>Friends who are in no clan are listed. They accept the invite in the game or on their profile.</value>
+  </data>
+  <data name="Clan.Invite.NoFriendsTitle" xml:space="preserve">
+    <value>No friend to invite</value>
+  </data>
+  <data name="Clan.Invite.NoFriendsBody" xml:space="preserve">
+    <value>Every friend is in a clan or invited already. Add friends on the Friends page.</value>
+  </data>
+  <data name="Clan.Invite.Expires" xml:space="preserve">
+    <value>Invited · open until {0}</value>
+  </data>
+  <data name="Clan.Invite.Revoke" xml:space="preserve">
+    <value>Withdraw</value>
+  </data>
 </root>

@@ -517,6 +517,22 @@ namespace GenOnlineService.Portal.Client
 			return SendForAsync<PortalSettings>(HttpMethod.Put, PortalRoutes.Settings, body);
 		}
 
+		public Task<PortalAnswer<PortalPage<PortalClanSummary>>> ListClansAsync(string? query, int start, int count, CancellationToken cancellationToken = default) =>
+			GetListAsync<PortalClanList, PortalClanSummary>(PortalRoutes.Clans + (String.IsNullOrWhiteSpace(query) ? "" : "?query=" + Uri.EscapeDataString(query.Trim())), start, count, list => list.Clans, cancellationToken);
+
+		public Task<PortalAnswer<PortalClanDetail>> GetClanAsync(long clanID, CancellationToken cancellationToken = default) => GetAsync<PortalClanDetail>($"{PortalRoutes.Clans}/{clanID}", cancellationToken);
+
+		// A field left null keeps its value
+		public Task<PortalOutcome> UpdateClanAsync(long clanID, string? name, string? tag, string? description) =>
+			SendAsync(HttpMethod.Patch, $"{PortalRoutes.Groups}/{clanID}/clan", new { name, tag, description });
+
+		public Task<PortalOutcome> SetClanMemberLimitAsync(long clanID, int memberLimit) =>
+			SendAsync(HttpMethod.Put, $"{PortalRoutes.Groups}/{clanID}/member_limit", new { member_limit = memberLimit });
+
+		public Task<PortalOutcome> RemoveClanMemberAsync(long clanID, long userID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.Groups}/{clanID}/members/{userID}", new { });
+
+		public Task<PortalOutcome> DisbandClanAsync(long clanID) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.Groups}/{clanID}", new { });
+
 		public Task<PortalAnswer<PortalRoomList>> ListRoomsAsync() => GetAsync<PortalRoomList>(PortalRoutes.Rooms);
 
 		public Task<PortalAnswer<PortalRoomList>> AddRoomAsync(string name, long? parentID) =>

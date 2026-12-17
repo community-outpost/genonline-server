@@ -231,7 +231,7 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PortalPermissions.AnnouncementsSend) || staff.Can(PortalPermissions.SettingsManage) || staff.Can(PortalPermissions.ChannelsManage))
+                    @if (staff.Can(PortalPermissions.AnnouncementsSend) || staff.Can(PortalPermissions.SettingsManage) || staff.Can(PortalPermissions.ChannelsManage) || staff.Can(PortalPermissions.GroupsManage))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Community</BbSidebarGroupLabel>
@@ -260,6 +260,15 @@
                                         <BbSidebarMenuButton Href="@PortalRoutes.RoomsPage" Tooltip="Chat rooms">
                                             <LucideIcon Name="hash" Class="bb:h-4 bb:w-4" />
                                             <span>Chat rooms</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (staff.Can(PortalPermissions.GroupsManage))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalRoutes.ClansPage" Tooltip="Clans">
+                                            <LucideIcon Name="shield" Class="bb:h-4 bb:w-4" />
+                                            <span>Clans</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }

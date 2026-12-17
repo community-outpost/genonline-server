@@ -1337,4 +1337,364 @@
   <data name="Consent.NoStaff" xml:space="preserve">
     <value>لن يحصل أبدًا على صلاحيات الفريق في حسابك.</value>
   </data>
+  <data name="Clan.Title" xml:space="preserve">
+    <value>العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Intro" xml:space="preserve">
+    <value>عشيرتك ودعوات العشائر التي تلقيتها وأعضاء عشيرتك. تصل التغييرات إلى اللعبة فورًا.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Count" xml:space="preserve">
+    <value>{0} دعوات عشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Created" xml:space="preserve">
+    <value>تم إنشاء عشيرتك.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Saved" xml:space="preserve">
+    <value>تم حفظ العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Invited" xml:space="preserve">
+    <value>تم إرسال الدعوة. تبقى صالحة لمدة أسبوع.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Revoked" xml:space="preserve">
+    <value>تم سحب الدعوة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Removed" xml:space="preserve">
+    <value>تمت إزالة العضو من العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Promoted" xml:space="preserve">
+    <value>أصبح العضو ضابطًا الآن.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Demoted" xml:space="preserve">
+    <value>أصبح الضابط عضوًا الآن.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Transferred" xml:space="preserve">
+    <value>للعشيرة مالك جديد. أنت ضابط الآن.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Left" xml:space="preserve">
+    <value>لقد غادرت العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Disbanded" xml:space="preserve">
+    <value>تم حل العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Joined" xml:space="preserve">
+    <value>لقد انضممت إلى العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Declined" xml:space="preserve">
+    <value>تم رفض الدعوة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameInvalid" xml:space="preserve">
+    <value>اسم العشيرة فارغ أو طويل جدًا أو يحتوي على أحرف غير مسموح بها.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameReserved" xml:space="preserve">
+    <value>اسم العشيرة هذا غير مسموح به. يرجى اختيار اسم آخر.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.DescriptionInvalid" xml:space="preserve">
+    <value>الوصف طويل جدًا أو يحتوي على أحرف غير مسموح بها.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagInvalid" xml:space="preserve">
+    <value>يتكون وسم العشيرة من {0} إلى {1} أحرف أو أرقام.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagTaken" xml:space="preserve">
+    <value>تستخدم عشيرة أخرى هذا الوسم أو وسمًا يشبهه.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagReserved" xml:space="preserve">
+    <value>هذا الوسم محجوز لفريق الإدارة والفرق الرسمية.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TooNew" xml:space="preserve">
+    <value>يجب أن يكون عمر الحساب {0} أيام لإنشاء عشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotAllowed" xml:space="preserve">
+    <value>لا يُسمح لحسابك بإنشاء عشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Restricted" xml:space="preserve">
+    <value>حسابك مكتوم أو محظور ولا يمكنه القيام بذلك الآن.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Already" xml:space="preserve">
+    <value>هذا اللاعب في عشيرة بالفعل.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Full" xml:space="preserve">
+    <value>العشيرة ممتلئة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteLimit" xml:space="preserve">
+    <value>يمكن للعشيرة أن تملك {0} دعوات مفتوحة على الأكثر. اسحب واحدة أولًا.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotFriends" xml:space="preserve">
+    <value>يمكنك دعوة أصدقائك فقط.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Blocked" xml:space="preserve">
+    <value>لا يمكن دعوة هذا اللاعب.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteGone" xml:space="preserve">
+    <value>لم تعد هذه الدعوة مفتوحة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Confirm" xml:space="preserve">
+    <value>حدد المربع للتأكيد أولًا.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Gone" xml:space="preserve">
+    <value>تغيرت العشيرة في هذه الأثناء. هذه حالتها الآن.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Failed" xml:space="preserve">
+    <value>لم ينجح ذلك. يرجى المحاولة مرة أخرى.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Owner" xml:space="preserve">
+    <value>المالك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Officer" xml:space="preserve">
+    <value>ضابط</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Member" xml:space="preserve">
+    <value>عضو</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Name" xml:space="preserve">
+    <value>اسم العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.NameHint" xml:space="preserve">
+    <value>حتى {0} حرفًا.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Tag" xml:space="preserve">
+    <value>الوسم</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.TagHint" xml:space="preserve">
+    <value>من {0} إلى {1} أحرف أو أرقام. يظهر بجانب أسماء الأعضاء في اللعبة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Description" xml:space="preserve">
+    <value>الوصف</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.DescriptionHint" xml:space="preserve">
+    <value>اختياري، حتى {0} حرفًا.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Someone" xml:space="preserve">
+    <value>ضابط في العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Meta" xml:space="preserve">
+    <value>دعوة من {0} · مفتوحة حتى {1}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Accept" xml:space="preserve">
+    <value>انضمام</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Decline" xml:space="preserve">
+    <value>رفض</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Title" xml:space="preserve">
+    <value>دعوات العشائر</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Description" xml:space="preserve">
+    <value>الدعوات المفتوحة: {0}. يكون اللاعب في عشيرة واحدة في كل مرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyTitle" xml:space="preserve">
+    <value>لا توجد دعوات عشائر</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyBody" xml:space="preserve">
+    <value>يمكن لضابط عشيرة من أصدقائك أن يدعوك.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Title" xml:space="preserve">
+    <value>إنشاء عشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Description" xml:space="preserve">
+    <value>ستصبح مالكها. يجب ألا يقل عمر حسابك عن {0} أيام.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedTitle" xml:space="preserve">
+    <value>إنشاء العشائر غير متاح لحسابك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedBody" xml:space="preserve">
+    <value>لا يزال بإمكانك الانضمام إلى عشيرة عندما يدعوك ضابط.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Submit" xml:space="preserve">
+    <value>إنشاء العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.YourRank" xml:space="preserve">
+    <value>رتبتك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Founded" xml:space="preserve">
+    <value>تاريخ التأسيس</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave" xml:space="preserve">
+    <value>مغادرة العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.Hint" xml:space="preserve">
+    <value>يمكنك الانضمام إلى عشيرة أخرى بعد المغادرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.OwnerHint" xml:space="preserve">
+    <value>إذا غادرت، يصبح أقدم ضابط هو المالك، أو أقدم عضو إذا لم يكن هناك ضابط.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.LastHint" xml:space="preserve">
+    <value>أنت آخر عضو. إذا غادرت، تنتهي العشيرة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Title" xml:space="preserve">
+    <value>عشيرتك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Description" xml:space="preserve">
+    <value>الاسم والوسم اللذان يراهما اللاعبون الآخرون.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Joined" xml:space="preserve">
+    <value>انضم في {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Promote" xml:space="preserve">
+    <value>ترقية إلى ضابط</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Demote" xml:space="preserve">
+    <value>تخفيض إلى عضو</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.MakeOwner" xml:space="preserve">
+    <value>جعله المالك</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Remove" xml:space="preserve">
+    <value>إزالة من العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.More" xml:space="preserve">
+    <value>المزيد لـ {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Title" xml:space="preserve">
+    <value>الأعضاء</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Description" xml:space="preserve">
+    <value>{0} من {1} أماكن مشغولة.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OwnerNote" xml:space="preserve">
+    <value>بصفتك المالك، يمكنك ترقية الأعضاء إلى ضباط وتسليم العشيرة وإزالة الضباط والأعضاء.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OfficerNote" xml:space="preserve">
+    <value>بصفتك ضابطًا، يمكنك دعوة الأصدقاء وإزالة الأعضاء.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.MemberNote" xml:space="preserve">
+    <value>يدعو الضباط والمالك الأعضاء ويزيلونهم.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Title" xml:space="preserve">
+    <value>تعديل العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Description" xml:space="preserve">
+    <value>يظهر الوسم الجديد لجميع الأعضاء فورًا. اترك الوصف فارغًا لإزالته.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Submit" xml:space="preserve">
+    <value>حفظ</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Title" xml:space="preserve">
+    <value>حل العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Description" xml:space="preserve">
+    <value>يغادر جميع الأعضاء وتنتهي الدعوات المفتوحة وتُغلق دردشة العشيرة. لا يمكن التراجع عن ذلك.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Confirm" xml:space="preserve">
+    <value>أريد حل هذه العشيرة للجميع.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Submit" xml:space="preserve">
+    <value>حل العشيرة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Title" xml:space="preserve">
+    <value>دعوة الأصدقاء</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Description" xml:space="preserve">
+    <value>الدعوات المرسلة التي لا تزال مفتوحة: {0} من {1} كحد أقصى.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Friend" xml:space="preserve">
+    <value>صديق</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Submit" xml:space="preserve">
+    <value>إرسال الدعوة</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Hint" xml:space="preserve">
+    <value>تظهر هنا قائمة الأصدقاء الذين ليسوا في أي عشيرة. يقبلون الدعوة في اللعبة أو في ملفهم الشخصي.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsTitle" xml:space="preserve">
+    <value>لا يوجد صديق لدعوته</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsBody" xml:space="preserve">
+    <value>جميع أصدقائك في عشائر أو تمت دعوتهم بالفعل. أضف أصدقاء من صفحة الأصدقاء.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Expires" xml:space="preserve">
+    <value>تمت دعوته · مفتوحة حتى {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Revoke" xml:space="preserve">
+    <value>سحب</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

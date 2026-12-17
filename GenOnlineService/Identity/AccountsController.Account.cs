@@ -176,19 +176,23 @@ namespace GenOnlineService.Identity
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);
 
 			int requests;
+			int clanInvites;
 			bool integration;
 			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
 			{
 				requests = await db.FriendRequests.AsNoTracking().CountAsync(r => r.ToUserId == user.ID && db.Users.Any(u => u.ID == r.FromUserId));
+				DateTime now = DateTime.UtcNow;
+				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await db.ChatGroupInvites.AsNoTracking().CountAsync(i => i.UserID == user.ID && i.ExpiresAt > now);
 				integration = await db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.UserID == user.ID);
 			}
-			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)) };
+			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };
 
 			// only a player linked to an integration sees its section
 			List<(string, string, string)> sections =
 			[
 				(AccountPath, T("Account.Profile.Title"), "user"),
 				(FriendsPath, T("Social.Friends.Title"), "users"),
+				(ClanPath, T("Clan.Title"), "shield"),
 				(BlockedPath, T("Social.Blocked.Title"), "ban"),
 				(ReportsPath, T("Reports.Title"), "flag")
 			];

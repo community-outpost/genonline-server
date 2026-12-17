@@ -1337,4 +1337,364 @@
   <data name="Consent.NoStaff" xml:space="preserve">
     <value>Разрешения команды из вашего аккаунта оно никогда не получит.</value>
   </data>
+  <data name="Clan.Title" xml:space="preserve">
+    <value>Клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Intro" xml:space="preserve">
+    <value>Ваш клан, полученные приглашения в кланы и участники вашего клана. Изменения сразу попадают в игру.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Count" xml:space="preserve">
+    <value>Приглашений в клан: {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Created" xml:space="preserve">
+    <value>Ваш клан создан.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Saved" xml:space="preserve">
+    <value>Клан сохранён.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Invited" xml:space="preserve">
+    <value>Приглашение отправлено. Оно действует неделю.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Revoked" xml:space="preserve">
+    <value>Приглашение отозвано.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Removed" xml:space="preserve">
+    <value>Участник исключён из клана.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Promoted" xml:space="preserve">
+    <value>Участник теперь офицер.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Demoted" xml:space="preserve">
+    <value>Офицер теперь рядовой участник.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Transferred" xml:space="preserve">
+    <value>У клана новый владелец. Теперь вы офицер.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Left" xml:space="preserve">
+    <value>Вы покинули клан.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Disbanded" xml:space="preserve">
+    <value>Клан распущен.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Joined" xml:space="preserve">
+    <value>Вы вступили в клан.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Done.Declined" xml:space="preserve">
+    <value>Приглашение отклонено.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameInvalid" xml:space="preserve">
+    <value>Название клана пустое, слишком длинное или содержит недопустимые символы.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NameReserved" xml:space="preserve">
+    <value>Такое название клана не допускается. Выберите другое.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.DescriptionInvalid" xml:space="preserve">
+    <value>Описание слишком длинное или содержит недопустимые символы.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagInvalid" xml:space="preserve">
+    <value>Тег клана содержит от {0} до {1} букв или цифр.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagTaken" xml:space="preserve">
+    <value>Этот тег или похожий на него уже занят другим кланом.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TagReserved" xml:space="preserve">
+    <value>Этот тег зарезервирован для администрации и официальных команд.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.TooNew" xml:space="preserve">
+    <value>Чтобы создать клан, аккаунту должно быть не меньше {0} дн.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotAllowed" xml:space="preserve">
+    <value>Ваш аккаунт не может создавать кланы.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Restricted" xml:space="preserve">
+    <value>Ваш аккаунт заглушён или заблокирован, сейчас это недоступно.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Already" xml:space="preserve">
+    <value>Этот игрок уже состоит в клане.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Full" xml:space="preserve">
+    <value>Клан заполнен.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteLimit" xml:space="preserve">
+    <value>У клана может быть не больше {0} открытых приглашений. Сначала отзовите одно.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.NotFriends" xml:space="preserve">
+    <value>Приглашать можно только друзей.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Blocked" xml:space="preserve">
+    <value>Этого игрока нельзя пригласить.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.InviteGone" xml:space="preserve">
+    <value>Это приглашение больше не действует.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Confirm" xml:space="preserve">
+    <value>Сначала поставьте флажок для подтверждения.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Gone" xml:space="preserve">
+    <value>Клан за это время изменился. Вот его текущее состояние.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Error.Failed" xml:space="preserve">
+    <value>Не получилось. Попробуйте ещё раз.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Owner" xml:space="preserve">
+    <value>Владелец</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Officer" xml:space="preserve">
+    <value>Офицер</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Rank.Member" xml:space="preserve">
+    <value>Участник</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Name" xml:space="preserve">
+    <value>Название клана</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.NameHint" xml:space="preserve">
+    <value>До {0} символов.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Tag" xml:space="preserve">
+    <value>Тег</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.TagHint" xml:space="preserve">
+    <value>От {0} до {1} букв или цифр. В игре он показывается рядом с именами участников.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.Description" xml:space="preserve">
+    <value>Описание</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Field.DescriptionHint" xml:space="preserve">
+    <value>Необязательно, до {0} символов.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Someone" xml:space="preserve">
+    <value>офицер клана</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Meta" xml:space="preserve">
+    <value>Приглашение от {0} · действует до {1}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Accept" xml:space="preserve">
+    <value>Вступить</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Decline" xml:space="preserve">
+    <value>Отклонить</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Title" xml:space="preserve">
+    <value>Приглашения в кланы</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.Description" xml:space="preserve">
+    <value>Открытых приглашений: {0}. Игрок может состоять только в одном клане.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyTitle" xml:space="preserve">
+    <value>Нет приглашений в кланы</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invites.EmptyBody" xml:space="preserve">
+    <value>Вас может пригласить офицер клана из ваших друзей.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Title" xml:space="preserve">
+    <value>Создать клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Description" xml:space="preserve">
+    <value>Вы станете его владельцем. Аккаунту должно быть не меньше {0} дн.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedTitle" xml:space="preserve">
+    <value>Создание кланов недоступно для вашего аккаунта</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.ClosedBody" xml:space="preserve">
+    <value>Вы всё равно можете вступить в клан по приглашению офицера.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Create.Submit" xml:space="preserve">
+    <value>Создать клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.YourRank" xml:space="preserve">
+    <value>Ваше звание</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Founded" xml:space="preserve">
+    <value>Основан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave" xml:space="preserve">
+    <value>Покинуть клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.Hint" xml:space="preserve">
+    <value>После выхода вы сможете вступить в другой клан.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.OwnerHint" xml:space="preserve">
+    <value>Если вы уйдёте, владельцем станет самый давний офицер, а если офицеров нет, то самый давний участник.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Leave.LastHint" xml:space="preserve">
+    <value>Вы последний участник. Если вы уйдёте, клан перестанет существовать.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Title" xml:space="preserve">
+    <value>Ваш клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.About.Description" xml:space="preserve">
+    <value>Название и тег, которые видят другие игроки.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Joined" xml:space="preserve">
+    <value>вступил(а) {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Promote" xml:space="preserve">
+    <value>Сделать офицером</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Demote" xml:space="preserve">
+    <value>Сделать участником</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.MakeOwner" xml:space="preserve">
+    <value>Сделать владельцем</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.Remove" xml:space="preserve">
+    <value>Исключить из клана</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Member.More" xml:space="preserve">
+    <value>Ещё для {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Title" xml:space="preserve">
+    <value>Участники</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.Description" xml:space="preserve">
+    <value>Занято мест: {0} из {1}.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OwnerNote" xml:space="preserve">
+    <value>Как владелец вы назначаете офицеров, передаёте клан и исключаете офицеров и участников.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.OfficerNote" xml:space="preserve">
+    <value>Как офицер вы приглашаете друзей и исключаете участников.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Members.MemberNote" xml:space="preserve">
+    <value>Приглашают и исключают участников офицеры и владелец.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Title" xml:space="preserve">
+    <value>Изменить клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Description" xml:space="preserve">
+    <value>Новый тег сразу появится у всех участников. Оставьте описание пустым, чтобы удалить его.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Edit.Submit" xml:space="preserve">
+    <value>Сохранить</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Title" xml:space="preserve">
+    <value>Распустить клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Description" xml:space="preserve">
+    <value>Все участники покинут клан, открытые приглашения аннулируются, а чат клана закроется. Это действие нельзя отменить.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Confirm" xml:space="preserve">
+    <value>Я хочу распустить этот клан для всех.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Disband.Submit" xml:space="preserve">
+    <value>Распустить клан</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Title" xml:space="preserve">
+    <value>Пригласить друзей</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Description" xml:space="preserve">
+    <value>Отправленных открытых приглашений: {0} из {1} возможных.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Friend" xml:space="preserve">
+    <value>Друг</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Submit" xml:space="preserve">
+    <value>Отправить приглашение</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Hint" xml:space="preserve">
+    <value>В списке друзья, которые не состоят в клане. Они принимают приглашение в игре или в своём профиле.</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsTitle" xml:space="preserve">
+    <value>Некого пригласить</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.NoFriendsBody" xml:space="preserve">
+    <value>Все друзья уже в кланах или приглашены. Добавьте друзей на странице «Друзья».</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Expires" xml:space="preserve">
+    <value>Приглашён(а) · действует до {0}</value>
+    <comment>needs native review</comment>
+  </data>
+  <data name="Clan.Invite.Revoke" xml:space="preserve">
+    <value>Отозвать</value>
+    <comment>needs native review</comment>
+  </data>
 </root>

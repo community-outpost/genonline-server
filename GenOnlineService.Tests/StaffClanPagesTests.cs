@@ -1,0 +1,192 @@
+/*
+**    GeneralsOnline Game Services - Backend Services for Command & Conquer Generals Online: Zero Hour
+**    Copyright (C) 2025  GeneralsOnline Development Team
+**
+**    This program is free software: you can redistribute it and/or modify
+**    it under the terms of the GNU Affero General Public License as
+**    published by the Free Software Foundation, either version 3 of the
+**    License, or (at your option) any later version.
+**
+**    This program is distributed in the hope that it will be useful,
+**    but WITHOUT ANY WARRANTY; without even the implied warranty of
+**    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**    GNU Affero General Public License for more details.
+**
+**    You should have received a copy of the GNU Affero General Public License
+**    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using GenOnlineService.Api;
+using GenOnlineService.OpenApi;
+using GenOnlineService.Portal.Client;
+using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+using Xunit;
+
+namespace GenOnlineService.Tests;
+
+// The staff clan pages of /admin without a database: the limits both sides share and who may call the routes
+public class StaffClanPagesTests
+{
+	[Fact]
+	public void ThePortalChecksTheSameLimitsAsTheClanRules()
+	{
+		Assert.Equal(Database.Chat.MaximumGroupNameLength, PortalClanRules.NameMaxLength);
+		Assert.Equal(Database.GroupStore.TagMinLength, PortalClanRules.TagMinLength);
+		Assert.Equal(Database.GroupStore.TagMaxLength, PortalClanRules.TagMaxLength);
+		Assert.Equal(Database.GroupStore.DescriptionMaxLength, PortalClanRules.DescriptionMaxLength);
+		Assert.True(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMin));
+		Assert.False(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMin - 1));
+		Assert.True(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMax));
+		Assert.False(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMax + 1));
+		Assert.Equal(Permissions.GroupsManage, PortalPermissions.GroupsManage);
+		Assert.Equal(Permissions.ClansTagsUnrestricted, PortalPermissions.ClansTagsUnrestricted);
+
+		// the portal lets through every tag the rules take, and turns away what is plainly too short, too long or ends in punctuation
+		foreach (string tag in new[] { "NR", "B0B", "A.B", "Xyz", "ABCDE" })
+		{
+			Assert.True(GroupRules.IsTagFormat(tag), tag);
+			Assert.True(PortalClanRules.IsTagShape(tag), tag);
+		}
+		foreach (string tag in new[] { "N", "ABCDEF", "AB.", "", " AB" })
+		{
+			Assert.False(PortalClanRules.IsTagShape(tag), tag);
+		}
+	}
+
+	[Fact]
+	public void TheStaffClanReadsNeedGroupsManageAndTheChangesAcceptTheSignInCookie()
+	{
+		AuthorizeAttribute authorize = typeof(StaffClansController).GetCustomAttribute<AuthorizeAttribute>()!;
+		Assert.Equal(PermissionPolicies.For(Permissions.GroupsManage), authorize.Policy);
+		Assert.NotNull(typeof(StaffClansController).GetCustomAttribute<AllowSignInCookieAttribute>());
+		foreach (string action in new[] { "List", "Get" })
+		{
+			Assert.Equal([Permissions.GroupsManage], typeof(StaffClansController).GetMethod(action)!.GetCustomAttribute<ApiPermissionAttribute>()!.AnyOf);
+		}
+
+		// the routes the clan page calls, and no other group route, admit the cookie
+		string[] cookie = typeof(GroupsController).GetMethods().Where(m => m.GetCustomAttribute<AllowSignInCookieAttribute>() != null).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();
+		Assert.Equal(["Disband", "RemoveMember", "SetMemberLimit", "UpdateClan"], cookie);
+	}
+}
+
+// The staff clan pages: the reads of /api/v1/admin/clans and the group routes they call with the sign-in cookie
+[Collection(AdminAreaCollection.Name)]
+public class StaffClanPagesProbeTests
+{
+	private static async Task<long> Clan(ProbeDatabase probe, long owner, string name, string tag, params long[] members)
+	{
+		await using AppDbContext db = probe.Open();
+		Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, owner, name, tag, "About us", 25);
+		Assert.Null(created.Error);
+		foreach (long member in members)
+		{
+			Assert.Null(await Database.GroupStore.AddClanMember(db, created.Group!.Group.ID, member));
+		}
+		return created.Group!.Group.ID;
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StaffWithGroupsManageListOpenAndChangeAClanAndEachChangeIsAudited(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		User chief = await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+		var moderator = new AdminBrowser(probe);
+		await moderator.SignUp("Warden", "warden@example.org");
+		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Moderator);
+		var player = new AdminBrowser(probe);
+		await player.SignUp("Leader", "leader@example.org");
+		User leader = (await PasswordPagesTests.UserByEmail(probe, "leader@example.org"))!;
+		var other = new AdminBrowser(probe);
+		await other.SignUp("Rookie", "rookie@example.org");
+		User rookie = (await PasswordPagesTests.UserByEmail(probe, "rookie@example.org"))!;
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+
+		long raiders = await Clan(probe, leader.ID, "Night Raiders", "NR", rookie.ID);
+		await Clan(probe, chief.ID, "Bystanders", "BY");
+
+		// the reads need groups.manage, which a moderator does not hold
+		Assert.Equal(403, (await player.Get("/" + PortalRoutes.Clans)).Status);
+		Assert.Equal(403, (await moderator.Get("/" + PortalRoutes.Clans)).Status);
+		Assert.Equal(403, (await moderator.Get($"/{PortalRoutes.Clans}/{raiders}")).Status);
+
+		PageResponse all = await admin.Get("/" + PortalRoutes.Clans);
+		Assert.Equal(200, all.Status);
+		Assert.Equal("2", all.Headers!["X-Total"].ToString());
+		PortalClanList listed = JsonSerializer.Deserialize<PortalClanList>(all.Body, PortalJson.Options)!;
+		Assert.Equal(["Bystanders", "Night Raiders"], listed.Clans.Select(c => c.Name).ToArray());
+		PortalClanSummary row = listed.Clans[1];
+		Assert.Equal((raiders, "NR", 2, 25, leader.ID, "Leader"), (row.Id, row.Tag, row.MemberCount, row.MemberLimit, row.Owner.Id, row.Owner.Name));
+
+		// a search finds a part of the name, a tag that looks the same and the clan of a member
+		foreach (string query in new[] { "raid", "nr", "Nr", rookie.ID.ToString(CultureInfo.InvariantCulture), raiders.ToString(CultureInfo.InvariantCulture) })
+		{
+			PortalClanList found = JsonSerializer.Deserialize<PortalClanList>((await admin.Get("/" + PortalRoutes.Clans + "?query=" + Uri.EscapeDataString(query))).Body, PortalJson.Options)!;
+			Assert.Equal([raiders], found.Clans.Select(c => c.Id).ToArray());
+		}
+		Assert.Equal(400, (await admin.Get("/" + PortalRoutes.Clans + "?query=" + new string('x', 65))).Status);
+		Assert.Equal(404, (await admin.Get($"/{PortalRoutes.Clans}/{raiders + 100}")).Status);
+
+		PortalClanDetail detail = JsonSerializer.Deserialize<PortalClanDetail>((await admin.Get($"/{PortalRoutes.Clans}/{raiders}")).Body, PortalJson.Options)!;
+		Assert.Equal([(leader.ID, "owner"), (rookie.ID, "member")], detail.Members.Select(m => (m.Player.Id, m.Rank)).ToArray());
+		Assert.True(detail.TagsUnrestricted);
+		Assert.Equal(GroupRules.ClanMaxMembers, detail.DefaultMemberLimit);
+
+		// both pages open for staff
+		foreach (string page in new[] { PortalRoutes.ClansPage, PortalRoutes.ClanPage(raiders) })
+		{
+			int status = (await admin.Get(page)).Status;
+			Assert.True(status == 200, $"{page} answered {status}");
+		}
+
+		// the changes need the page's CSRF header with the cookie
+		PageResponse forged = await admin.Patch($"/{PortalRoutes.Groups}/{raiders}/clan", new { name = "Nope" });
+		Assert.Equal((400, ApiAuthentication.CsrfError), (forged.Status, AdminArea.ErrorOf(forged)));
+		Dictionary<string, string> csrf = await admin.Csrf();
+
+		// an admin may give a tag kept for staff, rename and clear the description without being a member
+		Assert.Equal(204, (await admin.Patch($"/{PortalRoutes.Groups}/{raiders}/clan", new { name = "Day Raiders", tag = "MOD", description = "" }, csrf)).Status);
+		ChatGroup renamed;
+		await using (AppDbContext db = probe.Open())
+		{
+			renamed = (await Database.Chat.GetGroup(db, raiders))!.Group;
+		}
+		Assert.Equal(("Day Raiders", "MOD", (string?)null), (renamed.Name, renamed.Tag, renamed.Description));
+		PageResponse taken = await admin.Patch($"/{PortalRoutes.Groups}/{raiders}/clan", new { tag = "by" }, csrf);
+		Assert.Equal(ErrorCodes.ClanTagTaken, AdminArea.ErrorOf(taken));
+
+		// the member limit never drops under the members there
+		Assert.Equal(400, (await admin.SendJson("PUT", $"/{PortalRoutes.Groups}/{raiders}/member_limit", new { member_limit = 1 }, csrf)).Status);
+		Assert.Equal(204, (await admin.SendJson("PUT", $"/{PortalRoutes.Groups}/{raiders}/member_limit", new { member_limit = 40 }, csrf)).Status);
+
+		// a moderator changes nothing
+		Dictionary<string, string> moderatorCsrf = await moderator.Csrf();
+		Assert.Equal(403, (await moderator.SendJson("PUT", $"/{PortalRoutes.Groups}/{raiders}/member_limit", new { member_limit = 30 }, moderatorCsrf)).Status);
+		Assert.Equal(ErrorCodes.GroupNotMember, AdminArea.ErrorOf(await moderator.SendJson("DELETE", $"/{PortalRoutes.Groups}/{raiders}/members/{rookie.ID}", new { }, moderatorCsrf)));
+
+		Assert.Equal(204, (await admin.SendJson("DELETE", $"/{PortalRoutes.Groups}/{raiders}/members/{rookie.ID}", new { }, csrf)).Status);
+		Assert.Equal(204, (await admin.SendJson("DELETE", $"/{PortalRoutes.Groups}/{raiders}", new { }, csrf)).Status);
+		Assert.Equal(404, (await admin.Get($"/{PortalRoutes.Clans}/{raiders}")).Status);
+
+		await using (AppDbContext db = probe.Open())
+		{
+			List<AuditLogEntry> rows = await db.AuditLog.AsNoTracking().Where(a => a.TargetKind == AuditTargetKinds.Group && a.TargetID == raiders).OrderBy(a => a.ID).ToListAsync();
+			Assert.Equal([ModerationActions.GroupUpdate, ModerationActions.GroupUpdate, ModerationActions.GroupMemberRemove, ModerationActions.GroupDisband], rows.Select(r => r.Action).ToArray());
+			Assert.All(rows, r => Assert.Equal(chief.ID, r.ActorID));
+			Assert.False(await db.ChatGroupMembers.AnyAsync(m => m.GroupID == raiders));
+		}
+	}
+}
