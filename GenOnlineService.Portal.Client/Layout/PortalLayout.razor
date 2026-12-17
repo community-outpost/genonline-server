@@ -13,7 +13,7 @@
             <img src="@PortalRoutes.LogoPath" alt="Generals Online" width="74" height="28" />
         </a>
         <div class="go-admin-search-slot">
-            @if (Api.Session?.Staff == true)
+            @if (Api.Session != null && PortalPages.Players.Allows(Api.Session))
             {
                 <TopBarSearch />
             }
@@ -66,286 +66,214 @@
                 @if (Api.Session?.Staff == true)
                 {
                     PortalSessionInfo staff = Api.Session;
-                    bool cases = staff.CanAny(PermissionGroups.Cases);
-                    bool records = staff.CanAny(PermissionGroups.PlayerRecords);
+                    @if (PortalPages.Inbox.Allows(staff))
+                    {
+                        <BbSidebarGroup>
+                            <BbSidebarGroupLabel>Inbox</BbSidebarGroupLabel>
+                            <BbSidebarMenu>
+                                <BbSidebarMenuItem>
+                                    <BbSidebarMenuButton Href="@PortalPages.Inbox.Route" Tooltip="Reports, cases, appeals and rule hits waiting for a decision">
+                                        <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
+                                        <span>@PortalPages.Inbox.Label</span>
+                                    </BbSidebarMenuButton>
+                                    @if (m_playersToReview + m_openAppeals > 0)
+                                    {
+                                        <BbSidebarMenuBadge>@PortalText.Count(m_playersToReview + m_openAppeals)</BbSidebarMenuBadge>
+                                    }
+                                </BbSidebarMenuItem>
+                            </BbSidebarMenu>
+                        </BbSidebarGroup>
+                    }
                     <BbSidebarGroup>
                         <BbSidebarGroupLabel>Dashboard</BbSidebarGroupLabel>
                         <BbSidebarMenu>
                             <BbSidebarMenuItem>
-                                <BbSidebarMenuButton Href="@PortalRoutes.OverviewPage" Match="NavLinkMatch.All" Tooltip="Overview">
+                                <BbSidebarMenuButton Href="@PortalPages.Overview.Route" Match="NavLinkMatch.All" Tooltip="Overview">
                                     <LucideIcon Name="layout-dashboard" Class="bb:h-4 bb:w-4" />
-                                    <span>Overview</span>
+                                    <span>@PortalPages.Overview.Label</span>
                                 </BbSidebarMenuButton>
                             </BbSidebarMenuItem>
-                            @if (staff.CanAny(PermissionGroups.Moderate, PermissionNames.ServerStats))
+                            @if (PortalPages.Live.Allows(staff))
                             {
                                 <BbSidebarMenuItem>
-                                    <BbSidebarMenuButton Href="@PortalRoutes.LivePage" Tooltip="Live lobbies and status">
+                                    <BbSidebarMenuButton Href="@PortalPages.Live.Route" Tooltip="Live lobbies and status">
                                         <LucideIcon Name="activity" Class="bb:h-4 bb:w-4" />
-                                        <span>Live</span>
+                                        <span>@PortalPages.Live.Label</span>
                                     </BbSidebarMenuButton>
                                 </BbSidebarMenuItem>
                             }
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (cases || staff.Can(PermissionNames.AppealsReview) || staff.Can(PermissionNames.ChatLogs) || staff.Can(PermissionNames.TextRulesManage) || staff.Can(PermissionNames.ModerationOffencesManage) || staff.Can(PermissionNames.ModerationStats))
+                    @if (PortalPages.Any(staff, PortalPages.Players, PortalPages.Matches, PortalPages.Leaderboards, PortalPages.Investigate, PortalPages.Watchlist, PortalPages.Feedback))
                     {
                         <BbSidebarGroup>
-                            <BbSidebarGroupLabel>Moderation</BbSidebarGroupLabel>
+                            <BbSidebarGroupLabel>Players</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (cases)
+                                @if (PortalPages.Players.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.CasesPage" Tooltip="Review queue">
-                                            <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
-                                            <span>Review queue</span>
+                                        <BbSidebarMenuButton Href="@PortalPages.Players.Route" Tooltip="Players">
+                                            <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Players.Label</span>
                                         </BbSidebarMenuButton>
-                                        @if (m_playersToReview > 0)
-                                        {
-                                            <BbSidebarMenuBadge>@PortalText.Count(m_playersToReview)</BbSidebarMenuBadge>
-                                        }
                                     </BbSidebarMenuItem>
-                                    @if (m_escalated > 0 && staff.Can(PermissionNames.ModerationEscalations))
-                                    {
-                                        <BbSidebarMenuItem>
-                                            <BbSidebarMenuButton Href="@(PortalRoutes.CasesPage + "?escalated=only")" Tooltip="Escalated cases">
-                                                <LucideIcon Name="arrow-big-up-dash" Class="bb:h-4 bb:w-4" />
-                                                <span>Escalated</span>
-                                            </BbSidebarMenuButton>
-                                            <BbSidebarMenuBadge>@PortalText.Count(m_escalated)</BbSidebarMenuBadge>
-                                        </BbSidebarMenuItem>
-                                    }
                                 }
-                                @if (staff.CanAny(PermissionGroups.Moderate))
+                                @if (PortalPages.Matches.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.WatchlistPage" Tooltip="Watchlist">
+                                        <BbSidebarMenuButton Href="@PortalPages.Matches.Route" Tooltip="Matches">
+                                            <LucideIcon Name="swords" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Matches.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Leaderboards.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Leaderboards.Route" Tooltip="Leaderboards">
+                                            <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Leaderboards.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Investigate.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Investigate.Route" Tooltip="Find accounts by device or address">
+                                            <LucideIcon Name="scan-search" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Investigate.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Watchlist.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Watchlist.Route" Tooltip="Watchlist">
                                             <LucideIcon Name="eye" Class="bb:h-4 bb:w-4" />
-                                            <span>Watchlist</span>
+                                            <span>@PortalPages.Watchlist.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PermissionNames.AppealsReview))
+                                @if (PortalPages.Feedback.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.AppealsPage" Tooltip="Appeals">
-                                            <LucideIcon Name="scale" Class="bb:h-4 bb:w-4" />
-                                            <span>Appeals</span>
-                                        </BbSidebarMenuButton>
-                                        @if (m_openAppeals > 0)
-                                        {
-                                            <BbSidebarMenuBadge>@PortalText.Count(m_openAppeals)</BbSidebarMenuBadge>
-                                        }
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.ChatLogs))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.ChatLogsPage" Tooltip="Chat logs">
-                                            <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
-                                            <span>Chat logs</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.TextRulesManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.TextRulesPage" Tooltip="Chat filter">
-                                            <LucideIcon Name="spell-check" Class="bb:h-4 bb:w-4" />
-                                            <span>Chat filter</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.ModerationOffencesManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.OffencesPage" Tooltip="Offences">
-                                            <LucideIcon Name="list-checks" Class="bb:h-4 bb:w-4" />
-                                            <span>Offences</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.ModerationStats))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.ModeratorStatsPage" Tooltip="Moderator stats">
-                                            <LucideIcon Name="chart-column" Class="bb:h-4 bb:w-4" />
-                                            <span>Moderator stats</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                            </BbSidebarMenu>
-                        </BbSidebarGroup>
-                    }
-                    <BbSidebarGroup>
-                        <BbSidebarGroupLabel>Players</BbSidebarGroupLabel>
-                        <BbSidebarMenu>
-                            @if (records)
-                            {
-                                <BbSidebarMenuItem>
-                                    <BbSidebarMenuButton Href="@PortalRoutes.PlayersPage" Tooltip="Players">
-                                        <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
-                                        <span>Players</span>
-                                    </BbSidebarMenuButton>
-                                </BbSidebarMenuItem>
-                                <BbSidebarMenuItem>
-                                    <BbSidebarMenuButton Href="@PortalRoutes.MatchesPage" Tooltip="Matches">
-                                        <LucideIcon Name="swords" Class="bb:h-4 bb:w-4" />
-                                        <span>Matches</span>
-                                    </BbSidebarMenuButton>
-                                </BbSidebarMenuItem>
-                            }
-                            <BbSidebarMenuItem>
-                                <BbSidebarMenuButton Href="@PortalRoutes.LeaderboardsPage" Tooltip="Leaderboards">
-                                    <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4" />
-                                    <span>Leaderboards</span>
-                                </BbSidebarMenuButton>
-                            </BbSidebarMenuItem>
-                            @if (staff.Can(PermissionNames.PlayersInspect))
-                            {
-                                <BbSidebarMenuItem>
-                                    <BbSidebarMenuButton Href="@PortalRoutes.InvestigatePage" Tooltip="Find accounts by device or address">
-                                        <LucideIcon Name="scan-search" Class="bb:h-4 bb:w-4" />
-                                        <span>Investigate</span>
-                                    </BbSidebarMenuButton>
-                                </BbSidebarMenuItem>
-                            }
-                        </BbSidebarMenu>
-                    </BbSidebarGroup>
-                    @if (staff.Can(PermissionNames.RulesManage) || staff.Can(PermissionNames.AnticheatReview))
-                    {
-                        <BbSidebarGroup>
-                            <BbSidebarGroupLabel>Automation</BbSidebarGroupLabel>
-                            <BbSidebarMenu>
-                                @if (staff.Can(PermissionNames.RulesManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.RulesPage" Tooltip="Rules">
-                                            <LucideIcon Name="git-fork" Class="bb:h-4 bb:w-4" />
-                                            <span>Rules</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.AnticheatReview))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.RuleMatchesPage" Tooltip="Each time a rule hit a player">
-                                            <LucideIcon Name="workflow" Class="bb:h-4 bb:w-4" />
-                                            <span>Rule hits</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                            </BbSidebarMenu>
-                        </BbSidebarGroup>
-                    }
-                    @if (staff.Can(PermissionNames.AnnouncementsSend) || staff.Can(PermissionNames.SettingsManage) || staff.Can(PermissionNames.ChannelsManage) || staff.Can(PermissionNames.GroupsManage))
-                    {
-                        <BbSidebarGroup>
-                            <BbSidebarGroupLabel>Community</BbSidebarGroupLabel>
-                            <BbSidebarMenu>
-                                @if (staff.Can(PermissionNames.AnnouncementsSend))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.AnnouncementsPage" Tooltip="Announcements">
-                                            <LucideIcon Name="megaphone" Class="bb:h-4 bb:w-4" />
-                                            <span>Announcements</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.SettingsManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.SettingsPage" Tooltip="Message of the day">
-                                            <LucideIcon Name="message-square-text" Class="bb:h-4 bb:w-4" />
-                                            <span>Message of the day</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.ChannelsManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.RoomsPage" Tooltip="Chat rooms">
-                                            <LucideIcon Name="hash" Class="bb:h-4 bb:w-4" />
-                                            <span>Chat rooms</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.GroupsManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.ClansPage" Tooltip="Clans">
-                                            <LucideIcon Name="shield" Class="bb:h-4 bb:w-4" />
-                                            <span>Clans</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                            </BbSidebarMenu>
-                        </BbSidebarGroup>
-                    }
-                    @if (staff.Can(PermissionNames.FlagsManage) || staff.Can(PermissionNames.PlaylistsManage) || staff.Can(PermissionNames.FeedbackRead))
-                    {
-                        <BbSidebarGroup>
-                            <BbSidebarGroupLabel>Game</BbSidebarGroupLabel>
-                            <BbSidebarMenu>
-                                @if (staff.Can(PermissionNames.FlagsManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.ConfigPage" Tooltip="Game config">
-                                            <LucideIcon Name="sliders-horizontal" Class="bb:h-4 bb:w-4" />
-                                            <span>Game config</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.PlaylistsManage))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.PlaylistsPage" Tooltip="Playlists">
-                                            <LucideIcon Name="list-ordered" Class="bb:h-4 bb:w-4" />
-                                            <span>Playlists</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (staff.Can(PermissionNames.FeedbackRead))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.FeedbackPage" Tooltip="Player feedback">
+                                        <BbSidebarMenuButton Href="@PortalPages.Feedback.Route" Tooltip="Player feedback">
                                             <LucideIcon Name="message-square-warning" Class="bb:h-4 bb:w-4" />
-                                            <span>Feedback</span>
+                                            <span>@PortalPages.Feedback.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (staff.Can(PermissionNames.RolesManage) || staff.Can(PermissionNames.TokensManage) || staff.Can(PermissionNames.AuditRead))
+                    @if (PortalPages.Any(staff, PortalPages.ChatLogs, PortalPages.ModeratorStats))
+                    {
+                        <BbSidebarGroup>
+                            <BbSidebarGroupLabel>Moderation tools</BbSidebarGroupLabel>
+                            <BbSidebarMenu>
+                                @if (PortalPages.ChatLogs.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.ChatLogs.Route" Tooltip="Chat logs">
+                                            <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.ChatLogs.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.ModeratorStats.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.ModeratorStats.Route" Tooltip="Moderator stats">
+                                            <LucideIcon Name="chart-column" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.ModeratorStats.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                            </BbSidebarMenu>
+                        </BbSidebarGroup>
+                    }
+                    @if (PortalPages.Any(staff, PortalPages.Config, PortalPages.Playlists, PortalPages.Community, PortalPages.ModerationRules, PortalPages.Clans))
+                    {
+                        <BbSidebarGroup>
+                            <BbSidebarGroupLabel>Configuration</BbSidebarGroupLabel>
+                            <BbSidebarMenu>
+                                @if (PortalPages.Config.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Config.Route" Tooltip="Game config">
+                                            <LucideIcon Name="sliders-horizontal" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Config.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Playlists.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Playlists.Route" Tooltip="Playlists">
+                                            <LucideIcon Name="list-ordered" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Playlists.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Community.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Community.Route" Tooltip="Message of the day, announcements and chat rooms">
+                                            <LucideIcon Name="megaphone" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Community.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.ModerationRules.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.ModerationRules.Route" Tooltip="Rules, chat filter and offences">
+                                            <LucideIcon Name="git-fork" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.ModerationRules.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.Clans.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.Clans.Route" Tooltip="Clans">
+                                            <LucideIcon Name="shield" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.Clans.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                            </BbSidebarMenu>
+                        </BbSidebarGroup>
+                    }
+                    @if (PortalPages.Any(staff, PortalPages.Roles, PortalPages.Integrations, PortalPages.Audit))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Access</BbSidebarGroupLabel>
                             <BbSidebarMenu>
-                                @if (staff.Can(PermissionNames.RolesManage))
+                                @if (PortalPages.Roles.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.RolesPage" Tooltip="Roles">
+                                        <BbSidebarMenuButton Href="@PortalPages.Roles.Route" Tooltip="Roles">
                                             <LucideIcon Name="shield" Class="bb:h-4 bb:w-4" />
-                                            <span>Roles</span>
+                                            <span>@PortalPages.Roles.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PermissionNames.TokensManage))
+                                @if (PortalPages.Integrations.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.IntegrationsPage" Tooltip="Integrations">
+                                        <BbSidebarMenuButton Href="@PortalPages.Integrations.Route" Tooltip="Integrations">
                                             <LucideIcon Name="handshake" Class="bb:h-4 bb:w-4" />
-                                            <span>Integrations</span>
+                                            <span>@PortalPages.Integrations.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
-                                @if (staff.Can(PermissionNames.AuditRead))
+                                @if (PortalPages.Audit.Allows(staff))
                                 {
                                     <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalRoutes.AuditPage" Tooltip="Audit log">
+                                        <BbSidebarMenuButton Href="@PortalPages.Audit.Route" Tooltip="Audit log">
                                             <LucideIcon Name="scroll-text" Class="bb:h-4 bb:w-4" />
-                                            <span>Audit log</span>
+                                            <span>@PortalPages.Audit.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
@@ -354,7 +282,7 @@
                     }
                 }
             </BbSidebarContent>
-            @if (Api.Session?.Staff == true && Api.Session.Can(PermissionNames.TokensManage))
+            @if (Api.Session != null && PortalPages.Integrations.Allows(Api.Session))
             {
                 <BbSidebarFooter>
                     <BbSidebarMenu>
@@ -581,6 +509,15 @@
             case "announcements":
                 yield return ("Announcements", null);
                 break;
+            case "community":
+                yield return ("Community", null);
+                break;
+            case "moderation-rules":
+                yield return ("Moderation rules", null);
+                break;
+            case "inbox":
+                yield return ("Inbox", null);
+                break;
             case "settings":
                 yield return ("Message of the day", null);
                 break;
@@ -625,6 +562,16 @@
                 }
                 break;
             default:
+                if (PortalPages.ByPath(CurrentPath()) is PortalPage known)
+                {
+                    bool detail = CurrentPath() != known.Route;
+                    yield return (known.Label, detail ? known.Route : null);
+                    if (detail)
+                    {
+                        yield return (Named(known.Label + " " + parts[^1]), null);
+                    }
+                    break;
+                }
                 yield return ("Not found", null);
                 break;
         }

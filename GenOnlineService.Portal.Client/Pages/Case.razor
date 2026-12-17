@@ -8,13 +8,13 @@
 
 <PageTitle>@(m_case == null ? "Case" : "Case of " + m_case.Player.FullName) · Generals Online</PageTitle>
 
-@if (!Session.Staff)
+@if (!PortalPages.Cases.Allows(Session))
 {
-    <Refusal Title="Case" Description="Cases are for staff." Icon="lock" />
+    <Refusal Title="Case" Description="Cases need a moderation permission or anticheat.review." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <Refusal Title="The case could not load" Description="@PortalText.Error(m_error)" Icon="circle-alert" />
+    <LoadFailure Title="The case could not load" Error="@m_error" NotFound="No such case" Retry="LoadAsync" Back="@PortalRoutes.InboxOf("cases")" BackText="Back to the inbox" />
 }
 else if (m_case == null)
 {
@@ -77,7 +77,7 @@ else
             }
             @if (Session.Can(PermissionNames.PlayersInspect))
             {
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerTab(found.Player.Id, "duplicates")" data-testid="check-duplicates">
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerTab(found.Player.Id, "signins")" data-testid="check-duplicates">
                     <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
                     Check duplicates
                 </BbButton>
@@ -125,7 +125,7 @@ else
             <ChildContent>
                 <BbAlertTitle>Escalated by @(escalation.By?.FullName ?? "staff"), <When Value="@escalation.At" /></BbAlertTitle>
                 <BbAlertDescription>
-                    <div style="white-space: pre-wrap; overflow-wrap: anywhere">@escalation.Note</div>
+                    <div class="go-prose">@escalation.Note</div>
                     @if (Waiting && Session.Can(PermissionNames.ModerationEscalations) && escalation.By != null)
                     {
                         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="@(() => m_returning = true)" data-testid="hand-back">Hand back to @escalation.By.FullName</BbButton>
@@ -145,14 +145,14 @@ else
                 </BbCardDescription>
             </BbCardHeader>
             <BbCardContent Class="bb:space-y-3">
-                <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@appeal.Text</p>
+                <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@appeal.Text</p>
                 @if (appeal.Status != "open")
                 {
                     <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2 bb:text-sm">
                         <BbBadge Variant="@PortalBadges.OfAppeal(appeal.Status)">@appeal.Status</BbBadge>
                         @if (!String.IsNullOrEmpty(appeal.DecisionReason))
                         {
-                            <span style="overflow-wrap: anywhere">@appeal.DecisionReason</span>
+                            <span class="go-wrap">@appeal.DecisionReason</span>
                         }
                     </div>
                 }
@@ -188,7 +188,7 @@ else
                     }
                     @if (!String.IsNullOrEmpty(decided.Note))
                     {
-                        <div style="white-space: pre-wrap; overflow-wrap: anywhere">@decided.Note</div>
+                        <div class="go-prose">@decided.Note</div>
                     }
                 </BbAlertDescription>
             </ChildContent>
@@ -207,11 +207,11 @@ else
             </div>
             @if (found.Signals.Count == 0)
             {
-                <BbEmpty Size="EmptySize.Small" Title="Nothing waits" Description="Every signal about this player is decided. New ones open the next case.">
+                <EmptyState Title="Nothing waits" Description="Every signal about this player is decided. New ones open the next case.">
                     <Icon>
                         <LucideIcon Name="inbox" />
                     </Icon>
-                </BbEmpty>
+                </EmptyState>
             }
             else
             {
@@ -448,7 +448,7 @@ else
                                     }
                                     @if (!String.IsNullOrEmpty(prior.Note))
                                     {
-                                        <div class="bb:text-xs bb:text-muted-foreground" style="overflow-wrap: anywhere">@prior.Note</div>
+                                        <div class="bb:text-xs bb:text-muted-foreground go-wrap">@prior.Note</div>
                                     }
                                 </li>
                             }
@@ -521,7 +521,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Session.Staff)
+        if (PortalPages.Cases.Allows(Session))
         {
             await LoadAsync();
         }

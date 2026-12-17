@@ -1,14 +1,16 @@
-@page "/admin/announcements"
 @inject PortalApi Api
 @inject ToastService Toasts
 
-<PageTitle>Announcements · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Announcements · Generals Online</PageTitle>
+}
 
 <PageHeader Description="An announcement goes at once to every player connected to the game. Each one is in the audit log.">
     <Title>Announcements</Title>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.AnnouncementsSend))
+@if (!PortalPages.Announcements.Allows(Session))
 {
     <Refusal Title="Announcements" Description="Sending an announcement needs the announcements.send permission." Icon="lock" />
 }
@@ -41,7 +43,7 @@ else
                 <BbCardContent>
                     @if (m_recentError != null)
                     {
-                        <p class="bb:text-sm bb:text-destructive" role="alert">@PortalText.Error(m_recentError)</p>
+                        <LoadFailure Title="The announcements could not load" Error="@m_recentError" Retry="LoadRecentAsync" />
                     }
                     else if (m_recent == null)
                     {
@@ -49,11 +51,11 @@ else
                     }
                     else if (m_recent.Count == 0)
                     {
-                        <BbEmpty Size="EmptySize.Small" Title="No announcements" Description="No announcement was sent yet.">
+                        <EmptyState Title="No announcements" Description="No announcement was sent yet.">
                             <Icon>
                                 <LucideIcon Name="megaphone" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     }
                     else
                     {
@@ -61,7 +63,7 @@ else
                             @foreach (PortalAuditEvent entry in m_recent)
                             {
                                 <li class="bb:space-y-1">
-                                    <p class="bb:text-sm" style="white-space: pre-wrap; overflow-wrap: anywhere">@MessageOf(entry)</p>
+                                    <p class="bb:text-sm go-prose">@MessageOf(entry)</p>
                                     <p class="bb:text-xs bb:text-muted-foreground">@PortalText.Date(entry.CreatedAt) · @(entry.Actor?.DisplayName ?? entry.ActorName)</p>
                                 </li>
                             }
@@ -89,7 +91,7 @@ else
                 <BbDialogTitle>Send this announcement?</BbDialogTitle>
                 <BbDialogDescription>Every connected player sees it at once. It cannot be taken back.</BbDialogDescription>
             </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@Text</p>
+            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@Text</p>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmOpen = false)" Disabled="@m_sending">Cancel</BbButton>
                 <BbButton OnClick="SendAsync" Loading="@m_sending" data-testid="confirm">Send</BbButton>
@@ -99,6 +101,9 @@ else
 }
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
     // Announcements.MaximumLength on the host
     private const int MaximumLength = 512;
     private const int RecentCount = 10;
@@ -120,7 +125,7 @@ else
 
     private async Task LoadRecentAsync()
     {
-        if (!Session.Can(PermissionNames.AnnouncementsSend) || !Session.Can(PermissionNames.AuditRead))
+        if (!PortalPages.Announcements.Allows(Session) || !Session.Can(PermissionNames.AuditRead))
         {
             return;
         }

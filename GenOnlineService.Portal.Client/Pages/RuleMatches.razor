@@ -1,24 +1,27 @@
-@* The page only lists matches: a flagged match is decided in the review queue *@
+@* The page only lists matches: a flagged match is decided in the inbox *@
 @page "/admin/rule-hits"
 @page "/admin/rules/matches"
 @inject PortalApi Api
 @inject NavigationManager Navigation
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
-<PageTitle>Rule hits · Generals Online</PageTitle>
-
-@if (!Api.Session!.Can(PermissionNames.AnticheatReview))
+@if (!Embedded)
 {
-    <Refusal Title="Administrators only" Description="Your account does not hold the anticheat.review permission." Icon="shield-x" />
+    <PageTitle>Rule hits · Generals Online</PageTitle>
+}
+
+@if (!PortalPages.RuleMatches.Allows(Api.Session!))
+{
+    <Refusal Title="Rule hits" Description="Reading rule hits needs the anticheat.review permission." Icon="lock" />
 }
 else
 {
     <PageHeader Description="Each time an automated rule hit a player. Review hits, and Enforce hits with a Send to review queue action, go to the review queue. Watch hits stay here.">
         <Title>Rule hits</Title>
         <Actions>
-            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.CasesPage">
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.InboxOf("cases")">
                 <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
-                Review queue
+                Inbox
             </BbButton>
             @if (Api.Session.Can(PermissionNames.RulesManage))
             {
@@ -36,20 +39,13 @@ else
 
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The rule hits could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The rule hits could not load" Error="@m_error" />
     }
 
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6">
-            <div class="go-filterbar" role="search" aria-label="Filter rule hits">
+            <FilterBar role="search" aria-label="Filter rule hits">
+                @InboxFilter
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_query.Review" ValueChanged="@((string v) => Show(m_query with { Review = v }))" AriaLabel="Review state" Class="go-select" data-testid="match-review">
                         @foreach (string state in PortalRuleMatchQuery.ReviewStates)
@@ -88,7 +84,7 @@ else
                             Rule #@ruleID only
                         </BbButton>
                     }
-                    @if (m_query.PlayerId is long playerID)
+                    @if (m_query.PlayerId is long playerID && ForPlayer == null)
                     {
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(m_query with { PlayerId = null }))" data-testid="match-player">
                             <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
@@ -100,7 +96,7 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalRuleMatchQuery()))" data-testid="match-clear">Clear</BbButton>
                     }
                 </div>
-            </div>
+            </FilterBar>
             <PortalGridCount Paging="m_rows" One="hit" Many="hits" />
             <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalRuleMatch" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(m => m.Id)" AriaLabel="Rule hits" data-testid="rule-matches">
                 <Columns>
@@ -149,7 +145,7 @@ else
                             @if (match.ReviewState == "pending")
                             {
                                 <div class="bb:space-y-1 bb:text-sm">
-                                    <span class="go-muted">in the review queue</span>
+                                    <span class="go-muted">in the inbox</span>
                                     <div><BbLink Href="@PortalRoutes.PlayerCasePage(match.Player.Id, PortalCaseKinds.RuleMatch, null)">Open case</BbLink></div>
                                 </div>
                             }
@@ -168,12 +164,12 @@ else
                     </BbDataGridTemplateColumn>
                 </Columns>
                 <EmptyTemplate>
-                    <BbEmpty Size="EmptySize.Small" Title="@(m_query.Review == "pending" ? "Nothing to review" : "No hits")"
+                    <EmptyState Title="@(m_query.Review == "pending" ? "Nothing to review" : "No hits")"
                              Description="@(m_query.Review == "pending" ? "Every hit sent to review has been reviewed." : "No rule hit fits these filters.")">
                         <Icon>
                             <LucideIcon Name="shield-check" />
                         </Icon>
-                    </BbEmpty>
+                    </EmptyState>
                 </EmptyTemplate>
                 <LoadingTemplate>
                     <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
@@ -185,6 +181,12 @@ else
 }
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
+    [CascadingParameter(Name = "InboxFilter")]
+    public RenderFragment? InboxFilter { get; set; }
+
     [SupplyParameterFromQuery(Name = "review")]
     public string? Review { get; set; }
 
@@ -196,6 +198,10 @@ else
 
     [SupplyParameterFromQuery(Name = "outcome")]
     public string? Outcome { get; set; }
+
+    // The player page sets it to show the hits of one player under its own tab
+    [Parameter]
+    public long? ForPlayer { get; set; }
 
     [SupplyParameterFromQuery(Name = "player")]
     public long? PlayerID { get; set; }
@@ -211,13 +217,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        m_rows = new PortalPaging<PortalRuleMatch>(Navigation);
+        m_rows = new PortalPaging<PortalRuleMatch>(Navigation, ForPlayer == null ? "" : "hits");
         if (new Uri(Navigation.Uri).AbsolutePath.EndsWith("/admin/rules/matches", StringComparison.Ordinal))
         {
             Navigation.NavigateTo(PortalRoutes.RuleMatchesPage + new Uri(Navigation.Uri).Query, replace: true);
             return;
         }
-        if (!Api.Session!.Can(PermissionNames.AnticheatReview))
+        if (!PortalPages.RuleMatches.Allows(Api.Session!))
         {
             return;
         }
@@ -237,7 +243,7 @@ else
             RuleId = Rule,
             Trigger = PortalRuleWords.Triggers.Contains(Trigger ?? "") ? Trigger : null,
             Outcome = PortalRuleMatchQuery.Outcomes.Contains(Outcome ?? "") ? Outcome : null,
-            PlayerId = PlayerID
+            PlayerId = ForPlayer ?? PlayerID
         };
         // A pager change also sets the parameters, and the grid keeps its rows unless a filter changed
         if (query == m_query && m_viewKey.Length > 0)
@@ -247,7 +253,7 @@ else
         m_query = query;
         m_error = null;
         m_viewKey = m_query.ToString();
-        if (m_query.PlayerId is long playerID && playerID != m_playerNameOf && Api.Session!.Can(PermissionNames.AnticheatReview))
+        if (ForPlayer == null && m_query.PlayerId is long playerID && playerID != m_playerNameOf && PortalPages.RuleMatches.Allows(Api.Session!))
         {
             m_playerNameOf = playerID;
             m_playerName = null;
@@ -268,8 +274,8 @@ else
             ["rule"] = query.RuleId,
             ["trigger"] = query.Trigger,
             ["outcome"] = query.Outcome,
-            ["player"] = query.PlayerId,
-            ["page"] = null
+            ["player"] = ForPlayer == null ? query.PlayerId : null,
+            [ForPlayer == null ? "page" : "hitspage"] = null
         }), replace: true);
         m_rows.Reset();
     }

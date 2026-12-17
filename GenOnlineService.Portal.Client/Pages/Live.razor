@@ -27,271 +27,282 @@
     </Below>
 </PageHeader>
 
-@if (m_error != null)
+@if (!PortalPages.Live.Allows(Api.Session!))
 {
-    <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The live view could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <Refusal Title="Live" Description="The live view needs a moderation permission or server.stats." Icon="lock" />
 }
-
-<div class="go-stats">
-    <StatCard Label="Players online" Value="@CountOf(m_realtime?.PlayersOnline)" Icon="users" Hint="Connected to this copy" TestId="stat-players" />
-    <StatCard Label="Lobbies open" Value="@CountOf(m_lobbies?.Lobbies.Count)" Icon="door-open" Hint="Waiting or in a match" TestId="stat-lobbies" />
-    @if (CanStats)
+else
+{
+    @if (m_error != null)
     {
-        <StatCard Label="In the queue" Value="@CountOf(m_realtime?.Queues.Sum(q => q.Queued))" Icon="hourglass" Hint="Waiting for a quick match" TestId="stat-queued" />
+        <LoadFailure Title="The live view could not load" Error="@m_error" Class="bb:mb-4" />
     }
-</div>
 
-<div class="go-dashboard">
-    @if (CanStats)
-    {
-        <BbCard>
-            <BbCardHeader>
-                <BbCardTitle As="h2">Service health</BbCardTitle>
-                <BbCardDescription>The failover lease as realtime status shows it, and the copy that answered this page.</BbCardDescription>
-            </BbCardHeader>
-            <BbCardContent>
-                @if (m_realtime is PortalRealtime status)
-                {
-                    <div class="go-list" data-testid="realtime">
-                        <div class="go-list-item">
-                            <LucideIcon Name="server" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                            <span class="bb:flex-1 bb:text-sm">This copy <span class="bb:font-mono">@status.Copy.Id</span></span>
-                            <BbBadge Variant="@(status.Copy.Serving ? BadgeVariant.Soft : BadgeVariant.Outline)">@(status.Copy.Serving ? "serving" : "standby")</BbBadge>
-                        </div>
-                        @if (status.Lease is PortalRealtimeLease lease)
-                        {
-                            <div class="go-list-item">
-                                <LucideIcon Name="crown" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                @if (lease.Holder is string holder)
-                                {
-                                    <span class="bb:flex-1 bb:text-sm">Holder <span class="bb:font-mono">@holder</span></span>
-                                    <BbBadge Variant="@(lease.ExpiresInMs != null ? BadgeVariant.Secondary : BadgeVariant.SoftDestructive)">@(lease.ExpiresInMs is long ms ? $"expires in {ms} ms" : "expired")</BbBadge>
-                                }
-                                else
-                                {
-                                    <span class="bb:flex-1 bb:text-sm"><Missing Text="No holder" /></span>
-                                    <BbBadge Variant="BadgeVariant.SoftDestructive">no holder</BbBadge>
-                                }
-                            </div>
-                            <div class="go-list-item">
-                                <LucideIcon Name="server-cog" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                @if (lease.Standby is string standby)
-                                {
-                                    <span class="bb:flex-1 bb:text-sm">Standby <span class="bb:font-mono">@standby</span></span>
-                                }
-                                else
-                                {
-                                    <span class="bb:flex-1 bb:text-sm"><Missing Text="No standby copy" /></span>
-                                }
-                                @if (lease.HandoverRequested)
-                                {
-                                    <BbBadge Variant="BadgeVariant.Soft">handover requested</BbBadge>
-                                }
-                            </div>
-                            <div class="go-list-item">
-                                <LucideIcon Name="hash" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                <span class="bb:flex-1 bb:text-sm">Lease epoch <span class="go-num">@lease.Epoch</span></span>
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="go-list-item">
-                                <LucideIcon Name="info" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                <span class="bb:flex-1 bb:text-sm go-muted">No failover lease: more than one service copy runs on PostgreSQL only.</span>
-                            </div>
-                        }
-                    </div>
-                    <p class="bb:mt-2 bb:text-xs bb:text-muted-foreground">A planned handover runs on the host: GenOnlineService realtime handover.</p>
-                }
-                else
-                {
-                    <FeedSkeleton />
-                }
-            </BbCardContent>
-        </BbCard>
-
-        <BbCard>
-            <BbCardHeader>
-                <BbCardTitle As="h2">Quick match queues</BbCardTitle>
-                <BbCardDescription>Players waiting per playlist on this copy.</BbCardDescription>
-            </BbCardHeader>
-            <BbCardContent>
-                @if (m_realtime is PortalRealtime queues)
-                {
-                    <div class="go-list" data-testid="queues">
-                        @foreach (PortalRealtimeQueue queue in queues.Queues)
-                        {
-                            <div class="go-list-item">
-                                <LucideIcon Name="hourglass" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                                <span class="bb:flex-1 bb:text-sm">@queue.Name</span>
-                                <BbBadge Variant="@(queue.Queued > 0 ? BadgeVariant.Soft : BadgeVariant.Outline)" Class="go-count">@PortalText.Count(queue.Queued)</BbBadge>
-                            </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <FeedSkeleton />
-                }
-            </BbCardContent>
-        </BbCard>
-    }
-</div>
-
-<BbCard Class="bb:mt-4">
-    <BbCardHeader>
-        <BbCardTitle As="h2">Lobbies</BbCardTitle>
-        <BbCardDescription>Every lobby of this copy, of every build, quick match and friends-only lobbies included. Open a lobby for its connection reports.</BbCardDescription>
-    </BbCardHeader>
-    <BbCardContent>
-        @if (m_lobbies == null)
+    <div class="go-stats">
+        @if (CanStats)
         {
-            <FeedSkeleton />
+            <StatCard Label="Players online" Value="@CountOf(m_realtime?.PlayersOnline)" Icon="users" Hint="Connected to this copy" TestId="stat-players" />
         }
-        else
+        @if (CanLobbies)
         {
-            <BbDataTable TData="PortalLobby" Data="@m_lobbies.Lobbies" ShowToolbar="@(m_lobbies.Lobbies.Count > 0)" ShowPagination="@(m_lobbies.Lobbies.Count > PortalGrid.PageSize)" InitialPageSize="@PortalGrid.PageSize" PageSizes="@PortalGrid.PageSizes" AriaLabel="Lobbies" data-testid="lobbies">
-                <Columns>
-                    <BbDataTableColumn TData="PortalLobby" TValue="long" Property="@(l => l.Id)" Header="Lobby">
-                        <CellTemplate Context="lobby">
-                            <BbLink Href="@PortalRoutes.LobbyPage(lobby.Id)" Class="bb:font-mono" data-testid="lobby-link">@lobby.Id</BbLink>
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Name)" Header="Name" />
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.State)" Header="State">
-                        <CellTemplate Context="lobby">
-                            <div class="go-cell-badges">
-                                <BbBadge Variant="@(lobby.State == "in_game" ? BadgeVariant.Secondary : BadgeVariant.Outline)">@PortalText.LobbyState(lobby.State)</BbBadge>
-                                @if (lobby.Type == "quick_match")
-                                {
-                                    <BbBadge Variant="BadgeVariant.Outline">quick match</BbBadge>
-                                }
-                                @if (lobby.Visibility == "friends")
-                                {
-                                    <BbBadge Variant="BadgeVariant.Outline">friends</BbBadge>
-                                }
-                                @if (lobby.HasPassword)
-                                {
-                                    <BbBadge Variant="BadgeVariant.Outline">password</BbBadge>
-                                }
+            <StatCard Label="Lobbies open" Value="@CountOf(m_lobbies?.Lobbies.Count)" Icon="door-open" Hint="Waiting or in a match" TestId="stat-lobbies" />
+        }
+        @if (CanStats)
+        {
+            <StatCard Label="In the queue" Value="@CountOf(m_realtime?.Queues.Sum(q => q.Queued))" Icon="hourglass" Hint="Waiting for a quick match" TestId="stat-queued" />
+        }
+    </div>
+
+    <div class="go-dashboard">
+        @if (CanStats)
+        {
+            <BbCard>
+                <BbCardHeader>
+                    <BbCardTitle As="h2">Service health</BbCardTitle>
+                    <BbCardDescription>The failover lease as realtime status shows it, and the copy that answered this page.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent>
+                    @if (m_realtime is PortalRealtime status)
+                    {
+                        <div class="go-list" data-testid="realtime">
+                            <div class="go-list-item">
+                                <LucideIcon Name="server" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                <span class="bb:flex-1 bb:text-sm">This copy <span class="bb:font-mono">@status.Copy.Id</span></span>
+                                <BbBadge Variant="@(status.Copy.Serving ? BadgeVariant.Soft : BadgeVariant.Outline)">@(status.Copy.Serving ? "serving" : "standby")</BbBadge>
                             </div>
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Map.Name)" Header="Map" />
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Region)" Header="Region" />
-                    <BbDataTableColumn TData="PortalLobby" TValue="int" Property="@(l => l.Players.Count())" Header="Players">
-                        <CellTemplate Context="lobby">
-                            <div class="go-cell-players">
-                                @foreach (PortalSlot slot in lobby.Players)
-                                {
-                                    <BbLink Href="@PortalRoutes.PlayerPage(slot.Member!.Id)">@slot.Member.FullName</BbLink>
-                                }
-                                <span class="go-muted">@lobby.Players.Count() of @lobby.Seats</span>
-                            </div>
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.MatchId.ToString())" Header="Match">
-                        <CellTemplate Context="lobby">
-                            @if (lobby.MatchId is long match)
+                            @if (status.Lease is PortalRealtimeLease lease)
                             {
-                                <BbLink Href="@PortalRoutes.MatchPage(match)" Class="bb:font-mono" data-testid="match-link">@match</BbLink>
+                                <div class="go-list-item">
+                                    <LucideIcon Name="crown" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                    @if (lease.Holder is string holder)
+                                    {
+                                        <span class="bb:flex-1 bb:text-sm">Holder <span class="bb:font-mono">@holder</span></span>
+                                        <BbBadge Variant="@(lease.ExpiresInMs != null ? BadgeVariant.Secondary : BadgeVariant.SoftDestructive)">@(lease.ExpiresInMs is long ms ? $"expires in {ms} ms" : "expired")</BbBadge>
+                                    }
+                                    else
+                                    {
+                                        <span class="bb:flex-1 bb:text-sm"><Missing Text="No holder" /></span>
+                                        <BbBadge Variant="BadgeVariant.SoftDestructive">no holder</BbBadge>
+                                    }
+                                </div>
+                                <div class="go-list-item">
+                                    <LucideIcon Name="server-cog" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                    @if (lease.Standby is string standby)
+                                    {
+                                        <span class="bb:flex-1 bb:text-sm">Standby <span class="bb:font-mono">@standby</span></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="bb:flex-1 bb:text-sm"><Missing Text="No standby copy" /></span>
+                                    }
+                                    @if (lease.HandoverRequested)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.Soft">handover requested</BbBadge>
+                                    }
+                                </div>
+                                <div class="go-list-item">
+                                    <LucideIcon Name="hash" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                    <span class="bb:flex-1 bb:text-sm">Lease epoch <span class="go-num">@lease.Epoch</span></span>
+                                </div>
                             }
                             else
                             {
-                                <Missing />
+                                <div class="go-list-item">
+                                    <LucideIcon Name="info" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                    <span class="bb:flex-1 bb:text-sm go-muted">No failover lease: more than one service copy runs on PostgreSQL only.</span>
+                                </div>
                             }
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => PortalText.Ago(l.CreatedAt, m_now))" Header="Created" CellClass="go-nowrap" />
-                </Columns>
-                <EmptyTemplate>
-                    <BbEmpty Size="EmptySize.Small" Title="No lobbies" Description="Nobody has a lobby open on this copy." />
-                </EmptyTemplate>
-            </BbDataTable>
-        }
-    </BbCardContent>
-</BbCard>
+                        </div>
+                        <p class="bb:mt-2 bb:text-xs bb:text-muted-foreground">A planned handover runs on the host: GenOnlineService realtime handover.</p>
+                    }
+                    else
+                    {
+                        <FeedSkeleton />
+                    }
+                </BbCardContent>
+            </BbCard>
 
-<BbCard Class="bb:mt-4">
-    <BbCardHeader>
-        <BbCardTitle As="h2">Chat rooms</BbCardTitle>
-        <BbCardDescription>The rooms players chat in. Slow mode and the lock hold on every copy, the player count is of this copy.</BbCardDescription>
-    </BbCardHeader>
-    <BbCardContent>
-        @if (m_rooms == null)
-        {
-            <FeedSkeleton />
+            <BbCard>
+                <BbCardHeader>
+                    <BbCardTitle As="h2">Quick match queues</BbCardTitle>
+                    <BbCardDescription>Players waiting per playlist on this copy.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent>
+                    @if (m_realtime is PortalRealtime queues)
+                    {
+                        <div class="go-list" data-testid="queues">
+                            @foreach (PortalRealtimeQueue queue in queues.Queues)
+                            {
+                                <div class="go-list-item">
+                                    <LucideIcon Name="hourglass" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                    <span class="bb:flex-1 bb:text-sm">@queue.Name</span>
+                                    <BbBadge Variant="@(queue.Queued > 0 ? BadgeVariant.Soft : BadgeVariant.Outline)" Class="go-count">@PortalText.Count(queue.Queued)</BbBadge>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <FeedSkeleton />
+                    }
+                </BbCardContent>
+            </BbCard>
         }
-        else
-        {
-            <BbDataTable TData="PortalLiveRoom" Data="@m_rooms.Rooms" ShowToolbar="false" ShowPagination="@(m_rooms.Rooms.Count > PortalGrid.PageSize)" InitialPageSize="@PortalGrid.PageSize" PageSizes="@PortalGrid.PageSizes" AriaLabel="Chat rooms" data-testid="rooms">
-                <Columns>
-                    <BbDataTableColumn TData="PortalLiveRoom" TValue="string" Property="@(r => r.Name)" Header="Room" />
-                    <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.Online)" Header="Players" />
-                    <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.SlowModeS)" Header="Slow mode">
-                        <CellTemplate Context="room">
-                            <BbNativeSelect TValue="string" Value="@room.SlowModeS.ToString(CultureInfo.InvariantCulture)" ValueChanged="@((string? v) => SetRoomAsync(room, new PortalRoomModeration { SlowModeS = Int32.Parse(v ?? "0", CultureInfo.InvariantCulture) }))"
-                                             Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Slow mode of {room.Name}")" data-testid="room-slow">
-                                @foreach ((int seconds, string text) in s_slowModes)
-                                {
-                                    <option value="@seconds">@text</option>
-                                }
-                                @if (!s_slowModes.Any(m => m.Seconds == room.SlowModeS))
-                                {
-                                    <option value="@room.SlowModeS">@PortalOffences.DurationWords(room.SlowModeS)</option>
-                                }
-                            </BbNativeSelect>
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLiveRoom" TValue="bool" Property="@(r => r.Locked)" Header="Locked">
-                        <CellTemplate Context="room">
-                            <BbSwitch Id="@($"room-lock-{room.Id}")" Checked="@room.Locked" CheckedChanged="@((bool on) => SetRoomAsync(room, new PortalRoomModeration { Locked = on }))" Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Only staff post in {room.Name}")" />
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                    <BbDataTableColumn TData="PortalLiveRoom" TValue="long" Property="@(r => r.Id)" Header="Actions" HeaderClass="go-sr-header">
-                        <CellTemplate Context="room">
-                            <div class="go-row-actions">
-                                @if (Api.Session!.Can(PermissionNames.ChatLogs))
-                                {
-                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("channel:" + room.Id)">Chat log</BbButton>
-                                }
-                                @if (Api.Session!.Can(PermissionNames.ChatDeleteAny))
-                                {
-                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => { m_clearing = room; m_clearSince = "900"; })" data-testid="room-clear">Clear</BbButton>
-                                }
-                            </div>
-                        </CellTemplate>
-                    </BbDataTableColumn>
-                </Columns>
-                <EmptyTemplate>
-                    <BbEmpty Size="EmptySize.Small" Title="No rooms" Description="No chat room is enabled." />
-                </EmptyTemplate>
-            </BbDataTable>
-        }
-    </BbCardContent>
-</BbCard>
-
-<ReasonDialog Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of staff who outrank you stay."
-              ConfirmText="Clear" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
-              Act="ClearAsync" OnDone="LoadAsync">
-    <div class="bb:space-y-2">
-        <BbLabel For="room-clear-since">Messages of the last</BbLabel>
-        <BbNativeSelect TValue="string" Id="room-clear-since" @bind-Value="m_clearSince" Class="bb:w-full">
-            <option value="300">5 minutes</option>
-            <option value="900">15 minutes</option>
-            <option value="3600">1 hour</option>
-            <option value="86400">1 day</option>
-        </BbNativeSelect>
     </div>
-</ReasonDialog>
+
+    @if (CanLobbies)
+    {
+        <BbCard Class="bb:mt-4">
+            <BbCardHeader>
+                <BbCardTitle As="h2">Lobbies</BbCardTitle>
+                <BbCardDescription>Every lobby of this copy, of every build, quick match and friends-only lobbies included. Open a lobby for its connection reports.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                @if (m_lobbies == null)
+                {
+                    <FeedSkeleton />
+                }
+                else
+                {
+                    <BbDataTable TData="PortalLobby" Data="@m_lobbies.Lobbies" ShowToolbar="@(m_lobbies.Lobbies.Count > 0)" ShowPagination="@(m_lobbies.Lobbies.Count > PortalGrid.PageSize)" InitialPageSize="@PortalGrid.PageSize" PageSizes="@PortalGrid.PageSizes" AriaLabel="Lobbies" data-testid="lobbies">
+                        <Columns>
+                            <BbDataTableColumn TData="PortalLobby" TValue="long" Property="@(l => l.Id)" Header="Lobby">
+                                <CellTemplate Context="lobby">
+                                    <BbLink Href="@PortalRoutes.LobbyPage(lobby.Id)" Class="bb:font-mono" data-testid="lobby-link">@lobby.Id</BbLink>
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Name)" Header="Name" />
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.State)" Header="State">
+                                <CellTemplate Context="lobby">
+                                    <div class="go-cell-badges">
+                                        <BbBadge Variant="@(lobby.State == "in_game" ? BadgeVariant.Secondary : BadgeVariant.Outline)">@PortalText.LobbyState(lobby.State)</BbBadge>
+                                        @if (lobby.Type == "quick_match")
+                                        {
+                                            <BbBadge Variant="BadgeVariant.Outline">quick match</BbBadge>
+                                        }
+                                        @if (lobby.Visibility == "friends")
+                                        {
+                                            <BbBadge Variant="BadgeVariant.Outline">friends</BbBadge>
+                                        }
+                                        @if (lobby.HasPassword)
+                                        {
+                                            <BbBadge Variant="BadgeVariant.Outline">password</BbBadge>
+                                        }
+                                    </div>
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Map.Name)" Header="Map" />
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.Region)" Header="Region" />
+                            <BbDataTableColumn TData="PortalLobby" TValue="int" Property="@(l => l.Players.Count())" Header="Players">
+                                <CellTemplate Context="lobby">
+                                    <div class="go-cell-players">
+                                        @foreach (PortalSlot slot in lobby.Players)
+                                        {
+                                            <BbLink Href="@PortalRoutes.PlayerPage(slot.Member!.Id)">@slot.Member.FullName</BbLink>
+                                        }
+                                        <span class="go-muted">@lobby.Players.Count() of @lobby.Seats</span>
+                                    </div>
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => l.MatchId.ToString())" Header="Match">
+                                <CellTemplate Context="lobby">
+                                    @if (lobby.MatchId is long match)
+                                    {
+                                        <BbLink Href="@PortalRoutes.MatchPage(match)" Class="bb:font-mono" data-testid="match-link">@match</BbLink>
+                                    }
+                                    else
+                                    {
+                                        <Missing />
+                                    }
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLobby" TValue="string" Property="@(l => PortalText.Ago(l.CreatedAt, m_now))" Header="Created" CellClass="go-nowrap" />
+                        </Columns>
+                        <EmptyTemplate>
+                            <EmptyState Title="No lobbies" Description="Nobody has a lobby open on this copy." />
+                        </EmptyTemplate>
+                    </BbDataTable>
+                }
+            </BbCardContent>
+        </BbCard>
+    }
+
+    @if (CanRooms)
+    {
+        <BbCard Class="bb:mt-4">
+            <BbCardHeader>
+                <BbCardTitle As="h2">Chat rooms</BbCardTitle>
+                <BbCardDescription>The rooms players chat in. Slow mode and the lock hold on every copy, the player count is of this copy.</BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                @if (m_rooms == null)
+                {
+                    <FeedSkeleton />
+                }
+                else
+                {
+                    <BbDataTable TData="PortalLiveRoom" Data="@m_rooms.Rooms" ShowToolbar="false" ShowPagination="@(m_rooms.Rooms.Count > PortalGrid.PageSize)" InitialPageSize="@PortalGrid.PageSize" PageSizes="@PortalGrid.PageSizes" AriaLabel="Chat rooms" data-testid="rooms">
+                        <Columns>
+                            <BbDataTableColumn TData="PortalLiveRoom" TValue="string" Property="@(r => r.Name)" Header="Room" />
+                            <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.Online)" Header="Players" />
+                            <BbDataTableColumn TData="PortalLiveRoom" TValue="int" Property="@(r => r.SlowModeS)" Header="Slow mode">
+                                <CellTemplate Context="room">
+                                    <BbNativeSelect TValue="string" Value="@room.SlowModeS.ToString(CultureInfo.InvariantCulture)" ValueChanged="@((string? v) => SetRoomAsync(room, new PortalRoomModeration { SlowModeS = Int32.Parse(v ?? "0", CultureInfo.InvariantCulture) }))"
+                                                     Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Slow mode of {room.Name}")" data-testid="room-slow">
+                                        @foreach ((int seconds, string text) in s_slowModes)
+                                        {
+                                            <option value="@seconds">@text</option>
+                                        }
+                                        @if (!s_slowModes.Any(m => m.Seconds == room.SlowModeS))
+                                        {
+                                            <option value="@room.SlowModeS">@PortalOffences.DurationWords(room.SlowModeS)</option>
+                                        }
+                                    </BbNativeSelect>
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLiveRoom" TValue="bool" Property="@(r => r.Locked)" Header="Locked">
+                                <CellTemplate Context="room">
+                                    <BbSwitch Id="@($"room-lock-{room.Id}")" Checked="@room.Locked" CheckedChanged="@((bool on) => SetRoomAsync(room, new PortalRoomModeration { Locked = on }))" Disabled="@(m_busy || !CanMute)" AriaLabel="@($"Only staff post in {room.Name}")" />
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                            <BbDataTableColumn TData="PortalLiveRoom" TValue="long" Property="@(r => r.Id)" Header="Actions" HeaderClass="go-sr-header">
+                                <CellTemplate Context="room">
+                                    <div class="go-row-actions">
+                                        @if (Api.Session!.Can(PermissionNames.ChatLogs))
+                                        {
+                                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOf("channel:" + room.Id)">Chat log</BbButton>
+                                        }
+                                        @if (Api.Session!.Can(PermissionNames.ChatDeleteAny))
+                                        {
+                                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:text-destructive" OnClick="@(() => { m_clearing = room; m_clearSince = "900"; })" data-testid="room-clear">Clear</BbButton>
+                                        }
+                                    </div>
+                                </CellTemplate>
+                            </BbDataTableColumn>
+                        </Columns>
+                        <EmptyTemplate>
+                            <EmptyState Title="No rooms" Description="No chat room is enabled." />
+                        </EmptyTemplate>
+                    </BbDataTable>
+                }
+            </BbCardContent>
+        </BbCard>
+    }
+
+    <ReasonDialog Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of staff who outrank you stay."
+                  ConfirmText="Clear" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
+                  Act="ClearAsync" OnDone="LoadAsync">
+        <div class="bb:space-y-2">
+            <BbLabel For="room-clear-since">Messages of the last</BbLabel>
+            <BbNativeSelect TValue="string" Id="room-clear-since" @bind-Value="m_clearSince" Class="bb:w-full">
+                <option value="300">5 minutes</option>
+                <option value="900">15 minutes</option>
+                <option value="3600">1 hour</option>
+                <option value="86400">1 day</option>
+            </BbNativeSelect>
+        </div>
+    </ReasonDialog>
+}
 
 @code {
     private static readonly (int Seconds, string Text)[] s_slowModes =
@@ -337,9 +348,15 @@
     private readonly CancellationTokenSource m_stop = new();
 
     private bool CanStats => Api.Session?.Can(PermissionNames.ServerStats) == true;
+    private bool CanLobbies => Api.Session?.CanAny(PermissionGroups.Moderate, PermissionNames.ServerStats) == true;
+    private bool CanRooms => Api.Session?.CanAny(PermissionGroups.ChatModeration) == true;
 
     protected override async Task OnInitializedAsync()
     {
+        if (!PortalPages.Live.Allows(Api.Session!))
+        {
+            return;
+        }
         _ = PollAsync();
         await LoadAsync();
     }
@@ -365,17 +382,17 @@
     private async Task LoadAsync()
     {
         m_loading = true;
-        Task<PortalAnswer<PortalLobbyList>> lobbies = Api.GetLobbiesAsync(m_stop.Token);
-        Task<PortalAnswer<PortalLiveRooms>> rooms = Api.GetLiveRoomsAsync(m_stop.Token);
+        Task<PortalAnswer<PortalLobbyList>>? lobbies = CanLobbies ? Api.GetLobbiesAsync(m_stop.Token) : null;
+        Task<PortalAnswer<PortalLiveRooms>>? rooms = CanRooms ? Api.GetLiveRoomsAsync(m_stop.Token) : null;
         PortalAnswer<PortalRealtime>? realtime = CanStats ? await Api.GetRealtimeAsync(m_stop.Token) : null;
-        PortalAnswer<PortalLobbyList> lobbyAnswer = await lobbies;
-        PortalAnswer<PortalLiveRooms> roomAnswer = await rooms;
+        PortalAnswer<PortalLobbyList>? lobbyAnswer = lobbies == null ? null : await lobbies;
+        PortalAnswer<PortalLiveRooms>? roomAnswer = rooms == null ? null : await rooms;
         m_loading = false;
         m_now = DateTime.UtcNow;
         m_loadedAt = m_now;
-        m_error = !lobbyAnswer.Ok ? lobbyAnswer.Error : realtime is { Ok: false } failed ? failed.Error : null;
-        m_lobbies = lobbyAnswer.Value ?? m_lobbies;
-        m_rooms = roomAnswer.Value ?? m_rooms;
+        m_error = lobbyAnswer is { Ok: false } failedLobbies ? failedLobbies.Error : realtime is { Ok: false } failed ? failed.Error : null;
+        m_lobbies = lobbyAnswer?.Value ?? m_lobbies;
+        m_rooms = roomAnswer?.Value ?? m_rooms;
         m_realtime = realtime?.Value ?? m_realtime;
         StateHasChanged();
     }

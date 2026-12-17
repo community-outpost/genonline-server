@@ -42,7 +42,7 @@
         <BbDataGridPropertyColumn TData="PortalConnectionReport" TProp="string" Property="@(r => r.Timeline)" Title="Timeline" CellClass="bb:font-mono bb:text-xs" Visible="@m_hasTimeline" />
     </Columns>
     <EmptyTemplate>
-        <BbEmpty Size="EmptySize.Small" Title="No connection reports" Description="@EmptyText" />
+        <EmptyState Title="No connection reports" Description="@EmptyText" />
     </EmptyTemplate>
     <LoadingTemplate>
         <FeedSkeleton />

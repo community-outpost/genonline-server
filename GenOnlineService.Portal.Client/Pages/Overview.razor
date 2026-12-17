@@ -12,9 +12,9 @@
         </BbButton>
         @if (m_cases)
         {
-            <BbButton Size="ButtonSize.Small" Href="@PortalRoutes.CasesPage">
+            <BbButton Size="ButtonSize.Small" Href="@PortalRoutes.InboxOf("cases")">
                 <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
-                Open the review queue
+                Open the inbox
             </BbButton>
         }
     </Actions>
@@ -22,15 +22,7 @@
 
 @if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The overview could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The overview could not load" Error="@m_error" Retry="LoadAsync" />
 }
 
 <div class="go-stats">
@@ -39,7 +31,7 @@
     <StatCard Label="Matches today" Value="@CountOf(o => o.MatchesToday)" Icon="swords" Hint="Finished since 00:00 UTC" Href="@PortalRoutes.MatchesPage" TestId="stat-matches" />
     @if (m_cases)
     {
-        <StatCard Label="Players to review" Value="@CountOf(o => o.PlayersToReview)" Icon="inbox" Hint="Waiting in the review queue" Attention="@(m_overview?.PlayersToReview > 0)" Href="@PortalRoutes.CasesPage" TestId="stat-cases" />
+        <StatCard Label="Players to review" Value="@CountOf(o => o.PlayersToReview)" Icon="inbox" Hint="Waiting in the inbox" Attention="@(m_overview?.PlayersToReview > 0)" Href="@PortalRoutes.InboxOf("cases")" TestId="stat-cases" />
     }
 </div>
 
@@ -52,7 +44,7 @@
                     <div class="bb:flex bb:items-center bb:gap-2">
                         <BbCardTitle As="h2">Next to review</BbCardTitle>
                     </div>
-                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Href="@PortalRoutes.CasesPage">View all</BbButton>
+                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Href="@PortalRoutes.InboxOf("cases")">View all</BbButton>
                 </div>
                 <BbCardDescription>The players who have waited longest for a decision.</BbCardDescription>
             </BbCardHeader>
@@ -63,11 +55,11 @@
                 }
                 else if (m_overview.NextCases.Count == 0)
                 {
-                    <BbEmpty Size="EmptySize.Small" Title="Nothing waits for a decision" Description="Every player case has been decided.">
+                    <EmptyState Title="Nothing waits for a decision" Description="Every player case has been decided.">
                         <Icon>
                             <LucideIcon Name="inbox" />
                         </Icon>
-                    </BbEmpty>
+                    </EmptyState>
                 }
                 else
                 {
@@ -117,14 +109,14 @@
                 }
                 else if (m_overview.RecentSanctions.Count == 0)
                 {
-                    <BbEmpty Size="EmptySize.Small" Title="No sanctions" Description="Nobody has been kicked, muted or banned yet.">
+                    <EmptyState Title="No sanctions" Description="Nobody has been kicked, muted or banned yet.">
                         <Icon>
                             <LucideIcon Name="gavel" />
                         </Icon>
                         <ChildContent>
                             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayersPage">Find a player</BbButton>
                         </ChildContent>
-                    </BbEmpty>
+                    </EmptyState>
                 }
                 else
                 {
@@ -180,7 +172,7 @@
                     <div class="go-list" data-testid="queues">
                         @foreach (PortalQueue queue in m_overview.Waiting)
                         {
-                            <a href="@(PortalRoutes.CasesPage + "?kind=" + queue.Kind)" class="go-list-item">
+                            <a href="@(PortalRoutes.InboxOf("cases") + "&kind=" + queue.Kind)" class="go-list-item">
                                 <LucideIcon Name="@PortalCaseKinds.Icon(queue.Kind)" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
                                 <span class="bb:flex-1 bb:text-sm">@PortalCaseKinds.Title(queue.Kind)</span>
                                 <BbBadge Variant="@(queue.Waiting > 0 ? BadgeVariant.Soft : BadgeVariant.Outline)" Class="go-count">@PortalText.Count(queue.Waiting)</BbBadge>
@@ -209,9 +201,9 @@
                 }
                 @if (m_cases)
                 {
-                    <a href="@PortalRoutes.CasesPage" class="go-list-item">
+                    <a href="@PortalRoutes.InboxOf("cases")" class="go-list-item">
                         <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                        <span class="bb:flex-1 bb:text-sm">Work through the review queue</span>
+                        <span class="bb:flex-1 bb:text-sm">Work through the inbox</span>
                         <LucideIcon Name="chevron-right" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
                     </a>
                 }

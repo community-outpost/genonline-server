@@ -1,5 +1,4 @@
 @page "/admin/config"
-@using System.Globalization
 @using System.Text
 @using System.Text.Json
 @using Microsoft.AspNetCore.Components.Forms
@@ -8,18 +7,43 @@
 
 <PageTitle>Game config · Generals Online</PageTitle>
 
-<PageHeader Description="@HeaderText()">
+<PageHeader Description="Settings the game and the service read. A change goes into the draft; players get it once the draft is published, the next time they sign in.">
     <Title>Game config</Title>
+    <Below>
+        @if (m_draft != null)
+        {
+            <p class="go-live-pill" data-testid="live-revision">
+                <span class="go-live-pill-dot" aria-hidden="true"></span>
+                @if (m_draft.Revision == 0)
+                {
+                    <span>Nothing published yet</span>
+                }
+                else
+                {
+                    <span>Live: revision @m_draft.Revision@(m_live != null ? ", published " : "")</span>
+                    @if (m_live != null)
+                    {
+                        <When Value="@m_live.CreatedAt" />
+                        <span>by @m_live.CreatedBy</span>
+                    }
+                }
+            </p>
+        }
+    </Below>
     <Actions>
         @if (m_draft != null)
         {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenNew" data-testid="new-setting-open">
+                <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                New setting
+            </BbButton>
             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenHistoryAsync" data-testid="history">
                 <LucideIcon Name="history" Class="bb:h-4 bb:w-4" />
                 History
             </BbButton>
             <BbDropdownMenu>
                 <BbDropdownMenuTrigger>
-                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" data-testid="more">
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" AriaLabel="More: export, import, reload or discard the draft" data-testid="more">
                         More
                         <LucideIcon Name="chevron-down" Class="bb:h-4 bb:w-4" />
                     </BbButton>
@@ -40,29 +64,31 @@
                     </BbDropdownMenuItem>
                     <BbDropdownMenuItem OnClick="@(_ => m_confirmReset = true)" Disabled="@(Pending() == 0)" data-testid="reset">
                         <LucideIcon Name="undo-2" Class="bb:h-4 bb:w-4" />
-                        Reset draft
+                        Discard all changes
                     </BbDropdownMenuItem>
                 </BbDropdownMenuContent>
             </BbDropdownMenu>
+            @if (Pending() > 0)
+            {
+                <BbButton Size="ButtonSize.Small" Href="@PortalRoutes.ConfigReviewPage" data-testid="review">
+                    Review @PortalText.Count(Pending()) @(Pending() == 1 ? "change" : "changes")
+                </BbButton>
+            }
+            else
+            {
+                <BbButton Size="ButtonSize.Small" Disabled="true" data-testid="review">No changes to review</BbButton>
+            }
         }
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.FlagsManage))
+@if (!PortalPages.Config.Allows(Session))
 {
     <Refusal Title="Game config" Description="Changing the game config needs the flags.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The game config could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The game config could not load" Error="@m_error" Retry="LoadAsync" />
 }
 else if (m_draft == null)
 {
@@ -70,292 +96,108 @@ else if (m_draft == null)
 }
 else
 {
+    List<IGrouping<string, PortalDraftFlag>> shown = PortalConfigDraft.Groups(m_draft.Flags, m_search).ToList();
     <div class="go-settings">
         <nav class="go-settings-nav" aria-label="Config groups">
-            <BbInput Type="InputType.Search" @bind-Value="m_search" UpdateTiming="UpdateTiming.Immediate" Placeholder="Find a field…" AriaLabel="Find a field by name or key" autocomplete="off" spellcheck="false" data-testid="config-search" />
+            <FilterBar role="search" aria-label="Find a setting">
+                <div class="go-filterbar-field bb:space-y-2">
+                    <BbLabel For="config-search">Find a setting</BbLabel>
+                    <BbInput Id="config-search" Type="InputType.Search" @bind-Value="m_search" UpdateTiming="UpdateTiming.Immediate" Placeholder="Name, key or description" autocomplete="off" spellcheck="false" data-testid="config-search" />
+                </div>
+            </FilterBar>
             <ul>
-                @foreach (string group in Groups())
+                @foreach (IGrouping<string, PortalDraftFlag> group in PortalConfigDraft.Groups(m_draft.Flags, null))
                 {
-                    int changed = m_draft.Flags.Count(f => f.Flag.Group == group && f.Status != "unchanged");
+                    int changed = group.Count(PortalConfigDraft.IsChanged);
+                    string anchor = PortalConfigDraft.GroupAnchor(group.Key);
                     <li>
-                        <button type="button" class="go-settings-group" aria-current="@(Searching() || group != CurrentGroup() ? null : "true")" @onclick="@(() => ChooseGroup(group))" data-testid="group-@group">
-                            <span class="go-settings-group-name">@group</span>
+                        <a class="go-settings-group" href="@($"{PortalRoutes.ConfigPage}#{anchor}")" aria-current="@(m_group == group.Key ? "true" : null)" @onclick="@(() => m_group = group.Key)" data-testid="group-@group.Key">
+                            <span class="go-settings-group-name">@PortalConfig.GroupTitle(group.Key)</span>
                             @if (changed > 0)
                             {
-                                <span class="go-settings-count" aria-label="@($"{changed} unpublished")">@changed</span>
+                                <span class="go-settings-count">@changed changed</span>
                             }
-                        </button>
+                        </a>
                     </li>
                 }
             </ul>
         </nav>
 
         <div class="go-settings-body">
-            @foreach (IGrouping<string, PortalDraftFlag> group in Shown())
+            @foreach (IGrouping<string, PortalDraftFlag> group in shown)
             {
-                <section class="go-settings-section" aria-labelledby="@($"group-title-{group.Key}")">
-                    <h2 id="@($"group-title-{group.Key}")" class="go-settings-title">@group.Key</h2>
-                    @foreach (PortalDraftFlag draft in group)
+                string anchor = PortalConfigDraft.GroupAnchor(group.Key);
+                int changed = group.Count(PortalConfigDraft.IsChanged);
+                <section class="go-settings-section" id="@anchor" aria-labelledby="@($"{anchor}-title")">
+                    <header class="go-settings-section-head">
+                        <h2 id="@($"{anchor}-title")" class="go-settings-title">@PortalConfig.GroupTitle(group.Key)</h2>
+                        <p class="go-settings-section-meta">@PortalText.Count(group.Count()) @(group.Count() == 1 ? "setting" : "settings")@(changed > 0 ? $", {changed} changed" : "")</p>
+                    </header>
+                    @if (PortalConfig.GroupNote(group.Key) is string note)
                     {
-                        PortalFlag flag = draft.Flag;
-                        bool changed = draft.Status != "unchanged";
-                        <div class="go-setting" data-testid="flag-@flag.Key">
-                            <div class="go-setting-text">
-                                <div class="go-setting-label">
-                                    @if (changed)
+                        <p class="go-settings-section-note" data-testid="@($"{anchor}-note")">@note</p>
+                    }
+                    <div role="list" aria-labelledby="@($"{anchor}-title")">
+                        @foreach (PortalDraftFlag draft in group)
+                        {
+                            PortalDraftFlag row = draft;
+                            PortalFlag flag = row.Flag;
+                            PortalFlag? live = PortalConfigDraft.LiveOf(m_changes, flag.Key);
+                            bool changedRow = PortalConfigDraft.IsChanged(row);
+                            string controlId = $"flag-{flag.Key}";
+                            bool editable = !row.Archived && flag.Custom == null;
+                            <SettingRow Name="@flag.Label" Description="@flag.Description" MissingDescription="No description yet. Add one under Details." Key="@flag.Key"
+                                        ControlId="@(editable ? controlId : null)" Changed="@changedRow" StatusText="@PortalConfigDraft.StatusText(row.Status)"
+                                        Busy="@m_rowBusy.Contains(flag.Key)" Error="@(m_rowErrors.TryGetValue(flag.Key, out string? problem) ? problem : null)"
+                                        Undo="@(PortalConfigDraft.CanUndo(row, m_changes) ? EventCallback.Factory.Create(this, () => UndoAsync(row)) : default)" Meta="@MetaText(flag, live, changedRow)" TestId="@($"flag-{flag.Key}")">
+                                <Badges>
+                                    @if (flag.Scope == PortalConfig.ScopeService)
                                     {
-                                        <span class="go-setting-dot" aria-hidden="true"></span>
-                                    }
-                                    <label for="@($"flag-{flag.Key}")">@flag.Label</label>
-                                    @if (changed)
-                                    {
-                                        <span class="go-sr-only">, @StatusText(draft.Status)</span>
-                                    }
-                                </div>
-                                <p class="go-setting-key">@flag.Key</p>
-                                @if (!String.IsNullOrEmpty(flag.Description))
-                                {
-                                    <p class="go-setting-help">@flag.Description</p>
-                                }
-                                <div class="go-chips">
-                                    @if (draft.Status == "archived")
-                                    {
-                                        <BbBadge Variant="BadgeVariant.SoftDestructive">archived</BbBadge>
-                                    }
-                                    else if (draft.Status == "added")
-                                    {
-                                        <BbBadge Variant="BadgeVariant.Soft">new</BbBadge>
+                                        <BbBadge Variant="BadgeVariant.Outline">Service only</BbBadge>
                                     }
                                     @if (!flag.Enabled)
                                     {
-                                        <BbBadge Variant="BadgeVariant.Outline">left out</BbBadge>
+                                        <BbBadge Variant="BadgeVariant.Outline">Not sent</BbBadge>
                                     }
-                                    @if (flag.Scope == "service")
+                                    @if (flag.Rules.Count > 0)
                                     {
-                                        <BbBadge Variant="BadgeVariant.Outline">service</BbBadge>
+                                        <button type="button" class="go-chip-button" @onclick="@(() => OpenPanel(row, "targeting"))" data-testid="@($"targeting-{flag.Key}")">
+                                            Targeted: @flag.Rules.Count @(flag.Rules.Count == 1 ? "rule" : "rules")
+                                        </button>
                                     }
-                                    @foreach (PortalFlagRule rule in flag.Rules)
+                                </Badges>
+                                <Control>
+                                    @if (row.Archived)
                                     {
-                                        <BbBadge Variant="BadgeVariant.Secondary">@PortalFlagText.RuleText(flag, rule)</BbBadge>
+                                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RowAsync(flag.Key, () => Api.RestoreFlagAsync(flag.Key, row.Version), "Restored in the draft"))" Disabled="@m_rowBusy.Contains(flag.Key)">Restore</BbButton>
                                     }
-                                </div>
-                                @if (changed && CanRevert(draft))
-                                {
-                                    <button type="button" class="go-setting-revert" @onclick="@(() => RevertAsync(draft))" disabled="@m_rowBusy.Contains(flag.Key)" data-testid="@($"revert-{flag.Key}")">Revert to live</button>
-                                }
-                                @if (m_rowErrors.TryGetValue(flag.Key, out string? problem))
-                                {
-                                    <p class="go-setting-error" role="alert" data-testid="@($"error-{flag.Key}")">@problem</p>
-                                }
-                            </div>
-                            <div class="go-setting-control">
-                                @if (draft.Archived)
-                                {
-                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RestoreRowAsync(draft))" Disabled="@m_rowBusy.Contains(flag.Key)">Restore</BbButton>
-                                }
-                                else if (flag.Custom != null)
-                                {
-                                    <span class="go-setting-custom">Custom targeting, edited in an exported file</span>
-                                }
-                                else
-                                {
-                                    @switch (flag.Type)
+                                    else if (flag.Custom != null)
                                     {
-                                        case "bool":
-                                            <span class="go-setting-number">
-                                                <BbSwitch Id="@($"flag-{flag.Key}")" Checked="@(flag.Value.ValueKind == JsonValueKind.True)" CheckedChanged="@((bool on) => SaveValueAsync(draft, on ? "true" : "false"))" Disabled="@m_rowBusy.Contains(flag.Key)" />
-                                                <span class="go-setting-unit"></span>
-                                            </span>
-                                            break;
-                                        case "choice":
-                                            <span class="go-setting-number">
-                                                <BbNativeSelect TValue="string" Id="@($"flag-{flag.Key}")" Value="@PortalFlagText.TextOf(flag, flag.Value)" ValueChanged="@((string v) => SaveValueAsync(draft, v))" Class="go-setting-input">
-                                                    @foreach (PortalFlagChoice choice in flag.Choices ?? [])
-                                                    {
-                                                        <option value="@choice.Value.GetRawText()">@choice.Label</option>
-                                                    }
-                                                </BbNativeSelect>
-                                                <span class="go-setting-unit"></span>
-                                            </span>
-                                            break;
-                                        case "int":
-                                        case "number":
-                                            <span class="go-setting-number">
-                                                <BbInput Id="@($"flag-{flag.Key}")" Type="InputType.Number" Value="@PortalFlagText.TextOf(flag, flag.Value)" ValueChanged="@((string? v) => SaveValueAsync(draft, v ?? ""))" UpdateTiming="UpdateTiming.OnChange" AriaInvalid="@(m_rowErrors.ContainsKey(flag.Key) ? true : null)" Class="go-setting-input" autocomplete="off" />
-                                                <span class="go-setting-unit">@flag.Unit</span>
-                                            </span>
-                                            break;
-                                        default:
-                                            <span class="go-setting-number">
-                                                <BbInput Id="@($"flag-{flag.Key}")" Value="@PortalFlagText.TextOf(flag, flag.Value)" ValueChanged="@((string? v) => SaveValueAsync(draft, v ?? ""))" UpdateTiming="UpdateTiming.OnChange" AriaInvalid="@(m_rowErrors.ContainsKey(flag.Key) ? true : null)" MaxLength="@(flag.Max is double max ? (int)max : null)" Class="go-setting-input" autocomplete="off" spellcheck="false" />
-                                                <span class="go-setting-unit">@flag.Unit</span>
-                                            </span>
-                                            break;
+                                        <span class="go-setting-custom">Custom targeting, changed in an exported file</span>
                                     }
-                                }
-                                <BbDropdownMenu>
-                                    <BbDropdownMenuTrigger>
-                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Icon" AriaLabel="@($"More for {flag.Label}")" data-testid="@($"edit-{flag.Key}")">
-                                            <LucideIcon Name="ellipsis" Class="bb:h-4 bb:w-4" />
-                                        </BbButton>
-                                    </BbDropdownMenuTrigger>
-                                    <BbDropdownMenuContent Align="PopoverAlign.End" Class="go-admin-menu">
-                                        <BbDropdownMenuItem OnClick="@(_ => Edit(draft))">
-                                            <LucideIcon Name="sliders-horizontal" Class="bb:h-4 bb:w-4" />
-                                            Targeting and options
-                                        </BbDropdownMenuItem>
-                                        @if (!draft.Archived && !draft.UsedByService)
-                                        {
-                                            <BbDropdownMenuItem OnClick="@(_ => ArchiveRowAsync(draft))">
-                                                <LucideIcon Name="archive" Class="bb:h-4 bb:w-4" />
-                                                Archive
-                                            </BbDropdownMenuItem>
-                                        }
-                                    </BbDropdownMenuContent>
-                                </BbDropdownMenu>
-                            </div>
-                        </div>
-                    }
+                                    else
+                                    {
+                                        <FlagControl Flag="@flag" Text="@PortalFlagText.TextOf(flag, flag.Value)" TextChanged="@((string text) => SaveValueAsync(row, text))" Id="@controlId" LabelledBy="@(controlId + "-label")" Disabled="@m_rowBusy.Contains(flag.Key)" Invalid="@m_rowErrors.ContainsKey(flag.Key)" />
+                                    }
+                                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Icon" OnClick="@(() => OpenPanel(row, "value"))" AriaLabel="@($"Open {flag.Label}: value, targeting, details and history")" data-testid="@($"edit-{flag.Key}")">
+                                        <LucideIcon Name="sliders-horizontal" Class="bb:h-4 bb:w-4" />
+                                    </BbButton>
+                                </Control>
+                            </SettingRow>
+                        }
+                    </div>
                 </section>
             }
-            @if (!Shown().Any())
+            @if (shown.Count == 0)
             {
-                <BbEmpty Title="No field matches" Description="Change the search, or pick a group." />
+                <EmptyState Size="EmptySize.Default" Title="No setting matches" Description="Change the search to see more settings." />
             }
         </div>
     </div>
 
-    @if (Pending() > 0)
-    {
-        <div class="go-publish-bar" role="status" data-testid="publish-bar">
-            <span><strong>@PortalText.Count(Pending())</strong> unpublished @(Pending() == 1 ? "change" : "changes")</span>
-            <BbButton Size="ButtonSize.Small" OnClick="OpenReviewAsync" data-testid="review">Review and publish</BbButton>
-        </div>
-    }
+    <FlagPanel @bind-Open="m_panelOpen" Draft="@m_panel" Live="@(m_panel == null ? null : PortalConfigDraft.LiveOf(m_changes, m_panel.Flag.Key))" @bind-Tab="m_panelTab" Groups="@GroupNames()" Saved="RefreshAsync" />
 
-    <BbSheet @bind-Open="m_editOpen">
-        <BbSheetContent Class="go-panel">
-            @if (m_editing != null)
-            {
-                PortalFlag flag = m_editing.Flag;
-                <BbSheetHeader>
-                    <BbSheetTitle>@flag.Label</BbSheetTitle>
-                    <BbSheetDescription>@(flag.Description ?? "One field of the game config.")</BbSheetDescription>
-                </BbSheetHeader>
-                <div class="go-panel-body">
-                    <p class="go-setting-key">@flag.Key · @PortalFlagText.TypeText(flag) · read by @(flag.Scope == "service" ? "the service" : "the game")</p>
-                    @if (m_editing.Archived)
-                    {
-                        <p class="bb:text-sm">This field is archived: it leaves the next revision. Restore it to edit it.</p>
-                    }
-                    else if (flag.Custom != null)
-                    {
-                        <p class="bb:text-sm">This field carries custom flagd targeting written by hand. Edit it in an exported file and import that.</p>
-                    }
-                    else
-                    {
-                        <div class="bb:space-y-2">
-                            <BbLabel For="flag-value">Value</BbLabel>
-                            <FlagValueInput Id="flag-value" Flag="@flag" @bind-Text="m_value" />
-                        </div>
-                        <div class="bb:space-y-2">
-                            <BbLabel For="flag-enabled">In the answer</BbLabel>
-                            <BbNativeSelect TValue="string" Id="flag-enabled" @bind-Value="m_enabled" Class="bb:w-full">
-                                <option value="true">Sent with this value</option>
-                                <option value="false">Left out, so the game keeps its built-in default</option>
-                            </BbNativeSelect>
-                        </div>
-                        <div class="bb:space-y-2">
-                            <p class="bb:text-sm bb:font-medium">Targeting</p>
-                            <p class="bb:text-xs bb:text-muted-foreground">The first rule that matches the player gives its value, everyone else gets the value above. A percentage rule comes last.</p>
-                            @foreach (RuleEdit rule in m_rules)
-                            {
-                                <div class="go-panel-rule">
-                                    <div class="bb:flex bb:gap-2 bb:items-center">
-                                        <BbNativeSelect TValue="string" @bind-Value="rule.Kind" AriaLabel="Rule kind" Class="go-select">
-                                            <option value="role">Players with a role</option>
-                                            <option value="client">Game clients</option>
-                                            <option value="country">Players from a country</option>
-                                            <option value="percentage">A share of players</option>
-                                        </BbNativeSelect>
-                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Icon" OnClick="@(() => m_rules.Remove(rule))" AriaLabel="Remove the rule">
-                                            <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                                        </BbButton>
-                                    </div>
-                                    @if (rule.Kind == "percentage")
-                                    {
-                                        <BbInput Type="InputType.Number" @bind-Value="rule.Percent" UpdateTiming="UpdateTiming.Immediate" Placeholder="Percent, 1 to 99" AriaLabel="Percent of players" />
-                                    }
-                                    else
-                                    {
-                                        <BbInput @bind-Value="rule.Values" UpdateTiming="UpdateTiming.Immediate" Placeholder="@ValuesHint(rule.Kind)" AriaLabel="Rule values" autocomplete="off" spellcheck="false" />
-                                    }
-                                    <FlagValueInput Flag="@flag" @bind-Text="rule.Value" />
-                                </div>
-                            }
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="AddRule" Disabled="@(m_rules.Count >= MaximumRules)">Add a rule</BbButton>
-                        </div>
-                    }
-                    @if (m_editError != null)
-                    {
-                        <p class="go-setting-error" role="alert" data-testid="edit-error">@m_editError</p>
-                    }
-                </div>
-                <BbSheetFooter Class="go-panel-footer">
-                    @if (m_editing.Archived)
-                    {
-                        <BbButton OnClick="RestoreAsync" Loading="@m_saving">Restore</BbButton>
-                    }
-                    else
-                    {
-                        @if (!m_editing.UsedByService)
-                        {
-                            <BbButton Variant="ButtonVariant.Ghost" OnClick="ArchiveAsync" Disabled="@m_saving">Archive</BbButton>
-                        }
-                        <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                        @if (flag.Custom == null)
-                        {
-                            <BbButton OnClick="SaveAsync" Loading="@m_saving" data-testid="save">Save to the draft</BbButton>
-                        }
-                    }
-                </BbSheetFooter>
-            }
-        </BbSheetContent>
-    </BbSheet>
-
-    <BbSheet @bind-Open="m_reviewOpen">
-        <BbSheetContent Class="go-panel go-panel-wide">
-            <BbSheetHeader>
-                <BbSheetTitle>Review and publish</BbSheetTitle>
-                <BbSheetDescription>What players and the service get once the draft becomes revision @(m_draft.Revision + 1). Game clients pick it up the next time they read their config.</BbSheetDescription>
-            </BbSheetHeader>
-            <div class="go-panel-body">
-                @if (m_review == null)
-                {
-                    <FeedSkeleton />
-                }
-                else if (m_review.Changes.Count == 0)
-                {
-                    <BbEmpty Size="EmptySize.Small" Title="No changes" Description="The draft matches the live revision." />
-                }
-                else
-                {
-                    <FlagChangeList Changes="@m_review.Changes" />
-                    <div class="bb:space-y-2">
-                        <BbLabel For="publish-note">Note</BbLabel>
-                        <BbTextarea Id="publish-note" @bind-Value="m_comment" UpdateTiming="UpdateTiming.Immediate" MaxLength="@MaximumComment" Placeholder="Why this changes…" autocomplete="off" data-testid="publish-note" />
-                    </div>
-                }
-            </div>
-            <BbSheetFooter Class="go-panel-footer">
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_reviewOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="PublishAsync" Loading="@m_busy" Disabled="@(m_review == null || m_review.Changes.Count == 0)" data-testid="publish">
-                    <LucideIcon Name="upload" Class="bb:h-4 bb:w-4" />
-                    Publish
-                </BbButton>
-            </BbSheetFooter>
-        </BbSheetContent>
-    </BbSheet>
+    <NewFlagForm @bind-Open="m_newOpen" Groups="@GroupNames()" Group="@m_group" Added="AddedAsync" />
 
     <BbSheet @bind-Open="m_historyOpen">
         <BbSheetContent Class="go-panel go-panel-wide">
@@ -370,7 +212,7 @@ else
                 }
                 else if (m_revisions.Count == 0)
                 {
-                    <BbEmpty Size="EmptySize.Small" Title="No revision yet" Description="The first publish makes revision 1." />
+                    <EmptyState Title="No revision yet" Description="The first publish makes revision 1." />
                 }
                 else
                 {
@@ -393,11 +235,11 @@ else
                                                 <span class="go-num">#@revision.Number</span>
                                                 @if (revision.Live)
                                                 {
-                                                    <BbBadge Variant="BadgeVariant.Secondary"><BbBadgeIcon Name="circle-check" />live</BbBadge>
+                                                    <BbBadge Variant="BadgeVariant.Secondary"><BbBadgeIcon Name="circle-check" />Live</BbBadge>
                                                 }
                                                 @if (revision.RollbackOf is int of)
                                                 {
-                                                    <BbBadge Variant="BadgeVariant.Outline">rollback to @of</BbBadge>
+                                                    <BbBadge Variant="BadgeVariant.Outline">Rollback to @of</BbBadge>
                                                 }
                                             </div>
                                         </td>
@@ -405,7 +247,7 @@ else
                                         <td><span class="go-clamp" title="@revision.Comment">@revision.Comment</span></td>
                                         <td>
                                             <div class="go-row-actions">
-                                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ToggleAsync(revision.Number))">@(m_open.Contains(revision.Number) ? "Hide changes" : "Changes")</BbButton>
+                                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ToggleAsync(revision.Number))" aria-expanded="@(m_open.Contains(revision.Number) ? "true" : "false")">@(m_open.Contains(revision.Number) ? "Hide changes" : "Changes")</BbButton>
                                                 <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ExportAsync(revision.Number))">Export</BbButton>
                                                 @if (!revision.Live)
                                                 {
@@ -424,7 +266,7 @@ else
                                                 }
                                                 else if (changes.Changes.Count == 0)
                                                 {
-                                                    <p class="bb:text-sm bb:text-muted-foreground">No field changed against revision @changes.From.</p>
+                                                    <p class="bb:text-sm bb:text-muted-foreground">No setting changed against revision @changes.From.</p>
                                                 }
                                                 else
                                                 {
@@ -446,7 +288,7 @@ else
         <BbSheetContent Class="go-panel go-panel-wide">
             <BbSheetHeader>
                 <BbSheetTitle>Export revision @m_exportNumber</BbSheetTitle>
-                <BbSheetDescription>The revision as a flagd file (flagd.dev), with the labels, limits and rules staff see.</BbSheetDescription>
+                <BbSheetDescription>The revision as a flagd file (flagd.dev), with the names, limits and rules staff see.</BbSheetDescription>
             </BbSheetHeader>
             <div class="go-panel-body">
                 <BbTextarea Value="@m_export" readonly Class="bb:font-mono bb:text-xs go-panel-code" aria-label="The exported flagd file" />
@@ -462,7 +304,7 @@ else
         <BbSheetContent Class="go-panel go-panel-wide">
             <BbSheetHeader>
                 <BbSheetTitle>Import a file</BbSheetTitle>
-                <BbSheetDescription>A flagd file replaces the whole draft: fields it leaves out are archived. Nothing goes live until the draft is published.</BbSheetDescription>
+                <BbSheetDescription>A flagd file replaces the whole draft: settings it leaves out are archived. Nothing goes live until the draft is published.</BbSheetDescription>
             </BbSheetHeader>
             <div class="go-panel-body">
                 <div class="bb:space-y-2">
@@ -485,59 +327,24 @@ else
         </BbSheetContent>
     </BbSheet>
 
-    <BbDialog @bind-Open="m_confirmReset">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Reset the draft?</BbDialogTitle>
-                <BbDialogDescription>Every field goes back to revision @m_draft.Revision. The changes cannot be brought back.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmReset = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="ResetAsync" Loading="@m_busy" data-testid="confirm-reset">Reset draft</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmReset" Title="Discard all changes?" Description="@($"Every setting goes back to revision {m_draft.Revision}. The changes in the draft cannot be brought back.")" ConfirmText="Discard all changes" Destructive="true" Busy="@m_busy" Confirm="ResetAsync" TestId="confirm-reset" />
 
-    <BbDialog @bind-Open="m_confirmImport">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Replace the draft?</BbDialogTitle>
-                <BbDialogDescription>The file becomes the draft and fields it leaves out are archived. Unpublished changes are lost.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmImport = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="ImportAsync" Loading="@m_busy">Import</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmImport" Title="Replace the draft?" Description="The file becomes the draft and settings it leaves out are archived. Changes in the draft that are not published are lost." ConfirmText="Replace the draft" Destructive="true" Busy="@m_busy" Confirm="ImportAsync" TestId="confirm-import" />
 
-    <BbDialog @bind-Open="m_confirmRollback">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Roll back to revision @m_rollback?</BbDialogTitle>
-                <BbDialogDescription>Revision @m_rollback goes live again as revision @((m_revisions?.FirstOrDefault()?.Number ?? 0) + 1), for every game client and the service. The draft is not changed.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-2">
-                <BbLabel For="rollback-note">Note</BbLabel>
-                <BbTextarea Id="rollback-note" @bind-Value="m_rollbackComment" UpdateTiming="UpdateTiming.Immediate" MaxLength="@MaximumComment" Placeholder="Why this rolls back…" autocomplete="off" />
-            </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmRollback = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="RollbackAsync" Loading="@m_busy" data-testid="confirm-rollback">Roll back</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmRollback" Title="@($"Roll back to revision {m_rollback}?")" Description="@($"Revision {m_rollback} goes live again as revision {(m_revisions?.FirstOrDefault()?.Number ?? 0) + 1}, for every game client and the service. The draft is not changed.")" ConfirmText="Roll back" Busy="@m_busy" CanConfirm="@(!String.IsNullOrWhiteSpace(m_rollbackComment))" Confirm="RollbackAsync" TestId="confirm-rollback">
+        <div class="bb:space-y-2">
+            <BbLabel For="rollback-note">Note for the history <span class="go-muted">(required)</span></BbLabel>
+            <BbTextarea Id="rollback-note" @bind-Value="m_rollbackComment" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumComment" Placeholder="Why this rolls back, and who agreed" autocomplete="off" />
+        </div>
+    </ConfirmDialog>
 }
 
 @code {
-    // FlagRules.MaximumRules and the comment column on the host
-    private const int MaximumRules = 20;
-    private const int MaximumComment = 500;
-
     // the largest flagd file the import reads
     private const long MaximumFile = 1024 * 1024;
 
     private PortalFlagDraft? m_draft;
+    private PortalFlagRevision? m_live;
     private string? m_error;
     private string? m_search;
     private string? m_group;
@@ -545,24 +352,16 @@ else
     private readonly Dictionary<string, string> m_rowErrors = new(StringComparer.Ordinal);
     private readonly HashSet<string> m_rowBusy = new(StringComparer.Ordinal);
 
+    private PortalDraftFlag? m_panel;
+    private bool m_panelOpen;
+    private string m_panelTab = "value";
+    private bool m_newOpen;
+
     private List<PortalFlagRevision>? m_revisions;
     private readonly HashSet<int> m_open = new();
     private readonly Dictionary<int, PortalFlagChanges> m_revisionChanges = new();
     private bool m_historyOpen;
 
-    private PortalDraftFlag? m_editing;
-    private bool m_editOpen;
-    private string m_value = "";
-    private string m_enabled = "true";
-    private List<RuleEdit> m_rules = new();
-    private string? m_editError;
-    private bool m_saving;
-
-    // the changes and the draft etag the review panel shows, so Publish sends exactly what staff read
-    private PortalFlagChanges? m_review;
-    private string? m_reviewEtag;
-    private bool m_reviewOpen;
-    private string? m_comment;
     private bool m_confirmReset;
     private bool m_busy;
 
@@ -580,17 +379,9 @@ else
 
     private PortalSessionInfo Session => Api.Session!;
 
-    private sealed class RuleEdit
-    {
-        public string Kind { get; set; } = "role";
-        public string? Values { get; set; }
-        public string? Percent { get; set; }
-        public string Value { get; set; } = "";
-    }
-
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PermissionNames.FlagsManage))
+        if (!PortalPages.Config.Allows(Session))
         {
             return;
         }
@@ -605,9 +396,11 @@ else
         m_revisions = null;
         m_revisionChanges.Clear();
         m_open.Clear();
+        m_rowErrors.Clear();
         if (m_draft != null)
         {
             await LoadChangesAsync();
+            await LoadLiveAsync();
         }
     }
 
@@ -618,6 +411,11 @@ else
         {
             m_draft = answer.Value;
             await LoadChangesAsync();
+            // The panel takes the fresh setting, so its next save sends the new version
+            if (m_panel != null)
+            {
+                m_panel = m_draft.Flags.FirstOrDefault(f => f.Flag.Key == m_panel.Flag.Key);
+            }
         }
     }
 
@@ -627,41 +425,56 @@ else
         m_changes = answer.Value ?? new PortalFlagChanges();
     }
 
-    private string HeaderText()
-        => m_draft == null || m_draft.Revision == 0
-            ? "The settings the game and the service read. A change saves to the draft, which goes live when it is published."
-            : $"The settings the game and the service read. A change saves to the draft, which goes live when it is published. Live: revision {m_draft.Revision}.";
-
-    private int Pending() => m_draft?.Flags.Count(f => f.Status != "unchanged") ?? 0;
-
-    private static string StatusText(string status) => status switch
+    private async Task LoadLiveAsync()
     {
-        "added" => "new in the draft",
-        "archived" => "archived in the draft",
-        _ => "changed in the draft"
-    };
-
-    private IEnumerable<string> Groups() => m_draft!.Flags.Select(f => f.Flag.Group).Distinct().Order(StringComparer.Ordinal);
-
-    private string CurrentGroup() => m_group ?? Groups().FirstOrDefault() ?? "";
-
-    private bool Searching() => !String.IsNullOrWhiteSpace(m_search);
-
-    private void ChooseGroup(string group)
-    {
-        m_group = group;
-        m_search = null;
+        m_live = null;
+        if (m_draft!.Revision > 0)
+        {
+            PortalAnswer<PortalFlagRevision> answer = await Api.GetFlagRevisionAsync(m_draft.Revision);
+            m_live = answer.Value;
+        }
     }
 
-    private IEnumerable<IGrouping<string, PortalDraftFlag>> Shown()
+    private int Pending() => m_draft?.Flags.Count(PortalConfigDraft.IsChanged) ?? 0;
+
+    private IReadOnlyList<string> GroupNames() => m_draft?.Flags.Select(f => f.Flag.Group).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+
+    // The line under the control shows the range, and the live value while the draft differs from it
+    private static string? MetaText(PortalFlag flag, PortalFlag? live, bool changed)
     {
-        string term = m_search?.Trim() ?? "";
-        string group = CurrentGroup();
-        return m_draft!.Flags
-            .Where(f => term.Length > 0 || f.Flag.Group == group)
-            .Where(f => term.Length == 0 || f.Flag.Label.Contains(term, StringComparison.OrdinalIgnoreCase) || f.Flag.Key.Contains(term, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(f => f.Flag.Group)
-            .OrderBy(g => g.Key, StringComparer.Ordinal);
+        var parts = new List<string>();
+        if (PortalConfig.RangeText(flag) is string range)
+        {
+            parts.Add(range);
+        }
+        if (flag.Rules.Count > 0)
+        {
+            parts.Add("For everyone else");
+        }
+        if (changed && live != null)
+        {
+            parts.Add("Live: " + PortalFlagText.Display(live, live.Value));
+        }
+        return parts.Count == 0 ? null : String.Join(" · ", parts);
+    }
+
+    private void OpenPanel(PortalDraftFlag draft, string tab)
+    {
+        m_panel = draft;
+        m_panelTab = tab;
+        m_panelOpen = true;
+    }
+
+    private void OpenNew() => m_newOpen = true;
+
+    private async Task AddedAsync(string key)
+    {
+        await RefreshAsync();
+        if (m_draft?.Flags.FirstOrDefault(f => f.Flag.Key == key) is PortalDraftFlag added)
+        {
+            m_group = added.Flag.Group;
+            m_search = null;
+        }
     }
 
     private async Task SaveValueAsync(PortalDraftFlag draft, string text)
@@ -669,33 +482,16 @@ else
         PortalFlag flag = draft.Flag;
         if (!PortalFlagText.TryParse(flag, text, out JsonElement value, out string? problem))
         {
-            m_rowErrors[flag.Key] = problem ?? "This value does not fit the field.";
+            m_rowErrors[flag.Key] = problem ?? "This value does not fit the setting.";
             return;
         }
-        await RowAsync(flag.Key, () => Api.SaveFlagAsync(flag with { Value = value }, draft.Version), "Saved to the draft");
+        await RowAsync(flag.Key, () => Api.SaveFlagAsync(flag with { Value = value }, draft.Version), null);
     }
 
-    private Task ArchiveRowAsync(PortalDraftFlag draft) => RowAsync(draft.Flag.Key, () => Api.ArchiveFlagAsync(draft.Flag.Key, draft.Version), "Archived in the draft");
+    private Task UndoAsync(PortalDraftFlag draft) => RowAsync(draft.Flag.Key, () => PortalConfigDraft.UndoAsync(Api, draft, m_changes), "Back to the live value");
 
-    private Task RestoreRowAsync(PortalDraftFlag draft) => RowAsync(draft.Flag.Key, () => Api.RestoreFlagAsync(draft.Flag.Key, draft.Version), "Restored in the draft");
-
-    private bool CanRevert(PortalDraftFlag draft) => draft.Status switch
-    {
-        "archived" => true,
-        "added" => !draft.UsedByService,
-        _ => LiveOf(draft.Flag.Key) != null
-    };
-
-    private PortalFlag? LiveOf(string key) => m_changes?.Changes.FirstOrDefault(c => c.Key == key)?.Before;
-
-    private Task RevertAsync(PortalDraftFlag draft) => draft.Status switch
-    {
-        "archived" => RestoreRowAsync(draft),
-        "added" => ArchiveRowAsync(draft),
-        _ => RowAsync(draft.Flag.Key, () => Api.SaveFlagAsync(LiveOf(draft.Flag.Key)!, draft.Version), "Back to the live value")
-    };
-
-    private async Task RowAsync(string key, Func<Task<PortalFlagOutcome<PortalDraftFlag>>> change, string done)
+    // A value change shows in its row, so only an undo or a restore raises a toast
+    private async Task RowAsync(string key, Func<Task<PortalFlagOutcome<PortalDraftFlag>>> change, string? done)
     {
         m_rowBusy.Add(key);
         m_rowErrors.Remove(key);
@@ -704,121 +500,12 @@ else
         if (!outcome.Ok)
         {
             m_rowErrors[key] = PortalText.FlagError(outcome.Error, outcome.Field);
-            await RefreshAsync();
-            return;
         }
-        Toasts.Success("Publish the draft to make it live.", done);
+        else if (done != null)
+        {
+            Toasts.Success("The draft is updated.", done);
+        }
         await RefreshAsync();
-    }
-
-    private void Edit(PortalDraftFlag draft)
-    {
-        m_editing = draft;
-        m_value = PortalFlagText.TextOf(draft.Flag, draft.Flag.Value);
-        m_enabled = draft.Flag.Enabled ? "true" : "false";
-        m_rules = draft.Flag.Rules.Select(r => new RuleEdit
-        {
-            Kind = r.Kind,
-            Values = r.Values == null ? null : String.Join(", ", r.Values),
-            Percent = r.Percent?.ToString(CultureInfo.InvariantCulture),
-            Value = PortalFlagText.TextOf(draft.Flag, r.Value)
-        }).ToList();
-        m_editError = null;
-        m_editOpen = true;
-    }
-
-    private void AddRule() => m_rules.Add(new RuleEdit { Value = m_value });
-
-    private async Task SaveAsync()
-    {
-        PortalFlag flag = m_editing!.Flag;
-        if (!PortalFlagText.TryParse(flag, m_value, out JsonElement value, out string? problem))
-        {
-            m_editError = problem;
-            return;
-        }
-
-        var rules = new List<PortalFlagRule>();
-        foreach (RuleEdit edit in m_rules)
-        {
-            if (!PortalFlagText.TryParse(flag, edit.Value, out JsonElement ruleValue, out problem))
-            {
-                m_editError = "Rule " + (rules.Count + 1) + ": " + problem;
-                return;
-            }
-            if (edit.Kind == "percentage")
-            {
-                if (!int.TryParse(edit.Percent, NumberStyles.None, CultureInfo.InvariantCulture, out int percent))
-                {
-                    m_editError = "Rule " + (rules.Count + 1) + ": enter a percent from 1 to 99.";
-                    return;
-                }
-                rules.Add(new PortalFlagRule { Kind = edit.Kind, Percent = percent, Value = ruleValue });
-            }
-            else
-            {
-                List<string> values = (edit.Values ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-                rules.Add(new PortalFlagRule { Kind = edit.Kind, Values = edit.Kind == "country" ? values.Select(v => v.ToUpperInvariant()).ToList() : values, Value = ruleValue });
-            }
-        }
-
-        m_saving = true;
-        PortalFlagOutcome<PortalDraftFlag> outcome = await Api.SaveFlagAsync(flag with { Value = value, Enabled = m_enabled == "true", Rules = rules }, m_editing.Version);
-        m_saving = false;
-        await AfterEditAsync(outcome, "Saved to the draft");
-    }
-
-    private async Task ArchiveAsync()
-    {
-        m_saving = true;
-        PortalFlagOutcome<PortalDraftFlag> outcome = await Api.ArchiveFlagAsync(m_editing!.Flag.Key, m_editing.Version);
-        m_saving = false;
-        await AfterEditAsync(outcome, "Archived in the draft");
-    }
-
-    private async Task RestoreAsync()
-    {
-        m_saving = true;
-        PortalFlagOutcome<PortalDraftFlag> outcome = await Api.RestoreFlagAsync(m_editing!.Flag.Key, m_editing.Version);
-        m_saving = false;
-        await AfterEditAsync(outcome, "Restored in the draft");
-    }
-
-    private async Task AfterEditAsync(PortalFlagOutcome<PortalDraftFlag> outcome, string done)
-    {
-        if (!outcome.Ok)
-        {
-            m_editError = PortalText.FlagError(outcome.Error, outcome.Field);
-            return;
-        }
-        m_editOpen = false;
-        Toasts.Success("Publish the draft to make it live.", done);
-        await RefreshAsync();
-    }
-
-    private async Task OpenReviewAsync()
-    {
-        m_review = null;
-        m_reviewOpen = true;
-        await RefreshAsync();
-        m_review = m_changes;
-        m_reviewEtag = m_draft?.DraftEtag;
-    }
-
-    private async Task PublishAsync()
-    {
-        m_busy = true;
-        PortalFlagOutcome<PortalFlagRevision> outcome = await Api.PublishFlagsAsync(String.IsNullOrWhiteSpace(m_comment) ? null : m_comment.Trim(), m_reviewEtag ?? m_draft!.DraftEtag);
-        m_busy = false;
-        if (!outcome.Ok)
-        {
-            Toasts.Error(PortalText.FlagError(outcome.Error, outcome.Field), "Not published");
-            return;
-        }
-        m_reviewOpen = false;
-        m_comment = null;
-        Toasts.Success($"Revision {outcome.Value!.Number} is live.", "Published");
-        await LoadAsync();
     }
 
     private async Task ResetAsync()
@@ -829,10 +516,10 @@ else
         m_confirmReset = false;
         if (!outcome.Ok)
         {
-            Toasts.Error(PortalText.FlagError(outcome.Error, outcome.Field), "Not reset");
+            Toasts.Error(PortalText.FlagError(outcome.Error, outcome.Field), "Not discarded");
             return;
         }
-        Toasts.Success("The draft matches the live revision again.", "Draft reset");
+        Toasts.Success("The draft matches the live revision again.", "Changes discarded");
         await LoadAsync();
     }
 
@@ -880,7 +567,7 @@ else
     private async Task RollbackAsync()
     {
         m_busy = true;
-        PortalFlagOutcome<PortalFlagRevision> outcome = await Api.RollbackFlagsAsync(m_rollback, String.IsNullOrWhiteSpace(m_rollbackComment) ? null : m_rollbackComment.Trim());
+        PortalFlagOutcome<PortalFlagRevision> outcome = await Api.RollbackFlagsAsync(m_rollback, m_rollbackComment!.Trim());
         m_busy = false;
         m_confirmRollback = false;
         if (!outcome.Ok)
@@ -973,12 +660,4 @@ else
         Toasts.Success("Review the changes, then publish the draft.", "Imported");
         await LoadAsync();
     }
-
-    private static string ValuesHint(string kind) => kind switch
-    {
-        "role" => "caster, moderator, admin or owner, comma separated",
-        "client" => "Client ids, comma separated",
-        "country" => "Two-letter country codes such as NL, DE",
-        _ => ""
-    };
 }

@@ -1,0 +1,96 @@
+@page "/admin/moderation-rules"
+@page "/admin/rules"
+@page "/admin/text-rules"
+@page "/admin/offences"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Moderation rules · Generals Online</PageTitle>
+
+<PageHeader Description="The automated rules, the chat filter and the offences staff pick when they sanction a player.">
+    <Title>Moderation rules</Title>
+</PageHeader>
+
+@if (!PortalPages.ModerationRules.Allows(Api.Session!))
+{
+    <Refusal Title="Moderation rules" Description="This page needs the rules.manage, text_rules.manage or offences.manage permission." Icon="lock" />
+}
+else
+{
+    <BbTabs Value="@m_tab" ValueChanged="@((string tab) => ShowTab(tab))">
+        <BbTabsList>
+            @if (PortalPages.Rules.Allows(Api.Session!))
+            {
+                <BbTabsTrigger Value="rules" data-testid="tab-rules">Rules</BbTabsTrigger>
+            }
+            @if (PortalPages.TextRules.Allows(Api.Session!))
+            {
+                <BbTabsTrigger Value="filter" data-testid="tab-filter">Chat filter</BbTabsTrigger>
+            }
+            @if (PortalPages.Offences.Allows(Api.Session!))
+            {
+                <BbTabsTrigger Value="offences" data-testid="tab-offences">Offences</BbTabsTrigger>
+            }
+        </BbTabsList>
+        <CascadingValue Name="Embedded" Value="true" IsFixed="true">
+            @if (m_tab == "rules")
+            {
+                <BbTabsContent Value="rules" Class="bb:mt-4"><Rules /></BbTabsContent>
+            }
+            else if (m_tab == "filter")
+            {
+                <BbTabsContent Value="filter" Class="bb:mt-4"><TextRules /></BbTabsContent>
+            }
+            else if (m_tab == "offences")
+            {
+                <BbTabsContent Value="offences" Class="bb:mt-4"><Offences /></BbTabsContent>
+            }
+        </CascadingValue>
+    </BbTabs>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    private string m_tab = "rules";
+
+    private IEnumerable<string> Allowed
+    {
+        get
+        {
+            if (PortalPages.Rules.Allows(Api.Session!))
+            {
+                yield return "rules";
+            }
+            if (PortalPages.TextRules.Allows(Api.Session!))
+            {
+                yield return "filter";
+            }
+            if (PortalPages.Offences.Allows(Api.Session!))
+            {
+                yield return "offences";
+            }
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The old page routes open the tab they showed
+        string path = new Uri(Navigation.Uri).AbsolutePath;
+        string? old = path.EndsWith("/admin/text-rules", StringComparison.Ordinal) ? "filter" : path.EndsWith("/admin/offences", StringComparison.Ordinal) ? "offences" : path.EndsWith("/admin/rules", StringComparison.Ordinal) ? "rules" : null;
+        if (old != null)
+        {
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", old).Replace(path, PortalRoutes.ModerationRulesPage, StringComparison.Ordinal), replace: true);
+            return;
+        }
+        List<string> allowed = Allowed.ToList();
+        m_tab = Tab != null && allowed.Contains(Tab) ? Tab : allowed.FirstOrDefault() ?? "rules";
+    }
+
+    private void ShowTab(string tab)
+    {
+        m_tab = tab;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", tab), replace: true);
+    }
+}

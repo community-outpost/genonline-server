@@ -14,94 +14,88 @@
     </Actions>
 </PageHeader>
 
-@if (!(Session.Can(PermissionNames.ModerationKick) || Session.Can(PermissionNames.ModerationMute) || Session.Can(PermissionNames.ModerationBan)))
+@if (!PortalPages.Watchlist.Allows(Session))
 {
-    <Refusal Title="Watchlist" Description="The watchlist needs the moderation.kick, moderation.mute or moderation.ban permission." Icon="lock" />
+    <Refusal Title="Watchlist" Description="The watchlist needs the moderation.kick, moderation.warn, moderation.mute or moderation.ban permission." Icon="lock" />
 }
 else
 {
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The watchlist could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The watchlist could not load" Error="@m_error" Retry="LoadAsync" />
     }
-
-    <div class="bb:grid bb:gap-4 bb:lg:grid-cols-2">
-        <BbCard>
-            <BbCardHeader>
-                <BbCardTitle As="h2">Watched players@(m_list == null ? "" : $" ({m_list.Players.Count})")</BbCardTitle>
-                <BbCardDescription>Newest watch first.</BbCardDescription>
-            </BbCardHeader>
-            <BbCardContent Class="bb:space-y-3">
-                @if (m_list == null)
-                {
-                    <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
-                }
-                else if (m_list.Players.Count == 0)
-                {
-                    <p class="go-muted">Nobody is watched.</p>
-                }
-                else
-                {
-                    @foreach (PortalWatch watch in m_list.Players)
+    else
+    {
+        <div class="bb:grid bb:gap-4 bb:lg:grid-cols-2">
+            <BbCard>
+                <BbCardHeader>
+                    <BbCardTitle As="h2">Watched players@(m_list == null ? "" : $" ({m_list.Players.Count})")</BbCardTitle>
+                    <BbCardDescription>Newest watch first.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent Class="bb:space-y-3">
+                    @if (m_list == null)
                     {
-                        <div data-testid="watch-row">
-                            <BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink>
-                            <span class="go-muted"> · last sign-in @PortalText.Date(watch.LastSignInAt)</span>
-                            <div class="bb:text-sm" style="overflow-wrap: anywhere">@watch.Reason</div>
-                            <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
-                        </div>
+                        <FeedSkeleton />
                     }
-                }
-            </BbCardContent>
-        </BbCard>
-
-        <BbCard>
-            <BbCardHeader>
-                <BbCardTitle As="h2">Feed</BbCardTitle>
-                <BbCardDescription>Newest first.</BbCardDescription>
-            </BbCardHeader>
-            <BbCardContent Class="bb:space-y-3">
-                @if (m_feed == null)
-                {
-                    <BbSkeleton Class="bb:h-4 bb:w-full bb:max-w-md" />
-                }
-                else if (m_feed.Count == 0)
-                {
-                    <p class="go-muted">Nothing happened to a watched player yet.</p>
-                }
-                else
-                {
-                    @foreach (PortalWatchFeedItem item in m_feed)
+                    else if (m_list.Players.Count == 0)
                     {
-                        <div class="bb:flex bb:items-start bb:gap-2" data-testid="watch-feed-item">
-                            <LucideIcon Name="@Icon(item.Kind)" Class="bb:mt-1 bb:h-4 bb:w-4 bb:shrink-0" />
-                            <div class="bb:min-w-0">
-                                <BbLink Href="@PortalRoutes.PlayerPage(item.Player.Id)">@item.Player.FullName</BbLink>
-                                <span> @Describe(item)</span>
-                                @if (!String.IsNullOrEmpty(item.Reason))
-                                {
-                                    <div class="bb:text-sm bb:text-muted-foreground" style="overflow-wrap: anywhere">@item.Reason</div>
-                                }
-                                <div class="bb:text-xs bb:text-muted-foreground"><When Value="@item.At" /></div>
+                        <EmptyState Title="Nobody is watched" Description="Watch a player from the player page to follow them here." />
+                    }
+                    else
+                    {
+                        @foreach (PortalWatch watch in m_list.Players)
+                        {
+                            <div data-testid="watch-row">
+                                <BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink>
+                                <span class="go-muted"> · last sign-in @PortalText.Date(watch.LastSignInAt)</span>
+                                <div class="bb:text-sm go-wrap">@watch.Reason</div>
+                                <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
                             </div>
-                        </div>
+                        }
                     }
-                    @if (m_more)
+                </BbCardContent>
+            </BbCard>
+
+            <BbCard>
+                <BbCardHeader>
+                    <BbCardTitle As="h2">Feed</BbCardTitle>
+                    <BbCardDescription>Newest first.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent Class="bb:space-y-3">
+                    @if (m_feed == null)
                     {
-                        <BbButton Variant="ButtonVariant.Link" Size="ButtonSize.Small" OnClick="MoreAsync" Loading="@m_loadingMore">Older events</BbButton>
+                        <FeedSkeleton />
                     }
-                }
-            </BbCardContent>
-        </BbCard>
-    </div>
+                    else if (m_feed.Count == 0)
+                    {
+                        <EmptyState Title="Nothing yet" Description="Nothing happened to a watched player yet." />
+                    }
+                    else
+                    {
+                        @foreach (PortalWatchFeedItem item in m_feed)
+                        {
+                            <div class="bb:flex bb:items-start bb:gap-2" data-testid="watch-feed-item">
+                                <LucideIcon Name="@Icon(item.Kind)" Class="bb:mt-1 bb:h-4 bb:w-4 bb:shrink-0" />
+                                <div class="bb:min-w-0">
+                                    <BbLink Href="@PortalRoutes.PlayerPage(item.Player.Id)">@item.Player.FullName</BbLink>
+                                    <span> @Describe(item)</span>
+                                    @if (!String.IsNullOrEmpty(item.Reason))
+                                    {
+                                        <div class="bb:text-sm bb:text-muted-foreground go-wrap">@item.Reason</div>
+                                    }
+                                    <div class="bb:text-xs bb:text-muted-foreground"><When Value="@item.At" /></div>
+                                </div>
+                            </div>
+                        }
+                        @if (m_more)
+                        {
+                            <LoadMore More="MoreAsync" Loading="@m_loadingMore" Text="Older events" TestId="watch-more" />
+                        }
+                    }
+                </BbCardContent>
+            </BbCard>
+        </div>
+    }
 }
 
 @code {

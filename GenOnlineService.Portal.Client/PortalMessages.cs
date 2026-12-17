@@ -78,6 +78,9 @@ namespace GenOnlineService.Portal.Client
 		public const string AppealsPage = "/admin/appeals";
 		public const string FeedbackPage = "/admin/feedback";
 		public const string CasesPage = "/admin/cases";
+		public const string InboxPage = "/admin/inbox";
+		public const string CommunityPage = "/admin/community";
+		public const string ModerationRulesPage = "/admin/moderation-rules";
 		public const string WatchlistPage = "/admin/watchlist";
 		public const string PlayersPage = "/admin/players";
 		public const string MatchesPage = "/admin/matches";
@@ -91,6 +94,7 @@ namespace GenOnlineService.Portal.Client
 		public const string InvestigatePage = "/admin/investigate";
 		public const string ChatLogsPage = "/admin/chat";
 		public const string ConfigPage = "/admin/config";
+		public const string ConfigReviewPage = "/admin/config/review";
 		public const string PlaylistsPage = "/admin/playlists";
 		public const string LeaderboardsPage = "/admin/leaderboards";
 		public const string RulesPage = "/admin/rules";
@@ -113,7 +117,10 @@ namespace GenOnlineService.Portal.Client
 		// The queue filters travel in the query string so that the case page can open the next row of the same queue
 		public static string PlayerCasePage(long userID, string? kind, string? claimed) => PlayerCasePage(userID) + FilterQuery(kind, claimed);
 
-		public static string CasesQueue(string? kind, string? claimed) => CasesPage + FilterQuery(kind, claimed);
+		// The inbox lists one kind of work at a time: cases, escalated, appeals or hits
+		public static string InboxOf(string type) => InboxPage + "?type=" + type;
+
+		public static string CasesQueue(string? kind, string? claimed) => InboxOf("cases") + FilterQuery(kind, claimed).Replace('?', '&');
 
 		// The next case is one nobody holds, except when the queue lists the cases the caller holds
 		public static string NextClaimed(string? claimed) => claimed == "mine" ? "mine" : "unclaimed";

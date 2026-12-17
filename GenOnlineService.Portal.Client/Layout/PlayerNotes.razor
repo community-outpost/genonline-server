@@ -25,7 +25,7 @@
             {
                 <div class="bb:flex bb:items-start bb:gap-2" data-testid="player-note">
                     <div class="bb:min-w-0 bb:flex-1">
-                        <div style="white-space: pre-wrap; overflow-wrap: anywhere">@note.Text</div>
+                        <div class="go-prose">@note.Text</div>
                         <div class="bb:text-xs bb:text-muted-foreground">@note.Author.FullName, <When Value="@note.CreatedAt" /></div>
                     </div>
                     @if (note.CanRemove)

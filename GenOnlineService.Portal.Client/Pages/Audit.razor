@@ -9,7 +9,7 @@
     <Title>Audit log</Title>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.AuditRead))
+@if (!PortalPages.Audit.Allows(Session))
 {
     <Refusal Title="Audit log" Description="Reading the audit log needs the audit.read permission." Icon="lock" />
 }
@@ -17,16 +17,16 @@ else
 {
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
-            <form class="go-audit-filters" @onsubmit="Apply" data-testid="audit-filters">
-                <div class="bb:space-y-2">
+            <FilterBar OnSubmit="Apply" data-testid="audit-filters">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-actor">Done by</BbLabel>
                     <BbInput Id="audit-actor" @bind-Value="m_actor" Placeholder="Name, Name#tag or id…" autocomplete="off" spellcheck="false" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-target">Done to</BbLabel>
                     <BbInput Id="audit-target" @bind-Value="m_target" Placeholder="Name, Name#tag or id…" autocomplete="off" spellcheck="false" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-action">Action</BbLabel>
                     <BbNativeSelect TValue="string" Id="audit-action" @bind-Value="m_action" Class="bb:w-full">
                         <option value="">Any action</option>
@@ -36,15 +36,15 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-from">From (UTC)</BbLabel>
                     <BbInput Id="audit-from" Type="InputType.Date" @bind-Value="m_from" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-to">To (UTC)</BbLabel>
                     <BbInput Id="audit-to" Type="InputType.Date" @bind-Value="m_to" />
                 </div>
-                <div class="go-audit-filter-buttons">
+                <div class="go-filterbar-actions">
                     <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small" data-testid="audit-apply">
                         <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
                         Filter
@@ -54,19 +54,11 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="Clear">Clear</BbButton>
                     }
                 </div>
-            </form>
+            </FilterBar>
 
             @if (m_error != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The audit log could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The audit log could not load" Error="@m_error" />
             }
             else
             {
@@ -144,11 +136,11 @@ else
                         <BbDataGridPropertyColumn TData="PortalAuditEvent" TProp="string" Property="@(e => PortalWords.AuditSource(e.Source))" Title="Source" CellClass="bb:text-muted-foreground" />
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="Nothing on record" Description="@(m_query.IsFiltered ? "No audit row matches these filters. A player filter needs a whole name, Name#tag or an id." : "The audit log is empty.")">
+                        <EmptyState Title="Nothing on record" Description="@(m_query.IsFiltered ? "No audit row matches these filters. A player filter needs a whole name, Name#tag or an id." : "The audit log is empty.")">
                             <Icon>
                                 <LucideIcon Name="scroll-text" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                 </BbDataGrid>
                 <PortalPager Paging="m_rows" Label="Audit log pages" />

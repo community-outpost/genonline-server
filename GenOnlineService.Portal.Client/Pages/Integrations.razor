@@ -9,7 +9,7 @@
 <PageHeader Description="Service accounts of integration sites and tools, their gopat- API tokens and their sign-in clients. Every change is in the audit log.">
     <Title>Integrations</Title>
     <Actions>
-        @if (Session.Can(PermissionNames.TokensManage))
+        @if (PortalPages.Integrations.Allows(Session))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" data-testid="new-integration">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -19,21 +19,13 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.TokensManage))
+@if (!PortalPages.Integrations.Allows(Session))
 {
     <Refusal Title="Integrations" Description="Managing integrations and their API tokens needs the tokens.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The integrations could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The integrations could not load" Error="@m_error" Retry="LoadAsync" />
 }
 else
 {
@@ -97,11 +89,11 @@ else
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="No integrations yet" Description="Create an integration, then give it a token.">
+                        <EmptyState Title="No integrations yet" Description="Create an integration, then give it a token.">
                             <Icon>
                                 <LucideIcon Name="handshake" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                 </BbDataTable>
             }
@@ -162,7 +154,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Can(PermissionNames.TokensManage))
+        if (PortalPages.Integrations.Allows(Session))
         {
             await LoadAsync();
         }

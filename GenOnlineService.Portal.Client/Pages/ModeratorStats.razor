@@ -8,7 +8,7 @@
     <Title>Moderator stats</Title>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.ModerationStats))
+@if (!PortalPages.ModeratorStats.Allows(Session))
 {
     <Refusal Title="Moderator stats" Description="Reading the moderator stats needs the moderation.stats permission." Icon="lock" />
 }
@@ -16,35 +16,27 @@ else
 {
     <BbCard>
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
-            <form class="go-audit-filters" @onsubmit="Apply" data-testid="stats-period">
-                <div class="bb:space-y-2">
+            <FilterBar OnSubmit="Apply" data-testid="stats-period">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="stats-from">From (UTC)</BbLabel>
                     <BbInput Id="stats-from" Type="InputType.Date" @bind-Value="m_from" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="stats-to">To (UTC)</BbLabel>
                     <BbInput Id="stats-to" Type="InputType.Date" @bind-Value="m_to" />
                 </div>
-                <div class="go-audit-filter-buttons">
+                <div class="go-filterbar-actions">
                     <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
                         <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
                         Show
                     </BbButton>
                 </div>
-            </form>
+            </FilterBar>
             <p class="bb:text-xs bb:text-muted-foreground">The last 30 days unless you pick dates, at most one year. The median wait counts reports still kept, which is 30 days after their decision.</p>
 
             @if (m_error != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The stats could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The stats could not load" Error="@m_error" />
             }
             else if (m_stats == null)
             {
@@ -52,7 +44,7 @@ else
             }
             else if (m_stats.Staff.Count == 0)
             {
-                <BbEmpty Size="EmptySize.Small" Title="No decisions" Description="Nobody on staff decided a case or gave a sanction in this period." />
+                <EmptyState Title="No decisions" Description="Nobody on staff decided a case or gave a sanction in this period." />
             }
             else
             {
@@ -118,7 +110,7 @@ else
     {
         m_from = From;
         m_to = To;
-        if (!Session.Can(PermissionNames.ModerationStats))
+        if (!PortalPages.ModeratorStats.Allows(Session))
         {
             return;
         }

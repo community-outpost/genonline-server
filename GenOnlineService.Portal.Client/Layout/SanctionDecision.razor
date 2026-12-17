@@ -115,7 +115,7 @@
 
     public static string DefaultDuration(string type) => HasDuration(type) ? Durations(type)[0].Seconds : "";
 
-    public static bool ReasonRequired(string type) => type is "ban" or "warn";
+    public static bool ReasonRequired(string type) => type is "ban" or "warn" or "lobby_remove";
 
     public static bool NeedsConfirm(string type) => type == "ban";
 

@@ -5,12 +5,15 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>Chat logs · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Chat logs · Generals Online</PageTitle>
+}
 
 <PageHeader Description="@("The chat of public channels, lobbies and matches, opening on the newest lines of all of them. " + OrderText + " Direct and group messages are never shown. Every read is written to the audit log. Times are UTC.")">
     <Title>Chat logs</Title>
     <Actions>
-        @if (Session.Can(PermissionNames.ChatLogs))
+        @if (PortalPages.ChatLogs.Allows(Session))
         {
             @if (m_live)
             {
@@ -34,7 +37,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.ChatLogs))
+@if (!PortalPages.ChatLogs.Allows(Session))
 {
     <Refusal Title="Chat logs" Description="Reading chat logs needs the chat.logs permission." Icon="lock" />
 }
@@ -42,8 +45,8 @@ else
 {
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
-            <form class="go-audit-filters" @onsubmit="Apply" data-testid="chat-filters">
-                <div class="bb:space-y-2">
+            <FilterBar OnSubmit="Apply" data-testid="chat-filters">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="chat-conversation">Conversation</BbLabel>
                     <BbCombobox TValue="string" Id="chat-conversation" Value="@(m_conversation ?? "")" ValueChanged="PickConversation" @bind-SearchQuery="m_search"
                                 Placeholder="All public chat" SearchPlaceholder="Channel, lobby, match, map, host or id…" SelectedItemText="@ConversationName(m_conversation)"
@@ -85,19 +88,22 @@ else
                         </BbComboboxGroup>
                     </BbCombobox>
                 </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="chat-player">Player</BbLabel>
-                    <BbInput Id="chat-player" @bind-Value="m_player" UpdateTiming="UpdateTiming.Immediate" Placeholder="Name, Name#tag or id…" autocomplete="off" spellcheck="false" />
-                </div>
-                <div class="bb:space-y-2">
+                @if (ForPlayer == null)
+                {
+                    <div class="go-filterbar-field bb:space-y-2">
+                        <BbLabel For="chat-player">Player</BbLabel>
+                        <BbInput Id="chat-player" @bind-Value="m_player" UpdateTiming="UpdateTiming.Immediate" Placeholder="Name, Name#tag or id…" autocomplete="off" spellcheck="false" />
+                    </div>
+                }
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="chat-from">From (UTC)</BbLabel>
                     <BbInput Id="chat-from" Type="InputType.Date" @bind-Value="m_from" Disabled="@DatesOff" title="@DatesHint" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="chat-to">To (UTC)</BbLabel>
                     <BbInput Id="chat-to" Type="InputType.Date" @bind-Value="m_to" Disabled="@DatesOff" title="@DatesHint" />
                 </div>
-                <div class="go-audit-filter-buttons">
+                <div class="go-filterbar-actions">
                     <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small" data-testid="chat-apply">
                         <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
                         Filter
@@ -107,7 +113,7 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="Clear">Clear</BbButton>
                     }
                 </div>
-            </form>
+            </FilterBar>
 
             @if (m_live)
             {
@@ -118,18 +124,7 @@ else
             }
             @if (m_error != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The chat log could not load</BbAlertTitle>
-                        <BbAlertDescription>
-                            @m_error
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Class="bb:mt-2" OnClick="RetryAsync" data-testid="chat-retry">Try again</BbButton>
-                        </BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The chat log could not load" Detail="@m_error" Retry="RetryAsync" />
             }
             else if (m_lines == null && !m_live)
             {
@@ -174,14 +169,14 @@ else
                         </BbDataTableColumn>
                         <BbDataTableColumn TData="PortalChatLogLine" TValue="string" Property="@(l => l.Text)" Header="Text">
                             <CellTemplate Context="line">
-                                <span class="@(line.Deleted ? "bb:text-muted-foreground bb:line-through" : "")" style="white-space: pre-wrap; overflow-wrap: anywhere">@line.Text</span>
+                                <span class="go-prose @(line.Deleted ? "bb:text-muted-foreground bb:line-through" : "")">@line.Text</span>
                                 @if (line.Deleted)
                                 {
                                     <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
                                 }
                                 @if (line.Translation != null)
                                 {
-                                    <div class="bb:text-sm bb:text-muted-foreground" style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="chat-translation">English: @line.Translation</div>
+                                    <div class="bb:text-sm bb:text-muted-foreground go-prose" data-testid="chat-translation">English: @line.Translation</div>
                                 }
                             </CellTemplate>
                         </BbDataTableColumn>
@@ -246,11 +241,11 @@ else
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="@(m_live ? "Waiting for chat" : "Nothing on record")" Description="@(m_live ? "New lines show here as players send them." : m_filtered ? "No line matches these filters. Chat is kept 30 days." : "No public chat in the last 30 days.")">
+                        <EmptyState Title="@(m_live ? "Waiting for chat" : "Nothing on record")" Description="@(m_live ? "New lines show here as players send them." : m_filtered ? "No line matches these filters. Chat is kept 30 days." : "No public chat in the last 30 days.")">
                             <Icon>
                                 <LucideIcon Name="messages-square" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                 </BbDataTable>
 
@@ -260,7 +255,7 @@ else
                         <span class="bb:text-sm bb:text-muted-foreground" data-testid="chat-count">@ShowingText</span>
                         @if (m_more)
                         {
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="MoreAsync" Loading="@m_loading" data-testid="chat-more">Load more</BbButton>
+                            <LoadMore More="MoreAsync" Loading="@m_loading" TestId="chat-more" />
                         }
                     </div>
                 }
@@ -274,10 +269,10 @@ else
                 <BbDialogTitle>Delete this line?</BbDialogTitle>
                 <BbDialogDescription>Players see a removed message. The text stays here for staff and the change is audited.</BbDialogDescription>
             </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">@m_deleting?.Text</p>
+            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@m_deleting?.Text</p>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="chat-delete-confirm">Delete</BbButton>
+                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="chat-delete-confirm">Delete line</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
@@ -303,6 +298,13 @@ else
 
     [SupplyParameterFromQuery(Name = "to")]
     public string? To { get; set; }
+
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
+    // The player page sets it to show the chat of one player under its own tab
+    [Parameter]
+    public long? ForPlayer { get; set; }
 
     private string? m_player;
     private string? m_from;
@@ -356,7 +358,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Can(PermissionNames.ChatLogs))
+        if (PortalPages.ChatLogs.Allows(Session))
         {
             PortalAnswer<PortalChatConversations> found = await Api.GetChatConversationsAsync();
             m_conversations = found.Ok ? found.Value : null;
@@ -366,17 +368,17 @@ else
     protected override async Task OnParametersSetAsync()
     {
         m_conversation = SplitConversation(Conversation) is (string kind and not "", string id) ? kind + ":" + id : null;
-        m_player = String.IsNullOrWhiteSpace(Player) ? null : Player.Trim();
+        m_player = ForPlayer?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? (String.IsNullOrWhiteSpace(Player) ? null : Player.Trim());
         m_from = Day(From);
         m_to = Day(To);
-        m_filtered = m_conversation != null || m_player != null || m_from != null || m_to != null;
+        m_filtered = m_conversation != null || (m_player != null && ForPlayer == null) || m_from != null || m_to != null;
         m_error = null;
         m_lines = null;
         m_more = false;
         bool live = m_live;
         StopLive();
         m_lines = null;
-        if (Session.Can(PermissionNames.ChatLogs))
+        if (PortalPages.ChatLogs.Allows(Session))
         {
             await LoadAsync(null);
         }
@@ -628,13 +630,14 @@ else
 
     private void Navigate(string? conversation)
     {
-        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(PortalRoutes.ChatLogsPage, new Dictionary<string, object?>
+        Dictionary<string, object?> query = new()
         {
             ["conversation"] = conversation,
-            ["player"] = String.IsNullOrWhiteSpace(m_player) ? null : m_player.Trim(),
+            ["player"] = ForPlayer != null || String.IsNullOrWhiteSpace(m_player) ? null : m_player.Trim(),
             ["from"] = DatesOff ? null : Day(m_from),
             ["to"] = DatesOff ? null : Day(m_to)
-        }));
+        };
+        Navigation.NavigateTo(ForPlayer == null ? Navigation.GetUriWithQueryParameters(PortalRoutes.ChatLogsPage, query) : Navigation.GetUriWithQueryParameters(query));
     }
 
     private async Task RetryAsync()
@@ -644,7 +647,7 @@ else
         await LoadAsync(null);
     }
 
-    private void Clear() => Navigation.NavigateTo(PortalRoutes.ChatLogsPage);
+    private void Clear() => Navigation.NavigateTo(ForPlayer == null ? PortalRoutes.ChatLogsPage : Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["conversation"] = null, ["from"] = null, ["to"] = null }));
 
     private void OpenSanction(PortalChatLogLine line, string action)
     {

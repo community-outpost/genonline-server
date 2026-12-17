@@ -1,0 +1,42 @@
+@* The empty list of a card or a table, see Refusal for the missing permission and LoadFailure for a failed load *@
+@if (Icon == null && ChildContent == null)
+{
+    <BbEmpty Size="Size" Title="@Title" Description="@Description" @attributes="Attributes" />
+}
+else if (Icon == null)
+{
+    <BbEmpty Size="Size" Title="@Title" Description="@Description" @attributes="Attributes">@ChildContent</BbEmpty>
+}
+else if (ChildContent == null)
+{
+    <BbEmpty Size="Size" Title="@Title" Description="@Description" @attributes="Attributes">
+        <Icon>@Icon</Icon>
+    </BbEmpty>
+}
+else
+{
+    <BbEmpty Size="Size" Title="@Title" Description="@Description" @attributes="Attributes">
+        <Icon>@Icon</Icon>
+        <ChildContent>@ChildContent</ChildContent>
+    </BbEmpty>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public EmptySize Size { get; set; } = EmptySize.Small;
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    [Parameter]
+    public RenderFragment? Icon { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? Attributes { get; set; }
+}

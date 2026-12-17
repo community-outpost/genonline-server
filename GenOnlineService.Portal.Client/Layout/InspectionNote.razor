@@ -12,15 +12,7 @@
 }
 else if (Error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>Sign-ins, devices and addresses could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(Error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="Sign-ins, devices and addresses could not load" Error="@Error" />
 }
 else
 {

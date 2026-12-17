@@ -1,0 +1,16 @@
+@* The one control for a list the host pages by cursor only, where a page number would be a guess *@
+<BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => More.InvokeAsync())" Loading="@Loading" data-testid="@TestId">@Text</BbButton>
+
+@code {
+    [Parameter]
+    public EventCallback More { get; set; }
+
+    [Parameter]
+    public bool Loading { get; set; }
+
+    [Parameter]
+    public string Text { get; set; } = "Load more";
+
+    [Parameter]
+    public string TestId { get; set; } = "load-more";
+}

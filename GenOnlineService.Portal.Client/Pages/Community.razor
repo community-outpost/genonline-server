@@ -1,0 +1,58 @@
+@page "/admin/community"
+@page "/admin/settings"
+@page "/admin/rooms"
+@page "/admin/announcements"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Community · Generals Online</PageTitle>
+
+<PageHeader Description="What players read and see in the game: the message of the day, announcements and the chat rooms.">
+    <Title>Community</Title>
+</PageHeader>
+
+@if (!PortalPages.Community.Allows(Api.Session!))
+{
+    <Refusal Title="Community" Description="This page needs the settings.manage, announcements.send or channels.manage permission." Icon="lock" />
+}
+else
+{
+    <CascadingValue Name="Embedded" Value="true" IsFixed="true">
+        <div class="bb:space-y-8">
+            @if (PortalPages.Settings.Allows(Api.Session!))
+            {
+                <section id="motd" aria-labelledby="motd-title">
+                    <h2 id="motd-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Message of the day</h2>
+                    <Settings />
+                </section>
+            }
+            @if (PortalPages.Announcements.Allows(Api.Session!))
+            {
+                <section id="announcements" aria-labelledby="announcements-title">
+                    <h2 id="announcements-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Announcements</h2>
+                    <Announcements />
+                </section>
+            }
+            @if (PortalPages.Rooms.Allows(Api.Session!))
+            {
+                <section id="rooms" aria-labelledby="rooms-title">
+                    <h2 id="rooms-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Chat rooms</h2>
+                    <Rooms />
+                </section>
+            }
+        </div>
+    </CascadingValue>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        // The old page routes land on the section they showed
+        string path = new Uri(Navigation.Uri).AbsolutePath;
+        string? section = path.EndsWith("/admin/settings", StringComparison.Ordinal) ? "motd" : path.EndsWith("/admin/rooms", StringComparison.Ordinal) ? "rooms" : path.EndsWith("/admin/announcements", StringComparison.Ordinal) ? "announcements" : null;
+        if (section != null)
+        {
+            Navigation.NavigateTo(PortalRoutes.CommunityPage + "#" + section, replace: true);
+        }
+    }
+}

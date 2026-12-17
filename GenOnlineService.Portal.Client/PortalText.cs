@@ -185,8 +185,8 @@ namespace GenOnlineService.Portal.Client
 			"account.no_two_factor" => "Two-factor sign-in is not on for this account.",
 			"conflict.stale" => "Someone changed this meanwhile. Reload the page and try again.",
 			"flag.no_changes" => "The draft holds no change to publish.",
-			"flag.in_use" => "The service itself reads this field, so it cannot be archived or moved out of the service.",
-			"flag.exists" => "A field with this key exists already.",
+			"flag.in_use" => "The service itself reads this setting, so it cannot be archived or moved out of the service.",
+			"flag.exists" => "A setting with this key exists already.",
 			"playlist.last_enabled" => "This is the only enabled playlist. Disable it to pause the quick match instead of deleting it.",
 			"clan.tag_invalid" => "A clan tag has 2 to 5 letters or digits.",
 			"clan.tag_taken" => "Another clan uses that tag or one that looks the same.",
@@ -249,8 +249,8 @@ namespace GenOnlineService.Portal.Client
 
 		public static string FlagError(string? code, string? field) => code != "invalid_argument" || field == null ? Error(code) : field switch
 		{
-			"value" => "The value does not fit the type, the limits or the choices of this field.",
-			"rules" => "A targeting rule is not valid: roles must be known roles, countries two-letter codes, a percentage from 1 to 99 and the last rule, and every rule value must fit the field.",
+			"value" => "The value does not fit the type, the limits or the choices of this setting.",
+			"rules" => "A targeting rule is not valid: roles must be known roles, countries two-letter codes, a percentage from 1 to 99 and the last rule, and every rule value must fit the setting.",
 			"custom" => "The custom flagd targeting is not valid.",
 			"comment" => "The note is too long.",
 			"If-Match" => "The page expired. Reload it and try again.",

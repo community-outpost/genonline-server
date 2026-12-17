@@ -8,7 +8,7 @@
 <PageHeader Description="What each role may do and who holds it. You can change the roles below your own highest role. Every change is in the audit log.">
     <Title>Roles</Title>
     <Actions>
-        @if (Session.Can(PermissionNames.RolesManage))
+        @if (PortalPages.Roles.Allows(Session))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" Disabled="@(m_permissions == null)" data-testid="new-role">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
@@ -18,21 +18,13 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.RolesManage))
+@if (!PortalPages.Roles.Allows(Session))
 {
     <Refusal Title="Roles" Description="Managing roles needs the roles.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The roles could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The roles could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else
 {
@@ -86,11 +78,11 @@ else
                         </BbDataTableColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="No roles" Description="The service has no roles stored.">
+                        <EmptyState Title="No roles" Description="The service has no roles stored.">
                             <Icon>
                                 <LucideIcon Name="shield-off" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                 </BbDataTable>
                 </div>
@@ -195,7 +187,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PermissionNames.RolesManage))
+        if (!PortalPages.Roles.Allows(Session))
         {
             return;
         }

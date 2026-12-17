@@ -15,95 +15,94 @@
     </Actions>
 </PageHeader>
 
-@if (m_error != null)
+@if (!PortalPages.Leaderboards.Allows(Api.Session!))
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The leaderboard could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <Refusal Title="Leaderboards" Description="The leaderboards are for staff." Icon="lock" />
 }
+else
+{
+    @if (m_error != null)
+    {
+        <LoadFailure Title="The leaderboard could not load" Error="@m_error" />
+    }
 
-<BbCard Class="go-filtered">
-    <BbCardContent Class="bb:pt-6">
-        <div class="go-filterbar" role="search" aria-label="Choose a leaderboard">
-            <div class="go-filterbar-selects">
-                <BbNativeSelect TValue="string" Value="@m_game" ValueChanged="@((string? v) => Show(v ?? "zerohour", m_period, m_start))" AriaLabel="Game" Class="go-select">
-                    <option value="zerohour">Zero Hour</option>
-                    <option value="generals">Generals</option>
-                </BbNativeSelect>
-                <BbNativeSelect TValue="string" Value="@m_period" ValueChanged="@((string? v) => Show(m_game, v ?? "all_time", null))" AriaLabel="Period" Class="go-select">
-                    <option value="all_time">All time</option>
-                    <option value="day">Day</option>
-                    <option value="month">Month</option>
-                    <option value="year">Year</option>
-                </BbNativeSelect>
-                @if (m_period != "all_time")
-                {
-                    <BbInput Id="leaderboard-start" Type="InputType.Date" Value="@m_start" ValueChanged="@((string? v) => Show(m_game, m_period, v))" AriaLabel="@("Start of the " + m_period)" />
-                }
-            </div>
-            <PortalGridCount Paging="m_rows" One="player" Many="players" />
-        </div>
-        @if (m_period != "all_time")
-        {
-            <p class="go-muted">Shows the @m_period that starts on @(m_start ?? "the current one"). A month or year picks the one that holds the date.</p>
-        }
+    <BbCard Class="go-filtered">
+        <BbCardContent Class="bb:pt-6">
+            <FilterBar role="search" aria-label="Choose a leaderboard">
+                <div class="go-filterbar-selects">
+                    <BbNativeSelect TValue="string" Value="@m_game" ValueChanged="@((string? v) => Show(v ?? "zerohour", m_period, m_start))" AriaLabel="Game" Class="go-select">
+                        <option value="zerohour">Zero Hour</option>
+                        <option value="generals">Generals</option>
+                    </BbNativeSelect>
+                    <BbNativeSelect TValue="string" Value="@m_period" ValueChanged="@((string? v) => Show(m_game, v ?? "all_time", null))" AriaLabel="Period" Class="go-select">
+                        <option value="all_time">All time</option>
+                        <option value="day">Day</option>
+                        <option value="month">Month</option>
+                        <option value="year">Year</option>
+                    </BbNativeSelect>
+                    @if (m_period != "all_time")
+                    {
+                        <BbInput Id="leaderboard-start" Type="InputType.Date" Value="@m_start" ValueChanged="@((string? v) => Show(m_game, m_period, v))" AriaLabel="@("Start of the " + m_period)" />
+                    }
+                </div>
+                <PortalGridCount Paging="m_rows" One="player" Many="players" />
+            </FilterBar>
+            @if (m_period != "all_time")
+            {
+                <p class="go-muted">Shows the @m_period that starts on @(m_start ?? "the current one"). A month or year picks the one that holds the date.</p>
+            }
 
-        <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalLeaderboardEntry" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(e => e.UserId)" AriaLabel="Leaderboard">
-            <Columns>
-                <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Rank)" Title="Rank" Width="90px">
-                    <CellTemplate>
-                        <span class="go-num">@PortalText.Count(context.Rank)</span>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="string" Property="@(e => e.Name)" Title="Player" Hideable="false">
-                    <CellTemplate>
-                        <div class="go-cell-player">
-                            <BbLink Href="@PortalRoutes.PlayerPage(context.UserId)" data-testid="player-link"><bdi>@context.Name@if (context.Tag != null)
-                                {
-                                    <span class="go-name-tag">#@context.Tag</span>
-                                }</bdi></BbLink>
-                        </div>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Rating)" Title="@(m_period == "all_time" ? "Elo" : "Points")" Width="110px">
-                    <CellTemplate>
-                        <span class="go-num">@context.Rating</span>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Matches)" Title="Matches" Width="110px">
-                    <CellTemplate>
-                        <span class="go-num">@PortalText.Count(context.Matches)</span>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                @if (m_period != "all_time")
-                {
-                    <BbDataGridTemplateColumn TData="PortalLeaderboardEntry" Title="Wins / losses" Width="140px">
-                        <ChildContent Context="entry">
-                            <span class="go-num">@entry.Wins / @entry.Losses</span>
-                        </ChildContent>
-                    </BbDataGridTemplateColumn>
-                }
-            </Columns>
-            <EmptyTemplate>
-                <BbEmpty Size="EmptySize.Small" Title="No ranked players" Description="Nobody has a match in this board yet.">
-                    <Icon>
-                        <LucideIcon Name="trophy" />
-                    </Icon>
-                </BbEmpty>
-            </EmptyTemplate>
-            <LoadingTemplate>
-                <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
-            </LoadingTemplate>
-        </BbDataGrid>
-        <PortalPager Paging="m_rows" Label="Leaderboard pages" />
-    </BbCardContent>
-</BbCard>
+            <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalLeaderboardEntry" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(e => e.UserId)" AriaLabel="Leaderboard">
+                <Columns>
+                    <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Rank)" Title="Rank" Width="90px">
+                        <CellTemplate>
+                            <span class="go-num">@PortalText.Count(context.Rank)</span>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="string" Property="@(e => e.Name)" Title="Player" Hideable="false">
+                        <CellTemplate>
+                            <div class="go-cell-player">
+                                <BbLink Href="@PortalRoutes.PlayerPage(context.UserId)" data-testid="player-link"><bdi>@context.Name@if (context.Tag != null)
+                                    {
+                                        <span class="go-name-tag">#@context.Tag</span>
+                                    }</bdi></BbLink>
+                            </div>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Rating)" Title="@(m_period == "all_time" ? "Elo" : "Points")" Width="110px">
+                        <CellTemplate>
+                            <span class="go-num">@context.Rating</span>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalLeaderboardEntry" TProp="int" Property="@(e => e.Matches)" Title="Matches" Width="110px">
+                        <CellTemplate>
+                            <span class="go-num">@PortalText.Count(context.Matches)</span>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    @if (m_period != "all_time")
+                    {
+                        <BbDataGridTemplateColumn TData="PortalLeaderboardEntry" Title="Wins / losses" Width="140px">
+                            <ChildContent Context="entry">
+                                <span class="go-num">@entry.Wins / @entry.Losses</span>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                    }
+                </Columns>
+                <EmptyTemplate>
+                    <EmptyState Title="No ranked players" Description="Nobody has a match in this board yet.">
+                        <Icon>
+                            <LucideIcon Name="trophy" />
+                        </Icon>
+                    </EmptyState>
+                </EmptyTemplate>
+                <LoadingTemplate>
+                    <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
+                </LoadingTemplate>
+            </BbDataGrid>
+            <PortalPager Paging="m_rows" Label="Leaderboard pages" />
+        </BbCardContent>
+    </BbCard>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "game")]

@@ -55,78 +55,84 @@
     </Below>
 </PageHeader>
 
-@if (m_error != null)
+@if (!PortalPages.Live.Allows(Api.Session!))
 {
-    <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The lobby could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <Refusal Title="Lobby" Description="Lobbies need a moderation permission or server.stats." Icon="lock" />
 }
-
-<div class="bb:space-y-4">
-    @if (m_lobby is PortalLobby lobby)
+else
+{
+    @if (m_error != null)
     {
-        <BbCard>
-            <BbCardHeader>
-                <BbCardTitle As="h2">Members</BbCardTitle>
-                <BbCardDescription>The players seated in the lobby now.</BbCardDescription>
-            </BbCardHeader>
-            <BbCardContent>
-                <div class="go-list" data-testid="lobby-members">
-                    @foreach (PortalSlot slot in lobby.Players)
-                    {
-                        <div class="go-list-item">
-                            <LucideIcon Name="@(slot.Member!.Id == lobby.HostId ? "crown" : "user")" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
-                            <BbLink Href="@PortalRoutes.PlayerPage(slot.Member.Id)" Class="bb:flex-1 bb:text-sm">@slot.Member.FullName</BbLink>
-                            <BbBadge Variant="@(slot.Ready ? BadgeVariant.Soft : BadgeVariant.Outline)">@(slot.Ready ? "ready" : "not ready")</BbBadge>
-                            @if (CanAct)
-                            {
-                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_removing = slot.Member)" data-testid="lobby-remove">Remove</BbButton>
-                            }
-                        </div>
-                    }
-                </div>
-            </BbCardContent>
-        </BbCard>
+        <LoadFailure Title="The lobby could not load" Error="@m_error" Retry="LoadAsync" Class="bb:mb-4" />
+    }
+    else if (!m_loaded)
+    {
+        <FeedSkeleton />
     }
 
-    @if (m_loaded)
-    {
-        <BbCard>
-            <BbCollapsible Open="@m_reportsOpen" OpenChanged="@((bool open) => m_reportsOpen = open)">
+    <div class="bb:space-y-4">
+        @if (m_lobby is PortalLobby lobby)
+        {
+            <BbCard>
                 <BbCardHeader>
-                    <div class="bb:flex bb:items-center bb:justify-between bb:gap-2">
-                        <BbCardTitle As="h2">Connection reports</BbCardTitle>
-                        @if (m_lobby != null)
+                    <BbCardTitle As="h2">Members</BbCardTitle>
+                    <BbCardDescription>The players seated in the lobby now.</BbCardDescription>
+                </BbCardHeader>
+                <BbCardContent>
+                    @if (!lobby.Players.Any())
+                    {
+                        <EmptyState Title="Nobody seated" Description="No player sits in the lobby now." />
+                    }
+                    <div class="go-list" data-testid="lobby-members">
+                        @foreach (PortalSlot slot in lobby.Players)
                         {
-                            <BbCollapsibleTrigger>
-                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" data-testid="lobby-reports-toggle">
-                                    <LucideIcon Name="@(m_reportsOpen ? "chevron-up" : "chevron-down")" Class="bb:h-4 bb:w-4" />
-                                    @(m_reportsOpen ? "Hide" : "Show")
-                                </BbButton>
-                            </BbCollapsibleTrigger>
+                            <div class="go-list-item">
+                                <LucideIcon Name="@(slot.Member!.Id == lobby.HostId ? "crown" : "user")" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
+                                <BbLink Href="@PortalRoutes.PlayerPage(slot.Member.Id)" Class="bb:flex-1 bb:text-sm">@slot.Member.FullName</BbLink>
+                                <BbBadge Variant="@(slot.Ready ? BadgeVariant.Soft : BadgeVariant.Outline)">@(slot.Ready ? "ready" : "not ready")</BbBadge>
+                                @if (CanAct)
+                                {
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_removing = slot.Member)" data-testid="lobby-remove">Remove</BbButton>
+                                }
+                            </div>
                         }
                     </div>
-                    <BbCardDescription>Each connection attempt one member made to another, grouped by pair.</BbCardDescription>
-                </BbCardHeader>
-                <BbCollapsibleContent>
-                    <BbCardContent>
-                        <ConnectionReportTable @key="Id" Load="@((start, count, token) => Api.GetLobbyConnectionsAsync(Id, start, count, token))" EmptyText="No member of this lobby reported a connection attempt in the last 30 days." />
-                    </BbCardContent>
-                </BbCollapsibleContent>
-            </BbCollapsible>
-        </BbCard>
-    }
-</div>
+                </BbCardContent>
+            </BbCard>
+        }
 
-<ReasonDialog Title="@($"Remove {m_removing?.FullName} from the lobby?")" Description="The player leaves the lobby and sees that staff removed them. They may join another lobby at once."
-              ConfirmText="Remove" IdPrefix="lobby-kick" Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })"
-              Act="@(async reason => Done(await Api.KickFromLobbyAsync(Id, m_removing!.Id, reason)))" OnDone="LoadAsync" />
+        @if (m_loaded)
+        {
+            <BbCard>
+                <BbCollapsible Open="@m_reportsOpen" OpenChanged="@((bool open) => m_reportsOpen = open)">
+                    <BbCardHeader>
+                        <div class="bb:flex bb:items-center bb:justify-between bb:gap-2">
+                            <BbCardTitle As="h2">Connection reports</BbCardTitle>
+                            @if (m_lobby != null)
+                            {
+                                <BbCollapsibleTrigger>
+                                    <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" data-testid="lobby-reports-toggle">
+                                        <LucideIcon Name="@(m_reportsOpen ? "chevron-up" : "chevron-down")" Class="bb:h-4 bb:w-4" />
+                                        @(m_reportsOpen ? "Hide" : "Show")
+                                    </BbButton>
+                                </BbCollapsibleTrigger>
+                            }
+                        </div>
+                        <BbCardDescription>Each connection attempt one member made to another, grouped by pair.</BbCardDescription>
+                    </BbCardHeader>
+                    <BbCollapsibleContent>
+                        <BbCardContent>
+                            <ConnectionReportTable @key="Id" Load="@((start, count, token) => Api.GetLobbyConnectionsAsync(Id, start, count, token))" EmptyText="No member of this lobby reported a connection attempt in the last 30 days." />
+                        </BbCardContent>
+                    </BbCollapsibleContent>
+                </BbCollapsible>
+            </BbCard>
+        }
+    </div>
+}
+
+<SanctionDialog PlayerId="@(m_removing?.Id ?? 0)" PlayerName="@(m_removing?.FullName ?? "")" Action="lobby_remove" LobbyId="@Id" Open="@(m_removing != null)"
+                OpenChanged="@((bool open) => { if (!open) m_removing = null; })" OnDone="LoadAsync" />
 
 <ReasonDialog Title="Close the lobby?" Description="Every member leaves the lobby and it is gone. The members see that it closed."
               ConfirmText="Close lobby" IdPrefix="lobby-close" @bind-Open="m_closeOpen"
@@ -158,6 +164,10 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        if (!PortalPages.Live.Allows(Api.Session!))
+        {
+            return;
+        }
         m_lobby = null;
         m_loaded = false;
         await LoadAsync();

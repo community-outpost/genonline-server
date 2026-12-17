@@ -5,7 +5,7 @@
 
 <PageTitle>Playlists · Generals Online</PageTitle>
 
-@if (!Api.Session!.Can(PermissionNames.PlaylistsManage))
+@if (!PortalPages.Playlists.Allows(Api.Session!))
 {
     <Refusal Title="Playlists" Description="Changing the playlists needs the playlists.manage permission." Icon="lock" />
 }
@@ -23,15 +23,7 @@ else
 
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger" Class="bb:mb-4">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The playlists could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The playlists could not load" Error="@m_error" Retry="LoadAsync" Class="bb:mb-4" />
     }
 
     @if (m_list == null)
@@ -50,7 +42,7 @@ else
                 <BbCardContent>
                     @if (m_list.Playlists.Count == 0)
                     {
-                        <BbEmpty Size="EmptySize.Small" Title="No playlists" Description="Add one to give the quick match something to offer." />
+                        <EmptyState Title="No playlists" Description="Add one to give the quick match something to offer." />
                     }
                     else
                     {
@@ -292,23 +284,18 @@ else
                             <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="playlist-error">@m_formError</p>
                         }
                     </BbCardContent>
-                    <BbCardFooter Class="bb:flex bb:flex-wrap bb:items-center bb:gap-2" style="position: sticky; bottom: 0; z-index: 5; background: var(--card, var(--background));">
-                        <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(!Dirty || String.IsNullOrWhiteSpace(m_name))" data-testid="save-playlist">
-                            <LucideIcon Name="save" Class="bb:h-4 bb:w-4" />
-                            @(m_creating ? "Add playlist" : "Save changes")
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" OnClick="DiscardAsync" Disabled="@(m_busy || (!Dirty && !m_creating))" data-testid="discard-playlist">
-                            @(m_creating ? "Cancel" : "Discard changes")
-                        </BbButton>
-                        @if (!m_creating)
-                        {
-                            <BbButton Variant="ButtonVariant.Destructive" OnClick="@(() => m_confirmDelete = true)" Disabled="@m_busy" Class="bb:ms-2" data-testid="delete-playlist">
-                                <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                                Delete playlist
-                            </BbButton>
-                        }
-                        <span class="bb:text-sm bb:text-muted-foreground" data-testid="save-summary">@Summary()</span>
-                    </BbCardFooter>
+                    <SaveBar Changes="@(Dirty || m_creating ? 1 : 0)" Note="@(m_creating && !Dirty ? "The new playlist is not saved yet" : Summary())" CanSave="@(Dirty && !String.IsNullOrWhiteSpace(m_name))" Saving="@m_busy"
+                             SaveText="@(m_creating ? "Create playlist" : "Save changes")" UndoText="@(m_creating ? "Cancel" : "Undo changes")" Save="SaveAsync" Undo="DiscardAsync" TestId="playlist-save-bar">
+                        <Start>
+                            @if (!m_creating)
+                            {
+                                <BbButton Variant="ButtonVariant.Destructive" OnClick="@(() => m_confirmDelete = true)" Disabled="@m_busy" data-testid="delete-playlist">
+                                    <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                                    Delete playlist
+                                </BbButton>
+                            }
+                        </Start>
+                    </SaveBar>
                 </BbCard>
             }
 
@@ -328,18 +315,7 @@ else
         </div>
     }
 
-    <BbDialog @bind-Open="m_confirmDelete">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Delete the playlist?</BbDialogTitle>
-                <BbDialogDescription>@Selected?.Name and its maps are deleted and players queued in it are sent back to the start. Disable it instead to keep its maps.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmDelete = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-playlist">Delete playlist</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmDelete" Title="@($"Delete {Selected?.Name}?")" Description="The playlist and its maps are deleted and players queued in it are sent back to the start. Disable it instead to keep its maps." ConfirmText="Delete playlist" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-playlist" />
 
     <BbDialog Open="@(m_pendingSwitch != null)" OpenChanged="@((bool open) => { if (!open) m_pendingSwitch = null; })">
         <BbDialogContent>
@@ -438,7 +414,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Api.Session!.Can(PermissionNames.PlaylistsManage))
+        if (PortalPages.Playlists.Allows(Api.Session!))
         {
             await LoadAsync();
             if (m_list?.Playlists.Count > 0)
@@ -457,7 +433,7 @@ else
         {
             m_selectedId = null;
         }
-        if (!m_creating && Selected is PortalPlaylist playlist)
+        if (!m_creating && !Dirty && Selected is PortalPlaylist playlist)
         {
             Fill(playlist);
         }
@@ -583,7 +559,7 @@ else
     {
         if (!Dirty)
         {
-            return m_creating ? "" : "No changes.";
+            return SaveBar.CountText(0);
         }
         int index = 0;
         int moved = 0;
@@ -595,7 +571,7 @@ else
                 moved++;
             }
         }
-        return moved == 0 ? "Not saved yet." : $"Not saved yet. {moved} enabled {(moved == 1 ? "map changes its" : "maps change their")} index.";
+        return moved == 0 ? "Unsaved changes" : $"Unsaved changes: {moved} enabled {(moved == 1 ? "map changes its" : "maps change their")} index.";
     }
 
     private static bool Whole(string? text, out int value) => Int32.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);

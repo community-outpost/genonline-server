@@ -1,38 +1,32 @@
-@page "/admin/offences"
 @using System.Globalization
 @inject PortalApi Api
 @inject ToastService Toasts
 
-<PageTitle>Offences · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Offences · Generals Online</PageTitle>
+}
 
 <PageHeader Description="The offences staff pick when they kick, mute or ban a player. Each one fills the reason the player reads and suggests an outcome from the player's earlier sanctions for it. A disabled offence is no longer offered and still counts in the history. Every change is in the audit log.">
     <Title>Offences</Title>
     <Actions>
-        @if (Session.Can(PermissionNames.ModerationOffencesManage))
+        @if (PortalPages.Offences.Allows(Session))
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenAdd" Disabled="@(m_offences == null || m_busy)" data-testid="new-offence">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                Add offence
+                New offence
             </BbButton>
         }
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.ModerationOffencesManage))
+@if (!PortalPages.Offences.Allows(Session))
 {
     <Refusal Title="Offences" Description="Managing offences needs the moderation.offences_manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The offences could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The offences could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else if (m_offences == null)
 {
@@ -40,53 +34,45 @@ else if (m_offences == null)
 }
 else if (m_offences.Count == 0)
 {
-    <p class="go-muted">No offence yet. Staff give free text reasons until one is added.</p>
+    <EmptyState Title="No offence yet" Description="Staff give free text reasons until one is added." />
 }
 else
 {
-    <div class="go-table-frame">
-        <ul class="go-rooms" data-testid="offences">
-            @for (int index = 0; index < m_offences.Count; index++)
-            {
-                int at = index;
-                PortalOffence shown = m_offences[at];
-                <li class="go-room-row" data-testid="offence-row">
-                    <span class="go-room-name">
-                        <span class="@(shown.Enabled ? "" : "go-room-disabled")" title="@($"Code {shown.Code}")">@shown.Title</span>
-                        <span class="go-muted">@string.Join(", then ", shown.Ladder.Select(PortalOffences.StepText)) · @shown.LookbackDays days</span>
-                        @if (!shown.Enabled)
-                        {
-                            <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
-                        }
-                    </span>
-                    <span class="go-room-actions">
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, -1))" Disabled="@(m_busy || at == 0)" AriaLabel="@($"Move {shown.Title} up")">
-                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(at, 1))" Disabled="@(m_busy || at == m_offences.Count - 1)" AriaLabel="@($"Move {shown.Title} down")">
-                            <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEdit(shown))" Disabled="@m_busy" AriaLabel="@($"Edit {shown.Title}")">
-                            <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_deleting = shown)" Disabled="@m_busy" AriaLabel="@($"Delete {shown.Title}")">
-                            <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <label class="go-room-switch">
-                            <BbSwitch Id="@($"offence-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => RunAsync(Api.UpdateOffenceAsync(shown.Id, RequestOf(shown) with { Enabled = on }), on ? "Enabled" : "Disabled"))" Disabled="@m_busy" />
-                            <span>Enabled</span>
-                        </label>
-                    </span>
-                </li>
-            }
-        </ul>
+    <div role="list" aria-label="Offences" data-testid="offences">
+        @for (int index = 0; index < m_offences.Count; index++)
+        {
+            int at = index;
+            PortalOffence shown = m_offences[at];
+            <OrderedRow Name="@shown.Title" Description="@($"{string.Join(", then ", shown.Ladder.Select(PortalOffences.StepText))} · {shown.LookbackDays} days")" TestId="@($"offence-{shown.Id}")" Busy="@m_busy"
+                        CanMoveUp="@(at > 0)" CanMoveDown="@(at < m_offences.Count - 1)" MoveUp="@(() => MoveAsync(at, -1))" MoveDown="@(() => MoveAsync(at, 1))">
+                <Badges>
+                    <BbBadge Variant="BadgeVariant.Outline" title="Code">@shown.Code</BbBadge>
+                    @if (!shown.Enabled)
+                    {
+                        <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                    }
+                </Badges>
+                <Actions>
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEdit(shown))" Disabled="@m_busy" AriaLabel="@($"Edit {shown.Title}")">
+                        <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                    </BbButton>
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_deleting = shown)" Disabled="@m_busy" AriaLabel="@($"Delete {shown.Title}")">
+                        <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                    </BbButton>
+                    <label class="go-switch-label">
+                        <BbSwitch Id="@($"offence-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => RunAsync(Api.UpdateOffenceAsync(shown.Id, RequestOf(shown) with { Enabled = on }), on ? "Enabled" : "Disabled"))" Disabled="@m_busy" />
+                        <span>Enabled</span>
+                    </label>
+                </Actions>
+            </OrderedRow>
+        }
     </div>
 }
 
 <BbDialog @bind-Open="m_dialogOpen">
     <BbDialogContent>
         <BbDialogHeader>
-            <BbDialogTitle>@(m_editing != null ? "Edit offence" : "Add offence")</BbDialogTitle>
+            <BbDialogTitle>@(m_editing != null ? "Edit offence" : "New offence")</BbDialogTitle>
             <BbDialogDescription>A change applies to the next sanction for it. Sanctions already given keep their reason and outcome.</BbDialogDescription>
         </BbDialogHeader>
         <div class="bb:space-y-4">
@@ -151,25 +137,17 @@ else
         </div>
         <BbDialogFooter>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save" : "Add")</BbButton>
+            <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save" : "Create")</BbButton>
         </BbDialogFooter>
     </BbDialogContent>
 </BbDialog>
 
-<BbDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })">
-    <BbDialogContent>
-        <BbDialogHeader>
-            <BbDialogTitle>Delete @(m_deleting?.Title)?</BbDialogTitle>
-            <BbDialogDescription>Only an offence no sanction carries can be deleted. Disable one that was given instead, so the history keeps it.</BbDialogDescription>
-        </BbDialogHeader>
-        <BbDialogFooter>
-            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-offence">Delete offence</BbButton>
-        </BbDialogFooter>
-    </BbDialogContent>
-</BbDialog>
+<ConfirmDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })" Title="@($"Delete {m_deleting?.Title}?")" Description="Only an offence no sanction carries can be deleted. Disable one that was given instead, so the history keeps it." ConfirmText="Delete offence" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-offence" />
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
     // Database.Offences.MaxSteps on the host
     private const int MaximumSteps = 10;
 
@@ -232,7 +210,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PermissionNames.ModerationOffencesManage))
+        if (!PortalPages.Offences.Allows(Session))
         {
             return;
         }

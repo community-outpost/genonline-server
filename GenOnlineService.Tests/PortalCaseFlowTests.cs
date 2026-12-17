@@ -29,7 +29,7 @@ namespace GenOnlineService.Tests
 		{
 			Assert.Equal("/admin/cases/player/7?kind=report&claimed=unclaimed", PortalRoutes.PlayerCasePage(7, "report", "unclaimed"));
 			Assert.Equal("/admin/cases/player/7", PortalRoutes.PlayerCasePage(7, "", "all"));
-			Assert.Equal("/admin/cases?claimed=mine", PortalRoutes.CasesQueue(null, "mine"));
+			Assert.Equal("/admin/inbox?type=cases&claimed=mine", PortalRoutes.CasesQueue(null, "mine"));
 		}
 
 		[Theory]

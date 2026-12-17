@@ -8,13 +8,6 @@
 <PageHeader Description="Every match, running and finished, the newest first. Filter by type, map, player and start date, or open one by its id.">
     <Title>Matches</Title>
     <Actions>
-        <form class="bb:flex bb:items-center bb:gap-2" @onsubmit="Open">
-            <BbInput Id="match-id" @bind-Value="m_typedID" Placeholder="Match id…" AriaLabel="Match id" AriaInvalid="@(m_invalidID ? true : null)" Class="bb:h-8 bb:w-40" inputmode="numeric" autocomplete="off" />
-            <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
-                <LucideIcon Name="search" Class="bb:h-4 bb:w-4" />
-                Open
-            </BbButton>
-        </form>
         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
             <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
             Refresh
@@ -22,169 +15,175 @@
     </Actions>
 </PageHeader>
 
-@if (m_invalidID)
+@if (!PortalPages.Matches.Allows(Api.Session!))
 {
-    <p class="bb:text-sm bb:text-destructive" role="alert">A match id is a positive number.</p>
+    <Refusal Title="Matches" Description="Reading matches needs a permission that decides about players, such as moderation.kick or appeals.review." Icon="lock" />
 }
-
-@if (m_error != null)
+else
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The list could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
-}
+    @if (m_invalidID)
+    {
+        <p class="bb:text-sm bb:text-destructive" role="alert">A match id is a positive number.</p>
+    }
 
-<BbCard Class="go-filtered">
-    <BbCardContent Class="bb:pt-6">
-        <div class="go-filterbar" role="search" aria-label="Filter matches">
-            <div class="go-filterbar-search">
-                <BbInput Id="match-player" Type="InputType.Search" Value="@m_player" ValueChanged="@((string? v) => { m_player = v; Apply(); })" Placeholder="Player: name, Name#tag or id…" AriaLabel="Player" autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="go-filterbar-search">
-                <BbInput Id="match-map" Type="InputType.Search" Value="@m_map" ValueChanged="@((string? v) => { m_map = v; Apply(); })" Placeholder="Map…" AriaLabel="Map" autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="go-filterbar-selects">
-                <BbNativeSelect TValue="string" Value="@(m_query.Type ?? "")" ValueChanged="@((string? v) => Show(Typed() with { Type = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Type" Class="go-select">
-                    <option value="">Any type</option>
-                    <option value="quick_match">Quick match</option>
-                    <option value="custom">Custom lobby</option>
-                </BbNativeSelect>
-                <label class="go-date">
-                    <span>From (UTC)</span>
-                    <BbInput Id="match-from" Type="InputType.Date" Value="@m_query.From" ValueChanged="@((string? v) => Show(Typed() with { From = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Started on or after (UTC)" />
-                </label>
-                <label class="go-date">
-                    <span>To (UTC)</span>
-                    <BbInput Id="match-to" Type="InputType.Date" Value="@m_query.To" ValueChanged="@((string? v) => Show(Typed() with { To = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Started on or before (UTC)" />
-                </label>
-                <BbButton Type="ButtonType.Button" Variant="@(m_query.Flagged ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Show(Typed() with { Flagged = !m_query.Flagged }))" aria-pressed="@(m_query.Flagged ? "true" : "false")" data-testid="filter-flagged">
-                    <LucideIcon Name="@(m_query.Flagged ? "check" : "flag")" Class="bb:h-4 bb:w-4" />
-                    Flagged only
-                </BbButton>
-                @if (m_query.IsFiltered)
-                {
-                    <BbButton Type="ButtonType.Button" Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalMatchQuery()))">
-                        <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
-                        Clear
+    @if (m_error != null)
+    {
+        <LoadFailure Title="The list could not load" Error="@m_error" />
+    }
+
+    <BbCard Class="go-filtered">
+        <BbCardContent Class="bb:pt-6">
+            <FilterBar role="search" aria-label="Filter matches">
+                <div class="go-filterbar-search">
+                    <BbInput Id="match-player" Type="InputType.Search" Value="@m_player" ValueChanged="@((string? v) => { m_player = v; Apply(); })" Placeholder="Player: name, Name#tag or id…" AriaLabel="Player" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="go-filterbar-search">
+                    <BbInput Id="match-map" Type="InputType.Search" Value="@m_map" ValueChanged="@((string? v) => { m_map = v; Apply(); })" Placeholder="Map…" AriaLabel="Map" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="go-filterbar-selects">
+                    <BbNativeSelect TValue="string" Value="@(m_query.Type ?? "")" ValueChanged="@((string? v) => Show(Typed() with { Type = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Type" Class="go-select">
+                        <option value="">Any type</option>
+                        <option value="quick_match">Quick match</option>
+                        <option value="custom">Custom lobby</option>
+                    </BbNativeSelect>
+                    <label class="go-date">
+                        <span>From (UTC)</span>
+                        <BbInput Id="match-from" Type="InputType.Date" Value="@m_query.From" ValueChanged="@((string? v) => Show(Typed() with { From = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Started on or after (UTC)" />
+                    </label>
+                    <label class="go-date">
+                        <span>To (UTC)</span>
+                        <BbInput Id="match-to" Type="InputType.Date" Value="@m_query.To" ValueChanged="@((string? v) => Show(Typed() with { To = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Started on or before (UTC)" />
+                    </label>
+                    <BbButton Type="ButtonType.Button" Variant="@(m_query.Flagged ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Show(Typed() with { Flagged = !m_query.Flagged }))" aria-pressed="@(m_query.Flagged ? "true" : "false")" data-testid="filter-flagged">
+                        <LucideIcon Name="@(m_query.Flagged ? "check" : "flag")" Class="bb:h-4 bb:w-4" />
+                        Flagged only
                     </BbButton>
-                }
-            </div>
-            <PortalGridCount Paging="m_rows" One="match" Many="matches" Beyond="10,000+" />
-        </div>
+                    @if (m_query.IsFiltered)
+                    {
+                        <BbButton Type="ButtonType.Button" Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalMatchQuery()))">
+                            <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
+                            Clear
+                        </BbButton>
+                    }
+                </div>
+                <form class="go-filterbar-actions" @onsubmit="Open">
+                    <BbInput Id="match-id" @bind-Value="m_typedID" Placeholder="Match id…" AriaLabel="Match id" AriaInvalid="@(m_invalidID ? true : null)" Class="bb:w-40" inputmode="numeric" autocomplete="off" />
+                    <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small">
+                        <LucideIcon Name="search" Class="bb:h-4 bb:w-4" />
+                        Open
+                    </BbButton>
+                </form>
+                <PortalGridCount Paging="m_rows" One="match" Many="matches" Beyond="10,000+" />
+            </FilterBar>
 
-        <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalMatchRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(m => m.Id)" AriaLabel="Matches">
-            <Columns>
-                <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="long" Property="@(m => m.Id)" Title="Match" Width="150px" Hideable="false">
-                    <CellTemplate>
-                        <BbLink Href="@PortalRoutes.MatchPage(context.Id)" Class="go-id" data-testid="match-link">@context.Id</BbLink>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="DateTime" Property="@(m => m.StartedAt)" Title="Started" Width="140px">
-                    <CellTemplate>
-                        <When Value="@context.StartedAt" />
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => PortalText.Duration(m.DurationS))" Title="Length" Width="100px">
-                    <CellTemplate>
-                        @if (context.DurationS is long seconds)
-                        {
-                            <span class="go-num">@PortalText.Duration(seconds)</span>
-                        }
-                        else
-                        {
-                            <BbBadge Variant="@PortalBadges.Live" Class="go-badge-live"><span class="go-dot" aria-hidden="true"></span>running</BbBadge>
-                        }
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => PortalText.MatchType(m.Type))" Title="Type" Width="120px">
-                    <CellTemplate>
-                        <span class="@(context.Type == null ? "go-muted" : "")">@PortalText.MatchType(context.Type)</span>
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => m.Map.Name)" Title="Map">
-                    <CellTemplate>
-                        @context.Map.Name
-                        @if (!context.Map.Official)
-                        {
-                            <span class="go-muted"> (unofficial)</span>
-                        }
-                    </CellTemplate>
-                </BbDataGridPropertyColumn>
-                <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Players">
-                    <ChildContent Context="match">
-                        <div class="go-cell-players">
-                            @foreach (PortalMatchRowPlayer player in match.Players)
+            <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalMatchRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(m => m.Id)" AriaLabel="Matches">
+                <Columns>
+                    <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="long" Property="@(m => m.Id)" Title="Match" Width="150px" Hideable="false">
+                        <CellTemplate>
+                            <BbLink Href="@PortalRoutes.MatchPage(context.Id)" Class="go-id" data-testid="match-link">@context.Id</BbLink>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="DateTime" Property="@(m => m.StartedAt)" Title="Started" Width="140px">
+                        <CellTemplate>
+                            <When Value="@context.StartedAt" />
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => PortalText.Duration(m.DurationS))" Title="Length" Width="100px">
+                        <CellTemplate>
+                            @if (context.DurationS is long seconds)
                             {
-                                <BbLink Href="@PortalRoutes.PlayerPage(player.UserId)" Class="@(player.Won ? "go-won" : "")">@player.FullName</BbLink>
+                                <span class="go-num">@PortalText.Duration(seconds)</span>
                             }
-                            @if (match.Players.Count == 0)
+                            else
                             {
-                                <span class="go-muted">none</span>
+                                <BbBadge Variant="@PortalBadges.Live" Class="go-badge-live"><span class="go-dot" aria-hidden="true"></span>running</BbBadge>
                             }
-                        </div>
-                    </ChildContent>
-                </BbDataGridTemplateColumn>
-                <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Result">
-                    <ChildContent Context="match">
-                        @if (match.FinishedAt == null)
-                        {
-                            <span class="go-muted">in progress</span>
-                        }
-                        else if (match.Players.Any(p => p.Won))
-                        {
-                            <span>
-                                <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4 go-icon-inline" />
-                                @String.Join(", ", match.Players.Where(p => p.Won).Select(p => p.FullName))
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="go-muted">no result</span>
-                        }
-                    </ChildContent>
-                </BbDataGridTemplateColumn>
-                <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Flags" Width="150px">
-                    <ChildContent Context="match">
-                        <div class="go-cell-badges">
-                            @foreach (string flag in match.Flags)
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => PortalText.MatchType(m.Type))" Title="Type" Width="120px">
+                        <CellTemplate>
+                            <span class="@(context.Type == null ? "go-muted" : "")">@PortalText.MatchType(context.Type)</span>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridPropertyColumn TData="PortalMatchRow" TProp="string" Property="@(m => m.Map.Name)" Title="Map">
+                        <CellTemplate>
+                            @context.Map.Name
+                            @if (!context.Map.Official)
                             {
-                                <BbBadge Variant="@(flag == "no_result" ? BadgeVariant.Outline : BadgeVariant.SoftDestructive)">@PortalText.MatchFlag(flag)</BbBadge>
+                                <span class="go-muted"> (unofficial)</span>
                             }
-                        </div>
-                    </ChildContent>
-                </BbDataGridTemplateColumn>
-            </Columns>
-            <EmptyTemplate>
-                @if (m_query.IsFiltered)
-                {
-                    <BbEmpty Size="EmptySize.Small" Title="No match matches" Description="No match fits these filters. A player filter needs a whole name, Name#tag or an id.">
-                        <Icon>
-                            <LucideIcon Name="search-x" />
-                        </Icon>
-                    </BbEmpty>
-                }
-                else
-                {
-                    <BbEmpty Size="EmptySize.Small" Title="No matches yet" Description="Matches show here once players start them.">
-                        <Icon>
-                            <LucideIcon Name="swords" />
-                        </Icon>
-                    </BbEmpty>
-                }
-            </EmptyTemplate>
-            <LoadingTemplate>
-                <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
-            </LoadingTemplate>
-        </BbDataGrid>
-        <PortalPager Paging="m_rows" Label="Match pages" Beyond="10,000+" />
-    </BbCardContent>
-</BbCard>
+                        </CellTemplate>
+                    </BbDataGridPropertyColumn>
+                    <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Players">
+                        <ChildContent Context="match">
+                            <div class="go-cell-players">
+                                @foreach (PortalMatchRowPlayer player in match.Players)
+                                {
+                                    <BbLink Href="@PortalRoutes.PlayerPage(player.UserId)" Class="@(player.Won ? "go-won" : "")">@player.FullName</BbLink>
+                                }
+                                @if (match.Players.Count == 0)
+                                {
+                                    <span class="go-muted">none</span>
+                                }
+                            </div>
+                        </ChildContent>
+                    </BbDataGridTemplateColumn>
+                    <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Result">
+                        <ChildContent Context="match">
+                            @if (match.FinishedAt == null)
+                            {
+                                <span class="go-muted">in progress</span>
+                            }
+                            else if (match.Players.Any(p => p.Won))
+                            {
+                                <span>
+                                    <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4 go-icon-inline" />
+                                    @String.Join(", ", match.Players.Where(p => p.Won).Select(p => p.FullName))
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="go-muted">no result</span>
+                            }
+                        </ChildContent>
+                    </BbDataGridTemplateColumn>
+                    <BbDataGridTemplateColumn TData="PortalMatchRow" Title="Flags" Width="150px">
+                        <ChildContent Context="match">
+                            <div class="go-cell-badges">
+                                @foreach (string flag in match.Flags)
+                                {
+                                    <BbBadge Variant="@(flag == "no_result" ? BadgeVariant.Outline : BadgeVariant.SoftDestructive)">@PortalText.MatchFlag(flag)</BbBadge>
+                                }
+                            </div>
+                        </ChildContent>
+                    </BbDataGridTemplateColumn>
+                </Columns>
+                <EmptyTemplate>
+                    @if (m_query.IsFiltered)
+                    {
+                        <EmptyState Title="No match matches" Description="No match fits these filters. A player filter needs a whole name, Name#tag or an id.">
+                            <Icon>
+                                <LucideIcon Name="search-x" />
+                            </Icon>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <EmptyState Title="No matches yet" Description="Matches show here once players start them.">
+                            <Icon>
+                                <LucideIcon Name="swords" />
+                            </Icon>
+                        </EmptyState>
+                    }
+                </EmptyTemplate>
+                <LoadingTemplate>
+                    <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
+                </LoadingTemplate>
+            </BbDataGrid>
+            <PortalPager Paging="m_rows" Label="Match pages" Beyond="10,000+" />
+        </BbCardContent>
+    </BbCard>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "type")]

@@ -15,7 +15,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.FeedbackRead))
+@if (!PortalPages.Feedback.Allows(Session))
 {
     <Refusal Title="Feedback" Description="Reading player feedback needs the feedback.read permission." Icon="lock" />
 }
@@ -23,12 +23,12 @@ else
 {
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
-            <form class="go-audit-filters" @onsubmit="Apply" data-testid="feedback-filters">
-                <div class="bb:space-y-2">
+            <FilterBar OnSubmit="Apply" data-testid="feedback-filters">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-search">Search</BbLabel>
                     <BbInput Id="feedback-search" @bind-Value="m_search" Placeholder="Words in the report or map…" autocomplete="off" maxlength="100" />
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-category">Type</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-category" @bind-Value="m_category" Class="bb:w-full" data-testid="feedback-category">
                         <option value="">Any type</option>
@@ -38,7 +38,7 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-status">Status</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-status" @bind-Value="m_status" Class="bb:w-full" data-testid="feedback-status">
                         <option value="">Open and kept</option>
@@ -48,7 +48,7 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-faction">Faction</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-faction" @bind-Value="m_faction" Class="bb:w-full">
                         <option value="">Any faction</option>
@@ -58,7 +58,7 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-game">Game</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-game" @bind-Value="m_game" Class="bb:w-full">
                         <option value="">Any game</option>
@@ -68,7 +68,7 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="bb:space-y-2">
+                <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="feedback-version">Client version</BbLabel>
                     <BbNativeSelect TValue="string" Id="feedback-version" @bind-Value="m_version" Class="bb:w-full">
                         <option value="">Any version</option>
@@ -78,7 +78,7 @@ else
                         }
                     </BbNativeSelect>
                 </div>
-                <div class="go-audit-filter-buttons">
+                <div class="go-filterbar-actions">
                     <BbButton Type="ButtonType.Submit" Size="ButtonSize.Small" data-testid="feedback-apply">
                         <LucideIcon Name="list-filter" Class="bb:h-4 bb:w-4" />
                         Filter
@@ -88,7 +88,7 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="Clear">Clear</BbButton>
                     }
                 </div>
-            </form>
+            </FilterBar>
 
             @if (m_query.Player is long player)
             {
@@ -99,15 +99,7 @@ else
 
             @if (m_error != null)
             {
-                <BbAlert Variant="AlertVariant.Danger">
-                    <Icon>
-                        <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-                    </Icon>
-                    <ChildContent>
-                        <BbAlertTitle>The feedback could not load</BbAlertTitle>
-                        <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-                    </ChildContent>
-                </BbAlert>
+                <LoadFailure Title="The feedback could not load" Error="@m_error" />
             }
             else
             {
@@ -137,7 +129,7 @@ else
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Report">
                             <ChildContent Context="row">
-                                <span style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="feedback-text">@Preview(row.Description)</span>
+                                <span class="go-prose" data-testid="feedback-text">@Preview(row.Description)</span>
                             </ChildContent>
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalFeedbackReport" Title="Context">
@@ -157,11 +149,11 @@ else
                         </BbDataGridTemplateColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="No feedback" Description="@(m_query.IsFiltered ? "No report matches these filters." : "No player has sent feedback yet.")">
+                        <EmptyState Title="No feedback" Description="@(m_query.IsFiltered ? "No report matches these filters." : "No player has sent feedback yet.")">
                             <Icon>
                                 <LucideIcon Name="inbox" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                     <LoadingTemplate>
                         <FeedSkeleton />
@@ -216,7 +208,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         m_rows = new PortalPaging<PortalFeedbackReport>(Navigation);
-        if (Session.Can(PermissionNames.FeedbackRead))
+        if (PortalPages.Feedback.Allows(Session))
         {
             m_versions = (await Api.GetFeedbackVersionsAsync()).Value?.ClientVersions ?? [];
         }

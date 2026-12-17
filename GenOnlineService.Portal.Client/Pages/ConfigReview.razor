@@ -1,0 +1,203 @@
+@page "/admin/config/review"
+@inject PortalApi Api
+@inject ToastService Toasts
+@inject NavigationManager Navigation
+
+<PageTitle>Review the game config · Generals Online</PageTitle>
+
+<a href="@PortalRoutes.ConfigPage" class="go-back-link" data-testid="back-to-config">
+    <LucideIcon Name="arrow-left" Class="bb:h-4 bb:w-4" />
+    Back to the game config
+</a>
+
+<PageHeader Description="@($"These become revision {(m_draft?.Revision ?? 0) + 1}. Players get them the next time they sign in, and the service at once.")">
+    <Title>@(m_review == null ? "Review the changes" : m_review.Changes.Count == 1 ? "Review 1 change" : $"Review {PortalText.Count(m_review.Changes.Count)} changes")</Title>
+</PageHeader>
+
+@if (!Session.Can(PermissionNames.FlagsManage))
+{
+    <Refusal Title="Game config" Description="Changing the game config needs the flags.manage permission." Icon="lock" />
+}
+else if (m_error != null)
+{
+    <LoadFailure Title="The changes could not load" Error="@m_error" Retry="LoadAsync" />
+}
+else if (m_review == null || m_draft == null)
+{
+    <FeedSkeleton />
+}
+else if (m_review.Changes.Count == 0)
+{
+    <BbCard>
+        <BbCardContent>
+            <EmptyState Size="EmptySize.Default" Title="No changes to review" Description="The draft matches the live revision.">
+                <ChildContent>
+                    <BbButton Variant="ButtonVariant.Outline" Href="@PortalRoutes.ConfigPage">Back to the game config</BbButton>
+                </ChildContent>
+            </EmptyState>
+        </BbCardContent>
+    </BbCard>
+}
+else
+{
+    <div class="go-review">
+        <section class="go-settings-section" aria-labelledby="review-changes">
+            <header class="go-settings-section-head">
+                <h2 id="review-changes" class="go-settings-title">What changes</h2>
+            </header>
+            <div class="go-table-scroll">
+                <table class="go-review-table" aria-labelledby="review-changes">
+                    <thead>
+                        <tr>
+                            <th scope="col">Setting</th>
+                            <th scope="col">Live now</th>
+                            <th scope="col">After publishing</th>
+                            <th scope="col"><span class="go-sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (PortalFlagChange change in m_review.Changes)
+                        {
+                            PortalFlagChange shown = change;
+                            PortalDraftFlag? draft = m_draft.Flags.FirstOrDefault(f => f.Flag.Key == shown.Key);
+                            PortalFlag shape = shown.After ?? shown.Before ?? new PortalFlag();
+                            <tr data-testid="@($"review-{shown.Key}")">
+                                <td>
+                                    <span class="go-review-name">@shown.Label</span>
+                                    <span class="go-review-group">@PortalConfig.GroupTitle(shape.Group) · <code>@shown.Key</code></span>
+                                </td>
+                                <td class="go-review-before">@Side(shown, shown.Before)</td>
+                                <td class="go-review-after">@Side(shown, shown.After)</td>
+                                <td class="go-review-actions">
+                                    @if (draft != null && PortalConfigDraft.CanUndo(draft, m_review))
+                                    {
+                                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => UndoAsync(draft))" Disabled="@(m_busy || m_undoing.Contains(shown.Key))" AriaLabel="@($"Undo the change to {shown.Label}")" data-testid="@($"undo-{shown.Key}")">Undo</BbButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <div class="bb:space-y-2">
+            <BbLabel For="publish-note">Note for the history <span class="go-muted">(required)</span></BbLabel>
+            <BbTextarea Id="publish-note" @bind-Value="m_comment" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumComment" Placeholder="Why this changes, and who agreed" autocomplete="off" data-testid="publish-note" />
+            <p class="bb:text-xs bb:text-muted-foreground">Staff read it in the history of the game config and in the audit log.</p>
+        </div>
+
+        <div class="go-review-footer">
+            <BbButton Variant="ButtonVariant.Outline" Href="@PortalRoutes.ConfigPage" Disabled="@m_busy">Keep editing</BbButton>
+            <BbButton OnClick="PublishAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_comment)" data-testid="publish">
+                <LucideIcon Name="upload" Class="bb:h-4 bb:w-4" />
+                Publish @PortalText.Count(m_review.Changes.Count) @(m_review.Changes.Count == 1 ? "change" : "changes")
+            </BbButton>
+        </div>
+    </div>
+}
+
+@code {
+    private PortalFlagDraft? m_draft;
+
+    // Publish sends the etag of the draft on screen, so a later change to the draft refuses it
+    private PortalFlagChanges? m_review;
+    private string? m_etag;
+    private string? m_error;
+    private string? m_comment;
+    private bool m_busy;
+    private readonly HashSet<string> m_undoing = new(StringComparer.Ordinal);
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Can(PermissionNames.FlagsManage))
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        PortalAnswer<PortalFlagDraft> draft = await Api.GetFlagsAsync();
+        if (!draft.Ok)
+        {
+            m_error = draft.Error;
+            return;
+        }
+        PortalAnswer<PortalFlagChanges> changes = await Api.GetDraftChangesAsync();
+        if (!changes.Ok)
+        {
+            m_error = changes.Error;
+            return;
+        }
+        m_error = null;
+        m_draft = draft.Value;
+        m_review = changes.Value;
+        m_etag = m_draft!.DraftEtag;
+    }
+
+    // One side of a change reads as its value, plus the targeting or sending when those change
+    private static string Side(PortalFlagChange change, PortalFlag? flag)
+    {
+        if (flag == null)
+        {
+            return change.Change == "added" ? "Not there" : "Archived";
+        }
+        var parts = new List<string> { PortalFlagText.Display(flag, flag.Value) };
+        if (change.Fields.Contains("rules"))
+        {
+            parts.Add(flag.Rules.Count == 0 ? "no targeting" : String.Join("; ", flag.Rules.Select(r => Lower(PortalConfig.RuleSentence(flag, r)))));
+        }
+        if (change.Fields.Contains("enabled"))
+        {
+            parts.Add(flag.Enabled ? "sent" : "not sent");
+        }
+        foreach (string field in change.Fields.Where(f => f is "label" or "description" or "group" or "unit" or "min" or "max" or "choices"))
+        {
+            parts.Add(field switch
+            {
+                "label" => "named " + flag.Label,
+                "description" => flag.Description == null ? "no description" : "described",
+                "group" => "in " + flag.Group,
+                "unit" => flag.Unit == null ? "no unit" : "in " + flag.Unit,
+                _ => PortalConfig.RangeText(flag) ?? "no limits"
+            });
+        }
+        return String.Join(", ", parts.Distinct());
+    }
+
+    private static string Lower(string sentence) => sentence.Length == 0 ? sentence : Char.ToLowerInvariant(sentence[0]) + sentence[1..];
+
+    private async Task UndoAsync(PortalDraftFlag draft)
+    {
+        m_undoing.Add(draft.Flag.Key);
+        PortalFlagOutcome<PortalDraftFlag> outcome = await PortalConfigDraft.UndoAsync(Api, draft, m_review);
+        m_undoing.Remove(draft.Flag.Key);
+        if (!outcome.Ok)
+        {
+            Toasts.Error(PortalText.FlagError(outcome.Error, outcome.Field), "Not undone");
+        }
+        await LoadAsync();
+    }
+
+    private async Task PublishAsync()
+    {
+        m_busy = true;
+        PortalFlagOutcome<PortalFlagRevision> outcome = await Api.PublishFlagsAsync(m_comment!.Trim(), m_etag!);
+        m_busy = false;
+        if (!outcome.Ok)
+        {
+            // A draft changed since this page read it reloads, so staff see what is there now
+            Toasts.Error(PortalText.FlagError(outcome.Error, outcome.Field), "Not published");
+            if (outcome.Field == "If-Match" || outcome.Error is "conflict.stale" or "flag.no_changes")
+            {
+                await LoadAsync();
+            }
+            return;
+        }
+        Toasts.Success($"Revision {outcome.Value!.Number} is live.", "Published");
+        Navigation.NavigateTo(PortalRoutes.ConfigPage);
+    }
+}

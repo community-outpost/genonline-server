@@ -1,116 +1,110 @@
-@page "/admin/rooms"
 @inject PortalApi Api
 @inject ToastService Toasts
 
-<PageTitle>Chat rooms · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Chat rooms · Generals Online</PageTitle>
+}
 
 <PageHeader Description="The rooms players pick in the chat of the game. A change reaches every player who is online at once. A room is disabled, never deleted, because its old messages and lobbies still point to it. Every change is in the audit log.">
     <Title>Chat rooms</Title>
     <Actions>
-        @if (Session.Can(PermissionNames.ChannelsManage))
+        @if (PortalPages.Rooms.Allows(Session))
         {
             <BbButton Size="ButtonSize.Small" OnClick="@(() => OpenAdd(null))" Disabled="@(m_rooms == null || m_busy)" data-testid="new-room">
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                Add room
+                New room
             </BbButton>
         }
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.ChannelsManage))
+@if (!PortalPages.Rooms.Allows(Session))
 {
     <Refusal Title="Chat rooms" Description="Managing chat rooms needs the channels.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    <BbAlert Variant="AlertVariant.Danger">
-        <Icon>
-            <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-        </Icon>
-        <ChildContent>
-            <BbAlertTitle>The chat rooms could not load</BbAlertTitle>
-            <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-        </ChildContent>
-    </BbAlert>
+    <LoadFailure Title="The chat rooms could not load" Error="@m_error" Retry="OnInitializedAsync" />
 }
 else if (m_rooms == null)
 {
     <FeedSkeleton />
 }
+else if (m_rooms.Count == 0)
+{
+    <EmptyState Title="No rooms" Description="No chat room exists yet. Add one to give players somewhere to talk." />
+}
 else
 {
-    <div class="go-table-frame">
-        <ul class="go-rooms" data-testid="rooms">
-            @foreach (PortalRoom room in m_rooms)
-            {
-                PortalRoom shown = room;
-                IReadOnlyList<PortalRoom> siblings = SiblingsOf(shown);
-                int at = siblings.ToList().FindIndex(r => r.Id == shown.Id);
-                <li class="go-room-row" style="@($"padding-left: {Depth(shown) * 24 + 12}px")" data-testid="room-row">
-                    <span class="go-room-name">
-                        <span class="@(shown.Enabled ? "" : "go-room-disabled")" title="@($"Room id {shown.Id}")">@shown.Name</span>
-                        @if (shown.IsDefault)
-                        {
-                            <BbBadge Variant="BadgeVariant.Secondary">Default</BbBadge>
-                        }
-                        @if (shown.ShowAllMatches)
-                        {
-                            <BbBadge Variant="BadgeVariant.Secondary">Shows all matches</BbBadge>
-                        }
-                        @if (!shown.Enabled)
-                        {
-                            <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
-                        }
-                    </span>
-                    <span class="go-room-actions">
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(shown, -1))" Disabled="@(m_busy || at <= 0)" AriaLabel="@($"Move {shown.Name} up")">
-                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MoveAsync(shown, 1))" Disabled="@(m_busy || at >= siblings.Count - 1)" AriaLabel="@($"Move {shown.Name} down")">
-                            <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenRename(shown))" Disabled="@m_busy" AriaLabel="@($"Rename {shown.Name}")">
-                            <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenAdd(shown))" Disabled="@m_busy" AriaLabel="@($"Add a room inside {shown.Name}")">
-                            <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                        @if (shown.ParentId != null)
-                        {
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => ChangeAsync(shown, new { is_default = true }))" Disabled="@(m_busy || shown.IsDefault || !shown.Enabled)" AriaLabel="@($"Make {shown.Name} the default room")">
-                                <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
+    <LeaveGuard Dirty="@(Changes > 0)" />
+    <div role="list" aria-label="Chat rooms" data-testid="rooms">
+        @foreach (PortalRoom room in m_rooms)
+        {
+            PortalRoom shown = room;
+            IReadOnlyList<PortalRoom> siblings = SiblingsOf(shown);
+            int at = siblings.ToList().FindIndex(r => r.Id == shown.Id);
+            RoomDraft draft = DraftOf(shown);
+            <OrderedRow Name="@shown.Name" Description="@($"Room id {shown.Id}")" TestId="@($"room-{shown.Id}")" Depth="@Depth(shown)" Busy="@(m_busy || m_saving)" Changed="@draft.IsChanged(shown)"
+                        Undo="@(() => m_drafts.Remove(shown.Id))" CanMoveUp="@(at > 0)" CanMoveDown="@(at < siblings.Count - 1)" MoveUp="@(() => MoveAsync(shown, -1))" MoveDown="@(() => MoveAsync(shown, 1))">
+                <Badges>
+                    @if (shown.IsDefault)
+                    {
+                        <BbBadge Variant="BadgeVariant.Secondary">Default</BbBadge>
+                    }
+                    @if (!draft.Enabled)
+                    {
+                        <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                    }
+                </Badges>
+                <Actions>
+                    <BbDropdownMenu>
+                        <BbDropdownMenuTrigger>
+                            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Disabled="@m_busy" AriaLabel="@($"More for {shown.Name}")" data-testid="room-more">
+                                <LucideIcon Name="ellipsis" Class="bb:h-4 bb:w-4" />
                             </BbButton>
-                        }
-                        else
-                        {
-                            @* A hidden button keeps the slot, so the controls of every row line up *@
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Disabled="true" aria-hidden="true" tabindex="-1" style="visibility: hidden">
-                                <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
-                            </BbButton>
-                        }
-                        <BbNativeSelect TValue="string" Id="@($"room-game-{shown.Id}")" Value="@(shown.Game ?? "")" ValueChanged="@((string game) => ChangeAsync(shown, new { game }))" Disabled="@m_busy" AriaLabel="@($"Game of {shown.Name}")">
-                            <option value="">Both games</option>
-                            <option value="zerohour">Zero Hour</option>
-                            <option value="generals">Generals</option>
-                        </BbNativeSelect>
-                        <label class="go-room-switch">
-                            <BbSwitch Id="@($"room-all-{shown.Id}")" Checked="@shown.ShowAllMatches" CheckedChanged="@((bool on) => ChangeAsync(shown, new { show_all_matches = on }))" Disabled="@m_busy" />
-                            <span>All matches</span>
-                        </label>
-                        <label class="go-room-switch">
-                            <BbSwitch @key="@($"{shown.Id}-{m_redraw}")" Id="@($"room-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => SetEnabledAsync(shown, on))" Disabled="@m_busy" />
-                            <span>Enabled</span>
-                        </label>
-                    </span>
-                </li>
-            }
-        </ul>
+                        </BbDropdownMenuTrigger>
+                        <BbDropdownMenuContent Align="PopoverAlign.End" Class="go-admin-menu">
+                            <BbDropdownMenuItem OnClick="@(_ => OpenRename(shown))">
+                                <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                                Rename
+                            </BbDropdownMenuItem>
+                            <BbDropdownMenuItem OnClick="@(_ => OpenAdd(shown))">
+                                <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                                New room inside
+                            </BbDropdownMenuItem>
+                            @if (shown.ParentId != null)
+                            {
+                                <BbDropdownMenuItem OnClick="@(_ => ChangeAsync(shown, new { is_default = true }))" Disabled="@(shown.IsDefault || !shown.Enabled)">
+                                    <LucideIcon Name="star" Class="bb:h-4 bb:w-4" />
+                                    Make it the default room
+                                </BbDropdownMenuItem>
+                            }
+                        </BbDropdownMenuContent>
+                    </BbDropdownMenu>
+                    <BbNativeSelect TValue="string" Class="go-ordered-game" Id="@($"room-game-{shown.Id}")" Value="@draft.Game" ValueChanged="@((string game) => draft.Game = game)" Disabled="@m_saving" AriaLabel="@($"Game of {shown.Name}")">
+                        <option value="">Both games</option>
+                        <option value="zerohour">Zero Hour</option>
+                        <option value="generals">Generals</option>
+                    </BbNativeSelect>
+                    <label class="go-switch-label">
+                        <BbSwitch Id="@($"room-all-{shown.Id}")" Checked="@draft.ShowAllMatches" CheckedChanged="@((bool on) => draft.ShowAllMatches = on)" Disabled="@m_saving" />
+                        <span>All matches</span>
+                    </label>
+                    <label class="go-switch-label">
+                        <BbSwitch Id="@($"room-on-{shown.Id}")" Checked="@draft.Enabled" CheckedChanged="@((bool on) => draft.Enabled = on)" Disabled="@m_saving" />
+                        <span>Enabled</span>
+                    </label>
+                </Actions>
+            </OrderedRow>
+        }
     </div>
+    <SaveBar Changes="@Changes" CanSave="@(Changes > 0)" Saving="@m_saving" Save="SaveAsync" Undo="@(() => m_drafts.Clear())" TestId="rooms-save-bar" />
 
     <BbDialog @bind-Open="m_dialogOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@(m_renaming != null ? "Rename room" : "Add room")</BbDialogTitle>
+                <BbDialogTitle>@(m_renaming != null ? "Rename room" : "New room")</BbDialogTitle>
                 <BbDialogDescription>
                     @if (m_renaming != null)
                     {
@@ -133,36 +127,18 @@ else
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename" : "Add")</BbButton>
+                <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename" : "Create")</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog Open="@(m_disabling != null)" OpenChanged="@((bool open) => { if (!open) KeepEnabled(); })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Disable @(m_disabling?.Name)?</BbDialogTitle>
-                <BbDialogDescription>
-                    @if (m_disabling != null && MoveTargetOf(m_disabling) is PortalRoom target)
-                    {
-                        <text>Players in @m_disabling.Name and the rooms inside it move to @target.Name at once.</text>
-                    }
-                    else
-                    {
-                        <text>Players in @(m_disabling?.Name) and the rooms inside it leave the chat rooms at once.</text>
-                    }
-                    Its old messages and lobbies stay on record.
-                </BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="KeepEnabled" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DisableAsync" Loading="@m_busy" data-testid="confirm-disable-room">Disable room</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)" Title="Disable rooms players are in?" Description="@DisableText()" ConfirmText="Save and disable" Destructive="true" Busy="@m_saving" Confirm="ConfirmedAsync" TestId="confirm-disable-room" />
 }
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
     // RoomRules.MaximumNameLength on the host
     private const int MaximumNameLength = 32;
 
@@ -175,8 +151,35 @@ else
     private PortalRoom? m_parent;
     private string? m_name;
 
-    private PortalRoom? m_disabling;
-    private int m_redraw;
+    private sealed class RoomDraft
+    {
+        public bool Enabled { get; set; }
+        public string Game { get; set; } = "";
+        public bool ShowAllMatches { get; set; }
+
+        public bool IsChanged(PortalRoom room) => Enabled != room.Enabled || Game != (room.Game ?? "") || ShowAllMatches != room.ShowAllMatches;
+    }
+
+    // The switches and the game of a room are saved together with the bar, the rename, new room, default and order act at once
+    private readonly Dictionary<long, RoomDraft> m_drafts = new();
+    private bool m_confirming;
+    private bool m_saving;
+
+    private RoomDraft DraftOf(PortalRoom room)
+    {
+        if (!m_drafts.TryGetValue(room.Id, out RoomDraft? draft))
+        {
+            draft = new RoomDraft { Enabled = room.Enabled, Game = room.Game ?? "", ShowAllMatches = room.ShowAllMatches };
+            m_drafts[room.Id] = draft;
+        }
+        return draft;
+    }
+
+    private IEnumerable<(PortalRoom Room, RoomDraft Draft)> Changed => m_rooms!.Where(r => m_drafts.TryGetValue(r.Id, out RoomDraft? d) && d.IsChanged(r)).Select(r => (r, m_drafts[r.Id]));
+
+    private int Changes => m_rooms == null ? 0 : Changed.Count();
+
+    private IEnumerable<PortalRoom> Disabling => Changed.Where(c => !c.Draft.Enabled && Live(c.Room)).Select(c => c.Room);
 
     private PortalSessionInfo Session => Api.Session!;
 
@@ -198,7 +201,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.Can(PermissionNames.ChannelsManage))
+        if (!PortalPages.Rooms.Allows(Session))
         {
             return;
         }
@@ -207,6 +210,10 @@ else
         m_rooms = answer.Value?.Rooms.ToList();
         m_error = answer.Ok ? null : answer.Error;
     }
+
+    private string DisableText() => String.Join(" ", Disabling.Select(room => MoveTargetOf(room) is PortalRoom target
+        ? $"Players in {room.Name} and the rooms inside it move to {target.Name} at once."
+        : $"Players in {room.Name} and the rooms inside it leave the chat rooms at once.")) + " Their old messages and lobbies stay on record.";
 
     private void OpenAdd(PortalRoom? parent)
     {
@@ -263,28 +270,48 @@ else
         return null;
     }
 
-    private Task SetEnabledAsync(PortalRoom room, bool on)
+    private Task SaveAsync()
     {
-        if (!on && Live(room))
+        if (Disabling.Any())
         {
-            m_disabling = room;
+            m_confirming = true;
             return Task.CompletedTask;
         }
-        return ChangeAsync(room, new { enabled = on });
+        return ConfirmedAsync();
     }
 
-    private void KeepEnabled()
+    private async Task ConfirmedAsync()
     {
-        m_disabling = null;
-        m_redraw++;
-    }
-
-    private async Task DisableAsync()
-    {
-        PortalRoom room = m_disabling!;
-        await ChangeAsync(room, new { enabled = false });
-        m_disabling = null;
-        m_redraw++;
+        m_saving = true;
+        foreach ((PortalRoom room, RoomDraft draft) in Changed.ToList())
+        {
+            Dictionary<string, object> change = new();
+            if (draft.Enabled != room.Enabled)
+            {
+                change["enabled"] = draft.Enabled;
+            }
+            if (draft.Game != (room.Game ?? ""))
+            {
+                change["game"] = draft.Game;
+            }
+            if (draft.ShowAllMatches != room.ShowAllMatches)
+            {
+                change["show_all_matches"] = draft.ShowAllMatches;
+            }
+            PortalAnswer<PortalRoomList> answer = await Api.UpdateRoomAsync(room.Id, change);
+            if (!answer.Ok)
+            {
+                m_saving = false;
+                m_confirming = false;
+                Toasts.Error(PortalText.Error(answer.Error), $"{room.Name} not saved");
+                return;
+            }
+            m_rooms = answer.Value!.Rooms.ToList();
+            m_drafts.Remove(room.Id);
+        }
+        m_saving = false;
+        m_confirming = false;
+        Toasts.Success("Players see the change at once.", "Saved");
     }
 
     private Task MoveAsync(PortalRoom room, int step)
@@ -309,7 +336,13 @@ else
 
         if (answer.Ok)
         {
+            // An untouched draft follows the host again, so only the rooms with edits keep one
+            HashSet<long> edited = Changed.Select(c => c.Room.Id).ToHashSet();
             m_rooms = answer.Value!.Rooms.ToList();
+            foreach (long id in m_drafts.Keys.Where(id => !edited.Contains(id)).ToList())
+            {
+                m_drafts.Remove(id);
+            }
             Toasts.Success("Players see the change at once.", done);
         }
         else

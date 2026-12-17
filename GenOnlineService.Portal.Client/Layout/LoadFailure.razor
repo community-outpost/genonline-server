@@ -1,0 +1,71 @@
+<BbAlert Variant="@(IsMissing ? AlertVariant.Info : AlertVariant.Danger)" Class="@Class" data-testid="@(IsMissing ? "not-found" : "load-failure")">
+    <Icon>
+        <LucideIcon Name="@(IsMissing ? "search-x" : "circle-alert")" Class="bb:h-4 bb:w-4" />
+    </Icon>
+    <ChildContent>
+        <BbAlertTitle>@(IsMissing ? NotFound : Title)</BbAlertTitle>
+        <BbAlertDescription>
+            <span>@(IsMissing && NotFoundText != null ? NotFoundText : Detail ?? PortalText.Error(Error))</span>
+            @if (Retry.HasDelegate && !IsMissing && Error != "forbidden")
+            {
+                <span class="go-load-failure-retry">
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="RetryAsync" Loading="@m_retrying" data-testid="load-retry">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Try again
+                    </BbButton>
+                </span>
+            }
+            @if (Back != null)
+            {
+                <span class="go-load-failure-retry">
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@Back" data-testid="load-back">@(BackText ?? "Back")</BbButton>
+                </span>
+            }
+        </BbAlertDescription>
+    </ChildContent>
+</BbAlert>
+
+@code {
+    // The title names what failed, such as "The chat rooms could not load"
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    // The service error code, which PortalText turns into a sentence
+    [Parameter]
+    public string? Error { get; set; }
+
+    // A sentence that replaces the text of the error code, for a page that words its own problem
+    [Parameter]
+    public string? Detail { get; set; }
+
+    // The title of a not_found answer, which a retry cannot fix, such as "No clan 12"
+    [Parameter]
+    public string? NotFound { get; set; }
+
+    [Parameter]
+    public string? NotFoundText { get; set; }
+
+    [Parameter]
+    public EventCallback Retry { get; set; }
+
+    // The way out for a page that has no header of its own, such as the list the page belongs to
+    [Parameter]
+    public string? Back { get; set; }
+
+    [Parameter]
+    public string? BackText { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private bool m_retrying;
+
+    private bool IsMissing => NotFound != null && Error == "not_found";
+
+    private async Task RetryAsync()
+    {
+        m_retrying = true;
+        await Retry.InvokeAsync();
+        m_retrying = false;
+    }
+}

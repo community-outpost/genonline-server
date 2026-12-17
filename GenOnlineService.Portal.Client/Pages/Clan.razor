@@ -6,20 +6,13 @@
 
 <PageTitle>@(m_clan?.Clan.Name ?? "Clan") · Generals Online</PageTitle>
 
-@if (!Session.Can(PermissionNames.GroupsManage))
+@if (!PortalPages.Clans.Allows(Session))
 {
     <Refusal Title="Clans" Description="Managing clans needs the groups.manage permission." Icon="lock" />
 }
 else if (m_error != null)
 {
-    @if (m_error == "not_found")
-    {
-        <Refusal Title="@($"No clan {Id}")" Description="No clan has this id. It may be disbanded, or the id is of another kind of group." Icon="shield" />
-    }
-    else
-    {
-        <Refusal Title="The clan could not load" Description="@PortalText.Error(m_error)" Icon="circle-alert" />
-    }
+    <LoadFailure Title="The clan could not load" Error="@m_error" NotFound="@($"No clan {Id}")" NotFoundText="No clan has this id. It may be disbanded, or the id is of another kind of group." Retry="LoadAsync" Back="@PortalRoutes.ClansPage" BackText="Back to the clans" />
 }
 else if (m_clan == null)
 {
@@ -110,7 +103,7 @@ else
             <BbCardContent Class="bb:space-y-3">
                 @if (m_clan.Invites.Count == 0)
                 {
-                    <p class="go-muted">No open invite.</p>
+                    <EmptyState Title="No open invite" Description="Nobody was invited, or every invite ended." />
                 }
                 else
                 {
@@ -252,7 +245,7 @@ else
 
     private async Task LoadAsync()
     {
-        if (!Session.Can(PermissionNames.GroupsManage))
+        if (!PortalPages.Clans.Allows(Session))
         {
             return;
         }

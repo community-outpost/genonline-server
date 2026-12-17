@@ -4,7 +4,10 @@
 @inject ToastService Toasts
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
-<PageTitle>Appeals · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Appeals · Generals Online</PageTitle>
+}
 
 <PageHeader Description="Players appeal their mutes and bans. A decision is final, and the reason you write is the answer the player reads. Every decision is in the audit log.">
     <Title>Appeals</Title>
@@ -16,7 +19,7 @@
     </Actions>
 </PageHeader>
 
-@if (!Session.Can(PermissionNames.AppealsReview))
+@if (!PortalPages.Appeals.Allows(Session))
 {
     <Refusal Title="Appeals" Description="Reading appeals needs the appeals.review permission." Icon="lock" />
 }
@@ -24,24 +27,20 @@ else
 {
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The appeals could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The appeals could not load" Error="@m_error" />
     }
 
     <BbCard>
-        <BbCardHeader>
-            <BbCardTitle As="h2">@StatusTitle appeals</BbCardTitle>
-            <BbCardDescription>Oldest first. The sanction shows as it stands now.</BbCardDescription>
-        </BbCardHeader>
+        @if (!Embedded)
+        {
+            <BbCardHeader>
+                <BbCardTitle As="h2">@StatusTitle appeals</BbCardTitle>
+                <BbCardDescription>Oldest first. The sanction shows as it stands now.</BbCardDescription>
+            </BbCardHeader>
+        }
         <BbCardContent>
-            <div class="go-filterbar">
+            <FilterBar>
+                @InboxFilter
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_status" ValueChanged="@((string? v) => Show(v))" AriaLabel="Status" Class="go-select" data-testid="appeal-status">
                         <option value="open">Open</option>
@@ -57,7 +56,7 @@ else
                         </BbButton>
                     }
                 </div>
-            </div>
+            </FilterBar>
                 <PortalGridCount Paging="m_rows" One="appeal" Many="appeals" />
                 <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalAppeal" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(a => a.Id)" AriaLabel="Appeals">
                     <Columns>
@@ -99,7 +98,7 @@ else
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalAppeal" Title="Appeal">
                             <ChildContent Context="row">
-                                <span style="white-space: pre-wrap; overflow-wrap: anywhere" data-testid="appeal-text">@row.Text</span>
+                                <span class="go-prose" data-testid="appeal-text">@row.Text</span>
                             </ChildContent>
                         </BbDataGridTemplateColumn>
                         <BbDataGridTemplateColumn TData="PortalAppeal" Title="Status" Visible="@(m_status != "open")">
@@ -117,7 +116,7 @@ else
                                         </div>
                                         @if (!String.IsNullOrEmpty(row.DecisionReason))
                                         {
-                                            <div class="bb:text-xs" style="overflow-wrap: anywhere">@row.DecisionReason</div>
+                                            <div class="bb:text-xs go-wrap">@row.DecisionReason</div>
                                         }
                                     }
                                 </div>
@@ -137,11 +136,11 @@ else
                         </BbDataGridTemplateColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="@($"No {StatusTitle.ToLowerInvariant()} appeals")" Description="@(m_status == "open" ? "Every appeal is decided." : $"No appeal is {m_status} yet.")">
+                        <EmptyState Title="@($"No {StatusTitle.ToLowerInvariant()} appeals")" Description="@(m_status == "open" ? "Every appeal is decided." : $"No appeal is {m_status} yet.")">
                             <Icon>
                                 <LucideIcon Name="inbox" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                     <LoadingTemplate>
                         <FeedSkeleton />
@@ -155,6 +154,12 @@ else
 }
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
+    [CascadingParameter(Name = "InboxFilter")]
+    public RenderFragment? InboxFilter { get; set; }
+
     [SupplyParameterFromQuery(Name = "status")]
     public string? Status { get; set; }
 

@@ -4,7 +4,10 @@
 @inject ToastService Toasts
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
-<PageTitle>Review queue · Generals Online</PageTitle>
+@if (!Embedded)
+{
+    <PageTitle>Review queue · Generals Online</PageTitle>
+}
 
 <PageHeader Description="One row per player with something waiting. Open a row to see the reports, anti-cheat findings and rule hits together, then decide them in one go. Anti-cheat signals come first, then the longest waiting.">
     <Title>Review queue</Title>
@@ -13,42 +16,42 @@
             <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
             Refresh
         </BbButton>
-        <BbButton Size="ButtonSize.Small" OnClick="OpenNextAsync" Loading="@m_opening" data-testid="case-open-next">
-            <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
-            Open next
-        </BbButton>
+        @* Claiming the next case has no escalated filter *@
+        @if (!EscalatedOnly)
+        {
+            <BbButton Size="ButtonSize.Small" OnClick="OpenNextAsync" Loading="@m_opening" data-testid="case-open-next">
+                <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
+                Open next
+            </BbButton>
+        }
     </Actions>
 </PageHeader>
 
-@if (!Session.Staff)
+@if (!PortalPages.Cases.Allows(Session))
 {
-    <Refusal Title="Review queue" Description="The review queue is for staff." Icon="lock" />
+    <Refusal Title="Review queue" Description="The review queue needs a moderation permission or anticheat.review." Icon="lock" />
 }
 else
 {
     @if (m_error != null)
     {
-        <BbAlert Variant="AlertVariant.Danger">
-            <Icon>
-                <LucideIcon Name="circle-alert" Class="bb:h-4 bb:w-4" />
-            </Icon>
-            <ChildContent>
-                <BbAlertTitle>The queue could not load</BbAlertTitle>
-                <BbAlertDescription>@PortalText.Error(m_error)</BbAlertDescription>
-            </ChildContent>
-        </BbAlert>
+        <LoadFailure Title="The queue could not load" Error="@m_error" Retry="@(() => Refresh())" />
     }
 
     <BbCard>
-        <BbCardHeader>
-            <BbCardTitle As="h2">Players to review</BbCardTitle>
-            @if (!CanReviewAntiCheat)
-            {
-                <BbCardDescription>Anti-cheat findings and rule hits need the anticheat.review permission, so you see player reports only.</BbCardDescription>
-            }
-        </BbCardHeader>
+        @if (!Embedded)
+        {
+            <BbCardHeader>
+                <BbCardTitle As="h2">Players to review</BbCardTitle>
+                @if (!CanReviewAntiCheat)
+                {
+                    <BbCardDescription>Anti-cheat findings and rule hits need the anticheat.review permission, so you see player reports only.</BbCardDescription>
+                }
+            </BbCardHeader>
+        }
         <BbCardContent>
-            <div class="go-filterbar">
+            <FilterBar>
+                @InboxFilter
                 <BbNativeSelect TValue="string" Value="@m_kind" ValueChanged="@(async (string? v) => await ShowAsync(v, m_claimed))" AriaLabel="Signal kind" Class="go-select" data-testid="case-kind">
                     <option value="">Every kind</option>
                     @foreach (string kind in Kinds)
@@ -61,13 +64,16 @@ else
                     <option value="unclaimed">Not claimed</option>
                     <option value="mine">Claimed by me</option>
                 </BbNativeSelect>
-                <BbNativeSelect TValue="string" Value="@m_escalated" ValueChanged="@(async (string? v) => await ShowAsync(m_kind, m_claimed, v))" AriaLabel="Escalated" Class="go-select" data-testid="case-escalated">
-                    <option value="all">Escalated or not</option>
-                    <option value="only">Escalated</option>
-                    <option value="exclude">Not escalated</option>
-                </BbNativeSelect>
+                @if (!EscalatedOnly)
+                {
+                    <BbNativeSelect TValue="string" Value="@m_escalated" ValueChanged="@(async (string? v) => await ShowAsync(m_kind, m_claimed, v))" AriaLabel="Escalated" Class="go-select" data-testid="case-escalated">
+                        <option value="all">Escalated or not</option>
+                        <option value="only">Escalated</option>
+                        <option value="exclude">Not escalated</option>
+                    </BbNativeSelect>
+                }
                 <PortalGridCount Paging="m_rows" One="player" Many="players" />
-            </div>
+            </FilterBar>
 
                 <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalCaseRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(r => r.Player.Id)"
                             OnRowClick="@((PortalCaseRow row) => Navigation.NavigateTo(PortalRoutes.PlayerCasePage(row.Player.Id, m_kind, m_claimed)))" RowClass="@(_ => "bb:cursor-pointer")" AriaLabel="Players to review">
@@ -136,11 +142,11 @@ else
                         </BbDataGridTemplateColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <BbEmpty Size="EmptySize.Small" Title="Nothing to review" Description="No report, anti-cheat finding or rule hit waits for a decision.">
+                        <EmptyState Title="Nothing to review" Description="No report, anti-cheat finding or rule hit waits for a decision.">
                             <Icon>
                                 <LucideIcon Name="inbox" />
                             </Icon>
-                        </BbEmpty>
+                        </EmptyState>
                     </EmptyTemplate>
                     <LoadingTemplate>
                         <FeedSkeleton />
@@ -152,11 +158,21 @@ else
 }
 
 @code {
+    [CascadingParameter(Name = "Embedded")]
+    public bool Embedded { get; set; }
+
+    [CascadingParameter(Name = "InboxFilter")]
+    public RenderFragment? InboxFilter { get; set; }
+
     [SupplyParameterFromQuery(Name = "kind")]
     public string? Kind { get; set; }
 
     [SupplyParameterFromQuery(Name = "claimed")]
     public string? Claimed { get; set; }
+
+    // The inbox sets it for its escalated type
+    [Parameter]
+    public bool EscalatedOnly { get; set; }
 
     [SupplyParameterFromQuery(Name = "escalated")]
     public string? Escalated { get; set; }
@@ -184,7 +200,7 @@ else
     {
         m_kind = Kind != null && Kinds.Contains(Kind) ? Kind : "";
         m_claimed = Claimed is "mine" or "unclaimed" ? Claimed : "all";
-        m_escalated = Escalated is "only" or "exclude" ? Escalated : "all";
+        m_escalated = EscalatedOnly ? "only" : Escalated is "only" or "exclude" ? Escalated : "all";
         m_viewKey = m_kind + "|" + m_claimed + "|" + m_escalated;
     }
 

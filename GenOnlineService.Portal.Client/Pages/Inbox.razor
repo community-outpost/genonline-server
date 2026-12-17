@@ -1,0 +1,105 @@
+@page "/admin/inbox"
+@inject PortalApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Inbox · Generals Online</PageTitle>
+
+<PageHeader Description="What waits for a decision, one kind at a time: reports and cases, escalated cases, appeals and rule hits. You see the kinds you may act on.">
+    <Title>Inbox</Title>
+</PageHeader>
+
+@if (!PortalPages.Inbox.Allows(Api.Session!))
+{
+    <Refusal Title="Inbox" Description="The inbox needs a moderation permission, anticheat.review or appeals.review." Icon="lock" />
+}
+else
+{
+    <CascadingValue Name="Embedded" Value="true" IsFixed="true">
+    <CascadingValue Name="Inbox" Value="true" IsFixed="true">
+    <CascadingValue Name="InboxFilter" Value="@TypeSelect">
+        @switch (m_type)
+        {
+            case "escalated":
+                <Cases @key="m_type" EscalatedOnly="true" />
+                break;
+            case "appeals":
+                <Appeals @key="m_type" />
+                break;
+            case "hits":
+                <RuleMatches @key="m_type" />
+                break;
+            default:
+                <Cases @key="m_type" />
+                break;
+        }
+    </CascadingValue>
+    </CascadingValue>
+    </CascadingValue>
+}
+
+@code {
+    private RenderFragment TypeSelect => @<text>
+        <BbNativeSelect TValue="string" Value="@m_type" ValueChanged="@((string? v) => Show(v))" AriaLabel="Type" Class="go-select" data-testid="inbox-type">
+            @foreach ((string key, string label) in Types)
+            {
+                <option value="@key">@label</option>
+            }
+        </BbNativeSelect>
+    </text>;
+
+    [SupplyParameterFromQuery(Name = "type")]
+    public string? Type { get; set; }
+
+    private string m_type = "cases";
+
+    private PortalSessionInfo Session => Api.Session!;
+
+    // Each staff member lists only the kinds they may act on, the same checks as the pages behind them
+    private IEnumerable<(string Key, string Label)> Types
+    {
+        get
+        {
+            if (PortalPages.Cases.Allows(Session))
+            {
+                yield return ("cases", "Reports and cases");
+            }
+            if (PortalPages.Cases.Allows(Session) && Session.Can(PermissionNames.ModerationEscalations))
+            {
+                yield return ("escalated", "Escalated cases");
+            }
+            if (PortalPages.Appeals.Allows(Session))
+            {
+                yield return ("appeals", "Appeals");
+            }
+            if (PortalPages.RuleMatches.Allows(Session))
+            {
+                yield return ("hits", "Rule hits");
+            }
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        List<string> allowed = Types.Select(t => t.Key).ToList();
+        m_type = Type != null && allowed.Contains(Type) ? Type : allowed.FirstOrDefault() ?? "cases";
+    }
+
+    // The filters of the other kinds do not carry over
+    private void Show(string? type)
+    {
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["type"] = type,
+            ["kind"] = null,
+            ["claimed"] = null,
+            ["escalated"] = null,
+            ["status"] = null,
+            ["review"] = null,
+            ["rule"] = null,
+            ["trigger"] = null,
+            ["outcome"] = null,
+            ["player"] = null,
+            ["page"] = null
+        }));
+    }
+}
