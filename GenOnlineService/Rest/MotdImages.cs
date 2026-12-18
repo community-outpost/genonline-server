@@ -212,9 +212,10 @@ namespace GenOnlineService.Rest
 		}
 
 		// Deletes the image rows the message no longer shows
-		public static async Task PruneAsync(AppDbContext db, string? motd)
+		// The staged draft keeps its images too
+		public static async Task PruneAsync(AppDbContext db, string? motd, string? draft = null)
 		{
-			HashSet<string> keep = ReferencedIds(motd).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
+			HashSet<string> keep = ReferencedIds(motd).Concat(ReferencedIds(draft)).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
 			foreach (string key in await db.ApplicationSettings.AsNoTracking().Where(s => s.Key.StartsWith(KeyPrefix)).Select(s => s.Key).ToListAsync())
 			{
 				if (!keep.Contains(key))
