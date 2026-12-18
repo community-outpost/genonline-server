@@ -508,4 +508,22 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Empty(Removed(lobby));
     }
+
+    [Fact]
+    public async Task ARemovedPlayerThatIsStillConnectedReceivesTheOrder()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        MatchRefereeDelivery? delivery = null;
+        for (int second = 0; second <= Budget && Removed(lobby).Count == 0; second++)
+        {
+            delivery = await ReportAsync(lobby, 98101, Silent(98102), Ok(98103));
+            if (Removed(lobby).Count != 0) break;
+            delivery = await ReportAsync(lobby, 98102, Silent(98101), Ok(98103));
+            if (Removed(lobby).Count != 0) break;
+            delivery = await ReportAsync(lobby, 98103, Ok(98101), Silent(98102));
+            Tick();
+        }
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
+        Assert.Equal(new long[] { 98102 }, EventFor(delivery, 98102)!.Removed);
+    }
 }

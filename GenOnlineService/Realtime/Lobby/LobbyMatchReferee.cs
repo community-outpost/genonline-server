@@ -146,7 +146,8 @@ public partial class Lobby
         if (!m_refereeRoster.Contains(user) || !m_matchReferee!.Leave(user)) return;
         MarkLiveDirty();
         s_log.LogInformation("Match {MatchId} referee removed {UserId} who left the lobby", m_refereeMatchId, user);
-        foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID) && !m_matchReferee.IsRemoved(member.UserID)))
+        // Removed players that are still connected keep receiving orders so they can act for one removed with them.
+        foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
             RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
     }
 
@@ -270,7 +271,7 @@ public partial class Lobby
             notify.Add(change.Low);
             notify.Add(change.High);
         }
-        MatchRefereeNotice[] notices = notify.Where(id => live.ContainsKey(id) && !board.IsRemoved(id))
+        MatchRefereeNotice[] notices = notify.Where(live.ContainsKey)
             .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id))).ToArray();
         return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
