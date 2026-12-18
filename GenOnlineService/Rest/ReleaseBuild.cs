@@ -36,13 +36,15 @@ namespace GenOnlineService.Rest
 		public string Sha256 { get; init; } = "";
 	}
 
-	// The executable of the Windows release of a game client, so a build for another platform presents the same checksum
+	// The executable of the Windows release of a game client, so a build for another platform presents the same checksum.
+	// A URL in ReleaseBuilds names the file by hand. Without one, the release the launcher installs from the release feed is used.
 	public sealed class ReleaseBuilds
 	{
 		public const string SettingsSection = "ReleaseBuilds";
 		public const long MaxFileSize = 512L * 1024 * 1024;
 
 		public static readonly TimeSpan FailurePause = TimeSpan.FromMinutes(1);
+		public static readonly TimeSpan PointerRefresh = TimeSpan.FromMinutes(5);
 
 		private static readonly ILogger s_log = AppLog.For(typeof(ReleaseBuilds));
 
@@ -55,10 +57,13 @@ namespace GenOnlineService.Rest
 		private readonly HttpClient m_http;
 		private readonly TimeProvider m_time;
 		private readonly Func<string, RegisteredClient?> m_findEnabled;
+		private readonly ReleaseFeed m_feed;
 
 		private readonly SemaphoreSlim m_readLock = new SemaphoreSlim(1, 1);
 		private readonly ConcurrentDictionary<string, ReleaseBuildResponse> m_builds = new(StringComparer.Ordinal);
 		private DateTime m_pausedUntil = DateTime.MinValue;
+		// The build of each client from the pointer read last, and when that pointer was read
+		private readonly ConcurrentDictionary<string, (DateTime ReadAt, ReleaseBuildResponse? Build)> m_feedBuilds = new(StringComparer.Ordinal);
 
 		public ReleaseBuilds(IConfiguration config) : this(config, s_httpClient.Value, TimeProvider.System, id => ClientRegistry.FindEnabled(id))
 		{
@@ -70,6 +75,7 @@ namespace GenOnlineService.Rest
 			m_http = http;
 			m_time = time;
 			m_findEnabled = findEnabled;
+			m_feed = new ReleaseFeed(http);
 		}
 
 		public static string? UrlOf(IConfiguration config, string clientID)
@@ -94,7 +100,7 @@ namespace GenOnlineService.Rest
 			string? url = UrlOf(m_config, clientID);
 			if (url == null)
 			{
-				return Result.NotFound("release_build");
+				return await GetFromFeedAsync(client);
 			}
 
 			string key = clientID + " " + url;
@@ -111,6 +117,86 @@ namespace GenOnlineService.Rest
 			finally
 			{
 				m_readLock.Release();
+			}
+		}
+
+		private async Task<Result<ReleaseBuildResponse>> GetFromFeedAsync(RegisteredClient client)
+		{
+			ReleaseFeed.Settings settings = ReleaseFeed.Read(m_config);
+			if (!settings.Usable || !ReleaseFeed.IsToken(client.Game))
+			{
+				return Result.NotFound("release_build");
+			}
+
+			string key = client.ClientID + " " + settings.Channel;
+			if (m_feedBuilds.TryGetValue(key, out var known) && m_time.GetUtcNow().UtcDateTime < known.ReadAt + PointerRefresh)
+			{
+				return known.Build != null ? Result.Success(known.Build) : Result.NotFound("release_build");
+			}
+
+			await m_readLock.WaitAsync();
+			try
+			{
+				return await ReadFeedOnceAsync(key, client, settings);
+			}
+			finally
+			{
+				m_readLock.Release();
+			}
+		}
+
+		// The pointer is read again every few minutes, and the executable only when the pointer names another manifest.
+		// While the feed cannot be read, the build read last stays in use.
+		private async Task<Result<ReleaseBuildResponse>> ReadFeedOnceAsync(string key, RegisteredClient client, ReleaseFeed.Settings settings)
+		{
+			DateTime now = m_time.GetUtcNow().UtcDateTime;
+			bool haveKnown = m_feedBuilds.TryGetValue(key, out var known);
+			if (haveKnown && now < known.ReadAt + PointerRefresh)
+			{
+				return known.Build != null ? Result.Success(known.Build) : Result.NotFound("release_build");
+			}
+			if (now < m_pausedUntil)
+			{
+				return haveKnown && known.Build != null ? Result.Success(known.Build) : Result.Fail(RestCodes.ServiceUnavailable);
+			}
+
+			try
+			{
+				ReleaseFeed.Pointer? pointer = await m_feed.ReadPointerAsync(settings, client.Game);
+				if (pointer == null)
+				{
+					m_feedBuilds[key] = (now, null);
+					s_log.LogInformation("The {Channel} channel of {Game} names no release, so {ClientID} has no release build", settings.Channel, client.Game, client.ClientID);
+					return Result.NotFound("release_build");
+				}
+
+				string buildKey = client.ClientID + " " + pointer.ManifestSha256.ToLowerInvariant();
+				if (!m_builds.TryGetValue(buildKey, out ReleaseBuildResponse? build))
+				{
+					ReleaseFeed.Manifest manifest = await m_feed.ReadManifestAsync(settings, client.Game, pointer);
+					string name = client.ClientID + ".exe";
+					List<ReleaseFeed.FileEntry> entries = manifest.Files.Where(file => String.Equals(file.Path, name, StringComparison.OrdinalIgnoreCase)).ToList();
+					if (entries.Count != 1)
+					{
+						throw new InvalidDataException($"The manifest of {client.Game} {pointer.Release} lists {entries.Count} files named {name}");
+					}
+
+					await using (Stream executable = await m_feed.ReadFileAsync(settings, entries[0], MaxFileSize))
+					{
+						build = Fingerprint(client.ClientID, entries[0].Path, executable);
+					}
+					m_builds[buildKey] = build;
+					s_log.LogInformation("Release build of {ClientID} from release {Release} (sequence {Sequence}): {FileName}, {Size} bytes, CRC {Crc}, SHA-256 {Sha256}", client.ClientID, pointer.Release, pointer.Sequence, build.FileName, build.Size, build.Crc, build.Sha256);
+				}
+
+				m_feedBuilds[key] = (now, build);
+				return Result.Success(build);
+			}
+			catch (Exception ex)
+			{
+				m_pausedUntil = now + FailurePause;
+				s_log.LogWarning(ex, "Could not read the release build of {ClientID} from the release feed", client.ClientID);
+				return haveKnown && known.Build != null ? Result.Success(known.Build) : Result.Fail(RestCodes.ServiceUnavailable);
 			}
 		}
 
