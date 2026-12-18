@@ -568,6 +568,7 @@ namespace GenOnlineService.Realtime
 		[JsonPropertyName("payload")]
 		public byte[]? Payload { get; init; }
 		// present when the packet completes a frame the sender signed
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		[JsonPropertyName("frameProof")]
 		public MatchFrameProofRequest? FrameProof { get; init; }
 	}
@@ -1004,6 +1005,7 @@ namespace GenOnlineService.Realtime
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
 		// user id to the base64 match public key the service took at the start, a player without one has no referee evidence
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		[JsonPropertyName("matchKeys")]
 		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
@@ -1015,6 +1017,7 @@ namespace GenOnlineService.Realtime
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		[JsonPropertyName("matchKeys")]
 		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
