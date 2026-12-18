@@ -567,6 +567,20 @@ namespace GenOnlineService.Realtime
 		public int Attempt { get; init; }
 		[JsonPropertyName("payload")]
 		public byte[]? Payload { get; init; }
+		// present when the packet completes a frame the sender signed
+		[JsonPropertyName("frameProof")]
+		public MatchFrameProofRequest? FrameProof { get; init; }
+	}
+
+	public sealed record MatchFrameProofRequest
+	{
+		[JsonPropertyName("frame")]
+		public uint Frame { get; init; }
+		// the exact signed bytes of the frame and the 64 byte Ed25519 signature, both base64
+		[JsonPropertyName("signed")]
+		public byte[]? Signed { get; init; }
+		[JsonPropertyName("signature")]
+		public byte[]? Signature { get; init; }
 	}
 
 	public sealed record BridgePacketEvent
@@ -586,6 +600,9 @@ namespace GenOnlineService.Realtime
 		public IReadOnlyList<string> Transports { get; init; } = [];
 		[System.Text.Json.Serialization.JsonPropertyName("refereeVersion")]
 		public int RefereeVersion { get; init; }
+		// the 32 byte Ed25519 public match key of the lobby in base64
+		[JsonPropertyName("matchPublicKey")]
+		public string? MatchPublicKey { get; init; }
 	}
 
 	public sealed record RelayRequest
@@ -986,6 +1003,9 @@ namespace GenOnlineService.Realtime
 		public IReadOnlyList<long>? RefereeOrder { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
+		// user id to the base64 match public key the service took at the start, a player without one has no referee evidence
+		[JsonPropertyName("matchKeys")]
+		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record GameStartEvent
@@ -995,6 +1015,8 @@ namespace GenOnlineService.Realtime
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
+		[JsonPropertyName("matchKeys")]
+		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record MatchmakingStatusEvent

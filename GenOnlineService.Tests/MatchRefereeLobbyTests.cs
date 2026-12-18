@@ -29,6 +29,15 @@ public class MatchRefereeLobbyTests : IDisposable
     private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(null)!)[EUserSessionType.GameClient];
     private readonly HashSet<long> m_users = new();
     private readonly SteppedClock m_clock = new();
+    // The match key pair of each test player, made from its user id.
+    private static Org.BouncyCastle.Crypto.Parameters.Ed25519PrivateKeyParameters PrivateKey(long user)
+    {
+        byte[] seed = new byte[32];
+        BitConverter.GetBytes(user).CopyTo(seed, 0);
+        return new Org.BouncyCastle.Crypto.Parameters.Ed25519PrivateKeyParameters(seed, 0);
+    }
+    private static byte[] PublicKey(long user) => PrivateKey(user).GeneratePublicKey().GetEncoded();
+    private static string PublicKeyText(long user) => Convert.ToBase64String(PublicKey(user));
     private uint m_frame;
     private readonly Dictionary<long, uint> m_frames = new();
     private readonly List<(long UserID, string Method)> m_events = new();
@@ -105,6 +114,7 @@ public class MatchRefereeLobbyTests : IDisposable
         RealtimeConnection connection = new(context, EUserSessionType.GameClient, user, session);
         m_sockets[user] = connection;
         MatchRefereeCapabilities.Set(connection, version);
+        MatchRefereeCapabilities.SetKey(connection, PublicKey(user));
         return connection;
     }
 
@@ -542,4 +552,34 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Empty(Removed(lobby));
     }
+
+    [Fact]
+    public async Task TheMatchKeysTakenAtTheStartReachGameStartAndTheLobbyState()
+    {
+        Lobby lobby = Restore(Live((98101, 0), (98102, 1), (98109, ObserverSide)));
+        foreach (long user in new long[] { 98101, 98102, 98109 }) Connect(lobby, user, 2);
+        await lobby.BroadcastStartGameAsync();
+        Dictionary<string, string> expected = new() { ["98101"] = PublicKeyText(98101), ["98102"] = PublicKeyText(98102) };
+        Assert.Equal(expected, lobby.StartFor(98101)!.MatchKeys);
+        MatchRefereeCapabilities.SetKey(m_sockets[98101], PublicKey(98103));
+        Lobby restored = Restore(RoundTrip(lobby));
+        Assert.Equal(expected, restored.StartFor(98102)!.MatchKeys);
+    }
+
+    [Fact]
+    public async Task AKeyOtherThanTheOneTakenAtTheStartIsRefused()
+    {
+        Lobby lobby = Restore(Live((98101, 0), (98102, 1)));
+        foreach (long user in new long[] { 98101, 98102 }) Connect(lobby, user, 2);
+        await lobby.BroadcastStartGameAsync();
+        Assert.True(lobby.AcceptsMatchKey(98101, PublicKey(98101)));
+        Assert.False(lobby.AcceptsMatchKey(98101, PublicKey(98103)));
+        Assert.False(lobby.AcceptsMatchKey(98103, PublicKey(98103)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not base64")]
+    [InlineData("AAAA")]
+    public void AKeyOfTheWrongLengthOrEncodingCountsAsNone(string text) => Assert.Null(MatchRefereeCapabilities.ParseKey(text));
 }

@@ -13,7 +13,7 @@ namespace GenOnlineService;
 // Capabilities belong to a connection, not to the user across reconnects.
 internal static class MatchRefereeCapabilities
 {
-    private sealed class Capability { internal int Version; }
+    private sealed class Capability { internal int Version; internal byte[]? Key; }
     private static readonly ConditionalWeakTable<RealtimeConnection, Capability> s_versions = new();
 
     internal static void Set(RealtimeConnection connection, int version) =>
@@ -21,6 +21,20 @@ internal static class MatchRefereeCapabilities
 
     internal static int VersionOf(RealtimeConnection connection) =>
         s_versions.TryGetValue(connection, out Capability? value) ? Volatile.Read(ref value.Version) : 0;
+
+    internal static void SetKey(RealtimeConnection connection, byte[]? key) =>
+        Volatile.Write(ref s_versions.GetValue(connection, static _ => new Capability()).Key, key);
+
+    internal static byte[]? KeyOf(RealtimeConnection connection) =>
+        s_versions.TryGetValue(connection, out Capability? value) ? Volatile.Read(ref value.Key) : null;
+
+    // A key of the wrong length or encoding counts as no key.
+    internal static byte[]? ParseKey(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        byte[] key = new byte[MatchFrameProof.PublicKeySize];
+        return Convert.TryFromBase64String(text, key, out int written) && written == key.Length ? key : null;
+    }
 }
 
 internal sealed record MatchRefereeNotice(UserSession Session, MatchRefereeEvent Event);
@@ -44,14 +58,47 @@ public partial class Lobby
     private long m_refereeStartTimestamp;
     private DateTimeOffset m_refereeEpoch;
     private readonly Dictionary<long, int> m_refereeVersions = new();
+    // Match public keys fixed at the start, a player without one has no bridge evidence.
+    private readonly Dictionary<long, byte[]> m_refereeKeys = new();
     // The lobby can drop a seat while its player still participates in the running match.
     private readonly HashSet<long> m_refereeRoster = new();
 
-    internal Task InitializeMatchRefereeAsync() => RunExclusiveAsync(() =>
+    internal Task<IReadOnlyDictionary<string, string>> InitializeMatchRefereeAsync() => RunExclusiveAsync(() =>
     {
         EnsureMatchRefereeLocked();
-        return Task.CompletedTask;
+        return Task.FromResult(MatchKeysLocked());
     });
+
+    private IReadOnlyDictionary<string, string> MatchKeysLocked() =>
+        m_refereeKeys.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => Convert.ToBase64String(entry.Value));
+
+    // After the start only the key taken at the start is accepted again, on a reconnect of the same match.
+    internal bool AcceptsMatchKey(long user, byte[] key)
+    {
+        LobbyStartData? start = m_StartData;
+        if (start == null || (State != ELobbyState.INGAME && State != ELobbyState.COMPLETE)) return true;
+        return start.MatchKeys != null && start.MatchKeys.TryGetValue(Id(user), out string? known) && known == Convert.ToBase64String(key);
+    }
+
+    private void TakeMatchKeysLocked(long matchId, IReadOnlyDictionary<string, string>? stored = null)
+    {
+        m_refereeKeys.Clear();
+        // Keys of a started match come from the stored state or its start data, never again from the connections.
+        stored ??= m_StartData is LobbyStartData start && start.MatchId == matchId ? start.MatchKeys ?? new Dictionary<string, string>() : null;
+        if (stored != null)
+        {
+            foreach ((string user, string key) in stored)
+                if (MatchRefereeCapabilities.ParseKey(key) is byte[] bytes && m_refereeRoster.Contains(ParseID(user))) m_refereeKeys[ParseID(user)] = bytes;
+            return;
+        }
+        foreach (LobbyMember member in Members.Where(member => m_refereeRoster.Contains(member.UserID)))
+        {
+            if (member.GetSession().TryGetTarget(out UserSession? session) && session != null
+                && (WebSocketManager.GetWebSocketForSession(session) ?? session.PeerTransportsConnection as RealtimeConnection) is RealtimeConnection connection
+                && MatchRefereeCapabilities.KeyOf(connection) is byte[] key)
+                m_refereeKeys[member.UserID] = key;
+        }
+    }
 
     private void EnsureMatchRefereeLocked()
     {
@@ -78,6 +125,7 @@ public partial class Lobby
         // Observers never witness or lose a removal.
         m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
             .Select(member => member.UserID));
+        TakeMatchKeysLocked(matchId);
         RefreshRefereeVersionsLocked();
     }
 
@@ -88,6 +136,7 @@ public partial class Lobby
         m_refereeRoster.UnionWith(live.Roster);
         m_refereeVersions.Clear();
         foreach ((string user, int version) in live.Versions) m_refereeVersions[ParseID(user)] = version;
+        TakeMatchKeysLocked(live.MatchId, live.Keys ?? (m_StartData?.MatchId == live.MatchId ? null : new Dictionary<string, string>()));
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
             live.Timers.Select(timer => new MatchRefereeBoard.LossInterval(timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs),
                 DateTimeOffset.FromUnixTimeMilliseconds(timer.UntilMs), timer.Open)), RefereeNow);
@@ -108,6 +157,7 @@ public partial class Lobby
         Seed = board.Seed,
         Roster = m_refereeRoster.Order().ToList(),
         Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
+        Keys = MatchKeysLocked().ToDictionary(),
         Removed = board.Removed.ToList(),
         Timers = board.Timers.Select(timer => new RefereeTimerLive
         {

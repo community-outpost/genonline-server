@@ -157,6 +157,16 @@ public class MatchRefereeTests
         Assert.Equal("{\"matchId\":42,\"removed\":[2],\"bridges\":[],\"bridgeRevision\":0}", order);
         string transports = System.Text.Json.JsonSerializer.Serialize(new SetPeerTransportsRequest { RefereeVersion = 1 }, options);
         Assert.Contains("\"refereeVersion\":1", transports);
+        Assert.Contains("\"matchPublicKey\":\"AAEC\"", System.Text.Json.JsonSerializer.Serialize(new SetPeerTransportsRequest { MatchPublicKey = "AAEC" }, options));
+        Assert.Contains("\"matchKeys\":{\"2\":\"AAEC\"}", System.Text.Json.JsonSerializer.Serialize(
+            new GameStartEvent { MatchKeys = new Dictionary<string, string> { ["2"] = "AAEC" } }, options));
+        Assert.Contains("\"matchKeys\":{\"2\":\"AAEC\"}", System.Text.Json.JsonSerializer.Serialize(
+            new LobbyStart { MatchKeys = new Dictionary<string, string> { ["2"] = "AAEC" } }, options));
+        BridgePacketRequest packet = System.Text.Json.JsonSerializer.Deserialize<BridgePacketRequest>(
+            "{\"matchId\":42,\"to\":2,\"attempt\":3,\"payload\":\"AAEC\",\"frameProof\":{\"frame\":7,\"signed\":\"AAEC\",\"signature\":\"AAEC\"}}", options)!;
+        Assert.Equal(7u, packet.FrameProof!.Frame);
+        Assert.Equal(new byte[] { 0, 1, 2 }, packet.FrameProof.Signed);
+        Assert.Equal(new byte[] { 0, 1, 2 }, packet.FrameProof.Signature);
     }
 
 

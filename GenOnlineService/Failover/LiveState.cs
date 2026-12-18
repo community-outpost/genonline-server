@@ -244,6 +244,8 @@ namespace GenOnlineService.Failover
 		public long Seed { get; init; }
 		public List<long> Roster { get; init; } = new();
 		public Dictionary<string, int> Versions { get; init; } = new();
+		// base64 match public keys taken at the start, absent in a capture of an older copy
+		public Dictionary<string, string>? Keys { get; init; }
 		public List<long> Removed { get; init; } = new();
 		public List<RefereeTimerLive> Timers { get; init; } = new();
 		public List<MatchBridgeLive> Bridges { get; init; } = new();
@@ -294,6 +296,7 @@ namespace GenOnlineService.Failover
 		public int RngSeed { get; init; }
 		public List<long>? RefereeOrder { get; init; }
 		public Dictionary<string, string?> ScreenshotUrls { get; init; } = new();
+		public Dictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record LobbyMeshLive

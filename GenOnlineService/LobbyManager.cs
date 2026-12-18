@@ -546,7 +546,7 @@ namespace GenOnlineService
 
 		public async Task BroadcastStartGameAsync()
 		{
-			await InitializeMatchRefereeAsync();
+			IReadOnlyDictionary<string, string> matchKeys = await InitializeMatchRefereeAsync();
 			Dictionary<Int64, string?> screenshotURLs = new();
 			foreach (LobbyMember lobbyMember in Members)
 			{
@@ -562,7 +562,7 @@ namespace GenOnlineService
 			HashSet<long> refereePlayers = Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
 				.Select(member => member.UserID).ToHashSet();
 			long[] refereeOrder = RefereeOrder.Rank(refereePlayers, LinkHealth.RefereeMeasures(refereePlayers, Clock.GetUtcNow()), matchId).ToArray();
-			m_StartData = new LobbyStartData(matchId, RNGSeed, screenshotURLs, refereeOrder);
+			m_StartData = new LobbyStartData(matchId, RNGSeed, screenshotURLs, refereeOrder, matchKeys);
 			foreach (LobbyMember lobbyMember in Members)
 			{
 				if (lobbyMember.GetSession().TryGetTarget(out UserSession? sess) && sess != null)
@@ -572,6 +572,7 @@ namespace GenOnlineService
 						LobbyId = LobbyID,
 						MatchId = (long)MatchID,
 						RefereeOrder = refereeOrder,
+						MatchKeys = matchKeys,
 						RngSeed = RNGSeed,
 						ScreenshotUrl = screenshotURLs.GetValueOrDefault(lobbyMember.UserID)
 					}));
@@ -587,7 +588,7 @@ namespace GenOnlineService
 			{
 				return null;
 			}
-			return new LobbyStart { MatchId = start.MatchId, RefereeOrder = start.RefereeOrder, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID) };
+			return new LobbyStart { MatchId = start.MatchId, RefereeOrder = start.RefereeOrder, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID), MatchKeys = start.MatchKeys };
 		}
 
 		private bool IsCurrentMeshParticipant(MeshParticipant participant) =>
@@ -1315,7 +1316,8 @@ namespace GenOnlineService
 
 		public int RNGSeed { get; private set; } = -1;
 
-		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs, IReadOnlyList<long> RefereeOrder);
+		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs, IReadOnlyList<long> RefereeOrder,
+			IReadOnlyDictionary<string, string>? MatchKeys);
 		private volatile LobbyStartData? m_StartData;
 
 		private readonly ConcurrentDictionary<(Int64 Reporter, Int64 Peer), byte> m_ReportedConnections = new();
