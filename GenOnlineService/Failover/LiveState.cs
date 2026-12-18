@@ -246,6 +246,8 @@ namespace GenOnlineService.Failover
 		public Dictionary<string, int> Versions { get; init; } = new();
 		// base64 match public keys taken at the start, absent in a capture of an older copy
 		public Dictionary<string, string>? Keys { get; init; }
+		// game slots of the roster at the start
+		public Dictionary<string, int>? Slots { get; init; }
 		public List<long> Removed { get; init; } = new();
 		public List<RefereeTimerLive> Timers { get; init; } = new();
 		// the highest signed frame each sender delivered over a bridge to each peer

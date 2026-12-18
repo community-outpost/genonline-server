@@ -780,4 +780,18 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Empty(Removed(lobby));
     }
+
+    [Fact]
+    public async Task APlayerWhoseSeatWasDroppedStillReportsAndCountsAsConnected()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        Assert.NotNull(await lobby.RemoveMemberAsync(98102));
+        for (int second = 0; second < Budget + 5; second++)
+        {
+            await ReportAsync(lobby, 98101, Silent(98102));
+            Assert.NotNull(await ReportAsync(lobby, 98102, Ok(98101)));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
 }

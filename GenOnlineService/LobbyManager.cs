@@ -2952,6 +2952,9 @@ public async Task FinalizeACChecks()
 
 		public IEnumerable<Lobby> GetLobbies() => m_dictLobbies.Values;
 
+		internal Lobby? GetLobbyOfMatch(long matchID) => matchID <= 0 ? null
+			: m_dictLobbies.Values.FirstOrDefault(lobby => (long)lobby.MatchID == matchID && lobby.State == ELobbyState.INGAME);
+
 		public Lobby? GetLobby(Int64 lobbyID)
 		{
 			if (m_dictLobbies.TryGetValue(lobbyID, out Lobby? lobby))

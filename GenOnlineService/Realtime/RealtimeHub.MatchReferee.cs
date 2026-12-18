@@ -7,7 +7,7 @@ public sealed partial class RealtimeHub
 {
     public async Task ReportMatchHealth(ReportMatchHealthRequest request)
     {
-        if (request == null || RequireAccess(ESessionAccessType.Gameplay) != null || CurrentLobby() is not Lobby lobby)
+        if (request == null || RequireAccess(ESessionAccessType.Gameplay) != null || MatchLobby(request.MatchId) is not Lobby lobby)
         {
             return;
         }
@@ -19,4 +19,8 @@ public sealed partial class RealtimeHub
                 RealtimeOut.Fire(RealtimeOut.Session(notice.Session).MatchReferee(notice.Event));
         }
     }
+
+    // A player whose seat the lobby dropped still plays the match of its lobby.
+    private Lobby? MatchLobby(long matchId) =>
+        CurrentLobby() is Lobby lobby && (long)lobby.MatchID == matchId ? lobby : m_lobbyManager.GetLobbyOfMatch(matchId);
 }

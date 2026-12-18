@@ -60,6 +60,8 @@ public partial class Lobby
     private readonly Dictionary<long, int> m_refereeVersions = new();
     // Match public keys fixed at the start, a player without one has no bridge evidence.
     private readonly Dictionary<long, byte[]> m_refereeKeys = new();
+    // Game slots of the roster at the start, a player keeps its slot when the lobby drops its seat.
+    private readonly Dictionary<long, int> m_refereeSlots = new();
     // The lobby can drop a seat while its player still participates in the running match.
     private readonly HashSet<long> m_refereeRoster = new();
 
@@ -125,6 +127,8 @@ public partial class Lobby
         // Observers never witness or lose a removal.
         m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
             .Select(member => member.UserID));
+        m_refereeSlots.Clear();
+        foreach (LobbyMember member in Members.Where(member => m_refereeRoster.Contains(member.UserID))) m_refereeSlots[member.UserID] = member.SlotIndex;
         TakeMatchKeysLocked(matchId);
         RefreshRefereeVersionsLocked();
     }
@@ -136,6 +140,9 @@ public partial class Lobby
         m_refereeRoster.UnionWith(live.Roster);
         m_refereeVersions.Clear();
         foreach ((string user, int version) in live.Versions) m_refereeVersions[ParseID(user)] = version;
+        m_refereeSlots.Clear();
+        foreach ((string user, int slot) in live.Slots ?? new Dictionary<string, int>()) m_refereeSlots[ParseID(user)] = slot;
+        foreach (LobbyMember member in Members.Where(member => m_refereeRoster.Contains(member.UserID))) m_refereeSlots.TryAdd(member.UserID, member.SlotIndex);
         TakeMatchKeysLocked(live.MatchId, live.Keys ?? (m_StartData?.MatchId == live.MatchId ? null : new Dictionary<string, string>()));
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
             live.Timers.Select(timer => new MatchRefereeBoard.LossInterval(timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs),
@@ -159,6 +166,7 @@ public partial class Lobby
         Roster = m_refereeRoster.Order().ToList(),
         Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
         Keys = MatchKeysLocked().ToDictionary(),
+        Slots = m_refereeSlots.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
         Verified = board.VerifiedFrames.Select(frame => new VerifiedFrameLive { From = frame.From, To = frame.To, Frame = frame.Frame }).ToList(),
         Removed = board.Removed.ToList(),
         Timers = board.Timers.Select(timer => new RefereeTimerLive
@@ -262,14 +270,13 @@ public partial class Lobby
     internal Task<MatchRefereeDelivery?> ReportMatchHealthAsync(UserSession session, RealtimeConnection connection,
         ReportMatchHealthRequest request) => RunExclusiveAsync(() =>
     {
-        if (State != ELobbyState.INGAME || IsMovingAway || request.MatchId <= 0 || (ulong)request.MatchId != MatchID
-            || session.currentLobbyID != LobbyID || GetMemberFromUserID(session.m_UserID) is not LobbyMember reporter
-            || !reporter.GetSession().TryGetTarget(out UserSession? seated) || !ReferenceEquals(seated, session)
-            || session.IsRetired || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), connection))
+        // A player takes part until it leaves the match, a seat the lobby dropped does not end that.
+        if (State != ELobbyState.INGAME || IsMovingAway || request.MatchId <= 0 || (ulong)request.MatchId != MatchID)
             return Task.FromResult<MatchRefereeDelivery?>(null);
-
         EnsureMatchRefereeLocked();
-        if (!m_refereeRoster.Contains(session.m_UserID)) return Task.FromResult<MatchRefereeDelivery?>(null);
+        if (RefereeSessionLocked(session.m_UserID) is not UserSession current || !ReferenceEquals(current, session)
+            || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), connection))
+            return Task.FromResult<MatchRefereeDelivery?>(null);
         RefreshRefereeVersionsLocked();
         // A player this copy never saw connected does not hold back the referee, a restore may come without stored versions.
         if (m_refereeVersions.Any(entry => m_refereeRoster.Contains(entry.Key) && entry.Value < 1))
@@ -280,13 +287,11 @@ public partial class Lobby
             return Task.FromResult<MatchRefereeDelivery?>(null);
         }
 
-        LobbyMember[] players = Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)).ToArray();
         Dictionary<long, UserSession> live = new();
-        foreach (LobbyMember member in players)
+        foreach (long user in m_refereeRoster)
         {
-            if (member.GetSession().TryGetTarget(out UserSession? target) && target != null && !target.IsRetired
-                && WebSocketManager.GetWebSocketForSession(target) != null)
-                live[member.UserID] = target;
+            if (RefereeSessionLocked(user) is UserSession target && WebSocketManager.GetWebSocketForSession(target) != null)
+                live[user] = target;
         }
 
         MatchRefereeBoard board = m_matchReferee!;
@@ -311,7 +316,7 @@ public partial class Lobby
 
         List<MatchBridgeChange> bridgeChanges = new();
         foreach (long id in removed) bridgeChanges.AddRange(m_matchBridges.Remove(id));
-        HashSet<long> active = players.Select(member => member.UserID).Where(id => !board.IsRemoved(id)).ToHashSet();
+        HashSet<long> active = m_refereeRoster.Where(id => !board.IsRemoved(id)).ToHashSet();
         HashSet<long> bridgeCapable = BridgeCapableUsers(active, m_refereeVersions);
         HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
         if (bridgeCapable.Contains(session.m_UserID))
@@ -334,13 +339,15 @@ public partial class Lobby
         return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
 
+    // The current game session of a roster player, seated or not.
+    private UserSession? RefereeSessionLocked(long user) =>
+        m_refereeRoster.Contains(user) && WebSocketManager.GetSessionFromUser(user, EUserSessionType.GameClient) is UserSession session
+            && !session.IsRetired ? session : null;
+
     private bool BridgeEndpointLocked(long user, out RealtimeConnection? connection)
     {
         connection = null;
-        if (!m_refereeRoster.Contains(user) || m_matchReferee == null || m_matchReferee.IsRemoved(user)
-            || GetMemberFromUserID(user) is not LobbyMember member
-            || !member.GetSession().TryGetTarget(out UserSession? session) || session == null
-            || session.IsRetired || session.currentLobbyID != LobbyID)
+        if (m_matchReferee == null || m_matchReferee.IsRemoved(user) || RefereeSessionLocked(user) is not UserSession session)
             return false;
         connection = WebSocketManager.GetWebSocketForSession(session);
         return connection != null && MatchRefereeCapabilities.VersionOf(connection) >= 2;
@@ -378,8 +385,8 @@ public partial class Lobby
     private void NoteFrameProofLocked(long from, long to, MatchFrameProofRequest? proof)
     {
         if (proof == null || m_matchReferee is not MatchRefereeBoard board || !board.IsNewFrame(from, to, proof.Frame)
-            || !m_refereeKeys.TryGetValue(from, out byte[]? key) || GetMemberFromUserID(from) is not LobbyMember member
-            || !MatchFrameProof.Verify(key, m_refereeMatchId, from, member.SlotIndex, proof))
+            || !m_refereeKeys.TryGetValue(from, out byte[]? key) || !m_refereeSlots.TryGetValue(from, out int slot)
+            || !MatchFrameProof.Verify(key, m_refereeMatchId, from, slot, proof))
             return;
         if (board.NoteVerifiedFrame(from, to, proof.Frame, RefereeNow)) MarkLiveDirty();
     }
