@@ -38,43 +38,44 @@ else if (m_offences.Count == 0)
 }
 else
 {
-    <div role="list" aria-label="Offences" data-testid="offences">
-        @for (int index = 0; index < m_offences.Count; index++)
-        {
-            int at = index;
-            PortalOffence shown = m_offences[at];
-            <OrderedRow Name="@shown.Title" Description="@($"{string.Join(", then ", shown.Ladder.Select(PortalOffences.StepText))} · {shown.LookbackDays} days")" TestId="@($"offence-{shown.Id}")" Busy="@m_busy"
-                        CanMoveUp="@(at > 0)" CanMoveDown="@(at < m_offences.Count - 1)" MoveUp="@(() => MoveAsync(at, -1))" MoveDown="@(() => MoveAsync(at, 1))">
-                <Badges>
-                    <BbBadge Variant="BadgeVariant.Outline" title="Code">@shown.Code</BbBadge>
-                    @if (!shown.Enabled)
-                    {
-                        <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
-                    }
-                </Badges>
-                <Actions>
-                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEdit(shown))" Disabled="@m_busy" AriaLabel="@($"Edit {shown.Title}")">
-                        <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
-                    </BbButton>
-                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_deleting = shown)" Disabled="@m_busy" AriaLabel="@($"Delete {shown.Title}")">
-                        <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
-                    </BbButton>
-                    <label class="go-switch-label">
-                        <BbSwitch Id="@($"offence-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => RunAsync(Api.UpdateOffenceAsync(shown.Id, RequestOf(shown) with { Enabled = on }), on ? "Enabled" : "Disabled"))" Disabled="@m_busy" />
-                        <span>Enabled</span>
-                    </label>
-                </Actions>
-            </OrderedRow>
-        }
-    </div>
+    <BbCard>
+        <BbCardContent Class="bb:pt-6">
+            <div role="list" aria-label="Offences" data-testid="offences">
+                @for (int index = 0; index < m_offences.Count; index++)
+                {
+                    int at = index;
+                    PortalOffence shown = m_offences[at];
+                    <OrderedRow Name="@shown.Title" Description="@($"{string.Join(", then ", shown.Ladder.Select(PortalOffences.StepText))} · {shown.LookbackDays} days")" TestId="@($"offence-{shown.Id}")" Busy="@m_busy"
+                                CanMoveUp="@(at > 0)" CanMoveDown="@(at < m_offences.Count - 1)" MoveUp="@(() => MoveAsync(at, -1))" MoveDown="@(() => MoveAsync(at, 1))">
+                        <Badges>
+                            <BbBadge Variant="BadgeVariant.Outline" title="Code">@shown.Code</BbBadge>
+                            @if (!shown.Enabled)
+                            {
+                                <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                            }
+                        </Badges>
+                        <Actions>
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OpenEdit(shown))" Disabled="@m_busy" AriaLabel="@($"Edit {shown.Title}")">
+                                <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
+                            </BbButton>
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_deleting = shown)" Disabled="@m_busy" AriaLabel="@($"Delete {shown.Title}")">
+                                <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
+                            </BbButton>
+                            <label class="go-switch-label">
+                                <BbSwitch Id="@($"offence-on-{shown.Id}")" Checked="@shown.Enabled" CheckedChanged="@((bool on) => RunAsync(Api.UpdateOffenceAsync(shown.Id, RequestOf(shown) with { Enabled = on }), on ? "Enabled" : "Disabled"))" Disabled="@m_busy" />
+                                <span>Enabled</span>
+                            </label>
+                        </Actions>
+                    </OrderedRow>
+                }
+            </div>
+        </BbCardContent>
+    </BbCard>
 }
 
-<BbDialog @bind-Open="m_dialogOpen">
-    <BbDialogContent>
-        <BbDialogHeader>
-            <BbDialogTitle>@(m_editing != null ? "Edit offence" : "New offence")</BbDialogTitle>
-            <BbDialogDescription>A change applies to the next sanction for it. Sanctions already given keep their reason and outcome.</BbDialogDescription>
-        </BbDialogHeader>
+<SideSheet @bind-Open="m_dialogOpen" Wide="true" Title="@(m_editing != null ? m_editing.Title : "New offence")" Eyebrow="Offence" TestId="offence-sheet"
+           Description="A change applies to the next sanction for it. Sanctions already given keep their reason and outcome.">
+<ChildContent>
         <div class="bb:space-y-4">
             <div class="bb:space-y-2">
                 <BbLabel For="offence-title">Title for staff</BbLabel>
@@ -135,12 +136,12 @@ else
                 </BbButton>
             </div>
         </div>
-        <BbDialogFooter>
+</ChildContent>
+        <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
             <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save" : "Create")</BbButton>
-        </BbDialogFooter>
-    </BbDialogContent>
-</BbDialog>
+        </Footer>
+</SideSheet>
 
 <ConfirmDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })" Title="@($"Delete {m_deleting?.Title}?")" Description="Only an offence no sanction carries can be deleted. Disable one that was given instead, so the history keeps it." ConfirmText="Delete offence" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-offence" />
 

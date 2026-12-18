@@ -1,0 +1,56 @@
+@* The one side sheet for details that are edited or checked in passing, a full page is only for the home of a thing *@
+<BbSheet Open="@Open" OpenChanged="@OpenChanged">
+    <BbSheetContent Class="@(Wide ? "go-panel go-panel-wide" : "go-panel")" data-testid="@TestId">
+        <BbSheetHeader>
+            @if (Eyebrow != null)
+            {
+                <p class="go-panel-eyebrow">@Eyebrow</p>
+            }
+            <BbSheetTitle>@Title</BbSheetTitle>
+            @if (Description != null)
+            {
+                <BbSheetDescription>@Description</BbSheetDescription>
+            }
+        </BbSheetHeader>
+        <div class="go-panel-body">
+            @ChildContent
+        </div>
+        @if (Footer != null)
+        {
+            <BbSheetFooter Class="go-panel-footer">
+                @Footer
+            </BbSheetFooter>
+        }
+    </BbSheetContent>
+</BbSheet>
+
+@code {
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    // The small line over the title, such as the group of a setting
+    [Parameter]
+    public string? Eyebrow { get; set; }
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    [Parameter]
+    public bool Wide { get; set; }
+
+    [Parameter, EditorRequired]
+    public string TestId { get; set; } = "";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    // The buttons of the sheet, the last one is the main action
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+}
