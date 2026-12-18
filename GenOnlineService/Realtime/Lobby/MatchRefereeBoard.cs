@@ -29,6 +29,8 @@ public sealed record MatchRefereeReport(long Reporter, uint Frame, DateTimeOffse
 {
     // Peers this report calls silent although the reporter kept advancing frames, which lockstep cannot do without their commands.
     public IReadOnlySet<long> Refuted { get; init; } = new HashSet<long>();
+    // The reporter's previous report still in effect, a silence never started before it.
+    public DateTimeOffset? Previous { get; init; }
 }
 
 public sealed record MatchRefereeDecision(long Removed, long Seed, DateTimeOffset At, IReadOnlySet<long> Connected,
@@ -148,15 +150,14 @@ public sealed class MatchRefereeBoard(long seed)
             }
         }
 
-        // Expire evidence before replacing this report so a reporting gap cannot bridge the timer.
-        UpdateConditions(active, connected, now);
+        ExpireReports(active, connected, now);
         HashSet<long> refuted = new();
         if (m_reports.TryGetValue(reporter, out MatchRefereeReport? previous) && frame > previous.Frame)
         {
             refuted.UnionWith(peers.Where(peer => peer.SilentMs >= SilenceThresholdMs
                 && previous.Peers.Any(old => old.UserId == peer.UserId && old.SilentMs >= SilenceThresholdMs)).Select(peer => peer.UserId));
         }
-        m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray()) { Refuted = refuted };
+        m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray()) { Refuted = refuted, Previous = previous?.At };
         HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
         // Evidence is incomplete while restored timers wait for the players to report again.
         if (m_holding) return Removed;
@@ -238,7 +239,7 @@ public sealed class MatchRefereeBoard(long seed)
         foreach (Confirmation confirm in m_confirming.Values) confirm.Accusers.Remove(user);
     }
 
-    private HashSet<(long A, long? B)> UpdateConditions(HashSet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)
+    private void ExpireReports(HashSet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)
     {
         foreach (long reporter in m_reports.Keys.ToArray())
         {
@@ -248,6 +249,11 @@ public sealed class MatchRefereeBoard(long seed)
                 m_reports.Remove(reporter);
             }
         }
+    }
+
+    private HashSet<(long A, long? B)> UpdateConditions(HashSet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)
+    {
+        ExpireReports(active, connected, now);
 
         HashSet<(long A, long? B)> conditions = new();
         foreach (long target in active)
@@ -306,7 +312,11 @@ public sealed class MatchRefereeBoard(long seed)
             bool delivered = active.Any(id => id != a && IsHealthy(id, a));
             if (!blamed.Contains(a) && (!m_holding || !participants || delivered) && track.Current is (DateTimeOffset start, DateTimeOffset seen))
             {
-                track.Closed.Add((start, seen));
+                // The silence lasted until the delivery a fresh report saw.
+                DateTimeOffset end = m_reports.Values.Where(report => report.Reporter != a)
+                    .SelectMany(report => report.Peers.Where(peer => peer.UserId == a && IsHealthy(peer)).Select(peer => report.At.AddMilliseconds(-peer.SilentMs)))
+                    .Where(at => at > seen && at <= now).DefaultIfEmpty(seen).Max();
+                track.Closed.Add((start, end));
                 track.Current = null;
                 Changes++;
             }
@@ -315,8 +325,7 @@ public sealed class MatchRefereeBoard(long seed)
         }
         foreach (long user in blamed)
         {
-            Track((user, null)).See(now);
-            Changes++;
+            if (Track((user, null)).See(now, Onset(user, active, now))) Changes++;
         }
         return conditions;
     }
@@ -337,6 +346,14 @@ public sealed class MatchRefereeBoard(long seed)
         }
         return blamed;
     }
+
+    // A silence started when the reporter last heard the player, never before its previous report.
+    private DateTimeOffset Onset(long user, HashSet<long> active, DateTimeOffset now) => m_reports.Values
+        .SelectMany(report => report.Peers.Where(peer => peer.UserId == user && Accuses(report, peer, active))
+            .Select(peer => Max(report.At.AddMilliseconds(-peer.SilentMs), report.Previous ?? report.At)))
+        .DefaultIfEmpty(now).Min();
+
+    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 
     private bool Blamed(long user) => m_loss.TryGetValue((user, null), out LossTrack? track) && track.Current != null;
 
@@ -362,15 +379,20 @@ public sealed class MatchRefereeBoard(long seed)
         // The running interval ends at its last observation, so a gap in reports never counts as held time.
         public (DateTimeOffset Start, DateTimeOffset Seen)? Current;
 
-        public void See(DateTimeOffset now)
+        // Returns true when a new interval starts, an extension of the running one is no change worth storing.
+        public bool See(DateTimeOffset now, DateTimeOffset onset)
         {
             if (Current is (DateTimeOffset start, DateTimeOffset seen) && now >= seen && now - seen <= ReportLifetime)
             {
                 Current = (start, now);
-                return;
+                return false;
             }
             if (Current is (DateTimeOffset oldStart, DateTimeOffset oldSeen)) Closed.Add((oldStart, oldSeen));
-            Current = (now, now);
+            // An interval never reaches back into one already counted.
+            DateTimeOffset begin = onset < now ? onset : now;
+            foreach ((DateTimeOffset _, DateTimeOffset end) in Closed) if (end > begin) begin = end < now ? end : now;
+            Current = (begin, now);
+            return true;
         }
 
         public bool Prune(DateTimeOffset now) => Closed.RemoveAll(interval => interval.End < now - LossWindow) != 0;

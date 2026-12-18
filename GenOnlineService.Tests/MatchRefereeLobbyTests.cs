@@ -727,4 +727,30 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Equal(new long[] { 98101 }, Removed(lobby));
     }
+
+    [Fact]
+    public async Task APeerThatDeliversOnceEveryThreeSecondsIsRemoved()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 180 && Removed(lobby).Count == 0; second++)
+        {
+            await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, SilentMs = second % 3 * 1000 });
+            await ReportAsync(lobby, 98102, Ok(98101));
+            Tick();
+        }
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AThirtySecondHitchAloneNeverRemovesAPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 180; second++)
+        {
+            await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, SilentMs = second is >= 10 and < 40 ? (second - 9) * 1000 : 0 });
+            await ReportAsync(lobby, 98102, Ok(98101));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
 }
