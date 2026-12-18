@@ -278,6 +278,43 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.True(Bridges(lobby).IsOpen(98101, 98102, attempt));
     }
 
+    private Lobby RestoreWithPairTimer()
+    {
+        long[] players = [98101, 98102, 98103, 98104];
+        LobbyLive live = Live(players.Select((user, index) => (user, index)).ToArray()) with
+        {
+            Referee = new MatchRefereeLive
+            {
+                MatchId = (long)MatchID,
+                Seed = 7,
+                Roster = players.ToList(),
+                Versions = players.ToDictionary(user => user.ToString(), _ => 1),
+                Timers = [new RefereeTimerLive { A = 98101, B = 98102, SinceMs = m_clock.GetUtcNow().AddSeconds(-70).ToUnixTimeMilliseconds() }]
+            }
+        };
+        Lobby lobby = Restore(live);
+        foreach (long user in players) Connect(lobby, user, 1);
+        return lobby;
+    }
+
+    private static IEnumerable<(long A, long? B, DateTimeOffset Since)> Timers(Lobby lobby) => ((MatchRefereeBoard)s_Board.GetValue(lobby)!).Timers;
+
+    [Fact]
+    public async Task TheFirstReportAfterARestartCannotRemoveAPlayer()
+    {
+        Lobby lobby = RestoreWithPairTimer();
+        await ReportAsync(lobby, 98101, Silent(98102), Ok(98103), Ok(98104));
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ADeliveryReportClearsAHeldTimer()
+    {
+        Lobby lobby = RestoreWithPairTimer();
+        await ReportAsync(lobby, 98101, Ok(98102), Ok(98103), Ok(98104));
+        Assert.Empty(Timers(lobby));
+    }
+
     [Fact]
     public async Task ARestartWithoutStoredStateReopensBridgesWithHigherCounters()
     {

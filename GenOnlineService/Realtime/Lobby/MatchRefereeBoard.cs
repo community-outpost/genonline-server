@@ -43,6 +43,7 @@ public sealed class MatchRefereeBoard(long seed)
     private readonly SortedSet<long> m_removed = new();
     private readonly List<MatchRefereeDecision> m_decisions = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
+    private bool m_holding;
 
     public long Seed => seed;
     // Counts changes of the removed list and the loss timers, the state that survives a restart.
@@ -93,6 +94,8 @@ public sealed class MatchRefereeBoard(long seed)
         UpdateConditions(active, connected, now);
         m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray());
         HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
+        // Evidence is incomplete while restored timers wait for the players to report again.
+        if (m_holding) return Removed;
         foreach ((long a, long? b) in conditions.OrderBy(c => c.B.HasValue).ThenBy(c => c.A).ThenBy(c => c.B))
         {
             if (now - m_since[(a, b)] < LossPeriod)
@@ -174,11 +177,13 @@ public sealed class MatchRefereeBoard(long seed)
         }
 
         // Until every connected player has reported to this copy a restored timer is not taken as resolved.
-        bool holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
+        m_holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
         foreach ((long a, long? b) in m_since.Keys.ToArray())
         {
             bool participants = active.Contains(a) && (b is not long other || active.Contains(other));
-            if (!conditions.Contains((a, b)) && (!holding || !participants) && m_since.Remove((a, b))) Changes++;
+            // A fresh report of delivery on the timer's link resolves it even while held.
+            bool delivered = b is long peer ? IsHealthy(a, peer) || IsHealthy(peer, a) : active.Any(id => id != a && IsHealthy(id, a));
+            if (!conditions.Contains((a, b)) && (!m_holding || !participants || delivered) && m_since.Remove((a, b))) Changes++;
         }
         foreach ((long a, long? b) in conditions)
         {
