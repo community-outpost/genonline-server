@@ -3758,6 +3758,52 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
   justify-content: flex-start;
 }
 
+/* A hub section is one bordered column with its own save bar at its foot, so nothing floats between sections */
+.go-hub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--go-space-6);
+  max-width: 80rem;
+}
+
+.go-hub-section {
+  border: 1px solid var(--go-color-border-default);
+  border-radius: var(--go-radius-md);
+  background: var(--go-color-bg-panel);
+  padding-top: var(--go-space-4);
+  min-width: 0;
+}
+
+.go-hub-section-title {
+  margin: 0 var(--go-space-6) var(--go-space-2);
+  font-size: var(--go-font-size-lg);
+  font-weight: var(--go-font-weight-semibold);
+  color: var(--go-color-text-primary);
+}
+
+.go-hub-section > :not(.go-hub-section-title) {
+  margin-inline: var(--go-space-6);
+}
+
+.go-hub-section .go-setting {
+  margin-inline: calc(var(--go-space-6) * -1);
+}
+
+.go-hub-section .go-save-bar {
+  position: static;
+  margin-inline: 0;
+}
+
+/* A wide setting row gives its control the whole column instead of the width of its content */
+.go-setting-wide .go-setting-side {
+  align-items: stretch;
+}
+
+.go-setting-wide .go-setting-control {
+  display: block;
+  width: 100%;
+}
+
 /* The main card takes two thirds beside a narrow card and the cards stack below the wide breakpoint, since the bundled utility sheet holds no column spans */
 .go-two-column {
   display: grid;
