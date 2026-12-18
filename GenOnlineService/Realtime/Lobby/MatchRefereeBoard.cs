@@ -15,6 +15,12 @@ public sealed record MatchPeerHealth
     public int SilentMs { get; init; }
     [JsonPropertyName("linkDown")]
     public bool LinkDown { get; init; }
+    [JsonPropertyName("bridgeAttempt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int BridgeAttempt { get; init; }
+    [JsonPropertyName("routeReady")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RouteReady { get; init; }
 
 
 }
@@ -36,6 +42,7 @@ public sealed class MatchRefereeBoard(long seed)
 
     public IReadOnlyList<MatchRefereeDecision> Decisions => m_decisions;
     public IReadOnlyList<long> Removed => m_removed.ToArray();
+    public bool IsRemoved(long user) => m_removed.Contains(user);
 
     public void ResetEvidence()
     {
@@ -56,7 +63,7 @@ public sealed class MatchRefereeBoard(long seed)
         foreach (MatchPeerHealth peer in peers)
         {
             if (peer == null || peer.UserId == reporter || !members.Contains(peer.UserId)
-                || peer.SilentMs < 0 || !seen.Add(peer.UserId))
+                || peer.SilentMs < 0 || peer.BridgeAttempt < 0 || (peer.RouteReady && peer.BridgeAttempt == 0) || !seen.Add(peer.UserId))
             {
                 return null;
             }

@@ -7,7 +7,7 @@ public sealed partial class RealtimeHub
 {
     public async Task ReportMatchHealth(ReportMatchHealthRequest request)
     {
-        if (RequireAccess(ESessionAccessType.Gameplay) != null || CurrentLobby() is not Lobby lobby)
+        if (request == null || RequireAccess(ESessionAccessType.Gameplay) != null || CurrentLobby() is not Lobby lobby)
         {
             return;
         }
@@ -15,7 +15,8 @@ public sealed partial class RealtimeHub
         MatchRefereeDelivery? delivery = await lobby.ReportMatchHealthAsync(Session, Connection, request);
         if (delivery != null)
         {
-            await Task.WhenAll(delivery.Recipients.Select(session => RealtimeOut.Session(session).MatchReferee(delivery.Event)));
+            foreach (MatchRefereeNotice notice in delivery.Notices)
+                RealtimeOut.Fire(RealtimeOut.Session(notice.Session).MatchReferee(notice.Event));
         }
     }
 }

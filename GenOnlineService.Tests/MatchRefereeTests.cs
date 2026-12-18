@@ -155,7 +155,7 @@ public class MatchRefereeTests
         }, options);
         Assert.Equal("{\"matchId\":42,\"frame\":7,\"peers\":[{\"userId\":2,\"silentMs\":1000,\"linkDown\":true}]}", request);
         string order = System.Text.Json.JsonSerializer.Serialize(new MatchRefereeEvent { MatchId = 42, Removed = [2] }, options);
-        Assert.Equal("{\"matchId\":42,\"removed\":[2]}", order);
+        Assert.Equal("{\"matchId\":42,\"removed\":[2],\"bridges\":[],\"bridgeRevision\":0}", order);
         string transports = System.Text.Json.JsonSerializer.Serialize(new SetPeerTransportsRequest { RefereeVersion = 1 }, options);
         Assert.Contains("\"refereeVersion\":1", transports);
     }

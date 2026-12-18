@@ -774,6 +774,8 @@ namespace GenOnlineService
 				return Task.CompletedTask;
 			}
 
+			int bridgeAttempt = m_matchBridges.AttemptFor(sourceUserID, targetUserID);
+			if (SuppressBridgeSignallingRequest(bridgeAttempt, failedAttempt, m_PeerPairs.Current(sourceUserID, targetUserID).Step)) return Task.CompletedTask;
 			IReadOnlyList<string>? transportsSource = TransportsOf(source);
 			IReadOnlyList<string>? transportsTarget = TransportsOf(target);
 			if (m_PeerPairs.Request(sourceUserID, targetUserID, failedAttempt, ConnectionOrder.SharedTransport(transportsSource, transportsTarget, LinkedAccountProviderNames()) != null, NowMs) == null)
@@ -784,8 +786,8 @@ namespace GenOnlineService
 			MarkLiveDirty();
 			PeerStepValues values = PairValuesLocked(source, target, transportsSource, transportsTarget);
 			ForgetConnection(sourceUserID, targetUserID);
-			RealtimeOut.Fire(caller.StartSignalling(StartSignallingFor(target, values)));
-			RealtimeOut.Fire(RealtimeOut.UserGame(targetUserID).StartSignalling(StartSignallingFor(source, values)));
+			RealtimeOut.Fire(caller.StartSignalling(StartSignallingFor(target, values) with { BridgeAttempt = bridgeAttempt }));
+			RealtimeOut.Fire(RealtimeOut.UserGame(targetUserID).StartSignalling(StartSignallingFor(source, values) with { BridgeAttempt = bridgeAttempt }));
 			return Task.CompletedTask;
 		});
 
@@ -2135,6 +2137,7 @@ public async Task FinalizeACChecks()
 			Members[member.SlotIndex] = placeholderMember;
 			TimeMemberLeft[member.UserID] = DateTime.UtcNow;
 			ForgetConnectionsOf(member.UserID);
+			CloseMatchBridgesForLocked(member.UserID);
 			RefreshLobbyNamesLocked();
 
 			ForgetHandoverReturnLocked(member.UserID);
@@ -2393,6 +2396,7 @@ public async Task FinalizeACChecks()
 		{
 			await RunExclusiveAsync(() =>
 			{
+				if (state != ELobbyState.INGAME) ClearMatchBridgesLocked();
 				State = state;
 				return Task.CompletedTask;
 			});

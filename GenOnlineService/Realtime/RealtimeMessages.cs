@@ -551,6 +551,34 @@ namespace GenOnlineService.Realtime
 		public long MatchId { get; init; }
 		[System.Text.Json.Serialization.JsonPropertyName("removed")]
 		public IReadOnlyList<long> Removed { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("bridges")]
+		public IReadOnlyList<MatchBridgePeer> Bridges { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("bridgeRevision")]
+		public long BridgeRevision { get; init; }
+	}
+
+	public sealed record BridgePacketRequest
+	{
+		[JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[JsonPropertyName("to")]
+		public long To { get; init; }
+		[JsonPropertyName("attempt")]
+		public int Attempt { get; init; }
+		[JsonPropertyName("payload")]
+		public byte[]? Payload { get; init; }
+	}
+
+	public sealed record BridgePacketEvent
+	{
+		[JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[JsonPropertyName("from")]
+		public long From { get; init; }
+		[JsonPropertyName("attempt")]
+		public int Attempt { get; init; }
+		[JsonPropertyName("payload")]
+		public byte[] Payload { get; init; } = [];
 	}
 
 	public sealed record SetPeerTransportsRequest
@@ -1041,6 +1069,9 @@ namespace GenOnlineService.Realtime
 		public bool Relay { get; init; }
 		public IReadOnlyList<SignallingCandidate> Candidates { get; init; } = [];
 		public int TimeoutS { get; init; }
+		[JsonPropertyName("bridgeAttempt")]
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int BridgeAttempt { get; init; }
 	}
 
 	public sealed record SignallingCandidate

@@ -22,11 +22,20 @@ internal static class MatchRefereeCapabilities
         s_versions.TryGetValue(connection, out Capability? value) ? Volatile.Read(ref value.Version) : 0;
 }
 
-internal sealed record MatchRefereeDelivery(MatchRefereeEvent Event, IReadOnlyList<UserSession> Recipients);
+internal sealed record MatchRefereeNotice(UserSession Session, MatchRefereeEvent Event);
+internal sealed record MatchRefereeDelivery(IReadOnlyList<MatchRefereeNotice> Notices);
 
 public partial class Lobby
 {
+    internal static HashSet<long> BridgeCapableUsers(IEnumerable<long> users, IReadOnlyDictionary<long, int> versions) =>
+        users.Where(id => versions.TryGetValue(id, out int version) && version >= 2).ToHashSet();
+
+    internal static bool SuppressBridgeSignallingRequest(int bridgeAttempt, int? failedAttempt, int step) =>
+        bridgeAttempt != 0 && failedAttempt != null && step == ConnectionOrder.RelayStep;
+
     private MatchRefereeBoard? m_matchReferee;
+    private readonly MatchBridgeTable m_matchBridges = new();
+    private readonly Dictionary<(long Low, long High), MatchBridgeRelay> m_bridgeRelays = new();
     private long m_refereeMatchId;
     private long m_refereeStartTimestamp;
     private DateTimeOffset m_refereeEpoch;
@@ -45,6 +54,7 @@ public partial class Lobby
         long matchId = (long)MatchID;
         if (m_matchReferee != null && m_refereeMatchId == matchId) return;
 
+        ClearMatchBridgesLocked();
         m_refereeMatchId = matchId;
         m_matchReferee = new MatchRefereeBoard(System.Security.Cryptography.RandomNumberGenerator.GetInt32(Int32.MaxValue));
         m_refereeStartTimestamp = Clock.GetTimestamp();
@@ -55,8 +65,11 @@ public partial class Lobby
         RefreshRefereeVersionsLocked();
     }
 
+    private DateTimeOffset RefereeNow => m_refereeEpoch + Clock.GetElapsedTime(m_refereeStartTimestamp);
+
     private void RefreshRefereeVersionsLocked()
     {
+        List<MatchBridgeChange> closed = new();
         foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
         {
             if (!member.GetSession().TryGetTarget(out UserSession? session) || session == null) continue;
@@ -65,9 +78,72 @@ public partial class Lobby
             connection ??= session.PeerTransportsConnection as RealtimeConnection;
             if (connection != null)
             {
+                int previous = m_refereeVersions.TryGetValue(member.UserID, out int known) ? known : 0;
                 m_refereeVersions[member.UserID] = MatchRefereeCapabilities.VersionOf(connection);
+                if (previous >= 2 && m_refereeVersions[member.UserID] < 2)
+                    closed.AddRange(m_matchBridges.Remove(member.UserID));
             }
         }
+        if (closed.Count != 0)
+        {
+            ApplyBridgeChangesLocked(closed);
+            if (State == ELobbyState.INGAME) NotifyBridgeChangesLocked(closed);
+        }
+    }
+
+    private MatchRefereeEvent RefereeEventLocked(long user) => new()
+    {
+        MatchId = m_refereeMatchId,
+        Removed = m_matchReferee?.Removed ?? [],
+        Bridges = m_matchBridges.For(user),
+        BridgeRevision = m_matchBridges.Revision
+    };
+
+    private void ApplyBridgeChangesLocked(IEnumerable<MatchBridgeChange> changes)
+    {
+        foreach (MatchBridgeChange change in changes)
+        {
+            (long Low, long High) key = (change.Low, change.High);
+            if (!change.Opened)
+            {
+                if (m_bridgeRelays.Remove(key, out MatchBridgeRelay? relay)) relay.Close();
+                continue;
+            }
+
+            LobbyMember? low = GetMemberFromUserID(change.Low);
+            LobbyMember? high = GetMemberFromUserID(change.High);
+            if (low == null || high == null) continue;
+            m_bridgeRelays[key] = new MatchBridgeRelay();
+            IReadOnlyList<string>? lowTransports = TransportsOf(low);
+            IReadOnlyList<string>? highTransports = TransportsOf(high);
+            bool shared = ConnectionOrder.SharedTransport(lowTransports, highTransports, LinkedAccountProviderNames()) != null;
+            m_PeerPairs.RestartFresh(change.Low, change.High, shared, NowMs);
+            PeerStepValues values = PairValuesLocked(low, high, lowTransports, highTransports);
+            ForgetConnection(change.Low, change.High);
+            RealtimeOut.Fire(GameClientOf(low).StartSignalling(StartSignallingFor(high, values) with { BridgeAttempt = change.Attempt }));
+            RealtimeOut.Fire(GameClientOf(high).StartSignalling(StartSignallingFor(low, values) with { BridgeAttempt = change.Attempt }));
+        }
+    }
+
+    private void NotifyBridgeChangesLocked(IEnumerable<MatchBridgeChange> changes)
+    {
+        foreach (long user in changes.SelectMany(change => new[] { change.Low, change.High }).Distinct())
+        {
+            LobbyMember? member = GetMemberFromUserID(user);
+            if (member != null) RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(user)));
+        }
+    }
+
+    private void CloseMatchBridgesForLocked(long user)
+    {
+        IReadOnlyList<MatchBridgeChange> changes = m_matchBridges.Remove(user);
+        ApplyBridgeChangesLocked(changes);
+        if (State == ELobbyState.INGAME) NotifyBridgeChangesLocked(changes);
+    }
+
+    private void ClearMatchBridgesLocked()
+    {
+        ApplyBridgeChangesLocked(m_matchBridges.Clear());
     }
 
     internal Task<MatchRefereeDelivery?> ReportMatchHealthAsync(UserSession session, RealtimeConnection connection,
@@ -77,37 +153,34 @@ public partial class Lobby
             || session.currentLobbyID != LobbyID || GetMemberFromUserID(session.m_UserID) is not LobbyMember reporter
             || !reporter.GetSession().TryGetTarget(out UserSession? seated) || !ReferenceEquals(seated, session)
             || session.IsRetired || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), connection))
-        {
             return Task.FromResult<MatchRefereeDelivery?>(null);
-        }
 
         EnsureMatchRefereeLocked();
-        RefreshRefereeVersionsLocked();
         if (!m_refereeRoster.Contains(session.m_UserID)) return Task.FromResult<MatchRefereeDelivery?>(null);
-
-        LobbyMember[] players = Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)).ToArray();
-        if (m_refereeRoster.Any(id => !m_refereeVersions.TryGetValue(id, out int version) || version != 1))
+        RefreshRefereeVersionsLocked();
+        if (m_refereeRoster.Any(id => !m_refereeVersions.TryGetValue(id, out int version) || version < 1))
         {
             m_matchReferee!.ResetEvidence();
+            ClearMatchBridgesLocked();
             return Task.FromResult<MatchRefereeDelivery?>(null);
         }
 
-        IReadOnlySet<long> members = m_refereeRoster;
+        LobbyMember[] players = Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)).ToArray();
         Dictionary<long, UserSession> live = new();
         foreach (LobbyMember member in players)
         {
             if (member.GetSession().TryGetTarget(out UserSession? target) && target != null && !target.IsRetired
                 && WebSocketManager.GetWebSocketForSession(target) != null)
-            {
                 live[member.UserID] = target;
-            }
         }
 
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
-        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, request.Peers, members,
-            live.Keys.ToHashSet(), m_refereeEpoch + Clock.GetElapsedTime(m_refereeStartTimestamp));
+        DateTimeOffset now = RefereeNow;
+        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, request.Peers, m_refereeRoster,
+            live.Keys.ToHashSet(), now);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
+
         bool changed = previous != removed.Count;
         if (changed)
         {
@@ -116,10 +189,73 @@ public partial class Lobby
                 request.MatchId, decision.Removed, System.Text.Json.JsonSerializer.Serialize(decision, RealtimeJson.Create()));
         }
 
-        UserSession[] recipients = changed
-            ? live.Where(pair => !removed.Contains(pair.Key)).Select(pair => pair.Value).ToArray()
-            : removed.Contains(session.m_UserID) ? [] : [session];
-        return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(
-            new MatchRefereeEvent { MatchId = request.MatchId, Removed = removed }, recipients));
+        List<MatchBridgeChange> bridgeChanges = new();
+        foreach (long id in removed) bridgeChanges.AddRange(m_matchBridges.Remove(id));
+        HashSet<long> active = players.Select(member => member.UserID).Where(id => !board.IsRemoved(id)).ToHashSet();
+        HashSet<long> bridgeCapable = BridgeCapableUsers(active, m_refereeVersions);
+        HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
+        if (bridgeCapable.Contains(session.m_UserID))
+            bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, request.Peers!, active, bridgeConnected, now));
+        ApplyBridgeChangesLocked(bridgeChanges);
+
+        HashSet<long> notify = changed ? live.Keys.ToHashSet() : [session.m_UserID];
+        foreach (MatchBridgeChange change in bridgeChanges)
+        {
+            notify.Add(change.Low);
+            notify.Add(change.High);
+        }
+        MatchRefereeNotice[] notices = notify.Where(id => live.ContainsKey(id) && !board.IsRemoved(id))
+            .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id))).ToArray();
+        return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
+
+    private bool BridgeEndpointLocked(long user, out RealtimeConnection? connection)
+    {
+        connection = null;
+        if (!m_refereeRoster.Contains(user) || m_matchReferee == null || m_matchReferee.IsRemoved(user)
+            || GetMemberFromUserID(user) is not LobbyMember member
+            || !member.GetSession().TryGetTarget(out UserSession? session) || session == null
+            || session.IsRetired || session.currentLobbyID != LobbyID)
+            return false;
+        connection = WebSocketManager.GetWebSocketForSession(session);
+        return connection != null && MatchRefereeCapabilities.VersionOf(connection) >= 2;
+    }
+
+    private bool BridgeAuthorizedLocked(long match, long from, long to, int attempt, RealtimeConnection source,
+        RealtimeConnection? expectedTarget, out RealtimeConnection? target)
+    {
+        target = null;
+        return State == ELobbyState.INGAME && !IsMovingAway && match > 0 && (ulong)match == MatchID && match == m_refereeMatchId
+            && from != to && m_matchBridges.IsOpen(from, to, attempt)
+            && BridgeEndpointLocked(from, out RealtimeConnection? currentSource) && ReferenceEquals(currentSource, source)
+            && BridgeEndpointLocked(to, out target) && (expectedTarget == null || ReferenceEquals(target, expectedTarget));
+    }
+
+    internal Task EnqueueBridgePacketAsync(RealtimeConnection source, BridgePacketRequest request) => RunExclusiveAsync(() =>
+    {
+        if (request.Payload is not byte[] payload || payload.Length == 0 || payload.Length > MatchBridgeRelay.MaxPayload
+            || !BridgeAuthorizedLocked(request.MatchId, source.m_UserID, request.To, request.Attempt, source, null, out RealtimeConnection? target))
+            return Task.CompletedTask;
+
+        (long Low, long High) key = PairKey(source.m_UserID, request.To);
+        if (m_bridgeRelays.TryGetValue(key, out MatchBridgeRelay? relay))
+        {
+            RealtimeConnection destination = target!;
+            relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow,
+                () => ForwardBridgePacketAsync(source, destination, request, payload));
+        }
+        return Task.CompletedTask;
+    });
+
+    private async Task ForwardBridgePacketAsync(RealtimeConnection source, RealtimeConnection destination,
+        BridgePacketRequest request, byte[] payload)
+    {
+        bool authorized = await RunExclusiveAsync(() => Task.FromResult(
+            BridgeAuthorizedLocked(request.MatchId, source.m_UserID, request.To, request.Attempt, source, destination, out _)));
+        if (!authorized) return;
+        await RealtimeOut.Session(destination.OwnerSession).BridgePacket(new BridgePacketEvent
+        {
+            MatchId = request.MatchId, From = source.m_UserID, Attempt = request.Attempt, Payload = payload
+        });
+    }
 }
