@@ -26,6 +26,7 @@ public sealed class MatchBridgeTable
     }
 
     private static readonly TimeSpan ReadyLifetime = TimeSpan.FromSeconds(5);
+    public const int BridgeSilenceMs = 3000;
     private static readonly DateTimeOffset AttemptEpoch = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly Dictionary<(long Low, long High), Bridge> m_open = new();
     private int m_nextAttempt;
@@ -85,10 +86,11 @@ public sealed class MatchBridgeTable
                 continue;
             }
 
+            // A bridge opens when gameplay stops arriving, a link reported down that still delivers over a relay or router needs none.
             // Silence on every link is ambiguous while the simulation is stalled.
-            bool distinctLoss = peer.SilentMs >= 3000 && (active.Count == 2 || peers.Any(other =>
-                other.UserId != peer.UserId && active.Contains(other.UserId) && !other.LinkDown && other.SilentMs == 0));
-            if ((!peer.LinkDown && !distinctLoss) || peer.BridgeAttempt > m_firstAttempt || m_nextAttempt == Int32.MaxValue) continue;
+            bool distinctLoss = peer.SilentMs >= BridgeSilenceMs && (active.Count == 2 || peers.Any(other =>
+                other.UserId != peer.UserId && active.Contains(other.UserId) && other.SilentMs < MatchRefereeBoard.SilenceThresholdMs));
+            if (!distinctLoss || peer.BridgeAttempt > m_firstAttempt || m_nextAttempt == Int32.MaxValue) continue;
             int attempt = ++m_nextAttempt;
             m_open.Add(key, new Bridge(attempt));
             Revision++;

@@ -30,16 +30,24 @@ public class MatchBridgeTests
         MatchBridgeChange close = Assert.Single(table.Update(2, [Peer(1, attempt: open.Attempt, ready: true)], Players, Players, Start.AddSeconds(4)));
         Assert.False(close.Opened);
         Assert.False(table.IsOpen(1, 2, open.Attempt));
-        Assert.Empty(table.Update(1, [Peer(2, down: true, attempt: open.Attempt)], Players, Players, Start.AddSeconds(5)));
-        MatchBridgeChange reopened = Assert.Single(table.Update(1, [Peer(2, down: true)], Players, Players, Start.AddSeconds(6)));
+        Assert.Empty(table.Update(1, [Peer(2, 3000, attempt: open.Attempt), Peer(3)], Players, Players, Start.AddSeconds(5)));
+        MatchBridgeChange reopened = Assert.Single(table.Update(1, [Peer(2, 3000), Peer(3)], Players, Players, Start.AddSeconds(6)));
         Assert.True(reopened.Attempt > open.Attempt);
+    }
+
+    [Fact]
+    public void ALinkReportedDownThatStillDeliversOpensNoBridge()
+    {
+        MatchBridgeTable table = new();
+        Assert.Empty(table.Update(1, [Peer(2, down: true), Peer(3)], Players, Players, Start));
+        Assert.Single(table.Update(1, [Peer(2, 3000, down: false), Peer(3)], Players, Players, Start));
     }
 
     [Fact]
     public void BridgeDoesNotExpireAndStaleReadinessCannotCloseIt()
     {
         MatchBridgeTable table = new();
-        int attempt = Assert.Single(table.Update(1, [Peer(2, down: true)], Players, Players, Start)).Attempt;
+        int attempt = Assert.Single(table.Update(1, [Peer(2, 3000), Peer(3)], Players, Players, Start)).Attempt;
         Assert.Empty(table.Update(1, [Peer(2, attempt: attempt, ready: true)], Players, Players, Start.AddSeconds(1)));
         Assert.Empty(table.Update(2, [Peer(1, attempt: attempt, ready: true)], Players, Players, Start.AddMinutes(5)));
         Assert.True(table.IsOpen(1, 2, attempt));
@@ -53,10 +61,10 @@ public class MatchBridgeTests
     public void InvalidOrUnrelatedEndpointsCannotOpenABridge()
     {
         MatchBridgeTable table = new();
-        Assert.Empty(table.Update(9, [Peer(2, down: true)], Players, Players, Start));
-        Assert.Empty(table.Update(1, [Peer(9, down: true)], Players, Players, Start));
+        Assert.Empty(table.Update(9, [Peer(2, 3000), Peer(3)], Players, Players, Start));
+        Assert.Empty(table.Update(1, [Peer(9, 3000), Peer(3)], Players, Players, Start));
         HashSet<long> connected = [1, 3];
-        Assert.Empty(table.Update(1, [Peer(2, down: true)], Players, connected, Start));
+        Assert.Empty(table.Update(1, [Peer(2, 3000), Peer(3)], Players, connected, Start));
         Assert.Empty(table.For(1));
     }
 
@@ -110,7 +118,7 @@ public class MatchBridgeTests
         MatchBridgeTable table = new();
         Assert.Empty(table.Update(1, [Peer(2, 5000), Peer(3, 5000)], Players, Players, Start));
         Assert.Equal(0, table.Revision);
-        int attempt = Assert.Single(table.Update(1, [Peer(2, down: true), Peer(3)], Players, Players, Start)).Attempt;
+        int attempt = Assert.Single(table.Update(1, [Peer(2, 3000), Peer(3)], Players, Players, Start)).Attempt;
         Assert.Equal(1, table.Revision);
         table.Update(1, [Peer(2, attempt: attempt, ready: true)], Players, Players, Start.AddSeconds(1));
         table.Update(2, [Peer(1, attempt: attempt, ready: true)], Players, Players, Start.AddSeconds(1));

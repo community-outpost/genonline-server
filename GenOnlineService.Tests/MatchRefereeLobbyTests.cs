@@ -128,6 +128,9 @@ public class MatchRefereeLobbyTests : IDisposable
     private static IReadOnlyList<long> Removed(Lobby lobby) => ((MatchRefereeBoard?)s_Board.GetValue(lobby))?.Removed ?? [];
 
     private static MatchPeerHealth Ok(long user) => new() { UserId = user };
+
+    // Gameplay from the peer stops long enough to open a bridge.
+    private Task OpenBridgeAsync(Lobby lobby) => ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, SilentMs = MatchBridgeTable.BridgeSilenceMs }, Ok(98103));
     private static MatchPeerHealth Silent(long user) => new() { UserId = user, SilentMs = 5000, LinkDown = true };
 
     [Theory]
@@ -147,7 +150,7 @@ public class MatchRefereeLobbyTests : IDisposable
             Tick();
         }
         Assert.Empty(Removed(lobby));
-        if (version == 2) Assert.NotEqual(0, attempt);
+        Assert.Equal(0, attempt);
     }
 
     [Fact]
@@ -201,6 +204,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task VersionTogglingAndReconnectsKeepTimersAndBridges(int version)
     {
         Lobby lobby = await StartAsync(version, (98101, 0), (98102, 1), (98103, 2));
+        await OpenBridgeAsync(lobby);
         Disconnect(98103);
         for (int second = 0; second < 60; second++)
         {
@@ -278,6 +282,7 @@ public class MatchRefereeLobbyTests : IDisposable
     private async Task<(Lobby Restored, MatchRefereeEvent Before)> RestartMidMatchAsync(bool keepRefereeState)
     {
         Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        await OpenBridgeAsync(lobby);
         Disconnect(98103);
         MatchRefereeEvent? before = null;
         for (int second = 0; second < 40; second++)
@@ -366,7 +371,7 @@ public class MatchRefereeLobbyTests : IDisposable
         (Lobby lobby, MatchRefereeEvent before) = await RestartMidMatchAsync(keepRefereeState: false);
         int attempt = Assert.Single(before.Bridges).Attempt;
         MatchRefereeEvent? after = EventFor(await ReportAsync(lobby, 98101,
-            new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103)), 98101);
+            new MatchPeerHealth { UserId = 98102, SilentMs = MatchBridgeTable.BridgeSilenceMs, BridgeAttempt = attempt }, Ok(98103)), 98101);
         MatchBridgePeer reopened = Assert.Single(after!.Bridges);
         Assert.Equal(98102, reopened.PeerId);
         Assert.True(reopened.Attempt > attempt);
