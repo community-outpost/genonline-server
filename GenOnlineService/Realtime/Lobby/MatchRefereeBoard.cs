@@ -262,7 +262,7 @@ public sealed class MatchRefereeBoard(long seed)
                 MatchPeerHealth? peer = report.Peers.FirstOrDefault(p => p.UserId == target);
                 if (peer != null)
                 {
-                    if (IsSilent(report, peer, active)) silent++;
+                    if (Accuses(report, peer, active)) silent++;
                     else if (IsHealthy(peer)) healthy++;
                 }
             }
@@ -382,7 +382,15 @@ public sealed class MatchRefereeBoard(long seed)
     private bool IsSilent(long reporter, long target, HashSet<long> active) =>
         m_reports.TryGetValue(reporter, out MatchRefereeReport? report)
         && report.Peers.FirstOrDefault(peer => peer.UserId == target) is MatchPeerHealth peer
-        && IsSilent(report, peer, active);
+        && Accuses(report, peer, active);
+
+    // Blame follows the stall to its cause: a peer stuck on an earlier frame waiting for someone else is not the cause of this silence.
+    private bool Accuses(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
+        IsSilent(report, peer, active) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
+            && target.Frame < report.Frame && IsStuck(target, active));
+
+    private static bool IsStuck(MatchRefereeReport report, HashSet<long> active) =>
+        report.Peers.Any(peer => active.Contains(peer.UserId) && IsSilent(report, peer, active));
 
     private bool Uncontested(long target, long accuser, HashSet<long> active)
     {
@@ -392,7 +400,10 @@ public sealed class MatchRefereeBoard(long seed)
         {
             if (reporter == target || reporter == accuser) continue;
             if (IsSilent(reporter, target, active)) silent++;
-            else if (IsHealthy(reporter, target)) healthy++;
+            // A bystander stuck on a later frame waits on the accuser and cannot see what the accuser waits on.
+            else if (IsHealthy(reporter, target) && !(m_reports.TryGetValue(reporter, out MatchRefereeReport? bystander)
+                && m_reports.TryGetValue(accuser, out MatchRefereeReport? accusing) && bystander.Frame > accusing.Frame && IsStuck(bystander, active)))
+                healthy++;
         }
         return silent > healthy || (silent == 0 && healthy == 0);
     }

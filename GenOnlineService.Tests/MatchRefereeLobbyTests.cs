@@ -698,4 +698,19 @@ public class MatchRefereeLobbyTests : IDisposable
         });
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
     }
+
+    [Fact]
+    public async Task APlayerWhoStarvesOneVictimIsRemovedAndNotTheVictim()
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2), (98104, 3));
+        for (int second = 0; second < Confirmed + 5 && Removed(lobby).Count == 0; second++)
+        {
+            await ReportAtFrameAsync(lobby, 98104, 100, Ok(98101), Ok(98102), Silent(98103));
+            await ReportAtFrameAsync(lobby, 98101, 110, Ok(98102), Ok(98103), Silent(98104));
+            await ReportAtFrameAsync(lobby, 98102, 110, Ok(98101), Ok(98103), Silent(98104));
+            await ReportAtFrameAsync(lobby, 98103, 110, Ok(98101), Ok(98102), Silent(98104));
+            Tick();
+        }
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
 }
