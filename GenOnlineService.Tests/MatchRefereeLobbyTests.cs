@@ -290,4 +290,23 @@ public class MatchRefereeLobbyTests : IDisposable
         await ReportAsync(lobby, 98101, Silent(98102));
         Assert.Single(Removed(lobby));
     }
+
+    [Fact]
+    public async Task ASilentPeerCannotDodgeByTogglingItsVersionOrReconnecting()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        for (int second = 0; second < 60; second++)
+        {
+            if (second == 15) MatchRefereeCapabilities.Set(m_sockets[98103], 0);
+            if (second == 30) Disconnect(98103);
+            if (second == 35) Connect(lobby, 98103, 0);
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102));
+            Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        await ReportAsync(lobby, 98101, Ok(98102), Silent(98103));
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
 }
