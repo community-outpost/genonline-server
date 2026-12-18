@@ -752,7 +752,40 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
     }
 
-    public static TheoryData<string> Undelivered => ["keepalive", "key", "slot", "replay", "junk"];
+    // Advancing signed frames that never move the accusers come from a junk sender or reach frozen liars, the service cannot tell which.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task VerifiedFramesThatNeverMoveTheAccusersEndInADraw(int players)
+    {
+        long[] seats = [98101, 98102, 98103];
+        long accused = seats[players - 1];
+        HashSet<long> outcomes = new();
+        for (int match = 0; match < 24; match++)
+        {
+            Lobby lobby = await StartAsync(2, seats.Take(players).Select((user, slot) => (user, slot)).ToArray());
+            for (int second = 0; second < Confirmed + Setup + 5 && Removed(lobby).Count == 0; second++)
+            {
+                uint ahead = 400 + (uint)second * 30;
+                foreach (long user in seats.Take(players))
+                {
+                    MatchPeerHealth[] peers = seats.Take(players).Where(peer => peer != user)
+                        .Select(peer => peer == accused ? Silent(peer) : Ok(peer)).ToArray();
+                    await ReportAtFrameAsync(lobby, user, user == accused ? ahead : 400,
+                        user == accused ? peers.Select(peer => Ok(peer.UserId)).ToArray() : peers);
+                }
+                foreach (long accuser in seats.Take(players - 1))
+                    if (Bridges(lobby).IsOpen(accused, accuser)) await SendBridgedAsync(lobby, accused, accuser, Proof(accused, players - 1, ahead));
+                Tick();
+            }
+            outcomes.Add(Assert.Single(Removed(lobby)));
+            Assert.Empty(Board(lobby).Cleared);
+        }
+        Assert.Contains(accused, outcomes);
+        Assert.True(outcomes.Count > 1);
+    }
+
+    public static TheoryData<string> Undelivered => ["keepalive", "key", "slot", "replay"];
 
     [Theory]
     [MemberData(nameof(Undelivered))]
@@ -763,8 +796,6 @@ public class MatchRefereeLobbyTests : IDisposable
             "keepalive" => null,
             "key" => Proof(98103, 2, 1000 + (uint)second * 10, signer: 98101),
             "slot" => Proof(98103, 1, 1000 + (uint)second * 10),
-            // Genuine signatures over frames that never move the accusers prove only that the sender is alive.
-            "junk" => Proof(98103, 2, 1000 + (uint)second * 10),
             _ => second < 5 ? Proof(98103, 2, 2000 + (uint)second) : Proof(98103, 2, 1000 + (uint)second * 10)
         });
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
