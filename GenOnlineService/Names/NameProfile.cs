@@ -38,7 +38,7 @@ namespace GenOnlineService.Names
 		public const string Latin = "Latin";
 
 		// Previously valid username punctuation stays valid.
-		private const string NamePunctuation = "-_.'[](){}";
+		private const string NamePunctuation = "-_.'[](){}^";
 
 		private const string InnerPunctuation = "-_.@|$%!&+";
 

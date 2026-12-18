@@ -51,6 +51,8 @@ D55C ADF8 B9AC	name	refused	Hangul until a client render test
 0041 0042 0040	tag	refused	trailing at sign
 005B 0041 0042 005D	tag	ok	brackets around as in names
 0041 0027 0042	tag	ok	apostrophe as in names
+005E 0046 005E	tag	ok	caret anywhere
+0063 0043 0063 005E 0046 005E	name	ok	caret in a name
 0041 0023 0042	tag	refused	reserved hash
 0041 0062 005F 0042	name	ok	inner _
 0041 005F 0042	tag	ok	inner _
