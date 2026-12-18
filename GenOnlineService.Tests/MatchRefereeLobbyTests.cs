@@ -20,6 +20,8 @@ public class MatchRefereeLobbyTests : IDisposable
     private const long LobbyID = 98100;
     private const long MatchID = 1986594543617;
     private static readonly int Budget = (int)MatchRefereeBoard.LossBudget.TotalSeconds;
+    // A connected player is removed only after the confirmation on top of the budget.
+    private static readonly int Confirmed = Budget + (int)MatchRefereeBoard.ConfirmPeriod.TotalSeconds;
     private const int ObserverSide = -2;
 
     private static readonly FieldInfo s_Sockets = typeof(WebSocketManager).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -406,7 +408,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task APeerThatKeepsItsSocketButStopsSendingIsRemovedAfterTheLossBudget()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-        for (int second = 0; second < Budget; second++)
+        for (int second = 0; second < Confirmed; second++)
         {
             await ReportAsync(lobby, 98101, Silent(98102));
             await ReportAsync(lobby, 98102, Ok(98101));
@@ -414,7 +416,7 @@ public class MatchRefereeLobbyTests : IDisposable
             Tick();
         }
         await ReportAsync(lobby, 98101, Silent(98102));
-        Assert.Single(Removed(lobby));
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
     }
 
     [Fact]
@@ -423,7 +425,7 @@ public class MatchRefereeLobbyTests : IDisposable
         for (int match = 0; match < 8; match++)
         {
             Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-            for (int second = 0; second <= Budget; second++)
+            for (int second = 0; second <= Confirmed; second++)
             {
                 await ReportAsync(lobby, 98101, Silent(98102));
                 Tick();
@@ -436,7 +438,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task ASilentPeerCannotDodgeByTogglingItsVersionOrReconnecting()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
-        for (int second = 0; second < Budget; second++)
+        for (int second = 0; second < Confirmed; second++)
         {
             if (second == 15) MatchRefereeCapabilities.Set(m_sockets[98103], 0);
             if (second == 30) Disconnect(98103);
@@ -463,7 +465,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task APeerThatDeliversOneSecondInTenIsStillRemoved()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-        for (int second = 1; second < 120 && Removed(lobby).Count == 0; second++)
+        for (int second = 1; second < 180 && Removed(lobby).Count == 0; second++)
         {
             await DripAsync(lobby, second);
             if (second < Budget) Assert.Empty(Removed(lobby));
@@ -493,7 +495,7 @@ public class MatchRefereeLobbyTests : IDisposable
         lobby = Restore(RoundTrip(lobby));
         Connect(lobby, 98101, 1);
         Connect(lobby, 98102, 1);
-        for (; second < 80 && Removed(lobby).Count == 0; second++) await DripAsync(lobby, second);
+        for (; second < 100 && Removed(lobby).Count == 0; second++) await DripAsync(lobby, second);
         Assert.Single(Removed(lobby));
     }
 
@@ -524,7 +526,7 @@ public class MatchRefereeLobbyTests : IDisposable
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
         MatchRefereeDelivery? delivery = null;
-        for (int second = 0; second <= Budget && Removed(lobby).Count == 0; second++)
+        for (int second = 0; second <= Confirmed && Removed(lobby).Count == 0; second++)
         {
             delivery = await ReportAsync(lobby, 98101, Silent(98102), Ok(98103));
             if (Removed(lobby).Count != 0) break;
@@ -656,5 +658,44 @@ public class MatchRefereeLobbyTests : IDisposable
         await OpenBridgeAsync(lobby);
         await SendBridgedAsync(lobby, 98102, 98101, Proof(98102, 1, 500));
         Assert.Null(VerifiedFrame(lobby, 98102, 98101));
+    }
+
+    // Two players report the third silent while it says both deliver, the third answers each second over its bridges.
+    private async Task<Lobby> AccuseThirdAsync(int seconds, Func<int, MatchFrameProofRequest?> proof)
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        for (int second = 0; second < seconds && Removed(lobby).Count == 0; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102));
+            foreach (long accuser in new long[] { 98101, 98102 }) await SendBridgedAsync(lobby, 98103, accuser, proof(second));
+            Tick();
+        }
+        return lobby;
+    }
+
+    [Fact]
+    public async Task TwoAccusersCannotRemoveAPlayerWhoDeliversSignedFramesOverTheBridge()
+    {
+        Lobby lobby = await AccuseThirdAsync(180, second => Proof(98103, 2, 1000 + (uint)second * 10));
+        Assert.Empty(Removed(lobby));
+        Assert.NotEmpty(((MatchRefereeBoard)s_Board.GetValue(lobby)!).Cleared);
+    }
+
+    public static TheoryData<string> Undelivered => ["keepalive", "key", "slot", "replay"];
+
+    [Theory]
+    [MemberData(nameof(Undelivered))]
+    public async Task AnAccusedWithoutGenuineSignedFramesOverTheBridgeIsRemoved(string kind)
+    {
+        Lobby lobby = await AccuseThirdAsync(Confirmed + 5, second => kind switch
+        {
+            "keepalive" => null,
+            "key" => Proof(98103, 2, 1000 + (uint)second * 10, signer: 98101),
+            "slot" => Proof(98103, 1, 1000 + (uint)second * 10),
+            _ => second < 5 ? Proof(98103, 2, 2000 + (uint)second) : Proof(98103, 2, 1000 + (uint)second * 10)
+        });
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
     }
 }

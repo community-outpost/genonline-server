@@ -91,12 +91,25 @@ public sealed class MatchBridgeTable
             bool distinctLoss = peer.SilentMs >= BridgeSilenceMs && (active.Count == 2 || peers.Any(other =>
                 other.UserId != peer.UserId && active.Contains(other.UserId) && other.SilentMs < MatchRefereeBoard.SilenceThresholdMs));
             if (!distinctLoss || peer.BridgeAttempt > m_firstAttempt || m_nextAttempt == Int32.MaxValue) continue;
-            int attempt = ++m_nextAttempt;
-            m_open.Add(key, new Bridge(attempt));
-            Revision++;
-            changes.Add(new MatchBridgeChange(key.Low, key.High, attempt, true));
+            OpenBridge(key, changes);
         }
         return changes;
+    }
+
+    // Opens the pair for the referee to watch what an accused player delivers.
+    public IReadOnlyList<MatchBridgeChange> Ensure(long a, long b)
+    {
+        List<MatchBridgeChange> changes = new();
+        if (a != b && !m_open.ContainsKey(Key(a, b)) && m_nextAttempt != Int32.MaxValue) OpenBridge(Key(a, b), changes);
+        return changes;
+    }
+
+    private void OpenBridge((long Low, long High) key, List<MatchBridgeChange> changes)
+    {
+        int attempt = ++m_nextAttempt;
+        m_open.Add(key, new Bridge(attempt));
+        Revision++;
+        changes.Add(new MatchBridgeChange(key.Low, key.High, attempt, true));
     }
 
     private void Close((long Low, long High) key, List<MatchBridgeChange> changes)

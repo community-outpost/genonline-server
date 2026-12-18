@@ -291,6 +291,7 @@ public partial class Lobby
 
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
+        int cleared = board.Cleared.Count;
         int changes = board.Changes;
         DateTimeOffset now = RefereeNow;
         // Reports name every connected slot, entries for observers and former members carry no evidence.
@@ -315,6 +316,11 @@ public partial class Lobby
         HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
         if (bridgeCapable.Contains(session.m_UserID))
             bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, peers!, active, bridgeConnected, now));
+        // An accused player gets a bridge to each accuser, its signed frames over the bridge decide the accusation.
+        foreach ((long accused, long accuser) in board.Confirming)
+            if (bridgeConnected.Contains(accused) && bridgeConnected.Contains(accuser)) bridgeChanges.AddRange(m_matchBridges.Ensure(accused, accuser));
+        foreach ((long accused, DateTimeOffset _) in board.Cleared.Skip(cleared))
+            s_log.LogInformation("Match {MatchId} referee kept {UserId} whose signed frames arrived over the bridge", request.MatchId, accused);
         ApplyBridgeChangesLocked(bridgeChanges);
 
         HashSet<long> notify = changed ? live.Keys.ToHashSet() : [session.m_UserID];

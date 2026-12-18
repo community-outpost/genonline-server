@@ -87,14 +87,14 @@ public class MatchRefereeTests
         {
             MatchRefereeBoard board = new(100);
             IReadOnlyList<long> removed = [];
-            for (int second = 0; second <= 45; second++)
+            for (int second = 0; second <= 55; second++)
             {
                 long first = reverse ? 2 : 1;
                 long other = reverse ? 1 : 2;
                 board.Report(first, 0, [Peer(other, true)], two, two, Start.AddSeconds(second));
                 board.Report(other, 0, [Peer(first, true)], two, two, Start.AddSeconds(second));
                 removed = board.Removed;
-                if (second < 45) Assert.Empty(removed);
+                if (second < 55) Assert.Empty(removed);
             }
             return Assert.Single(removed);
         }
