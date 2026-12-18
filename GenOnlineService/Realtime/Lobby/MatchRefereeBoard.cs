@@ -115,12 +115,12 @@ public sealed class MatchRefereeBoard(long seed)
 
     // Delivery counts only when the accuser's own game advanced with it, a valid signature alone proves the sender is alive.
     // A frame beyond the run ahead of the accuser cannot have been computed with its commands.
-    private bool Delivered(Confirmation confirm) => confirm.Delivered.Any(entry => confirm.StartFrames.TryGetValue(entry.Key, out uint from)
+    private bool Delivered(Confirmation confirm) => confirm.Delivered.Any(entry => confirm.Accusers.Contains(entry.Key) && confirm.StartFrames.TryGetValue(entry.Key, out uint from)
         && m_reports.TryGetValue(entry.Key, out MatchRefereeReport? accuser) && (long)accuser.Frame - from >= ConfirmFrames
         && Math.Min(entry.Value.Last, (long)accuser.Frame + MaxRunAheadFrames) - Math.Min(entry.Value.First, (long)accuser.Frame + MaxRunAheadFrames) >= ConfirmFrames);
 
     // An accuser that got advancing signed frames, its own frame decides whether they moved it.
-    private static long? Proved(Confirmation confirm) => confirm.Delivered.Where(entry => (long)entry.Value.Last - entry.Value.First >= ConfirmFrames)
+    private static long? Proved(Confirmation confirm) => confirm.Delivered.Where(entry => confirm.Accusers.Contains(entry.Key) && (long)entry.Value.Last - entry.Value.First >= ConfirmFrames)
         .Select(entry => (long?)entry.Key).Order().FirstOrDefault();
     public IEnumerable<(long From, long To, uint Frame)> VerifiedFrames =>
         m_verified.OrderBy(entry => entry.Key).Select(entry => (entry.Key.From, entry.Key.To, entry.Value));
@@ -281,7 +281,7 @@ public sealed class MatchRefereeBoard(long seed)
 
     private void RemovePlayer(long removed, IReadOnlySet<long> connected, DateTimeOffset now)
     {
-        m_removed.Add(removed);
+        if (!m_removed.Add(removed)) return;
         Changes++;
         m_decisions.Add(new MatchRefereeDecision(removed, seed, now, connected.ToHashSet(), m_reports.Values.ToArray()));
         m_reports.Remove(removed);
@@ -289,10 +289,12 @@ public sealed class MatchRefereeBoard(long seed)
         ForgetConfirmation(removed);
     }
 
+    // A confirmation that loses an accuser starts again from the evidence of those still in the match.
     private void ForgetConfirmation(long user)
     {
         m_confirming.Remove(user);
-        foreach (Confirmation confirm in m_confirming.Values) confirm.Accusers.Remove(user);
+        foreach (long accused in m_confirming.Where(entry => entry.Value.Accusers.Contains(user)).Select(entry => entry.Key).ToArray())
+            m_confirming.Remove(accused);
     }
 
     private void ExpireReports(HashSet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)

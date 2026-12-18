@@ -785,6 +785,59 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.True(outcomes.Count > 1);
     }
 
+    [Fact]
+    public async Task AnAccuserThatQuitsDuringTheConfirmationLeavesTheWithholderToTheOthers()
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        bool quit = false;
+        for (int second = 0; second < 240 && !Removed(lobby).Contains(98103); second++)
+        {
+            uint ahead = 400 + (uint)second * 30;
+            if (!quit)
+            {
+                await ReportAtFrameAsync(lobby, 98101, 400, Ok(98102), Silent(98103));
+                if (Bridges(lobby).IsOpen(98103, 98101)) await SendBridgedAsync(lobby, 98103, 98101, Proof(98103, 2, ahead));
+            }
+            await ReportAtFrameAsync(lobby, 98102, 400, Ok(98101), Silent(98103));
+            await ReportAtFrameAsync(lobby, 98103, ahead, Ok(98101), Ok(98102));
+            if (!quit && Board(lobby).Accused.Contains(98103) && second > Budget + 3)
+            {
+                Assert.NotNull(await lobby.RemoveMemberAsync(98101, voluntary: true));
+                quit = true;
+            }
+            Tick();
+        }
+        Assert.Equal(new long[] { 98101, 98103 }, Removed(lobby));
+        Assert.Equal(new long[] { 98103 }, Board(lobby).Decisions.Select(decision => decision.Removed));
+    }
+
+    [Fact]
+    public async Task AColluderRemovedByTheDrawLeavesTheOtherToRemoveAWithholder()
+    {
+        int drawnColluders = 0;
+        for (int match = 0; match < 24; match++)
+        {
+            Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+            for (int second = 0; second < 300 && !Removed(lobby).Contains(98103); second++)
+            {
+                uint ahead = 400 + (uint)second * 30;
+                bool drawn = Removed(lobby).Count != 0;
+                foreach (long accuser in new long[] { 98101, 98102 }.Where(user => !Removed(lobby).Contains(user)))
+                {
+                    await ReportAtFrameAsync(lobby, accuser, 400, accuser == 98101 ? Ok(98102) : Ok(98101), Silent(98103));
+                    if (!drawn && Bridges(lobby).IsOpen(98103, accuser)) await SendBridgedAsync(lobby, 98103, accuser, Proof(98103, 2, ahead));
+                }
+                await ReportAtFrameAsync(lobby, 98103, ahead, Ok(98101), Ok(98102));
+                Tick();
+            }
+            Assert.Contains(98103L, Removed(lobby));
+            MatchRefereeDecision[] decisions = Board(lobby).Decisions.ToArray();
+            Assert.Equal(decisions.Length, decisions.Select(decision => decision.Removed).Distinct().Count());
+            if (decisions.Length == 2) drawnColluders++;
+        }
+        Assert.NotEqual(0, drawnColluders);
+    }
+
     public static TheoryData<string> Undelivered => ["keepalive", "key", "slot", "replay"];
 
     [Theory]
