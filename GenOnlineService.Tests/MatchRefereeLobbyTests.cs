@@ -477,4 +477,13 @@ public class MatchRefereeLobbyTests : IDisposable
         for (; second < 80 && Removed(lobby).Count == 0; second++) await DripAsync(lobby, second);
         Assert.Single(Removed(lobby));
     }
+
+    [Fact]
+    public async Task AHostCannotKickTheOpponentOutOfARunningMatch()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        Assert.Equal(LobbyMembershipStatus.NotInSetup, await lobby.KickMemberAsync(new KickLobbyMemberCommand(lobby.LobbyID, 98101, 98102)));
+        await ReportAsync(lobby, 98101, Silent(98102));
+        Assert.Empty(Removed(lobby));
+    }
 }

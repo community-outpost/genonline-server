@@ -2060,6 +2060,9 @@ public async Task FinalizeACChecks()
 						return Task.FromResult(LobbyMembershipStatus.ActorNotHost);
 					if (command.TargetUserID == Owner)
 						return Task.FromResult(LobbyMembershipStatus.NoChange);
+					// A host kick during the match would turn the opponent into a player off the service for the referee
+					if (State == ELobbyState.INGAME)
+						return Task.FromResult(LobbyMembershipStatus.NotInSetup);
 				}
 				var member = command.TargetUserID.HasValue ? GetMemberFromUserID(command.TargetUserID.Value) : null;
 				if (member != null && RemoveMemberLocked(member))

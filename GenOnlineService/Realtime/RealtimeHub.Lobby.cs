@@ -667,6 +667,7 @@ namespace GenOnlineService.Realtime
 				LobbyMembershipStatus.Success => Result.Success(),
 				LobbyMembershipStatus.ActorNotMember => Result.Fail(ErrorCodes.LobbyNotMember),
 				LobbyMembershipStatus.ActorNotHost => Result.Fail(ErrorCodes.LobbyNotHost),
+				LobbyMembershipStatus.NotInSetup => Result.Fail(ErrorCodes.LobbyNotInSetup),
 				_ => Result.NotFound("user"),
 			};
 		}
