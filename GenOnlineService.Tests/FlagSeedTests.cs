@@ -84,7 +84,16 @@ public class FlagSeedTests
 		("client.gameplay_fixes.sniping_empty_stinger_sites", "choice", "\"fixed\"", null, null),
 		("client.gameplay_fixes.nuke_outer_radius_search", "choice", "\"fixed\"", null, null),
 		("client.gameplay_fixes.nuke_outer_radius_damage", "choice", "\"fixed\"", null, null),
-		("client.gameplay_fixes.radar_warning_suppression", "choice", "\"original\"", null, null)
+		("client.gameplay_fixes.radar_warning_suppression", "choice", "\"original\"", null, null),
+		("client.gameplay_fixes.multi_crate_pickup", "choice", "\"fixed\"", null, null),
+		("client.gameplay_fixes.occupant_detection_via_drag_selection", "choice", "\"fixed\"", null, null),
+		("client.gameplay_fixes.perpetual_horde_bonus", "choice", "\"original\"", null, null),
+		("client.gameplay_fixes.tunnel_heal_stacking", "choice", "\"original\"", null, null),
+		("client.gameplay_fixes.unreliable_firestorms", "choice", "\"fixed\"", null, null),
+		("client.gameplay_fixes.diagonal_speed_discrepancy", "choice", "\"original\"", null, null),
+		("client.gameplay_fixes.diagonal_speed_average", "choice", "\"original\"", null, null),
+		("client.gameplay_fixes.playable_area_restriction", "choice", "\"fixed\"", null, null),
+		("client.gameplay_fixes.ping_wheel", "choice", "\"fixed\"", null, null)
 	];
 
 	// The service turns these on or sizes them differently on purpose
