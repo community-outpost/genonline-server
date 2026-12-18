@@ -261,4 +261,22 @@ public class MatchRefereeTests
         Assert.Empty(board.Removed);
     }
 
+    // The client's fixed vector from ConnectionManager::buildSignedFrame, seed 0102...1f20.
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(27, false)]
+    public void TheClientGoldenFrameVerifiesAndAnyFlippedBitFails(int flip, bool valid)
+    {
+        byte[] signed = Convert.FromHexString("474f534601efcdab89674523019210000000000000032c0100000000");
+        byte[] key = Convert.FromHexString("79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664");
+        byte[] signature = Convert.FromHexString("725572f31b35a5dd7798032c58e7196d89524c9f31c109e841378a33a71def4b8096ab2cfa7054d97dffd74049968842e7ce5768c1d4113b13b1f2c4608bec08");
+        if (flip >= 0) signed[flip] ^= 1;
+        MatchFrameProofRequest proof = new() { Frame = 300, Signed = signed, Signature = signature };
+        Assert.Equal(valid, MatchFrameProof.Verify(key, 0x0123456789abcdef, 4242, 3, proof));
+        signed[flip < 0 ? 27 : flip] ^= 1;
+        signature[^1] ^= 0x01;
+        Assert.False(MatchFrameProof.Verify(key, 0x0123456789abcdef, 4242, 3, proof));
+    }
+
 }
