@@ -2539,7 +2539,7 @@ namespace GenOnlineService.Portal.Client
 		public const int MemberLimitMax = 1000;
 
 		// Checks only the length and a letter or digit at each end, the host checks the rest
-		public static bool IsTagShape(string? tag) => tag != null && tag.Length >= TagMinLength && tag.Length <= TagMaxLength && Char.IsLetterOrDigit(tag[0]) && Char.IsLetterOrDigit(tag[^1]);
+		public static bool IsTagShape(string? tag) => tag != null && tag.Length >= TagMinLength && tag.Length <= TagMaxLength && !tag.Any(c => Char.IsWhiteSpace(c) || Char.IsControl(c));
 
 		public static string RankText(string rank) => rank switch
 		{

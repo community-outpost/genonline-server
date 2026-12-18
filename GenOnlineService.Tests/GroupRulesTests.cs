@@ -24,8 +24,8 @@ public class GroupRulesTests
 	[InlineData("A")]
 	[InlineData("ABCDEF")]
 	[InlineData("AB CD")]
-	[InlineData("-ABC")]
-	[InlineData("ABC-")]
+	[InlineData("@ABC")]
+	[InlineData("ABC@")]
 	[InlineData("AB\u200B")]
 	public void AnyOtherShapeIsInvalid(string? tag) => Assert.Equal("clan.tag_invalid", TagCode(tag));
 

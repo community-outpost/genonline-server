@@ -57,11 +57,8 @@ namespace GenOnlineService.Names
 			return letterOrDigit && s_status.Value.Find(c) == "Allowed";
 		}
 
-		public static bool IsValidTag(string? tag) =>
-			tag != null && tag.Length > 0 && tag.IsNormalized(NormalizationForm.FormC)
-			&& IsAllowedLetterOrDigit(tag[0]) && IsAllowedLetterOrDigit(tag[^1])
-			&& tag.All(c => IsAllowedLetterOrDigit(c) || InnerPunctuation.Contains(c))
-			&& ScriptsAreAllowed(tag);
+		// A clan tag takes the characters of a name without its spaces
+		public static bool IsValidTag(string? tag) => tag != null && !tag.Contains(' ') && IsValidName(tag);
 
 		// A display name: letters and digits, the punctuation, and inner single spaces
 		public static bool IsValidName(string? name)
