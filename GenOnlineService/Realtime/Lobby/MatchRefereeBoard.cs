@@ -162,23 +162,24 @@ public sealed class MatchRefereeBoard(long seed)
         if (m_holding) return Removed;
         HashSet<long> accused = new();
         bool complete = true;
-        foreach ((long a, long? b) in conditions.OrderBy(c => c.B.HasValue).ThenBy(c => c.A).ThenBy(c => c.B))
+        foreach (long blamed in Blamed(conditions, active).Order())
         {
-            if (m_loss[(a, b)].Held(now) < LossBudget)
+            // The budget belongs to the blamed player, time another player was blamed in the same pair never counts against it.
+            if (m_loss[(blamed, null)].Held(now) < LossBudget)
             {
                 continue;
             }
 
-            long candidate = a;
+            long candidate = blamed;
             long? accuser = null;
-            if (b is long other)
+            if (!conditions.Contains((blamed, null)))
             {
-                bool aAccuses = IsSilent(a, other, active);
-                bool otherAccuses = IsSilent(other, a, active);
+                (long a, long? b) = conditions.Where(c => c.B is long && (c.A == blamed || c.B == blamed)).OrderBy(c => c.A).ThenBy(c => c.B).First();
+                long other = a == blamed ? b!.Value : a;
                 // One sided silence names the accused, mutual silence falls to the tie rule.
-                candidate = aAccuses != otherAccuses ? (aAccuses ? other : a)
-                    : SelectLoser(seed, a, other, connected, HealthyCounts(active), m_reports.Keys.ToHashSet());
-                accuser = candidate == a ? other : a;
+                if (IsSilent(blamed, other, active))
+                    candidate = SelectLoser(seed, blamed, other, connected, HealthyCounts(active), m_reports.Keys.ToHashSet());
+                accuser = candidate == blamed ? other : blamed;
             }
             if (!connected.Contains(candidate))
             {
@@ -214,8 +215,8 @@ public sealed class MatchRefereeBoard(long seed)
         // A confirmation ends without a removal once the loss of its player falls below the budget, a short delivery does not end it.
         if (complete)
         {
-            foreach (long user in m_confirming.Keys.Where(user => !accused.Contains(user) && !m_loss.Any(track =>
-                (track.Key.A == user || track.Key.B == user) && track.Value.Held(now) >= LossBudget)).ToArray())
+            foreach (long user in m_confirming.Keys.Where(user => !accused.Contains(user)
+                && !(m_loss.TryGetValue((user, null), out LossTrack? track) && track.Held(now) >= LossBudget)).ToArray())
                 m_confirming.Remove(user);
         }
         return Removed;
@@ -283,8 +284,8 @@ public sealed class MatchRefereeBoard(long seed)
                 bool firstSilent = IsSilent(ids[i], ids[j], active);
                 bool secondSilent = IsSilent(ids[j], ids[i], active);
                 // A previously corroborated pair remains impaired while its disconnected endpoint cannot report.
-                bool lostEndpoint = m_loss.TryGetValue(pair, out LossTrack? held) && held.Current != null
-                    && ((!connected.Contains(ids[i]) && secondSilent) || (!connected.Contains(ids[j]) && firstSilent));
+                bool lostEndpoint = (!connected.Contains(ids[i]) && secondSilent && Blamed(ids[i]))
+                    || (!connected.Contains(ids[j]) && firstSilent && Blamed(ids[j]));
                 // Silence on one side only falls to the tie rule when more bystanders see the accused peer silent than delivering, or none report it.
                 bool oneSided = firstSilent != secondSilent
                     && (firstSilent ? Uncontested(ids[j], ids[i], active) : Uncontested(ids[i], ids[j], active));
@@ -297,12 +298,13 @@ public sealed class MatchRefereeBoard(long seed)
 
         // Until every connected player has reported to this copy a restored interval is not taken as ended.
         m_holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
+        HashSet<long> blamed = Blamed(conditions, active);
         foreach (((long a, long? b), LossTrack track) in m_loss.ToArray())
         {
-            bool participants = active.Contains(a) && (b is not long other || active.Contains(other));
-            // A fresh report of delivery on the interval's link ends it even while held.
-            bool delivered = b is long peer ? IsHealthy(a, peer) || IsHealthy(peer, a) : active.Any(id => id != a && IsHealthy(id, a));
-            if (!conditions.Contains((a, b)) && (!m_holding || !participants || delivered) && track.Current is (DateTimeOffset start, DateTimeOffset seen))
+            bool participants = active.Contains(a);
+            // A fresh report of delivery from the player ends its interval even while held.
+            bool delivered = active.Any(id => id != a && IsHealthy(id, a));
+            if (!blamed.Contains(a) && (!m_holding || !participants || delivered) && track.Current is (DateTimeOffset start, DateTimeOffset seen))
             {
                 track.Closed.Add((start, seen));
                 track.Current = null;
@@ -311,13 +313,32 @@ public sealed class MatchRefereeBoard(long seed)
             if (track.Prune(now)) Changes++;
             if (track.Current == null && track.Closed.Count == 0) m_loss.Remove((a, b));
         }
-        foreach ((long a, long? b) in conditions)
+        foreach (long user in blamed)
         {
-            Track((a, b)).See(now);
+            Track((user, null)).See(now);
             Changes++;
         }
         return conditions;
     }
+
+    // The players a condition blames: the silent player, each side of a pair that reports the other silent, or the endpoint gone from the service.
+    private HashSet<long> Blamed(HashSet<(long A, long? B)> conditions, HashSet<long> active)
+    {
+        HashSet<long> blamed = new();
+        foreach ((long a, long? b) in conditions)
+        {
+            if (b is not long other)
+            {
+                blamed.Add(a);
+                continue;
+            }
+            if (IsSilent(a, other, active)) blamed.Add(other);
+            if (IsSilent(other, a, active)) blamed.Add(a);
+        }
+        return blamed;
+    }
+
+    private bool Blamed(long user) => m_loss.TryGetValue((user, null), out LossTrack? track) && track.Current != null;
 
     private LossTrack Track((long A, long? B) key)
     {

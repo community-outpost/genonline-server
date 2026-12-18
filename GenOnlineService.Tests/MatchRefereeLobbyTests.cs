@@ -355,7 +355,7 @@ public class MatchRefereeLobbyTests : IDisposable
                 Versions = players.ToDictionary(user => user.ToString(), _ => 1),
                 Timers = [new RefereeTimerLive
                 {
-                    A = 98101, B = 98102, SinceMs = m_clock.GetUtcNow().AddSeconds(-70).ToUnixTimeMilliseconds(),
+                    A = 98102, SinceMs = m_clock.GetUtcNow().AddSeconds(-70).ToUnixTimeMilliseconds(),
                     UntilMs = m_clock.GetUtcNow().ToUnixTimeMilliseconds(), Open = true
                 }]
             }
@@ -712,5 +712,19 @@ public class MatchRefereeLobbyTests : IDisposable
             Tick();
         }
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
+
+    [Fact]
+    public async Task TimeTheOpponentWasBlamedNeverCountsAgainstAPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < Confirmed + 32; second++)
+        {
+            await ReportAsync(lobby, 98101, second < 30 ? Silent(98102) : Ok(98102));
+            await ReportAsync(lobby, 98102, second >= 30 ? Silent(98101) : Ok(98101));
+            if (second < 30 + Confirmed - 1) Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        Assert.Equal(new long[] { 98101 }, Removed(lobby));
     }
 }
