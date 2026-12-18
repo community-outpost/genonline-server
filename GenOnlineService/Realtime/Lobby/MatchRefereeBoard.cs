@@ -435,9 +435,14 @@ public sealed class MatchRefereeBoard(long seed)
         IsSilent(report, peer, active) && !Trails(report) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
             && target.Frame < report.Frame && IsStuck(target, active));
 
-    // A reporter whose frame trails another by more than the run ahead is not stuck in this match, its silence claims are false.
-    private bool Trails(MatchRefereeReport report) => m_reports.Values.Any(other => other.Reporter != report.Reporter
-        && (long)other.Frame - report.Frame > MaxRunAheadFrames + LogicFramesPerSecond * Math.Abs((other.At - report.At).TotalSeconds));
+    // A reporter whose frame trails the match by more than the run ahead is not stuck in it, its silence claims are false.
+    // The lead counts only when two reporters nobody reports silent show it, an accused or lone inflated frame never does.
+    private bool Trails(MatchRefereeReport report) => m_reports.Values.Count(other => other.Reporter != report.Reporter
+        && !ReportedSilent(other.Reporter)
+        && (long)other.Frame - report.Frame > MaxRunAheadFrames + LogicFramesPerSecond * Math.Abs((other.At - report.At).TotalSeconds)) >= 2;
+
+    private bool ReportedSilent(long user) =>
+        m_reports.Values.Any(report => report.Peers.Any(peer => peer.UserId == user && peer.SilentMs >= SilenceThresholdMs));
 
     private static bool IsStuck(MatchRefereeReport report, HashSet<long> active) =>
         report.Peers.Any(peer => active.Contains(peer.UserId) && IsSilent(report, peer, active));

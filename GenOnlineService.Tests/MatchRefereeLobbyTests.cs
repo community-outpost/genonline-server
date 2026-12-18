@@ -754,31 +754,26 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.Empty(Removed(lobby));
     }
 
-    [Fact]
-    public async Task AFrozenFrameLiarCannotRemoveTheOpponent()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task AnAccusedThatInflatesItsFrameCannotVetoItsAccusers(int players)
     {
-        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-        for (int second = 0; second < 180; second++)
+        long[] seats = [98101, 98102, 98103];
+        long accused = seats[players - 1];
+        Lobby lobby = await StartAsync(2, seats.Take(players).Select((user, slot) => (user, slot)).ToArray());
+        for (int second = 0; second < Confirmed + 5 && Removed(lobby).Count == 0; second++)
         {
-            await ReportAtFrameAsync(lobby, 98101, 400, Silent(98102));
-            await ReportAtFrameAsync(lobby, 98102, 400 + (uint)second * 30, Ok(98101));
+            foreach (long user in seats.Take(players))
+            {
+                MatchPeerHealth[] peers = seats.Take(players).Where(peer => peer != user)
+                    .Select(peer => peer == accused ? Silent(peer) : Ok(peer)).ToArray();
+                await ReportAtFrameAsync(lobby, user, user == accused ? 400 + (uint)second * 1000 : 400,
+                    user == accused ? peers.Select(peer => Ok(peer.UserId)).ToArray() : peers);
+            }
             Tick();
         }
-        Assert.Empty(Removed(lobby));
-    }
-
-    [Fact]
-    public async Task TwoFrozenFrameLiarsCannotRemoveAThirdPlayer()
-    {
-        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
-        for (int second = 0; second < 180; second++)
-        {
-            await ReportAtFrameAsync(lobby, 98101, 400, Ok(98102), Silent(98103));
-            await ReportAtFrameAsync(lobby, 98102, 400, Ok(98101), Silent(98103));
-            await ReportAtFrameAsync(lobby, 98103, 400 + (uint)second * 30, Ok(98101), Ok(98102));
-            Tick();
-        }
-        Assert.Empty(Removed(lobby));
+        Assert.Equal(new long[] { accused }, Removed(lobby));
     }
 
     [Fact]
