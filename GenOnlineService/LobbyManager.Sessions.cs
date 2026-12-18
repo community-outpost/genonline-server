@@ -28,12 +28,14 @@ public partial class LobbyManager
 		long userID, string clientID, string ipAddress, string continent, string country,
 		double latitude, double longitude, HubConnectionContext transport, string? authorizationID)
 	{
+		// Loaded before the gate, so a slow rating lookup never holds up the player's other membership calls
+		PlayerStats stats = await Database.UserStats.GetPlayerStats(db, userID, ClientGames.ZeroHour);
 		using var membership = await AcquireMembershipGateAsync(userID);
 		var previous = membershipConnections.GetSession(userID, sessionType);
 		if (!reconnect && previous != null) await DestroySessionAsync(previous);
 		if (reconnect && (previous == null || previous.IsRetired)) return null;
 		var installed = await WebSocketManager.InstallSession(db, sessionType, reconnect, userID, clientID,
-			ipAddress, continent, country, latitude, longitude, transport, authorizationID);
+			ipAddress, continent, country, latitude, longitude, transport, authorizationID, stats);
 		if (reconnect && previous != null) await InvalidateSessionMeshAsync(previous);
 		return installed;
 	}

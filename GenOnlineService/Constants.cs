@@ -97,7 +97,7 @@ namespace GenOnlineService
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
-		internal static async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
+		internal static async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
 			long blockSequence = RealtimeBlocks.Sequence;
@@ -133,9 +133,6 @@ namespace GenOnlineService
 						socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
 						socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
 
-						// get stats
-						PlayerStats GameStats = await Database.UserStats.GetPlayerStats(_db, ownerID, ClientGames.ZeroHour);
-
 						m_dictSharedUserData[ownerID] = new SharedUserData(ownerID, socialContainer, strDisplayName, name.Tag, GameStats);
 					}
 
@@ -160,9 +157,6 @@ namespace GenOnlineService
 				socialContainer.Friends = await Database.Social.GetFriends(_db, ownerID);
 				socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
 				socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
-
-				// get stats
-				PlayerStats GameStats = await Database.UserStats.GetPlayerStats(_db, ownerID, ClientGames.ZeroHour);
 
 				userCacheData = new UserSession(ownerID, sessionType, client_id, strContinent, strCountry, dLatitude, dLongitude);
 				m_dictUserSessions[sessionType][ownerID] = userCacheData;

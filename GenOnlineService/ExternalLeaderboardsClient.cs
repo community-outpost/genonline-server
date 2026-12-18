@@ -219,6 +219,8 @@ namespace GenOnlineService
             return new EloData(entry.overall.rating, entry.season.rating, entry.overall.matches);
         }
 
+        internal static readonly TimeSpan EloLookupTimeout = TimeSpan.FromSeconds(3);
+
         public static async Task<EloData?> GetEloFromApi(long playerId)
         {
             if (!IsConfigured())
@@ -239,7 +241,9 @@ namespace GenOnlineService
                         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
                         var sw = Stopwatch.StartNew();
-                        using (var response = await client.SendAsync(request))
+                        // A player waits on this lookup, so it gives up well before the shared client timeout
+                        using var timeout = new CancellationTokenSource(EloLookupTimeout);
+                        using (var response = await client.SendAsync(request, timeout.Token))
                         {
                             sw.Stop();
                             s_log.LogDebug("External ELO API call for player {PlayerId} took {ElapsedMilliseconds} ms with status {StatusCode}", playerId, sw.ElapsedMilliseconds, response.StatusCode);
@@ -250,7 +254,7 @@ namespace GenOnlineService
                                 return null;
                             }
 
-                            string responseBody = await response.Content.ReadAsStringAsync();
+                            string responseBody = await response.Content.ReadAsStringAsync(timeout.Token);
                             EloData? elo = ReadPlayerRating(responseBody, playerId);
                             if (elo == null)
                             {
