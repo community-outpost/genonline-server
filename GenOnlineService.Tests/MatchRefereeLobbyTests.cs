@@ -58,6 +58,7 @@ public class MatchRefereeLobbyTests : IDisposable
         MatchId = MatchID,
         AllowObservers = true,
         StartPhase = "none",
+        EverMembers = seats.Select(seat => seat.User).ToList(),
         Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
         {
             SlotIndex = index,
@@ -141,6 +142,36 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Empty(Removed(lobby));
         if (version == 2) Assert.NotEqual(0, attempt);
+    }
+
+    [Fact]
+    public async Task AColludingPlayerAndObserverCannotRemoveAConnectedPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
+        for (int second = 0; second <= 90; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Ok(98103), Ok(98109));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Ok(98109));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverIsNeverRemoved()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
+        Disconnect(98109);
+        for (int second = 0; second <= 90; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Ok(98103), Silent(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Ok(98103), Silent(98109));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Silent(98109));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
     }
 
     [Fact]

@@ -125,8 +125,8 @@ public sealed class MatchRefereeBoard(long seed)
                 }
             }
 
-            // One reporter cannot remove a connected player. A two-player match has no second witness.
-            if (healthy == 0 && (silent >= 2 || (active.Count == 2 && silent == 1 && !connected.Contains(target))))
+            // Only a player gone from the service can lose to silence reports alone. A two-player match has no second witness.
+            if (healthy == 0 && !connected.Contains(target) && (silent >= 2 || (active.Count == 2 && silent == 1)))
             {
                 conditions.Add((target, null));
             }

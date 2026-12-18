@@ -61,7 +61,9 @@ public partial class Lobby
         m_refereeEpoch = Clock.GetUtcNow();
         m_refereeVersions.Clear();
         m_refereeRoster.Clear();
-        m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman()).Select(member => member.UserID));
+        // Observers never witness or lose a removal.
+        m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
+            .Select(member => member.UserID));
         RefreshRefereeVersionsLocked();
     }
 
@@ -177,7 +179,9 @@ public partial class Lobby
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
         DateTimeOffset now = RefereeNow;
-        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, request.Peers, m_refereeRoster,
+        // Reports name every connected slot, entries for observers and former members carry no evidence.
+        MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || m_refereeRoster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
+        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
             live.Keys.ToHashSet(), now);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
 
@@ -195,7 +199,7 @@ public partial class Lobby
         HashSet<long> bridgeCapable = BridgeCapableUsers(active, m_refereeVersions);
         HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
         if (bridgeCapable.Contains(session.m_UserID))
-            bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, request.Peers!, active, bridgeConnected, now));
+            bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, peers!, active, bridgeConnected, now));
         ApplyBridgeChangesLocked(bridgeChanges);
 
         HashSet<long> notify = changed ? live.Keys.ToHashSet() : [session.m_UserID];
