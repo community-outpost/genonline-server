@@ -312,6 +312,7 @@ public class CaseTests
 	[InlineData("bogus", null, "outcome")]
 	[InlineData("no_action", "mute", "sanction")]
 	[InlineData("sanctioned", null, "sanction")]
+	[InlineData("elsewhere", "mute", "sanction")]
 	public void CloseRequestIsChecked(string outcome, string? sanction, string field)
 	{
 		CloseCaseRequest request = new CloseCaseRequest
@@ -323,6 +324,14 @@ public class CaseTests
 		Failure? failure = CaseActions.Validate(request, CaseSignalKinds.All);
 		Assert.Equal(ErrorCodes.InvalidArgument, failure?.Code);
 		Assert.Contains(field, JsonSerializer.Serialize(failure?.Params));
+	}
+
+	[Fact]
+	public void ACaseMayCloseAsHandledElsewhereWithoutASanction()
+	{
+		CloseCaseRequest request = new CloseCaseRequest { Signals = [new CaseSignalRef { Kind = CaseSignalKinds.Report, Id = 1 }], Outcome = ModerationCaseOutcomes.HandledElsewhere };
+		Assert.Null(CaseActions.Validate(request, CaseSignalKinds.All));
+		Assert.True(ModerationCaseOutcomes.HandledElsewhere.Length <= 16, "the outcome column holds 16 characters");
 	}
 
 	[Fact]

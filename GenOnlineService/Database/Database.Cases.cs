@@ -31,6 +31,8 @@ public static class ModerationCaseOutcomes
 {
 	public const string NoAction = "no_action";
 	public const string Sanctioned = "sanctioned";
+	// the player was sanctioned elsewhere, so the case decides nothing about the reporters
+	public const string HandledElsewhere = "elsewhere";
 }
 
 public static class CaseSignalKinds
@@ -469,7 +471,7 @@ namespace Database
 			await db.SaveChangesAsync(cancellationToken);
 			long caseID = decision.ID;
 
-			bool sanctioned = outcome == ModerationCaseOutcomes.Sanctioned;
+			bool sanctioned = outcome != ModerationCaseOutcomes.NoAction;
 			int decided = 0;
 			foreach (IGrouping<string, CaseSignalKey> kind in signals.GroupBy(s => s.Kind))
 			{

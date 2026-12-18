@@ -123,6 +123,10 @@ namespace GenOnlineService.Rest
 		public bool Deleted { get; init; }
 		public string Part { get; init; } = "";
 
+		// The kept English translation, when staff translated the line before
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? Translation { get; init; }
+
 		// Match lines only: everyone, allies or self
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Scope { get; init; }
@@ -225,6 +229,7 @@ namespace GenOnlineService.Rest
 		public DateTime? ExpiresAt { get; init; }
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public string? Reason { get; init; }
+		public DateTime CreatedAt { get; init; }
 	}
 
 	public sealed record CaseStanding
@@ -246,6 +251,8 @@ namespace GenOnlineService.Rest
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		public CaseSummary? Case { get; init; }
 		public IReadOnlyList<CaseSignal> Signals { get; init; } = [];
+		// sanctions the player got after the first signal of the case, apart from the one the case gave, so staff see action taken elsewhere
+		public IReadOnlyList<CaseSanction> SanctionsSinceSignal { get; init; } = [];
 
 		public IReadOnlyList<MatchResponse> Matches { get; init; } = [];
 	}
@@ -439,6 +446,9 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, people);
 			long[] reporterIDs = rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID).Concat(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId)).Distinct().ToArray();
 			Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, reporterIDs, cancellationToken);
+			long[] lineIDs = evidence.Values.SelectMany(e => (e.Message == null ? e.Messages.Concat(e.MatchMessages) : e.Before.Append(e.Message).Concat(e.After))).Select(m => m.ID).Distinct().ToArray();
+			Dictionary<long, string> translations = lineIDs.Length == 0 ? [] : (await db.ChatMessages.AsNoTracking().Where(m => lineIDs.Contains(m.ID) && m.Translation != null)
+				.Select(m => new { m.ID, Text = m.Translation! }).ToListAsync(cancellationToken)).ToDictionary(m => m.ID, m => m.Text);
 
 			long[] ruleIDs = rows.Where(r => r.RuleMatch != null).Select(r => r.RuleMatch!.RuleID).Distinct().ToArray();
 			Dictionary<long, string> ruleNames = ruleIDs.Length == 0 ? [] : await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name, cancellationToken);
@@ -457,14 +467,34 @@ namespace GenOnlineService.Rest
 			return new CaseResponse
 			{
 				Player = RealtimeMembers.Of(userID, names),
-				Standing = await StandingAsync(db, userID, history, names, cancellationToken),
+				// the case on screen is no earlier case
+				Standing = await StandingAsync(db, userID, history.Where(c => c.ID != shown?.ID).ToList(), names, cancellationToken),
 				Case = shown == null ? null : SummaryOf(shown, names),
-				Signals = rows.Select(r => SignalOf(r, evidence, names, ruleNames, witnesses, scores) with
+				SanctionsSinceSignal = await SanctionsSinceAsync(db, userID, rows, shown, cancellationToken),
+				Signals = rows.Select(r => SignalOf(r, evidence, names, ruleNames, witnesses, scores, translations) with
 				{
 					Media = media.TryGetValue(new Database.CaseSignalKey(r.Kind, r.ID), out List<CaseMedia>? found) ? found.Select(m => CaseMediaActions.ViewOf(m, names)).ToArray() : null
 				}).ToArray(),
 				Matches = matches
 			};
+		}
+
+		private static async Task<IReadOnlyList<CaseSanction>> SanctionsSinceAsync(AppDbContext db, long userID, List<Database.CaseSignalRow> rows, ModerationCase? shown, CancellationToken cancellationToken)
+		{
+			DateTime[] times = rows.Select(r => r.At).OfType<DateTime>().ToArray();
+			if (times.Length == 0)
+			{
+				return [];
+			}
+			DateTime since = times.Min();
+			DateTime until = shown?.ClosedAt ?? DateTime.MaxValue;
+			long? own = shown?.SanctionID;
+			// the same standing rule as the reporter score, so the banner and the score agree
+			List<Sanction> standing = (await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.CreatedAt >= since && s.CreatedAt <= until && s.ID != own).OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken))
+				.Where(Database.ReporterScores.Standing).ToList();
+			HashSet<long> lifted = await Database.ReporterScores.LiftedOnAppeal(db, standing.Select(s => s.ID).ToArray(), cancellationToken);
+			return standing.Where(s => !lifted.Contains(s.ID))
+				.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason, CreatedAt = s.CreatedAt }).ToArray();
 		}
 
 		private static async Task<CaseStanding> StandingAsync(AppDbContext db, long userID, List<ModerationCase> history, Dictionary<long, (string Name, int Tag)> names, CancellationToken cancellationToken)
@@ -478,7 +508,7 @@ namespace GenOnlineService.Rest
 				AccountCreatedAt = user?.CreatedAt ?? DateTime.UnixEpoch,
 				LastSignInAt = user?.LastSignInAt,
 				ActiveSanctions = sanctions.Where(s => s.Type != SanctionTypes.Kick && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now))
-					.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason }).ToArray(),
+					.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason, CreatedAt = s.CreatedAt }).ToArray(),
 				Sanctions = sanctions.Count,
 				OpenAppeals = openAppeals,
 				PriorCases = history.Select(c => SummaryOf(c, names)).ToArray()
@@ -503,7 +533,7 @@ namespace GenOnlineService.Rest
 		};
 
 		private static CaseSignal SignalOf(Database.CaseSignalRow row, Dictionary<long, Database.Chat.ReportEvidence> evidence, IReadOnlyDictionary<long, (string Name, int Tag)> names, IReadOnlyDictionary<long, string> ruleNames,
-			IReadOnlyDictionary<long, List<AnticheatEacWitness>> witnesses, IReadOnlyDictionary<long, Database.ReporterScore> scores)
+			IReadOnlyDictionary<long, List<AnticheatEacWitness>> witnesses, IReadOnlyDictionary<long, Database.ReporterScore> scores, IReadOnlyDictionary<long, string> translations)
 		{
 			CaseSignal signal = new CaseSignal { Kind = row.Kind, Id = row.ID, At = row.At, MatchId = row.MatchID, LobbyId = row.LobbyID };
 			if (row.Report is PlayerReport report)
@@ -511,7 +541,7 @@ namespace GenOnlineService.Rest
 				Database.Chat.ReportEvidence found = evidence[row.ID];
 				CaseMessage Line(Database.Chat.ReportEvidenceMessage m, string part) => new CaseMessage
 				{
-					Id = m.ID, Author = RealtimeMembers.Of(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope
+					Id = m.ID, Author = RealtimeMembers.Of(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope, Translation = translations.GetValueOrDefault(m.ID)
 				};
 				List<CaseMessage> conversation = found.Message == null
 					? [.. found.Messages.Select(m => Line(m, "recent")), .. found.MatchMessages.Select(m => Line(m, "match"))]
@@ -596,7 +626,7 @@ namespace GenOnlineService.Rest
 					return Result.Forbidden(Permissions.AnticheatReview);
 				}
 			}
-			if (request.Outcome != ModerationCaseOutcomes.NoAction && request.Outcome != ModerationCaseOutcomes.Sanctioned)
+			if (request.Outcome != ModerationCaseOutcomes.NoAction && request.Outcome != ModerationCaseOutcomes.Sanctioned && request.Outcome != ModerationCaseOutcomes.HandledElsewhere)
 			{
 				return Result.Invalid("outcome");
 			}

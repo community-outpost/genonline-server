@@ -1,5 +1,6 @@
 @* The evidence of one case signal beyond its one-line summary *@
 @inject PortalApi Api
+@inject ToastService Toasts
 
 @switch (Signal.Kind)
 {
@@ -31,6 +32,17 @@
                             @if (line.Deleted)
                             {
                                 <BbBadge Variant="BadgeVariant.Outline">deleted</BbBadge>
+                            }
+                            @if (TranslationOf(line) is string translation)
+                            {
+                                <div class="bb:text-sm bb:text-muted-foreground go-prose" data-testid="chat-translation">English: @translation</div>
+                            }
+                            else if (!line.Deleted)
+                            {
+                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => TranslateAsync(line))" Disabled="@m_translating" data-testid="chat-translate">
+                                    <LucideIcon Name="languages" Class="bb:h-4 bb:w-4" />
+                                    Translate to English
+                                </BbButton>
                             }
                         </li>
                     }
@@ -96,6 +108,30 @@
 
     [Parameter]
     public PortalRuleCatalog? Catalog { get; set; }
+
+    // The translations fetched on this page, the host keeps them for the next read
+    private readonly Dictionary<long, string> m_translated = new();
+    private bool m_translating;
+
+    private string? TranslationOf(PortalCaseMessage line) => line.Translation ?? m_translated.GetValueOrDefault(line.Id);
+
+    private async Task TranslateAsync(PortalCaseMessage line)
+    {
+        m_translating = true;
+        PortalAnswer<PortalChatLogLine> answer = await Api.TranslateMessageAsync(line.Id);
+        m_translating = false;
+        if (answer.Value is not PortalChatLogLine translated)
+        {
+            Toasts.Error(answer.Error == "service.unavailable" ? "Translation is off or LibreTranslate did not answer. Try again in a minute." : PortalText.Error(answer.Error), "Not translated");
+            return;
+        }
+        if (translated.Translation == null)
+        {
+            Toasts.Info("The line is in English already, or its language was not recognised.", "No translation");
+            return;
+        }
+        m_translated[line.Id] = translated.Translation;
+    }
 
     // The other kinds say everything in their reason, which the row already shows
     public static bool HasFacts(string kind) => kind is PortalCaseKinds.Report or "modules" or "illegal_requests" or "eac" or "epic" or PortalCaseKinds.RuleMatch;

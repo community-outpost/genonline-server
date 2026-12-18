@@ -2369,6 +2369,7 @@ namespace GenOnlineService.Portal.Client
 		public DateTime At { get; init; }
 		public bool Deleted { get; init; }
 		public string Part { get; init; } = "";
+		public string? Translation { get; init; }
 	}
 
 	public sealed record PortalCaseSignal
@@ -2438,6 +2439,7 @@ namespace GenOnlineService.Portal.Client
 		public string Type { get; init; } = "";
 		public DateTime? ExpiresAt { get; init; }
 		public string? Reason { get; init; }
+		public DateTime CreatedAt { get; init; }
 	}
 
 	public sealed record PortalCaseStanding
@@ -2456,6 +2458,7 @@ namespace GenOnlineService.Portal.Client
 		public PortalCaseStanding Standing { get; init; } = new PortalCaseStanding();
 		public PortalCaseSummary? Case { get; init; }
 		public IReadOnlyList<PortalCaseSignal> Signals { get; init; } = [];
+		public IReadOnlyList<PortalCaseSanction> SanctionsSinceSignal { get; init; } = [];
 		public IReadOnlyList<PortalMatch> Matches { get; init; } = [];
 	}
 
