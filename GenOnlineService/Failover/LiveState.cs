@@ -248,9 +248,18 @@ namespace GenOnlineService.Failover
 		public Dictionary<string, string>? Keys { get; init; }
 		public List<long> Removed { get; init; } = new();
 		public List<RefereeTimerLive> Timers { get; init; } = new();
+		// the highest signed frame each sender delivered over a bridge to each peer
+		public List<VerifiedFrameLive> Verified { get; init; } = new();
 		public List<MatchBridgeLive> Bridges { get; init; } = new();
 		public int NextAttempt { get; init; }
 		public long Revision { get; init; }
+	}
+
+	public sealed record VerifiedFrameLive
+	{
+		public long From { get; init; }
+		public long To { get; init; }
+		public uint Frame { get; init; }
 	}
 
 	public sealed record RefereeTimerLive

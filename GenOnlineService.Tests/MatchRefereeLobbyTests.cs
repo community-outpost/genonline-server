@@ -582,4 +582,79 @@ public class MatchRefereeLobbyTests : IDisposable
     [InlineData("not base64")]
     [InlineData("AAAA")]
     public void AKeyOfTheWrongLengthOrEncodingCountsAsNone(string text) => Assert.Null(MatchRefereeCapabilities.ParseKey(text));
+
+    // The bytes ConnectionManager::buildSignedFrame produces, with one made up command after the header.
+    private static byte[] SignedFrame(long match, long user, int slot, uint frame)
+    {
+        List<byte> bytes = [(byte)'G', (byte)'O', (byte)'S', (byte)'F', 1];
+        bytes.AddRange(BitConverter.GetBytes((ulong)match));
+        bytes.AddRange(BitConverter.GetBytes(user));
+        bytes.Add((byte)slot);
+        bytes.AddRange(BitConverter.GetBytes(frame));
+        bytes.AddRange(BitConverter.GetBytes((ushort)1));
+        bytes.AddRange([7, 7, 7]);
+        return bytes.ToArray();
+    }
+
+    private static MatchFrameProofRequest Proof(long user, int slot, uint frame, long signer = 0, long match = (long)MatchID, uint? claimed = null)
+    {
+        byte[] signed = SignedFrame(match, user, slot, frame);
+        byte[] signature = new byte[64];
+        PrivateKey(signer == 0 ? user : signer).Sign(Org.BouncyCastle.Math.EC.Rfc8032.Ed25519.Algorithm.Ed25519, null, signed, 0, signed.Length, signature, 0);
+        return new MatchFrameProofRequest { Frame = claimed ?? frame, Signed = signed, Signature = signature };
+    }
+
+    private Task SendBridgedAsync(Lobby lobby, long from, long to, MatchFrameProofRequest? proof) =>
+        lobby.EnqueueBridgePacketAsync(m_sockets[from], new BridgePacketRequest
+        {
+            MatchId = (long)MatchID, To = to, Attempt = Bridges(lobby).AttemptFor(from, to), Payload = [1, 2, 3], FrameProof = proof
+        });
+
+    private static uint? VerifiedFrame(Lobby lobby, long from, long to) =>
+        ((MatchRefereeBoard)s_Board.GetValue(lobby)!).VerifiedFrames.Where(entry => entry.From == from && entry.To == to).Select(entry => (uint?)entry.Frame).FirstOrDefault();
+
+    public static TheoryData<string> Forgeries => ["key", "slot", "user", "match", "frame", "replay"];
+
+    [Theory]
+    [MemberData(nameof(Forgeries))]
+    public async Task AForgedOrReplayedFrameProofNeverCounts(string forgery)
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        await OpenBridgeAsync(lobby);
+        await SendBridgedAsync(lobby, 98102, 98101, Proof(98102, 1, 500));
+        Assert.Equal(500u, VerifiedFrame(lobby, 98102, 98101));
+        MatchFrameProofRequest forged = forgery switch
+        {
+            "key" => Proof(98102, 1, 600, signer: 98103),
+            "slot" => Proof(98102, 2, 600),
+            "user" => Proof(98103, 1, 600, signer: 98102),
+            "match" => Proof(98102, 1, 600, match: 5),
+            "frame" => Proof(98102, 1, 600, claimed: 601),
+            _ => Proof(98102, 1, 499)
+        };
+        await SendBridgedAsync(lobby, 98102, 98101, forged);
+        Assert.Equal(500u, VerifiedFrame(lobby, 98102, 98101));
+        await SendBridgedAsync(lobby, 98102, 98101, Proof(98102, 1, 501));
+        Assert.Equal(501u, VerifiedFrame(lobby, 98102, 98101));
+        Assert.Equal(501u, VerifiedFrame(Restore(RoundTrip(lobby)) is Lobby restored && await Ensure(restored) ? restored : lobby, 98102, 98101));
+    }
+
+    private static async Task<bool> Ensure(Lobby lobby)
+    {
+        await lobby.InitializeMatchRefereeAsync();
+        return true;
+    }
+
+    [Fact]
+    public async Task APlayerWithoutARegisteredKeyProvidesNoBridgeEvidence()
+    {
+        Lobby lobby = Restore(Live((98101, 0), (98102, 1), (98103, 2)));
+        foreach (long user in new long[] { 98101, 98102, 98103 }) Connect(lobby, user, 2);
+        MatchRefereeCapabilities.SetKey(m_sockets[98102], null);
+        await lobby.InitializeMatchRefereeAsync();
+        MatchRefereeCapabilities.SetKey(m_sockets[98102], PublicKey(98102));
+        await OpenBridgeAsync(lobby);
+        await SendBridgedAsync(lobby, 98102, 98101, Proof(98102, 1, 500));
+        Assert.Null(VerifiedFrame(lobby, 98102, 98101));
+    }
 }

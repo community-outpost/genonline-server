@@ -139,7 +139,8 @@ public partial class Lobby
         TakeMatchKeysLocked(live.MatchId, live.Keys ?? (m_StartData?.MatchId == live.MatchId ? null : new Dictionary<string, string>()));
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
             live.Timers.Select(timer => new MatchRefereeBoard.LossInterval(timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs),
-                DateTimeOffset.FromUnixTimeMilliseconds(timer.UntilMs), timer.Open)), RefereeNow);
+                DateTimeOffset.FromUnixTimeMilliseconds(timer.UntilMs), timer.Open)), RefereeNow,
+            live.Verified.Select(frame => (frame.From, frame.To, frame.Frame)));
         foreach (MatchBridgeRelay relay in m_bridgeRelays.Values) relay.Close();
         m_bridgeRelays.Clear();
         m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), live.Revision, live.NextAttempt);
@@ -158,6 +159,7 @@ public partial class Lobby
         Roster = m_refereeRoster.Order().ToList(),
         Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
         Keys = MatchKeysLocked().ToDictionary(),
+        Verified = board.VerifiedFrames.Select(frame => new VerifiedFrameLive { From = frame.From, To = frame.To, Frame = frame.Frame }).ToList(),
         Removed = board.Removed.ToList(),
         Timers = board.Timers.Select(timer => new RefereeTimerLive
         {
@@ -360,11 +362,21 @@ public partial class Lobby
         if (m_bridgeRelays.TryGetValue(key, out MatchBridgeRelay? relay))
         {
             RealtimeConnection destination = target!;
-            relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow,
-                () => ForwardBridgePacketAsync(source, destination, request, payload));
+            if (relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow, () => ForwardBridgePacketAsync(source, destination, request, payload)))
+                NoteFrameProofLocked(source.m_UserID, request.To, request.FrameProof);
         }
         return Task.CompletedTask;
     });
+
+    // A frame counts as delivered over the bridge only when the sender signed it for this match, user and slot and it is newer than the last one.
+    private void NoteFrameProofLocked(long from, long to, MatchFrameProofRequest? proof)
+    {
+        if (proof == null || m_matchReferee is not MatchRefereeBoard board || !board.IsNewFrame(from, to, proof.Frame)
+            || !m_refereeKeys.TryGetValue(from, out byte[]? key) || GetMemberFromUserID(from) is not LobbyMember member
+            || !MatchFrameProof.Verify(key, m_refereeMatchId, from, member.SlotIndex, proof))
+            return;
+        if (board.NoteVerifiedFrame(from, to, proof.Frame, RefereeNow)) MarkLiveDirty();
+    }
 
     private async Task ForwardBridgePacketAsync(RealtimeConnection source, RealtimeConnection destination,
         BridgePacketRequest request, byte[] payload)
