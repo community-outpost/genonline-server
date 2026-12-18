@@ -64,6 +64,18 @@ public sealed class MatchRefereeBoard(long seed)
         return board;
     }
 
+    public bool Leave(long user)
+    {
+        if (!m_removed.Add(user)) return false;
+        Changes++;
+        m_reports.Remove(user);
+        foreach ((long a, long? b) in m_since.Keys.ToArray())
+        {
+            if (a == user || b == user) m_since.Remove((a, b));
+        }
+        return true;
+    }
+
     public void ResetEvidence()
     {
         m_reports.Clear();

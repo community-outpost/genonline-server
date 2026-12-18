@@ -45,8 +45,6 @@ public partial class Lobby
     private readonly Dictionary<long, int> m_refereeVersions = new();
     // The lobby can drop a seat while its player still participates in the running match.
     private readonly HashSet<long> m_refereeRoster = new();
-    // Players who left the match on their own no longer take part in removal decisions.
-    private readonly HashSet<long> m_refereeLeavers = new();
 
     internal Task InitializeMatchRefereeAsync() => RunExclusiveAsync(() =>
     {
@@ -76,7 +74,6 @@ public partial class Lobby
         m_matchReferee = new MatchRefereeBoard(System.Security.Cryptography.RandomNumberGenerator.GetInt32(Int32.MaxValue));
         m_refereeVersions.Clear();
         m_refereeRoster.Clear();
-        m_refereeLeavers.Clear();
         // Observers never witness or lose a removal.
         m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
             .Select(member => member.UserID));
@@ -88,8 +85,6 @@ public partial class Lobby
         m_refereeMatchId = live.MatchId;
         m_refereeRoster.Clear();
         m_refereeRoster.UnionWith(live.Roster);
-        m_refereeLeavers.Clear();
-        m_refereeLeavers.UnionWith(live.Leavers);
         m_refereeVersions.Clear();
         foreach ((string user, int version) in live.Versions) m_refereeVersions[ParseID(user)] = version;
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
@@ -111,7 +106,6 @@ public partial class Lobby
         Seed = board.Seed,
         Roster = m_refereeRoster.Order().ToList(),
         Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
-        Leavers = m_refereeLeavers.Order().ToList(),
         Removed = board.Removed.ToList(),
         Timers = board.Timers.Select(timer => new RefereeTimerLive { A = timer.A, B = timer.B, SinceMs = timer.Since.ToUnixTimeMilliseconds() }).ToList(),
         Bridges = m_matchBridges.Open.Select(bridge => new MatchBridgeLive { Low = bridge.Low, High = bridge.High, Attempt = bridge.Attempt }).ToList(),
@@ -138,9 +132,17 @@ public partial class Lobby
         }
     }
 
+    // A player who left on its own is out at once, the order lets the acting referee remove it at a shared frame
+    // even when its client stays in the lockstep.
     internal void NoteRefereeLeaverLocked(long user)
     {
-        if (State == ELobbyState.INGAME && m_refereeRoster.Contains(user) && m_refereeLeavers.Add(user)) MarkLiveDirty();
+        if (State != ELobbyState.INGAME) return;
+        EnsureMatchRefereeLocked();
+        if (!m_refereeRoster.Contains(user) || !m_matchReferee!.Leave(user)) return;
+        MarkLiveDirty();
+        s_log.LogInformation("Match {MatchId} referee removed {UserId} who left the lobby", m_refereeMatchId, user);
+        foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID) && !m_matchReferee.IsRemoved(member.UserID)))
+            RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
     }
 
     private MatchRefereeEvent RefereeEventLocked(long user) => new()
@@ -233,10 +235,9 @@ public partial class Lobby
         int previous = board.Removed.Count;
         int changes = board.Changes;
         DateTimeOffset now = RefereeNow;
-        // Reports name every connected slot, entries for observers, leavers and former members carry no evidence.
-        HashSet<long> roster = m_refereeRoster.Where(id => !m_refereeLeavers.Contains(id)).ToHashSet();
-        MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || roster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
-        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, roster,
+        // Reports name every connected slot, entries for observers and former members carry no evidence.
+        MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || m_refereeRoster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
+        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
             live.Keys.ToHashSet(), now);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
         if (board.Changes != changes) MarkLiveDirty();

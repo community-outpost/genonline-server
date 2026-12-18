@@ -244,7 +244,6 @@ namespace GenOnlineService.Failover
 		public long Seed { get; init; }
 		public List<long> Roster { get; init; } = new();
 		public Dictionary<string, int> Versions { get; init; } = new();
-		public List<long> Leavers { get; init; } = new();
 		public List<long> Removed { get; init; } = new();
 		public List<RefereeTimerLive> Timers { get; init; } = new();
 		public List<MatchBridgeLive> Bridges { get; init; } = new();

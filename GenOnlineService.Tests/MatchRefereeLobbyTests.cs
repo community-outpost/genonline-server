@@ -29,6 +29,7 @@ public class MatchRefereeLobbyTests : IDisposable
     private readonly HashSet<long> m_users = new();
     private readonly SteppedClock m_clock = new();
     private uint m_frame;
+    private readonly List<(long UserID, string Method)> m_events = new();
 
     public void Dispose()
     {
@@ -77,7 +78,7 @@ public class MatchRefereeLobbyTests : IDisposable
     {
         Lobby lobby = Lobby.FromLive(live);
         lobby.Clock = m_clock;
-        lobby.GameClientOf = member => InGameDepartureTests.Recorder.For(member.UserID, new List<(long, string)>());
+        lobby.GameClientOf = member => InGameDepartureTests.Recorder.For(member.UserID, m_events);
         return lobby;
     }
 
@@ -224,11 +225,21 @@ public class MatchRefereeLobbyTests : IDisposable
         for (int second = 0; second < 60; second++)
         {
             await ReportAsync(lobby, 98101, Silent(98102));
-            Assert.Empty(Removed(lobby));
+            Assert.DoesNotContain(98102L, Removed(lobby));
             Tick();
         }
         await ReportAsync(lobby, 98101, Silent(98102));
-        Assert.Equal(new long[] { 98102 }, Removed(lobby));
+        Assert.Equal(new long[] { 98102, 98103 }, Removed(lobby));
+    }
+
+    [Fact]
+    public async Task APlayerWhoLeavesTheLobbyIsOrderedOutAtOnce()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103));
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+        Assert.Contains((98101L, nameof(IRealtimeClient.MatchReferee)), m_events);
+        Assert.Contains((98102L, nameof(IRealtimeClient.MatchReferee)), m_events);
     }
 
     private static LobbyLive RoundTrip(Lobby lobby) =>
