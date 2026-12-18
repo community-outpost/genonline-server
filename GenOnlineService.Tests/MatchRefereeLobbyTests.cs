@@ -234,7 +234,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task ACrashedPlayerInTheOneVersusOneLeftAfterAQuitIsRemovedAfterTheLossBudget()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
-        Assert.NotNull(await lobby.RemoveMemberAsync(98103));
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103, voluntary: true));
         Disconnect(98102);
         for (int second = 0; second < Budget; second++)
         {
@@ -276,7 +276,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task APlayerWhoLeavesTheLobbyIsOrderedOutAtOnce()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
-        Assert.NotNull(await lobby.RemoveMemberAsync(98103));
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103, voluntary: true));
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
         Assert.Contains((98101L, nameof(IRealtimeClient.MatchReferee)), m_events);
         Assert.Contains((98102L, nameof(IRealtimeClient.MatchReferee)), m_events);
@@ -525,5 +525,21 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Equal(new long[] { 98102 }, Removed(lobby));
         Assert.Equal(new long[] { 98102 }, EventFor(delivery, 98102)!.Removed);
+    }
+
+    [Fact]
+    public async Task AReplacedOrClearedSessionIsNotOrderedOut()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        Disconnect(98103);
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103));
+        Assert.Empty(Removed(lobby));
+        for (int second = 0; second < Budget; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Ok(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Ok(98103));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
     }
 }

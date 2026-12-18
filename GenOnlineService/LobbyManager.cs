@@ -2026,13 +2026,13 @@ public async Task FinalizeACChecks()
 		}
 
 		// graceEnded: the member's realtime connection ran out its grace, which in a match does not mean it left the game
-		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null, bool graceEnded = false)
+		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null, bool graceEnded = false, bool voluntary = false)
 		{
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
 				var member = GetMemberFromUserID(userID);
 				bool removedNow = member != null && (expectedMember == null || ReferenceEquals(member, expectedMember)) && RemoveMemberLocked(member);
-				if (removedNow && !graceEnded)
+				if (removedNow && voluntary && !graceEnded)
 				{
 					NoteRefereeLeaverLocked(userID);
 				}
