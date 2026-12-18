@@ -349,7 +349,8 @@
 </BbSidebarProvider>
 
 <BbPortalHost />
-<BbToastProvider />
+@* Toasts sit at the top left since a side sheet opens on the right, so they never cover its fields or actions *@
+<BbToastProvider Position="ToastPosition.TopLeft" />
 
 @code {
     private bool m_failed;
