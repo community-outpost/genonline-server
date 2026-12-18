@@ -64,6 +64,8 @@ public partial class Lobby
     private readonly Dictionary<long, int> m_refereeSlots = new();
     // The lobby can drop a seat while its player still participates in the running match.
     private readonly HashSet<long> m_refereeRoster = new();
+    // The missing version warning is logged once per match.
+    private bool m_refereeVersionLogged;
 
     internal Task<IReadOnlyDictionary<string, string>> InitializeMatchRefereeAsync() => RunExclusiveAsync(() =>
     {
@@ -121,6 +123,7 @@ public partial class Lobby
         ClearMatchBridgesLocked();
         m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), m_matchBridges.Revision, m_matchBridges.NextAttempt);
         m_refereeMatchId = matchId;
+        m_refereeVersionLogged = false;
         m_matchReferee = new MatchRefereeBoard(System.Security.Cryptography.RandomNumberGenerator.GetInt32(Int32.MaxValue));
         m_refereeVersions.Clear();
         m_refereeRoster.Clear();
@@ -136,6 +139,7 @@ public partial class Lobby
     private void RestoreMatchRefereeLocked(MatchRefereeLive live)
     {
         m_refereeMatchId = live.MatchId;
+        m_refereeVersionLogged = false;
         m_refereeRoster.Clear();
         m_refereeRoster.UnionWith(live.Roster);
         m_refereeVersions.Clear();
@@ -279,8 +283,11 @@ public partial class Lobby
             return Task.FromResult<MatchRefereeDelivery?>(null);
         RefreshRefereeVersionsLocked();
         // A player this copy never saw connected does not hold back the referee, a restore may come without stored versions.
-        if (m_refereeVersions.Any(entry => m_refereeRoster.Contains(entry.Key) && entry.Value < 1))
+        if (m_refereeVersions.FirstOrDefault(entry => m_refereeRoster.Contains(entry.Key) && entry.Value < 1) is { Key: not 0 } versionless)
         {
+            if (!m_refereeVersionLogged)
+                s_log.LogWarning("Match {MatchId} referee holds no evidence while {UserId} has no referee version", m_refereeMatchId, versionless.Key);
+            m_refereeVersionLogged = true;
             m_matchReferee!.ResetEvidence();
             ClearMatchBridgesLocked();
             MarkLiveDirty();

@@ -261,6 +261,16 @@ public class MatchRefereeTests
         Assert.Empty(board.Removed);
     }
 
+    [Fact]
+    public void BridgedFramesAreStoredOnlyEveryConfirmationSpan()
+    {
+        MatchRefereeBoard board = new(100);
+        int stored = Enumerable.Range(1, 60).Count(frame => board.NoteVerifiedFrame(1, 2, (uint)frame, Start));
+        Assert.Equal(2, stored);
+        Assert.Equal(2, board.Changes);
+        Assert.Equal(60u, board.VerifiedFrames.Single().Frame);
+    }
+
     // The client's fixed vector from ConnectionManager::buildSignedFrame, seed 0102...1f20.
     [Theory]
     [InlineData(-1, true)]

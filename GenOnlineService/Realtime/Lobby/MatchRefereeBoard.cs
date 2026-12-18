@@ -63,6 +63,8 @@ public sealed class MatchRefereeBoard(long seed)
     private readonly List<MatchRefereeDecision> m_decisions = new();
     // The highest signed frame each sender delivered over its bridge to each peer, a lower or equal one is a replay.
     private readonly Dictionary<(long From, long To), uint> m_verified = new();
+    // The floor last marked for storing per pair.
+    private readonly Dictionary<(long From, long To), uint> m_stored = new();
     private readonly Dictionary<long, Confirmation> m_confirming = new();
     private readonly List<(long Accused, DateTimeOffset At)> m_cleared = new();
 
@@ -127,15 +129,18 @@ public sealed class MatchRefereeBoard(long seed)
 
     public bool IsNewFrame(long from, long to, uint frame) => !m_verified.TryGetValue((from, to), out uint last) || frame > last;
 
-    // Takes a frame whose signature the caller checked against the sender's match key.
+    // Takes a frame whose signature the caller checked against the sender's match key, returns true when the floor needs storing.
     public bool NoteVerifiedFrame(long from, long to, uint frame, DateTimeOffset now)
     {
         if (!IsNewFrame(from, to, frame)) return false;
         m_verified[(from, to)] = frame;
-        Changes++;
         if (m_confirming.TryGetValue(from, out Confirmation? confirm) && confirm.Accusers.Contains(to) && confirm.Start is DateTimeOffset start
             && now >= start)
             confirm.Delivered[to] = confirm.Delivered.TryGetValue(to, out (uint First, uint Last) frames) ? (frames.First, frame) : (frame, frame);
+        // A stored floor that lags by less than the confirmation frames cannot turn replays after a restart into a clear.
+        if (m_stored.TryGetValue((from, to), out uint stored) && (long)frame - stored < ConfirmFrames) return false;
+        m_stored[(from, to)] = frame;
+        Changes++;
         return true;
     }
     public IReadOnlyList<long> Removed => m_removed.ToArray();
@@ -146,7 +151,7 @@ public sealed class MatchRefereeBoard(long seed)
     {
         MatchRefereeBoard board = new(seed);
         board.m_removed.UnionWith(removed);
-        foreach ((long from, long to, uint frame) in verified ?? []) board.m_verified[(from, to)] = frame;
+        foreach ((long from, long to, uint frame) in verified ?? []) board.m_verified[(from, to)] = board.m_stored[(from, to)] = frame;
         foreach (LossInterval interval in timers.Where(interval => interval.End >= interval.Start).OrderBy(interval => interval.Start))
         {
             LossTrack track = board.Track((interval.A, interval.B));
