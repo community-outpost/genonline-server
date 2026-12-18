@@ -119,6 +119,10 @@ public class MatchRefereeLobbyTests : IDisposable
         m_frame++;
     }
 
+    private static readonly FieldInfo s_Bridges = typeof(Lobby).GetField("m_matchBridges", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static MatchBridgeTable Bridges(Lobby lobby) => (MatchBridgeTable)s_Bridges.GetValue(lobby)!;
+
     private static IReadOnlyList<long> Removed(Lobby lobby) => ((MatchRefereeBoard?)s_Board.GetValue(lobby))?.Removed ?? [];
 
     private static MatchPeerHealth Ok(long user) => new() { UserId = user };
@@ -172,6 +176,43 @@ public class MatchRefereeLobbyTests : IDisposable
             Tick();
         }
         Assert.Empty(Removed(lobby));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task VersionTogglingAndReconnectsKeepTimersAndBridges(int version)
+    {
+        Lobby lobby = await StartAsync(version, (98101, 0), (98102, 1), (98103, 2));
+        Disconnect(98103);
+        for (int second = 0; second < 60; second++)
+        {
+            if (second == 20) MatchRefereeCapabilities.Set(m_sockets[98101], 0);
+            if (second == 30) Connect(lobby, 98102, 0);
+            await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = Bridges(lobby).AttemptFor(98101, 98102) }, Silent(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103));
+            Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        await ReportAsync(lobby, 98101, Ok(98102), Silent(98103));
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+        Assert.Equal(version == 2, Bridges(lobby).IsOpen(98101, 98102));
+    }
+
+    [Fact]
+    public async Task ACrashedPlayerInTheOneVersusOneLeftAfterAQuitIsRemovedAfterTheMinute()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103));
+        Disconnect(98102);
+        for (int second = 0; second < 60; second++)
+        {
+            await ReportAsync(lobby, 98101, Silent(98102));
+            Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        await ReportAsync(lobby, 98101, Silent(98102));
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
     }
 
     [Fact]

@@ -42,6 +42,8 @@ public partial class Lobby
     private readonly Dictionary<long, int> m_refereeVersions = new();
     // The lobby can drop a seat while its player still participates in the running match.
     private readonly HashSet<long> m_refereeRoster = new();
+    // Players who left the match on their own no longer take part in removal decisions.
+    private readonly HashSet<long> m_refereeLeavers = new();
 
     internal Task InitializeMatchRefereeAsync() => RunExclusiveAsync(() =>
     {
@@ -61,6 +63,7 @@ public partial class Lobby
         m_refereeEpoch = Clock.GetUtcNow();
         m_refereeVersions.Clear();
         m_refereeRoster.Clear();
+        m_refereeLeavers.Clear();
         // Observers never witness or lose a removal.
         m_refereeRoster.UnionWith(Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
             .Select(member => member.UserID));
@@ -69,28 +72,23 @@ public partial class Lobby
 
     private DateTimeOffset RefereeNow => m_refereeEpoch + Clock.GetElapsedTime(m_refereeStartTimestamp);
 
+    // A later lower or missing version never takes back what a player advertised in this match.
     private void RefreshRefereeVersionsLocked()
     {
-        List<MatchBridgeChange> closed = new();
         foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
         {
             if (!member.GetSession().TryGetTarget(out UserSession? session) || session == null) continue;
             RealtimeConnection? connection = WebSocketManager.GetWebSocketForSession(session);
             // Preserve a disconnected member's last advertised capability for this match.
             connection ??= session.PeerTransportsConnection as RealtimeConnection;
-            if (connection != null)
-            {
-                int previous = m_refereeVersions.TryGetValue(member.UserID, out int known) ? known : 0;
+            if (connection != null && MatchRefereeCapabilities.VersionOf(connection) > m_refereeVersions.GetValueOrDefault(member.UserID))
                 m_refereeVersions[member.UserID] = MatchRefereeCapabilities.VersionOf(connection);
-                if (previous >= 2 && m_refereeVersions[member.UserID] < 2)
-                    closed.AddRange(m_matchBridges.Remove(member.UserID));
-            }
         }
-        if (closed.Count != 0)
-        {
-            ApplyBridgeChangesLocked(closed);
-            if (State == ELobbyState.INGAME) NotifyBridgeChangesLocked(closed);
-        }
+    }
+
+    internal void NoteRefereeLeaverLocked(long user)
+    {
+        if (State == ELobbyState.INGAME && m_refereeRoster.Contains(user)) m_refereeLeavers.Add(user);
     }
 
     private MatchRefereeEvent RefereeEventLocked(long user) => new()
@@ -179,9 +177,10 @@ public partial class Lobby
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
         DateTimeOffset now = RefereeNow;
-        // Reports name every connected slot, entries for observers and former members carry no evidence.
-        MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || m_refereeRoster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
-        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
+        // Reports name every connected slot, entries for observers, leavers and former members carry no evidence.
+        HashSet<long> roster = m_refereeRoster.Where(id => !m_refereeLeavers.Contains(id)).ToHashSet();
+        MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || roster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
+        IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, roster,
             live.Keys.ToHashSet(), now);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
 

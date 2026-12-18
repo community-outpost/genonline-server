@@ -2031,8 +2031,12 @@ public async Task FinalizeACChecks()
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
 				var member = GetMemberFromUserID(userID);
-				return Task.FromResult(member != null && (expectedMember == null || ReferenceEquals(member, expectedMember))
-					&& RemoveMemberLocked(member) ? member : null);
+				bool removedNow = member != null && (expectedMember == null || ReferenceEquals(member, expectedMember)) && RemoveMemberLocked(member);
+				if (removedNow && !graceEnded)
+				{
+					NoteRefereeLeaverLocked(userID);
+				}
+				return Task.FromResult(removedNow ? member : null);
 			});
 			if (removed != null) PublishMemberRemoval(removed, graceEnded: graceEnded);
 			return removed;
