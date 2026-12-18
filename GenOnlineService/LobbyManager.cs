@@ -546,6 +546,7 @@ namespace GenOnlineService
 
 		public async Task BroadcastStartGameAsync()
 		{
+			await InitializeMatchRefereeAsync();
 			Dictionary<Int64, string?> screenshotURLs = new();
 			foreach (LobbyMember lobbyMember in Members)
 			{

@@ -535,9 +535,29 @@ namespace GenOnlineService.Realtime
 		public string Transport { get; init; } = "";
 	}
 
+	public sealed record ReportMatchHealthRequest
+	{
+		[System.Text.Json.Serialization.JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("frame")]
+		public uint Frame { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("peers")]
+		public IReadOnlyList<MatchPeerHealth>? Peers { get; init; } = [];
+	}
+
+	public sealed record MatchRefereeEvent
+	{
+		[System.Text.Json.Serialization.JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("removed")]
+		public IReadOnlyList<long> Removed { get; init; } = [];
+	}
+
 	public sealed record SetPeerTransportsRequest
 	{
 		public IReadOnlyList<string> Transports { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("refereeVersion")]
+		public int RefereeVersion { get; init; }
 	}
 
 	public sealed record RelayRequest

@@ -906,6 +906,7 @@ namespace GenOnlineService.Realtime
 			RealtimeConnection connection = Connection;
 			if (connection.OwnerSession.SetPeerTransports(connection, request.Transports))
 			{
+				MatchRefereeCapabilities.Set(connection, request.RefereeVersion);
 				await ResendSignallingIfDueAsync(connection.OwnerSession);
 			}
 		}

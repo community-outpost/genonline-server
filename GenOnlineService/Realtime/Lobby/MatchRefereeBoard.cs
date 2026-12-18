@@ -1,0 +1,194 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+
+namespace GenOnlineService.Realtime;
+
+public sealed record MatchPeerHealth
+{
+    [JsonPropertyName("userId")]
+    public long UserId { get; init; }
+    [JsonPropertyName("silentMs")]
+    public int SilentMs { get; init; }
+    [JsonPropertyName("linkDown")]
+    public bool LinkDown { get; init; }
+
+
+}
+
+public sealed record MatchRefereeReport(long Reporter, uint Frame, DateTimeOffset At, IReadOnlyList<MatchPeerHealth> Peers);
+
+public sealed record MatchRefereeDecision(long Removed, long Seed, DateTimeOffset At, IReadOnlySet<long> Connected,
+    IReadOnlyList<MatchRefereeReport> Reports);
+
+// Access is serialized by the owning lobby gate.
+public sealed class MatchRefereeBoard(long seed)
+{
+    private static readonly TimeSpan LossPeriod = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ReportLifetime = TimeSpan.FromSeconds(5);
+    private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
+    private readonly Dictionary<(long A, long? B), DateTimeOffset> m_since = new();
+    private readonly SortedSet<long> m_removed = new();
+    private readonly List<MatchRefereeDecision> m_decisions = new();
+
+    public IReadOnlyList<MatchRefereeDecision> Decisions => m_decisions;
+    public IReadOnlyList<long> Removed => m_removed.ToArray();
+
+    public void ResetEvidence()
+    {
+        m_reports.Clear();
+        m_since.Clear();
+    }
+
+    public IReadOnlyList<long>? Report(long reporter, uint frame, IReadOnlyList<MatchPeerHealth>? peers,
+        IReadOnlySet<long> members, IReadOnlySet<long> connected, DateTimeOffset now)
+    {
+        HashSet<long> active = members.Where(id => !m_removed.Contains(id)).ToHashSet();
+        if (!active.Contains(reporter) || !connected.Contains(reporter) || peers == null || peers.Count > 16)
+        {
+            return null;
+        }
+
+        HashSet<long> seen = new();
+        foreach (MatchPeerHealth peer in peers)
+        {
+            if (peer == null || peer.UserId == reporter || !members.Contains(peer.UserId)
+                || peer.SilentMs < 0 || !seen.Add(peer.UserId))
+            {
+                return null;
+            }
+        }
+
+        // Expire evidence before replacing this report so a reporting gap cannot bridge the timer.
+        UpdateConditions(active, connected, now);
+        m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray());
+        HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
+        foreach ((long a, long? b) in conditions.OrderBy(c => c.B.HasValue).ThenBy(c => c.A).ThenBy(c => c.B))
+        {
+            if (now - m_since[(a, b)] < LossPeriod)
+            {
+                continue;
+            }
+
+            Dictionary<long, int> healthy = HealthyCounts(active);
+            long removed = b is long other ? SelectLoser(seed, a, other, connected, healthy) : a;
+            m_removed.Add(removed);
+            m_decisions.Add(new MatchRefereeDecision(removed, seed, now, connected.ToHashSet(), m_reports.Values.ToArray()));
+            m_reports.Remove(removed);
+            foreach ((long keyA, long? keyB) in m_since.Keys.ToArray())
+            {
+                if (keyA == removed || keyB == removed) m_since.Remove((keyA, keyB));
+            }
+            break;
+        }
+        return Removed;
+    }
+
+    private HashSet<(long A, long? B)> UpdateConditions(HashSet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)
+    {
+        foreach (long reporter in m_reports.Keys.ToArray())
+        {
+            MatchRefereeReport report = m_reports[reporter];
+            if (!active.Contains(reporter) || !connected.Contains(reporter) || now < report.At || now - report.At > ReportLifetime)
+            {
+                m_reports.Remove(reporter);
+            }
+        }
+
+        HashSet<(long A, long? B)> conditions = new();
+        foreach (long target in active)
+        {
+            int silent = 0;
+            int healthy = 0;
+            foreach (long reporter in active)
+            {
+                if (reporter == target || !m_reports.TryGetValue(reporter, out MatchRefereeReport? report))
+                {
+                    continue;
+                }
+                MatchPeerHealth? peer = report.Peers.FirstOrDefault(p => p.UserId == target);
+                if (peer != null)
+                {
+                    if (IsSilent(report, peer, active)) silent++;
+                    else if (IsHealthy(peer)) healthy++;
+                }
+            }
+
+            // One reporter cannot remove a connected player. A two-player match has no second witness.
+            if (healthy == 0 && (silent >= 2 || (active.Count == 2 && silent == 1 && !connected.Contains(target))))
+            {
+                conditions.Add((target, null));
+            }
+        }
+
+        long[] ids = active.Order().ToArray();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            for (int j = i + 1; j < ids.Length; j++)
+            {
+                (long A, long? B) pair = (ids[i], ids[j]);
+                bool firstSilent = IsSilent(ids[i], ids[j], active);
+                bool secondSilent = IsSilent(ids[j], ids[i], active);
+                // A previously corroborated pair remains impaired while its disconnected endpoint cannot report.
+                bool lostEndpoint = m_since.ContainsKey(pair)
+                    && ((!connected.Contains(ids[i]) && secondSilent) || (!connected.Contains(ids[j]) && firstSilent));
+                if ((firstSilent && secondSilent) || lostEndpoint)
+                {
+                    conditions.Add(pair);
+                }
+            }
+        }
+
+        foreach ((long a, long? b) in m_since.Keys.ToArray())
+        {
+            if (!conditions.Contains((a, b))) m_since.Remove((a, b));
+        }
+        foreach ((long a, long? b) in conditions)
+        {
+            m_since.TryAdd((a, b), now);
+        }
+        return conditions;
+    }
+
+    private static bool IsHealthy(MatchPeerHealth peer) => !peer.LinkDown && peer.SilentMs == 0;
+
+    // A common lockstep stall makes silence alone ambiguous unless another peer is demonstrably healthy.
+    private static bool IsSilent(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
+        peer.LinkDown || (peer.SilentMs > 0 && (active.Count == 2
+            || report.Peers.Any(other => other.UserId != peer.UserId && active.Contains(other.UserId) && IsHealthy(other))));
+
+    private bool IsSilent(long reporter, long target, HashSet<long> active) =>
+        m_reports.TryGetValue(reporter, out MatchRefereeReport? report)
+        && report.Peers.FirstOrDefault(peer => peer.UserId == target) is MatchPeerHealth peer
+        && IsSilent(report, peer, active);
+
+    private Dictionary<long, int> HealthyCounts(HashSet<long> active) => active.ToDictionary(id => id,
+        id => active.Count(peer => peer != id && IsHealthy(id, peer) && IsHealthy(peer, id)));
+
+    private bool IsHealthy(long reporter, long target) =>
+        m_reports.TryGetValue(reporter, out MatchRefereeReport? report)
+        && report.Peers.Any(p => p.UserId == target && IsHealthy(p));
+
+    public static long SelectLoser(long matchSeed, long a, long b, IReadOnlySet<long> connected,
+        IReadOnlyDictionary<long, int> healthyLinks)
+    {
+        if (connected.Contains(a) != connected.Contains(b)) return connected.Contains(a) ? b : a;
+        int aLinks = healthyLinks.GetValueOrDefault(a);
+        int bLinks = healthyLinks.GetValueOrDefault(b);
+        if (aLinks != bLinks) return aLinks < bLinks ? a : b;
+
+        // The match seed produces a stable draw independent of slot and report order.
+        long low = Math.Min(a, b);
+        long high = Math.Max(a, b);
+        Span<byte> seed = stackalloc byte[24];
+        BinaryPrimitives.WriteInt64LittleEndian(seed, matchSeed);
+        BinaryPrimitives.WriteInt64LittleEndian(seed[8..], low);
+        BinaryPrimitives.WriteInt64LittleEndian(seed[16..], high);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(seed, hash);
+        return (hash[0] & 1) == 0 ? low : high;
+    }
+}
