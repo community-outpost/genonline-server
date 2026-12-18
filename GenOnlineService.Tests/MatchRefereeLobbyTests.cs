@@ -1,0 +1,145 @@
+using GenOnlineService.Failover;
+using GenOnlineService.Realtime;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace GenOnlineService.Tests;
+
+// Drives the referee through the lobby, which owns the roster, the versions and the live state
+[Collection(RestoredMatchMembershipCollection.Name)]
+public class MatchRefereeLobbyTests : IDisposable
+{
+    private const long LobbyID = 98100;
+    private const long MatchID = 1986594543617;
+    private const int ObserverSide = -2;
+
+    private static readonly FieldInfo s_Sockets = typeof(WebSocketManager).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly FieldInfo s_Board = typeof(Lobby).GetField("m_matchReferee", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private readonly ConcurrentDictionary<long, UserSession> m_sessions = WebSocketManager.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+    private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(null)!)[EUserSessionType.GameClient];
+    private readonly HashSet<long> m_users = new();
+    private readonly SteppedClock m_clock = new();
+    private uint m_frame;
+
+    public void Dispose()
+    {
+        foreach (long user in m_users)
+        {
+            m_sessions.TryRemove(user, out _);
+            m_sockets.TryRemove(user, out _);
+        }
+    }
+
+    private sealed class SteppedClock : TimeProvider
+    {
+        private DateTimeOffset m_now = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => m_now;
+        public override long GetTimestamp() => m_now.UtcTicks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public void Advance(TimeSpan by) => m_now += by;
+    }
+
+    private static LobbyLive Live(params (long User, int Side)[] seats) => new()
+    {
+        Id = LobbyID,
+        Owner = seats[0].User,
+        State = (int)ELobbyState.INGAME,
+        Type = (int)ELobbyType.CustomGame,
+        MatchId = MatchID,
+        AllowObservers = true,
+        StartPhase = "none",
+        Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
+        {
+            SlotIndex = index,
+            SlotState = (int)(index < seats.Length ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_CLOSED),
+            UserId = index < seats.Length ? seats[index].User : -1,
+            Side = index < seats.Length ? seats[index].Side : -1,
+            Color = index,
+            Team = index,
+            StartPosition = index,
+            JoinSequence = index < seats.Length ? index + 1 : 0
+        }).ToList()
+    };
+
+    private Lobby Restore(LobbyLive live)
+    {
+        Lobby lobby = Lobby.FromLive(live);
+        lobby.Clock = m_clock;
+        lobby.GameClientOf = member => InGameDepartureTests.Recorder.For(member.UserID, new List<(long, string)>());
+        return lobby;
+    }
+
+    private async Task<Lobby> StartAsync(int version, params (long User, int Side)[] seats)
+    {
+        Lobby lobby = Restore(Live(seats));
+        foreach ((long user, _) in seats) Connect(lobby, user, version);
+        await lobby.InitializeMatchRefereeAsync();
+        return lobby;
+    }
+
+    private RealtimeConnection Connect(Lobby lobby, long user, int version)
+    {
+        m_users.Add(user);
+        if (!m_sessions.TryGetValue(user, out UserSession? session))
+        {
+            session = new UserSession(user, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
+            m_sessions[user] = session;
+        }
+        lobby.SeatLocked(session);
+        HubConnectionContext context = new(new DefaultConnectionContext($"referee-{user}-{Guid.NewGuid():N}"), new HubConnectionContextOptions(), NullLoggerFactory.Instance);
+        RealtimeConnection connection = new(context, EUserSessionType.GameClient, user, session);
+        m_sockets[user] = connection;
+        MatchRefereeCapabilities.Set(connection, version);
+        return connection;
+    }
+
+    private void Disconnect(long user) => m_sockets.TryRemove(user, out _);
+
+    private async Task<MatchRefereeDelivery?> ReportAsync(Lobby lobby, long user, params MatchPeerHealth[] peers)
+    {
+        if (!m_sockets.TryGetValue(user, out RealtimeConnection? connection)) return null;
+        return await lobby.ReportMatchHealthAsync(m_sessions[user], connection,
+            new ReportMatchHealthRequest { MatchId = (long)MatchID, Frame = m_frame, Peers = peers });
+    }
+
+    private void Tick()
+    {
+        m_clock.Advance(TimeSpan.FromSeconds(1));
+        m_frame++;
+    }
+
+    private static IReadOnlyList<long> Removed(Lobby lobby) => ((MatchRefereeBoard?)s_Board.GetValue(lobby))?.Removed ?? [];
+
+    private static MatchPeerHealth Ok(long user) => new() { UserId = user };
+    private static MatchPeerHealth Silent(long user) => new() { UserId = user, SilentMs = 5000, LinkDown = true };
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task APairThatStillDeliversOverABridgeOrRouterIsNeverRemoved(int version)
+    {
+        Lobby lobby = await StartAsync(version, (98101, 0), (98102, 1), (98103, 2));
+        int attempt = 0;
+        for (int second = 0; second <= 90; second++)
+        {
+            MatchPeerHealth Routed(long user) => new() { UserId = user, LinkDown = true, BridgeAttempt = attempt };
+            MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98101, Routed(98102), Ok(98103));
+            attempt = delivery?.Notices.SelectMany(notice => notice.Event.Bridges).FirstOrDefault()?.Attempt ?? attempt;
+            await ReportAsync(lobby, 98102, Routed(98101), Ok(98103));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+        if (version == 2) Assert.NotEqual(0, attempt);
+    }
+}

@@ -33,6 +33,7 @@ public sealed record MatchRefereeDecision(long Removed, long Seed, DateTimeOffse
 // Access is serialized by the owning lobby gate.
 public sealed class MatchRefereeBoard(long seed)
 {
+    public const int SilenceThresholdMs = 1000;
     private static readonly TimeSpan LossPeriod = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ReportLifetime = TimeSpan.FromSeconds(5);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
@@ -160,12 +161,13 @@ public sealed class MatchRefereeBoard(long seed)
         return conditions;
     }
 
-    private static bool IsHealthy(MatchPeerHealth peer) => !peer.LinkDown && peer.SilentMs == 0;
+    // Delivery alone decides health, a link reported down while gameplay still arrives over a bridge or router is healthy.
+    private static bool IsHealthy(MatchPeerHealth peer) => peer.SilentMs < SilenceThresholdMs;
 
     // A common lockstep stall makes silence alone ambiguous unless another peer is demonstrably healthy.
     private static bool IsSilent(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
-        peer.LinkDown || (peer.SilentMs > 0 && (active.Count == 2
-            || report.Peers.Any(other => other.UserId != peer.UserId && active.Contains(other.UserId) && IsHealthy(other))));
+        peer.SilentMs >= SilenceThresholdMs && (active.Count == 2
+            || report.Peers.Any(other => other.UserId != peer.UserId && active.Contains(other.UserId) && IsHealthy(other)));
 
     private bool IsSilent(long reporter, long target, HashSet<long> active) =>
         m_reports.TryGetValue(reporter, out MatchRefereeReport? report)
