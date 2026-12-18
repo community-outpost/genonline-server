@@ -165,6 +165,21 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
+    public async Task ASplitBystanderVoteProtectsTheAccusedPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98104, 3));
+        for (int second = 0; second <= 90; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98104));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98104));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Ok(98104));
+            await ReportAsync(lobby, 98104, Ok(98101), Ok(98102), Ok(98103));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
     public async Task AnObserverIsNeverRemoved()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
