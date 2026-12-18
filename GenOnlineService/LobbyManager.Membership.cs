@@ -177,7 +177,7 @@ public partial class LobbyManager
 		{
 			if (lobby.GetMemberFromUserID(userID) != null)
 			{
-				MovingLeave?.Invoke(lobby.LobbyID, userID);
+				MovingLeave?.Invoke(lobby.LobbyID, userID, !graceEnded);
 			}
 			return null;
 		}

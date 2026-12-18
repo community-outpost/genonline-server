@@ -233,6 +233,32 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
+    public async Task ALeaveForwardedByAHandoverOrdersThePlayerOut()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        Disconnect(98103);
+        m_sessions[98103].Retire();
+        Assert.True(await lobby.DropRestoredMemberAsync(98103, voluntary: true));
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ALeaveThatArrivedBeforeTheHandedLobbyOrdersThePlayerOut()
+    {
+        Lobby lobby = RestoreWithPairTimer(connect: false);
+        lobby.RemoveRestoredSeat(98104, voluntary: false);
+        lobby.RemoveRestoredSeat(98103, voluntary: true);
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
+
+    [Fact]
+    public void AForwardedLeaveFromAnOlderCopyCountsAsAnEndedGrace()
+    {
+        LobbyLeaveLive leave = System.Text.Json.JsonSerializer.Deserialize<LobbyLeaveLive>("{\"lobby_id\":1,\"user_id\":2}", LiveJson.Options)!;
+        Assert.False(leave.Voluntary);
+    }
+
+    [Fact]
     public async Task APlayerWhoLeavesTheLobbyIsOrderedOutAtOnce()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
@@ -289,7 +315,7 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.True(Bridges(lobby).IsOpen(98101, 98102, attempt));
     }
 
-    private Lobby RestoreWithPairTimer()
+    private Lobby RestoreWithPairTimer(bool connect = true)
     {
         long[] players = [98101, 98102, 98103, 98104];
         LobbyLive live = Live(players.Select((user, index) => (user, index)).ToArray()) with
@@ -304,7 +330,7 @@ public class MatchRefereeLobbyTests : IDisposable
             }
         };
         Lobby lobby = Restore(live);
-        foreach (long user in players) Connect(lobby, user, 1);
+        if (connect) foreach (long user in players) Connect(lobby, user, 1);
         return lobby;
     }
 

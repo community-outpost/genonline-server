@@ -39,9 +39,10 @@ namespace GenOnlineService.Failover
 		private IReadOnlyDictionary<string, string>? m_takenBack;
 		private volatile string? m_target;
 
-		private readonly System.Collections.Concurrent.ConcurrentDictionary<long, System.Collections.Concurrent.ConcurrentDictionary<long, byte>> m_localLeaves = new();
+		// the value says whether the player left on its own instead of running out its reconnect grace
+		private readonly System.Collections.Concurrent.ConcurrentDictionary<long, System.Collections.Concurrent.ConcurrentDictionary<long, bool>> m_localLeaves = new();
 
-		private readonly System.Collections.Concurrent.ConcurrentDictionary<long, System.Collections.Concurrent.ConcurrentDictionary<long, byte>> m_pendingLeaves = new();
+		private readonly System.Collections.Concurrent.ConcurrentDictionary<long, System.Collections.Concurrent.ConcurrentDictionary<long, bool>> m_pendingLeaves = new();
 		private string? m_takenBackFrom;
 
 		public LiveStateHandover(LiveStateWriter writer, ILiveStateStore store, LobbyManager lobbies, ISessionSwitcher switcher, int adoptTimeoutMs)
@@ -98,9 +99,9 @@ namespace GenOnlineService.Failover
 
 		// A member of a lobby that is moving leaves here (a kick, ban, logout, supersede or expiry): the frozen lobby stays as captured
 		// and the leave goes to the target as a note, which removes the seat there
-		public void OnMovingLeave(long lobbyID, long userID)
+		public void OnMovingLeave(long lobbyID, long userID, bool voluntary)
 		{
-			m_localLeaves.GetOrAdd(lobbyID, _ => new())[userID] = 0;
+			m_localLeaves.GetOrAdd(lobbyID, _ => new())[userID] = voluntary;
 			string? target = m_target;
 			if (target == null)
 			{
@@ -108,7 +109,7 @@ namespace GenOnlineService.Failover
 				return;
 			}
 			s_log.LogInformation("User {UserId} left moving lobby {LobbyId}, the leave goes to {Target}", userID, lobbyID, target);
-			_ = m_writer.TransferAsync(LiveKeys.Leave(lobbyID, userID), LiveJson.Data(new LobbyLeaveLive { LobbyId = lobbyID, UserId = userID }), target);
+			_ = m_writer.TransferAsync(LiveKeys.Leave(lobbyID, userID), LiveJson.Data(new LobbyLeaveLive { LobbyId = lobbyID, UserId = userID, Voluntary = voluntary }), target);
 		}
 
 		private void ApplyLocalLeaves(long lobbyID)
@@ -119,10 +120,16 @@ namespace GenOnlineService.Failover
 			}
 			_ = Task.Run(async () =>
 			{
-				foreach (long userID in leaves.Keys)
+				foreach ((long userID, bool voluntary) in leaves)
 				{
 					try
 					{
+						// a grace that ran out leaves the match seat as the grace path does, the player may still be in the game
+						if (!voluntary && m_lobbies.GetLobby(lobbyID) is Lobby lobby)
+						{
+							await lobby.DropRestoredMemberAsync(userID);
+							continue;
+						}
 						await m_lobbies.LeaveAsync(new LeaveLobbyCommand(lobbyID, userID, EUserSessionType.GameClient));
 						s_log.LogInformation("User {UserId} left lobby {LobbyId} after its move did not happen", userID, lobbyID);
 					}
@@ -340,11 +347,11 @@ namespace GenOnlineService.Failover
 					Lobby? arrived = m_lobbies.GetLobby(leave.LobbyId);
 					if (arrived != null)
 					{
-						_ = arrived.DropRestoredMemberAsync(leave.UserId);
+						_ = arrived.DropRestoredMemberAsync(leave.UserId, leave.Voluntary);
 					}
 					else
 					{
-						m_pendingLeaves.GetOrAdd(leave.LobbyId, _ => new())[leave.UserId] = 0;
+						m_pendingLeaves.GetOrAdd(leave.LobbyId, _ => new())[leave.UserId] = leave.Voluntary;
 					}
 				}
 				m_writer.Delete(key);
@@ -389,9 +396,9 @@ namespace GenOnlineService.Failover
 				Lobby? handed = skip == null ? Lobby.FromLive(live!) : null;
 				if (handed != null && m_pendingLeaves.TryRemove(handed.LobbyID, out var leaves))
 				{
-					foreach (long userID in leaves.Keys)
+					foreach ((long userID, bool voluntary) in leaves)
 					{
-						handed.RemoveRestoredSeat(userID);
+						handed.RemoveRestoredSeat(userID, voluntary);
 					}
 				}
 				if (handed != null && m_lobbies.AdoptRestoredLobby(handed, UserSessionSettings.ReconnectGracePeriodMS))

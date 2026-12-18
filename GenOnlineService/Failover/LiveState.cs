@@ -337,6 +337,9 @@ namespace GenOnlineService.Failover
 	{
 		public long LobbyId { get; init; }
 		public long UserId { get; init; }
+
+		// absent from an older copy, which counts the leave as the end of a reconnect grace
+		public bool Voluntary { get; init; }
 	}
 
 	public sealed record QueueTicketLive

@@ -430,17 +430,17 @@ namespace GenOnlineService
 		}
 
 		// Frees the seat of a member that a newer restored lobby also holds, before the lobby is live
-		internal void RemoveRestoredSeat(Int64 userID)
+		internal void RemoveRestoredSeat(Int64 userID, bool voluntary = false)
 		{
 			LobbyMember? member = GetMemberFromUserID(userID);
-			if (member != null && !member.HasLiveSession())
+			if (member != null && !member.HasLiveSession() && RemoveMemberLocked(member) && voluntary)
 			{
-				RemoveMemberLocked(member);
+				NoteRefereeLeaverLocked(userID);
 			}
 		}
 
-		// as the end of a reconnect grace does
-		internal async Task<bool> DropRestoredMemberAsync(Int64 userID)
+		// as the end of a reconnect grace does, or as a leave when the player left on its own during a handover
+		internal async Task<bool> DropRestoredMemberAsync(Int64 userID, bool voluntary = false)
 		{
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
@@ -449,15 +449,20 @@ namespace GenOnlineService
 				{
 					return Task.FromResult<LobbyMember?>(null);
 				}
-				if (State == ELobbyState.INGAME)
+				if (State == ELobbyState.INGAME && !voluntary)
 				{
 					RecordPlayerIngameAbandon(userID);
 				}
-				return Task.FromResult(RemoveMemberLocked(member) ? member : null);
+				bool removedNow = RemoveMemberLocked(member);
+				if (removedNow && voluntary)
+				{
+					NoteRefereeLeaverLocked(userID);
+				}
+				return Task.FromResult(removedNow ? member : null);
 			});
 			if (removed != null)
 			{
-				PublishMemberRemoval(removed, graceEnded: true);
+				PublishMemberRemoval(removed, graceEnded: !voluntary);
 			}
 			return removed != null;
 		}
