@@ -470,7 +470,7 @@ public class MatchRefereeLobbyTests : IDisposable
             await DripAsync(lobby, second);
             if (second < Budget) Assert.Empty(Removed(lobby));
         }
-        Assert.Single(Removed(lobby));
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
     }
 
     [Fact]
@@ -793,5 +793,22 @@ public class MatchRefereeLobbyTests : IDisposable
             Tick();
         }
         Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ALeaverOrderReachesAPlayerRemovedEarlierThatIsStillConnected()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        for (int second = 0; second <= Confirmed && Removed(lobby).Count == 0; second++)
+        {
+            await ReportAsync(lobby, 98101, Silent(98102), Ok(98103));
+            await ReportAsync(lobby, 98102, Silent(98101), Ok(98103));
+            await ReportAsync(lobby, 98103, Ok(98101), Silent(98102));
+            Tick();
+        }
+        Assert.Equal(new long[] { 98102 }, Removed(lobby));
+        m_events.Clear();
+        Assert.NotNull(await lobby.RemoveMemberAsync(98103, voluntary: true));
+        Assert.Contains((98102L, "MatchReferee"), m_events);
     }
 }
