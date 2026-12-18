@@ -1,3 +1,4 @@
+using GenOnlineService.Failover;
 using GenOnlineService.Realtime;
 using Microsoft.Extensions.Logging;
 using System;
@@ -34,7 +35,9 @@ public partial class Lobby
         bridgeAttempt != 0 && failedAttempt != null && step == ConnectionOrder.RelayStep;
 
     private MatchRefereeBoard? m_matchReferee;
-    private readonly MatchBridgeTable m_matchBridges = new();
+    private MatchBridgeTable m_matchBridges = MatchBridgeTable.StartingAt(DateTimeOffset.UtcNow);
+    // Stored state of a restored match, taken over by the first referee use under this copy's clock.
+    private MatchRefereeLive? m_restoredReferee;
     private readonly Dictionary<(long Low, long High), MatchBridgeRelay> m_bridgeRelays = new();
     private long m_refereeMatchId;
     private long m_refereeStartTimestamp;
@@ -56,11 +59,21 @@ public partial class Lobby
         long matchId = (long)MatchID;
         if (m_matchReferee != null && m_refereeMatchId == matchId) return;
 
-        ClearMatchBridgesLocked();
-        m_refereeMatchId = matchId;
-        m_matchReferee = new MatchRefereeBoard(System.Security.Cryptography.RandomNumberGenerator.GetInt32(Int32.MaxValue));
+        MatchRefereeLive? restored = m_restoredReferee;
+        m_restoredReferee = null;
         m_refereeStartTimestamp = Clock.GetTimestamp();
         m_refereeEpoch = Clock.GetUtcNow();
+        MarkLiveDirty();
+        if (restored != null && restored.MatchId == matchId)
+        {
+            RestoreMatchRefereeLocked(restored);
+            return;
+        }
+
+        ClearMatchBridgesLocked();
+        m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), m_matchBridges.Revision, m_matchBridges.NextAttempt);
+        m_refereeMatchId = matchId;
+        m_matchReferee = new MatchRefereeBoard(System.Security.Cryptography.RandomNumberGenerator.GetInt32(Int32.MaxValue));
         m_refereeVersions.Clear();
         m_refereeRoster.Clear();
         m_refereeLeavers.Clear();
@@ -69,6 +82,42 @@ public partial class Lobby
             .Select(member => member.UserID));
         RefreshRefereeVersionsLocked();
     }
+
+    private void RestoreMatchRefereeLocked(MatchRefereeLive live)
+    {
+        m_refereeMatchId = live.MatchId;
+        m_refereeRoster.Clear();
+        m_refereeRoster.UnionWith(live.Roster);
+        m_refereeLeavers.Clear();
+        m_refereeLeavers.UnionWith(live.Leavers);
+        m_refereeVersions.Clear();
+        foreach ((string user, int version) in live.Versions) m_refereeVersions[ParseID(user)] = version;
+        m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
+            live.Timers.Select(timer => (timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs))), RefereeNow);
+        foreach (MatchBridgeRelay relay in m_bridgeRelays.Values) relay.Close();
+        m_bridgeRelays.Clear();
+        m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), live.Revision, live.NextAttempt);
+        foreach (MatchBridgeLive bridge in live.Bridges)
+        {
+            m_matchBridges.Restore(bridge.Low, bridge.High, bridge.Attempt);
+            m_bridgeRelays[PairKey(bridge.Low, bridge.High)] = new MatchBridgeRelay();
+        }
+        RefreshRefereeVersionsLocked();
+    }
+
+    private MatchRefereeLive? CaptureRefereeLocked() => m_matchReferee is not MatchRefereeBoard board ? m_restoredReferee : new MatchRefereeLive
+    {
+        MatchId = m_refereeMatchId,
+        Seed = board.Seed,
+        Roster = m_refereeRoster.Order().ToList(),
+        Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
+        Leavers = m_refereeLeavers.Order().ToList(),
+        Removed = board.Removed.ToList(),
+        Timers = board.Timers.Select(timer => new RefereeTimerLive { A = timer.A, B = timer.B, SinceMs = timer.Since.ToUnixTimeMilliseconds() }).ToList(),
+        Bridges = m_matchBridges.Open.Select(bridge => new MatchBridgeLive { Low = bridge.Low, High = bridge.High, Attempt = bridge.Attempt }).ToList(),
+        NextAttempt = m_matchBridges.NextAttempt,
+        Revision = m_matchBridges.Revision
+    };
 
     private DateTimeOffset RefereeNow => m_refereeEpoch + Clock.GetElapsedTime(m_refereeStartTimestamp);
 
@@ -81,14 +130,17 @@ public partial class Lobby
             RealtimeConnection? connection = WebSocketManager.GetWebSocketForSession(session);
             // Preserve a disconnected member's last advertised capability for this match.
             connection ??= session.PeerTransportsConnection as RealtimeConnection;
-            if (connection != null && MatchRefereeCapabilities.VersionOf(connection) > m_refereeVersions.GetValueOrDefault(member.UserID))
+            if (connection != null && (!m_refereeVersions.TryGetValue(member.UserID, out int known) || MatchRefereeCapabilities.VersionOf(connection) > known))
+            {
                 m_refereeVersions[member.UserID] = MatchRefereeCapabilities.VersionOf(connection);
+                MarkLiveDirty();
+            }
         }
     }
 
     internal void NoteRefereeLeaverLocked(long user)
     {
-        if (State == ELobbyState.INGAME && m_refereeRoster.Contains(user)) m_refereeLeavers.Add(user);
+        if (State == ELobbyState.INGAME && m_refereeRoster.Contains(user) && m_refereeLeavers.Add(user)) MarkLiveDirty();
     }
 
     private MatchRefereeEvent RefereeEventLocked(long user) => new()
@@ -103,6 +155,7 @@ public partial class Lobby
     {
         foreach (MatchBridgeChange change in changes)
         {
+            MarkLiveDirty();
             (long Low, long High) key = (change.Low, change.High);
             if (!change.Opened)
             {
@@ -158,10 +211,12 @@ public partial class Lobby
         EnsureMatchRefereeLocked();
         if (!m_refereeRoster.Contains(session.m_UserID)) return Task.FromResult<MatchRefereeDelivery?>(null);
         RefreshRefereeVersionsLocked();
-        if (m_refereeRoster.Any(id => !m_refereeVersions.TryGetValue(id, out int version) || version < 1))
+        // A player this copy never saw connected does not hold back the referee, a restore may come without stored versions.
+        if (m_refereeVersions.Any(entry => m_refereeRoster.Contains(entry.Key) && entry.Value < 1))
         {
             m_matchReferee!.ResetEvidence();
             ClearMatchBridgesLocked();
+            MarkLiveDirty();
             return Task.FromResult<MatchRefereeDelivery?>(null);
         }
 
@@ -176,6 +231,7 @@ public partial class Lobby
 
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
+        int changes = board.Changes;
         DateTimeOffset now = RefereeNow;
         // Reports name every connected slot, entries for observers, leavers and former members carry no evidence.
         HashSet<long> roster = m_refereeRoster.Where(id => !m_refereeLeavers.Contains(id)).ToHashSet();
@@ -183,6 +239,7 @@ public partial class Lobby
         IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, roster,
             live.Keys.ToHashSet(), now);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
+        if (board.Changes != changes) MarkLiveDirty();
 
         bool changed = previous != removed.Count;
         if (changed)
@@ -236,6 +293,8 @@ public partial class Lobby
 
     internal Task EnqueueBridgePacketAsync(RealtimeConnection source, BridgePacketRequest request) => RunExclusiveAsync(() =>
     {
+        // Bridges of a restored match carry packets before the first health report reaches this copy.
+        if (State == ELobbyState.INGAME && m_restoredReferee != null) EnsureMatchRefereeLocked();
         if (request.Payload is not byte[] payload || payload.Length == 0 || payload.Length > MatchBridgeRelay.MaxPayload
             || !BridgeAuthorizedLocked(request.MatchId, source.m_UserID, request.To, request.Attempt, source, null, out RealtimeConnection? target))
             return Task.CompletedTask;

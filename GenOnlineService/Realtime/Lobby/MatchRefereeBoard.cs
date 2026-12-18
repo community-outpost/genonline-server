@@ -36,18 +36,37 @@ public sealed class MatchRefereeBoard(long seed)
     public const int SilenceThresholdMs = 1000;
     private static readonly TimeSpan LossPeriod = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ReportLifetime = TimeSpan.FromSeconds(5);
+    // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
+    private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
     private readonly Dictionary<(long A, long? B), DateTimeOffset> m_since = new();
     private readonly SortedSet<long> m_removed = new();
     private readonly List<MatchRefereeDecision> m_decisions = new();
+    private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
 
+    public long Seed => seed;
+    // Counts changes of the removed list and the loss timers, the state that survives a restart.
+    public int Changes { get; private set; }
+    public IEnumerable<(long A, long? B, DateTimeOffset Since)> Timers =>
+        m_since.OrderBy(timer => timer.Key.A).ThenBy(timer => timer.Key.B).Select(timer => (timer.Key.A, timer.Key.B, timer.Value));
     public IReadOnlyList<MatchRefereeDecision> Decisions => m_decisions;
     public IReadOnlyList<long> Removed => m_removed.ToArray();
     public bool IsRemoved(long user) => m_removed.Contains(user);
 
+    public static MatchRefereeBoard Restore(long seed, IEnumerable<long> removed,
+        IEnumerable<(long A, long? B, DateTimeOffset Since)> timers, DateTimeOffset now)
+    {
+        MatchRefereeBoard board = new(seed);
+        board.m_removed.UnionWith(removed);
+        foreach ((long a, long? b, DateTimeOffset since) in timers) board.m_since[(a, b)] = since;
+        board.m_holdUntil = now + RestoreHold;
+        return board;
+    }
+
     public void ResetEvidence()
     {
         m_reports.Clear();
+        if (m_since.Count != 0) Changes++;
         m_since.Clear();
     }
 
@@ -84,6 +103,7 @@ public sealed class MatchRefereeBoard(long seed)
             Dictionary<long, int> healthy = HealthyCounts(active);
             long removed = b is long other ? SelectLoser(seed, a, other, connected, healthy) : a;
             m_removed.Add(removed);
+            Changes++;
             m_decisions.Add(new MatchRefereeDecision(removed, seed, now, connected.ToHashSet(), m_reports.Values.ToArray()));
             m_reports.Remove(removed);
             foreach ((long keyA, long? keyB) in m_since.Keys.ToArray())
@@ -153,13 +173,16 @@ public sealed class MatchRefereeBoard(long seed)
             }
         }
 
+        // Until every connected player has reported to this copy a restored timer is not taken as resolved.
+        bool holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
         foreach ((long a, long? b) in m_since.Keys.ToArray())
         {
-            if (!conditions.Contains((a, b))) m_since.Remove((a, b));
+            bool participants = active.Contains(a) && (b is not long other || active.Contains(other));
+            if (!conditions.Contains((a, b)) && (!holding || !participants) && m_since.Remove((a, b))) Changes++;
         }
         foreach ((long a, long? b) in conditions)
         {
-            m_since.TryAdd((a, b), now);
+            if (m_since.TryAdd((a, b), now)) Changes++;
         }
         return conditions;
     }

@@ -198,7 +198,8 @@ namespace GenOnlineService
 				AtStart = m_cachedAtStart_numHumans < 0 ? null : new LobbyCountsLive { Humans = m_cachedAtStart_numHumans, Ai = m_cachedAtStart_numAI, Open = m_cachedAtStart_numOpen, Closed = m_cachedAtStart_numClosed },
 				AbandonedInGame = TimePlayerAbandonedIngame.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
 				ReportedOutcomes = ReportedOutcomes.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
-				ProbesEnabled = m_ProbesEnabled
+				ProbesEnabled = m_ProbesEnabled,
+				Referee = CaptureRefereeLocked()
 			};
 		}
 
@@ -327,6 +328,8 @@ namespace GenOnlineService
 				lobby.m_StartData = new LobbyStartData(live.Start.MatchId, live.Start.RngSeed,
 					(live.Start.ScreenshotUrls ?? new()).ToDictionary(entry => ParseID(entry.Key), entry => entry.Value), live.Start.RefereeOrder ?? []);
 			}
+
+			lobby.m_restoredReferee = live.Referee;
 
 			// the last outcome stays readable, the check itself is over on this copy
 			lobby.LastFullMeshConnectivityCheckOutcome = live.Mesh?.LastOutcome;

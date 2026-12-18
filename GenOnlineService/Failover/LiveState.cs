@@ -232,6 +232,39 @@ namespace GenOnlineService.Failover
 		public Dictionary<string, DateTime> AbandonedInGame { get; init; } = new();
 		public Dictionary<string, bool> ReportedOutcomes { get; init; } = new();
 		public bool ProbesEnabled { get; init; }
+
+		// absent in a capture of an older copy or before the match referee started
+		public MatchRefereeLive? Referee { get; init; }
+	}
+
+	// The service referee and bridge table of the running match, times in UTC milliseconds
+	public sealed record MatchRefereeLive
+	{
+		public long MatchId { get; init; }
+		public long Seed { get; init; }
+		public List<long> Roster { get; init; } = new();
+		public Dictionary<string, int> Versions { get; init; } = new();
+		public List<long> Leavers { get; init; } = new();
+		public List<long> Removed { get; init; } = new();
+		public List<RefereeTimerLive> Timers { get; init; } = new();
+		public List<MatchBridgeLive> Bridges { get; init; } = new();
+		public int NextAttempt { get; init; }
+		public long Revision { get; init; }
+	}
+
+	public sealed record RefereeTimerLive
+	{
+		public long A { get; init; }
+		// absent for a timer on one silent player instead of a pair
+		public long? B { get; init; }
+		public long SinceMs { get; init; }
+	}
+
+	public sealed record MatchBridgeLive
+	{
+		public long Low { get; init; }
+		public long High { get; init; }
+		public int Attempt { get; init; }
 	}
 
 	public sealed record LobbyMemberLive

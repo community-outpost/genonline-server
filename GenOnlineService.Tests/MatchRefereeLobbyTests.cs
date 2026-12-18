@@ -41,7 +41,8 @@ public class MatchRefereeLobbyTests : IDisposable
 
     private sealed class SteppedClock : TimeProvider
     {
-        private DateTimeOffset m_now = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        // Far enough ahead that the time based bridge counters follow this clock and not the wall clock
+        private DateTimeOffset m_now = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => m_now;
         public override long GetTimestamp() => m_now.UtcTicks;
@@ -213,6 +214,66 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         await ReportAsync(lobby, 98101, Silent(98102));
         Assert.Equal(new long[] { 98102 }, Removed(lobby));
+    }
+
+    private static LobbyLive RoundTrip(Lobby lobby) =>
+        System.Text.Json.JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(lobby.CaptureLiveLocked()), LiveJson.Options)!;
+
+    private static MatchRefereeEvent? EventFor(MatchRefereeDelivery? delivery, long user) =>
+        delivery?.Notices.FirstOrDefault(notice => notice.Session.m_UserID == user)?.Event;
+
+    // Runs 40 seconds of a crashed third player beside a bridged pair, then restarts the service from the stored state
+    private async Task<(Lobby Restored, MatchRefereeEvent Before)> RestartMidMatchAsync(bool keepRefereeState)
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        Disconnect(98103);
+        MatchRefereeEvent? before = null;
+        for (int second = 0; second < 40; second++)
+        {
+            int attempt = Bridges(lobby).AttemptFor(98101, 98102);
+            before = EventFor(await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103)), 98101) ?? before;
+            await ReportAsync(lobby, 98102, new MatchPeerHealth { UserId = 98101, LinkDown = true, BridgeAttempt = attempt }, Silent(98103));
+            Tick();
+        }
+        LobbyLive live = RoundTrip(lobby);
+        Lobby restored = Restore(keepRefereeState ? live : live with { Referee = null });
+        Tick();
+        Connect(restored, 98101, 2);
+        Connect(restored, 98102, 2);
+        return (restored, before!);
+    }
+
+    [Fact]
+    public async Task ARestartMidMatchKeepsLossTimersAndBridges()
+    {
+        (Lobby lobby, MatchRefereeEvent before) = await RestartMidMatchAsync(keepRefereeState: true);
+        int attempt = Assert.Single(before.Bridges).Attempt;
+        MatchRefereeEvent? after = null;
+        for (int second = 41; second < 60; second++)
+        {
+            after = EventFor(await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103)), 98101) ?? after;
+            await ReportAsync(lobby, 98102, new MatchPeerHealth { UserId = 98101, LinkDown = true, BridgeAttempt = attempt }, Silent(98103));
+            Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103));
+        Assert.Equal(new long[] { 98103 }, Removed(lobby));
+        Assert.Equal(new MatchBridgePeer(98102, attempt), Assert.Single(after!.Bridges));
+        Assert.True(after.BridgeRevision >= before.BridgeRevision);
+        Assert.True(Bridges(lobby).IsOpen(98101, 98102, attempt));
+    }
+
+    [Fact]
+    public async Task ARestartWithoutStoredStateReopensBridgesWithHigherCounters()
+    {
+        (Lobby lobby, MatchRefereeEvent before) = await RestartMidMatchAsync(keepRefereeState: false);
+        int attempt = Assert.Single(before.Bridges).Attempt;
+        MatchRefereeEvent? after = EventFor(await ReportAsync(lobby, 98101,
+            new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103)), 98101);
+        MatchBridgePeer reopened = Assert.Single(after!.Bridges);
+        Assert.Equal(98102, reopened.PeerId);
+        Assert.True(reopened.Attempt > attempt);
+        Assert.True(after.BridgeRevision > before.BridgeRevision);
     }
 
     [Fact]

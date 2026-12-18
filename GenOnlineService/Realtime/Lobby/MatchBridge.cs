@@ -26,9 +26,29 @@ public sealed class MatchBridgeTable
     }
 
     private static readonly TimeSpan ReadyLifetime = TimeSpan.FromSeconds(5);
+    private static readonly DateTimeOffset AttemptEpoch = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly Dictionary<(long Low, long High), Bridge> m_open = new();
     private int m_nextAttempt;
+    // Attempts up to this value were issued before this table, a client still holding one asks for a new bridge.
+    private readonly int m_firstAttempt;
     public long Revision { get; private set; }
+    public int NextAttempt => m_nextAttempt;
+
+    public MatchBridgeTable(long revision = 0, int nextAttempt = 0)
+    {
+        Revision = revision;
+        m_nextAttempt = m_firstAttempt = nextAttempt;
+    }
+
+    // Counters start at a time based value, so a copy without the stored table never reissues an attempt or revision.
+    public static MatchBridgeTable StartingAt(DateTimeOffset now, long revision = 0, int nextAttempt = 0) => new(
+        Math.Max(revision, now.ToUnixTimeMilliseconds() * 1000),
+        Math.Max(nextAttempt, (int)Math.Clamp((now - AttemptEpoch).Ticks / TimeSpan.TicksPerSecond * 4, 0, Int32.MaxValue / 2)));
+
+    public void Restore(long a, long b, int attempt) => m_open[Key(a, b)] = new Bridge(attempt);
+
+    public IEnumerable<MatchBridgeChange> Open => m_open.OrderBy(pair => pair.Key)
+        .Select(pair => new MatchBridgeChange(pair.Key.Low, pair.Key.High, pair.Value.Attempt, true));
 
     private static (long Low, long High) Key(long a, long b) => (Math.Min(a, b), Math.Max(a, b));
 
@@ -68,7 +88,7 @@ public sealed class MatchBridgeTable
             // Silence on every link is ambiguous while the simulation is stalled.
             bool distinctLoss = peer.SilentMs >= 3000 && (active.Count == 2 || peers.Any(other =>
                 other.UserId != peer.UserId && active.Contains(other.UserId) && !other.LinkDown && other.SilentMs == 0));
-            if ((!peer.LinkDown && !distinctLoss) || peer.BridgeAttempt != 0 || m_nextAttempt == Int32.MaxValue) continue;
+            if ((!peer.LinkDown && !distinctLoss) || peer.BridgeAttempt > m_firstAttempt || m_nextAttempt == Int32.MaxValue) continue;
             int attempt = ++m_nextAttempt;
             m_open.Add(key, new Bridge(attempt));
             Revision++;
