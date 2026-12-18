@@ -555,6 +555,18 @@ namespace GenOnlineService.Realtime
 		public IReadOnlyList<MatchBridgePeer> Bridges { get; init; } = [];
 		[System.Text.Json.Serialization.JsonPropertyName("bridgeRevision")]
 		public long BridgeRevision { get; init; }
+		// the frame this player must sign and send to the accuser over their bridge
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[System.Text.Json.Serialization.JsonPropertyName("proveFrame")]
+		public MatchProveFrame? ProveFrame { get; init; }
+	}
+
+	public sealed record MatchProveFrame
+	{
+		[JsonPropertyName("accuser")]
+		public long Accuser { get; init; }
+		[JsonPropertyName("frame")]
+		public uint Frame { get; init; }
 	}
 
 	public sealed record BridgePacketRequest
@@ -594,6 +606,10 @@ namespace GenOnlineService.Realtime
 		public int Attempt { get; init; }
 		[JsonPropertyName("payload")]
 		public byte[] Payload { get; init; } = [];
+		// present when the packet answers a proveFrame request, the receiver ingests the frame from the signed bytes
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("frameProof")]
+		public MatchFrameProofRequest? FrameProof { get; init; }
 	}
 
 	public sealed record SetPeerTransportsRequest

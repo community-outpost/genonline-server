@@ -838,6 +838,60 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.NotEqual(0, drawnColluders);
     }
 
+    // Two stuck accusers against a third just ahead of them, the third answers each proof request as the scenario says.
+    private async Task<Lobby> ProveAsync(Func<int, MatchProveFrame?, (long To, MatchFrameProofRequest Proof)?> answer, Func<Lobby, uint> accuserFrame,
+        int seconds = 120)
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
+        for (int second = 0; second < seconds && Removed(lobby).Count == 0; second++)
+        {
+            uint frame = accuserFrame(lobby);
+            await ReportAtFrameAsync(lobby, 98101, frame, Ok(98102), Silent(98103));
+            await ReportAtFrameAsync(lobby, 98102, frame, Ok(98101), Silent(98103));
+            MatchProveFrame? ask = EventFor(await ReportAtFrameAsync(lobby, 98103, 410, Ok(98101), Ok(98102)), 98103)?.ProveFrame;
+            if (answer(second, ask) is (long to, MatchFrameProofRequest proof) && Bridges(lobby).IsOpen(98103, to))
+            {
+                await SendBridgedAsync(lobby, 98103, to, proof);
+                // The relay forwards on its own task, the verdict waits for the send.
+                for (int wait = 0; ask != null && proof.Frame == ask.Frame && Board(lobby).RelayedAt(98103) == null && wait < 200; wait++) await Task.Delay(10);
+            }
+            Tick();
+        }
+        return lobby;
+    }
+
+    private static (long, MatchFrameProofRequest)? Answer(MatchProveFrame? ask) => ask == null ? null : (ask.Accuser, Proof(98103, 2, ask.Frame));
+
+    [Fact]
+    public async Task AnAccuserThatTheRelayedFrameDoesNotMoveIsRemovedAsTheLiar()
+    {
+        Lobby lobby = await ProveAsync((_, ask) => Answer(ask), _ => 400);
+        Assert.Equal(new long[] { 98101 }, Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnAccusedThatAnswersTheRequestedFrameIsClearedWhenTheAccuserMoves()
+    {
+        bool moved = false;
+        Lobby lobby = await ProveAsync((_, ask) => Answer(ask), current => (moved |= Board(current).RelayedAt(98103) != null) ? 430u : 400u, seconds: 90);
+        Assert.True(moved);
+        Assert.Empty(Removed(lobby));
+        Assert.Contains(Board(lobby).Cleared, entry => entry.Accused == 98103);
+    }
+
+    public static TheoryData<string> Unanswered => ["withhold", "otherFrame"];
+
+    [Theory]
+    [MemberData(nameof(Unanswered))]
+    public async Task AnAccusedThatNeverSignsTheRequestedFrameIsRemoved(string kind)
+    {
+        for (int match = 0; match < 8; match++)
+        {
+            Lobby lobby = await ProveAsync((second, ask) => kind == "withhold" ? null : (98101L, Proof(98103, 2, 1000 + (uint)second * 10)), _ => 400);
+            Assert.Equal(new long[] { 98103 }, Removed(lobby));
+        }
+    }
+
     public static TheoryData<string> Undelivered => ["keepalive", "key", "slot", "replay"];
 
     [Theory]

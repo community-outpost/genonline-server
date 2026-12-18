@@ -163,4 +163,21 @@ public class MatchBridgeTests
         Assert.Contains("\"bridgeAttempt\":7", signal);
     }
 
+    [Fact]
+    public void ProofRequestAndRelayedProofWireShapesMatchTheContract()
+    {
+        var options = RealtimeJson.Create();
+        string ask = System.Text.Json.JsonSerializer.Serialize(new MatchRefereeEvent
+        {
+            MatchId = 42, ProveFrame = new MatchProveFrame { Accuser = 2, Frame = 401 }
+        }, options);
+        Assert.Equal("{\"matchId\":42,\"removed\":[],\"bridges\":[],\"bridgeRevision\":0,\"proveFrame\":{\"accuser\":2,\"frame\":401}}", ask);
+        string packet = System.Text.Json.JsonSerializer.Serialize(new BridgePacketEvent
+        {
+            MatchId = 42, From = 1, Attempt = 7, Payload = [1, 2, 3],
+            FrameProof = new MatchFrameProofRequest { Frame = 401, Signed = [4, 5, 6], Signature = [7, 8, 9] }
+        }, options);
+        Assert.Equal("{\"matchId\":42,\"from\":1,\"attempt\":7,\"payload\":\"AQID\",\"frameProof\":{\"frame\":401,\"signed\":\"BAUG\",\"signature\":\"BwgJ\"}}", packet);
+    }
+
 }

@@ -78,6 +78,12 @@ public sealed class MatchRefereeBoard(long seed)
         public readonly Dictionary<long, uint> StartFrames = new();
         // The first and last signed frame each accuser got over the bridge since the start.
         public readonly Dictionary<long, (uint First, uint Last)> Delivered = new();
+        // The frame the accused must sign for one accuser, the frame that accuser waits on.
+        public (long Accuser, uint Frame)? Requested;
+        // No request exists when the accused runs beyond the run ahead of the frame it would have to sign.
+        public bool Unanswerable;
+        public bool Answered;
+        public DateTimeOffset? RelayedAt;
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
@@ -97,8 +103,38 @@ public sealed class MatchRefereeBoard(long seed)
 
     public void BridgeOpened(long accused, DateTimeOffset now)
     {
-        if (m_confirming.TryGetValue(accused, out Confirmation? confirm)) confirm.Opened ??= now;
+        if (!m_confirming.TryGetValue(accused, out Confirmation? confirm)) return;
+        confirm.Opened ??= now;
+        long accuser = confirm.Accusers.Where(m_reports.ContainsKey).Order().FirstOrDefault();
+        if (confirm.Requested != null || confirm.Unanswerable || accuser == 0) return;
+        uint frame = m_reports[accuser].Frame + 1;
+        // An honest accused never runs further ahead of a stuck accuser, a frame outside its window leaves the draw.
+        if (m_reports.TryGetValue(accused, out MatchRefereeReport? own) && (long)own.Frame - frame > MaxRunAheadFrames) confirm.Unanswerable = true;
+        else confirm.Requested = (accuser, frame);
     }
+
+    // The frame the accused still has to sign for its accuser.
+    public (long Accuser, uint Frame)? ProveFrame(long accused) =>
+        m_confirming.TryGetValue(accused, out Confirmation? confirm) && !confirm.Answered ? confirm.Requested : null;
+
+    public bool IsRequested(long accused, long accuser, uint frame) => ProveFrame(accused) == (accuser, frame);
+
+    // A valid answer was queued for the accuser.
+    public void Answer(long accused, DateTimeOffset now)
+    {
+        if (!m_confirming.TryGetValue(accused, out Confirmation? confirm)) return;
+        confirm.Answered = true;
+        StartConfirmation(confirm, now);
+    }
+
+    // The answer reached the accuser, its next reports show whether the frame moved it.
+    public void Relayed(long accused, long accuser, DateTimeOffset now)
+    {
+        if (m_confirming.TryGetValue(accused, out Confirmation? confirm) && confirm.Answered && confirm.Requested?.Accuser == accuser)
+            confirm.RelayedAt ??= now;
+    }
+
+    public DateTimeOffset? RelayedAt(long accused) => m_confirming.TryGetValue(accused, out Confirmation? confirm) ? confirm.RelayedAt : null;
 
     // Traffic in either direction shows the bridge is up for both ends.
     public void BridgeTraffic(long a, long b, DateTimeOffset now)
@@ -217,6 +253,22 @@ public sealed class MatchRefereeBoard(long seed)
         HashSet<long> accused = m_accused = new();
         foreach ((long user, Confirmation confirm) in m_confirming.ToArray())
         {
+            if (confirm.RelayedAt is not DateTimeOffset relayed || confirm.Requested is not (long asked, uint wanted)) continue;
+            bool moved = m_reports.TryGetValue(asked, out MatchRefereeReport? answer) && answer.At >= relayed && answer.Frame > wanted;
+            if (!moved && now - relayed >= ReportLifetime)
+            {
+                // The accuser got the frame it waited on and did not move, its silence claim is false.
+                RemovePlayer(asked, connected, now);
+                return Removed;
+            }
+            if (!moved || Exhausted(user, now)) continue;
+            m_confirming.Remove(user);
+            m_cleared.Add((user, now));
+            ForgetLoss(user);
+            Changes++;
+        }
+        foreach ((long user, Confirmation confirm) in m_confirming.ToArray())
+        {
             if (confirm.Start == null || !Delivered(confirm) || Exhausted(user, now)) continue;
             // Signed frames that moved the accuser forward prove delivery, the accusation is false and nobody is removed.
             m_confirming.Remove(user);
@@ -266,8 +318,10 @@ public sealed class MatchRefereeBoard(long seed)
             if (confirm.Start == null && confirm.Opened is DateTimeOffset opened && now - opened >= BridgeSetup) StartConfirmation(confirm, opened + BridgeSetup);
             if (confirm.Start is DateTimeOffset start && now - start >= ConfirmPeriod)
             {
+                // The accuser still has a report lifetime to move after the answer arrived.
+                if (confirm.Requested != null && confirm.RelayedAt is DateTimeOffset relayed && now - relayed < ReportLifetime) continue;
                 // Advancing signed frames that never moved the accuser leave a junk sender and a frozen liar alike, the pair draws.
-                if (!Delivered(confirm) && Proved(confirm) is long witness)
+                if (confirm.Requested == null && !Delivered(confirm) && Proved(confirm) is long witness)
                     candidate = SelectLoser(seed, candidate, witness, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
                 RemovePlayer(candidate, connected, now);
                 complete = false;
