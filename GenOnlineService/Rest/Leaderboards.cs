@@ -122,6 +122,7 @@ namespace GenOnlineService.Rest
 	// Public, so the website shows rankings without a session
 	[ApiController]
 	[AllowAnonymous]
+	[AllowSignInCookie]
 	public sealed class LeaderboardsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
