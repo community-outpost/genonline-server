@@ -177,8 +177,7 @@ namespace GenOnlineService.Rest
 			Type = match.Type switch
 			{
 				ELobbyType.QuickMatch => LobbyType.QuickMatch,
-				ELobbyType.CustomGame => LobbyType.Custom,
-				_ => null
+				_ => LobbyType.Custom
 			},
 			Map = new MapRef { Name = match.Map, Path = match.MapPath ?? "", Official = match.OfficialMap },
 			StartedAt = match.StartedAt,

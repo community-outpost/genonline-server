@@ -245,42 +245,49 @@ else
                 <BbCardDescription>The modules the anti-cheat scan of each player reported in this match, outside the allowed directories. Times are UTC.</BbCardDescription>
             </BbCardHeader>
             <BbCardContent>
-                @foreach (PortalMatchSlot slot in Played(match).Where(s => s.UserId != null))
+                @if (!Played(match).Any(s => s.UserId != null && s.Modules is { Count: > 0 }))
                 {
-                    <div class="bb:mb-4" data-testid="match-modules">
-                        <div class="bb:font-medium"><BbLink Href="@PortalRoutes.PlayerPage(slot.UserId!.Value)">@slot.FullName</BbLink></div>
-                        @if (slot.Modules is { Count: > 0 } modules)
-                        {
-                            @foreach (PortalMatchModule module in modules)
+                    <EmptyState Title="No module reported" Description="The anti-cheat scan reported no module outside the allowed directories for the players of this match." />
+                }
+                else
+                {
+                    @foreach (PortalMatchSlot slot in Played(match).Where(s => s.UserId != null))
+                    {
+                        <div class="bb:mb-4" data-testid="match-modules">
+                            <div class="bb:font-medium"><BbLink Href="@PortalRoutes.PlayerPage(slot.UserId!.Value)">@slot.FullName</BbLink></div>
+                            @if (slot.Modules is { Count: > 0 } modules)
                             {
-                                <div class="bb:text-xs" data-testid="match-module">
-                                    <span class="bb:font-mono">@module.Name</span>
-                                    <span class="go-muted bb:font-mono"> @module.Path</span>
-                                    <span class="go-muted"> · @PortalText.Bytes(module.Size)</span>
-                                    @if (module.ReportedAt is DateTime reported)
-                                    {
-                                        <span class="go-muted"> · @PortalText.Date(reported)</span>
-                                    }
-                                    @if (module.CaseId is long caseID)
-                                    {
-                                        <span> · <BbLink Href="@PortalRoutes.DecidedCasePage(caseID)">case @caseID</BbLink></span>
-                                    }
-                                    else if (module.ReviewedAt != null)
-                                    {
-                                        <span class="go-muted"> · reviewed</span>
-                                    }
-                                    else
-                                    {
-                                        <span> · <BbLink Href="@PortalRoutes.PlayerCasePage(slot.UserId!.Value)">waiting for review</BbLink></span>
-                                    }
-                                </div>
+                                @foreach (PortalMatchModule module in modules)
+                                {
+                                    <div class="bb:text-xs" data-testid="match-module">
+                                        <span class="bb:font-mono">@module.Name</span>
+                                        <span class="go-muted bb:font-mono"> @module.Path</span>
+                                        <span class="go-muted"> · @PortalText.Bytes(module.Size)</span>
+                                        @if (module.ReportedAt is DateTime reported)
+                                        {
+                                            <span class="go-muted"> · @PortalText.Date(reported)</span>
+                                        }
+                                        @if (module.CaseId is long caseID)
+                                        {
+                                            <span> · <BbLink Href="@PortalRoutes.DecidedCasePage(caseID)">case @caseID</BbLink></span>
+                                        }
+                                        else if (module.ReviewedAt != null)
+                                        {
+                                            <span class="go-muted"> · reviewed</span>
+                                        }
+                                        else
+                                        {
+                                            <span> · <BbLink Href="@PortalRoutes.PlayerCasePage(slot.UserId!.Value)">waiting for review</BbLink></span>
+                                        }
+                                    </div>
+                                }
                             }
-                        }
-                        else
-                        {
-                            <div class="bb:text-xs go-muted">No module reported</div>
-                        }
-                    </div>
+                            else
+                            {
+                                <div class="bb:text-xs go-muted">No module reported</div>
+                            }
+                        </div>
+                    }
                 }
             </BbCardContent>
         </BbCard>

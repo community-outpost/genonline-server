@@ -375,7 +375,8 @@ namespace Database
 			Expression<Func<MatchPlayer, bool>> desynced = p => p.Details != null && NpgsqlJsonDbFunctionsExtensions.JsonContains(EF.Functions, p.Details, DesyncedJson);
 			if (query.Type is ELobbyType type)
 			{
-				matches = matches.Where(m => m.LobbyType == type);
+				// a match without a stored type shows as a custom lobby, like on its page
+				matches = type == ELobbyType.CustomGame ? matches.Where(m => m.LobbyType == null || m.LobbyType == type) : matches.Where(m => m.LobbyType == type);
 			}
 			if (!String.IsNullOrEmpty(query.Map))
 			{
