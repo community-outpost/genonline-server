@@ -307,6 +307,21 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectedPeerThatNeverReportsLosesTheTie()
+    {
+        for (int match = 0; match < 8; match++)
+        {
+            Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+            for (int second = 0; second <= 60; second++)
+            {
+                await ReportAsync(lobby, 98101, Silent(98102));
+                Tick();
+            }
+            Assert.Equal(new long[] { 98102 }, Removed(lobby));
+        }
+    }
+
+    [Fact]
     public async Task ASilentPeerCannotDodgeByTogglingItsVersionOrReconnecting()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));

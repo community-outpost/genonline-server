@@ -101,7 +101,7 @@ public sealed class MatchRefereeBoard(long seed)
             }
 
             Dictionary<long, int> healthy = HealthyCounts(active);
-            long removed = b is long other ? SelectLoser(seed, a, other, connected, healthy) : a;
+            long removed = b is long other ? SelectLoser(seed, a, other, connected, healthy, m_reports.Keys.ToHashSet()) : a;
             m_removed.Add(removed);
             Changes++;
             m_decisions.Add(new MatchRefereeDecision(removed, seed, now, connected.ToHashSet(), m_reports.Values.ToArray()));
@@ -221,9 +221,11 @@ public sealed class MatchRefereeBoard(long seed)
         && report.Peers.Any(p => p.UserId == target && IsHealthy(p));
 
     public static long SelectLoser(long matchSeed, long a, long b, IReadOnlySet<long> connected,
-        IReadOnlyDictionary<long, int> healthyLinks)
+        IReadOnlyDictionary<long, int> healthyLinks, IReadOnlySet<long>? reporting = null)
     {
         if (connected.Contains(a) != connected.Contains(b)) return connected.Contains(a) ? b : a;
+        // A connected player that sends no reports loses to one that does.
+        if (reporting != null && reporting.Contains(a) != reporting.Contains(b)) return reporting.Contains(a) ? b : a;
         int aLinks = healthyLinks.GetValueOrDefault(a);
         int bLinks = healthyLinks.GetValueOrDefault(b);
         if (aLinks != bLinks) return aLinks < bLinks ? a : b;
