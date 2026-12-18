@@ -142,4 +142,19 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.Empty(Removed(lobby));
         if (version == 2) Assert.NotEqual(0, attempt);
     }
+
+    [Fact]
+    public async Task APeerThatKeepsItsSocketButStopsSendingIsRemovedAfterTheMinute()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 60; second++)
+        {
+            await ReportAsync(lobby, 98101, Silent(98102));
+            await ReportAsync(lobby, 98102, Ok(98101));
+            Assert.Empty(Removed(lobby));
+            Tick();
+        }
+        await ReportAsync(lobby, 98101, Silent(98102));
+        Assert.Single(Removed(lobby));
+    }
 }

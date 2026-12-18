@@ -143,7 +143,10 @@ public sealed class MatchRefereeBoard(long seed)
                 // A previously corroborated pair remains impaired while its disconnected endpoint cannot report.
                 bool lostEndpoint = m_since.ContainsKey(pair)
                     && ((!connected.Contains(ids[i]) && secondSilent) || (!connected.Contains(ids[j]) && firstSilent));
-                if ((firstSilent && secondSilent) || lostEndpoint)
+                // Silence on one side only falls to the tie rule unless more bystanders see the accused peer deliver than not.
+                bool oneSided = firstSilent != secondSilent
+                    && (firstSilent ? Uncontested(ids[j], ids[i], active) : Uncontested(ids[i], ids[j], active));
+                if ((firstSilent && secondSilent) || lostEndpoint || oneSided)
                 {
                     conditions.Add(pair);
                 }
@@ -173,6 +176,19 @@ public sealed class MatchRefereeBoard(long seed)
         m_reports.TryGetValue(reporter, out MatchRefereeReport? report)
         && report.Peers.FirstOrDefault(peer => peer.UserId == target) is MatchPeerHealth peer
         && IsSilent(report, peer, active);
+
+    private bool Uncontested(long target, long accuser, HashSet<long> active)
+    {
+        int silent = 0;
+        int healthy = 0;
+        foreach (long reporter in active)
+        {
+            if (reporter == target || reporter == accuser) continue;
+            if (IsSilent(reporter, target, active)) silent++;
+            else if (IsHealthy(reporter, target)) healthy++;
+        }
+        return healthy <= silent;
+    }
 
     private Dictionary<long, int> HealthyCounts(HashSet<long> active) => active.ToDictionary(id => id,
         id => active.Count(peer => peer != id && IsHealthy(id, peer) && IsHealthy(peer, id)));
