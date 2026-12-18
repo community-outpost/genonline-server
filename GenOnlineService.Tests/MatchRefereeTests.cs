@@ -22,8 +22,8 @@ public class MatchRefereeTests
         for (int second = 0; second <= 45; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            IReadOnlyList<long> first = board.Report(1, (uint)second, [Peer(2), Peer(3, true)], Three, connected, now)!;
-            IReadOnlyList<long> secondReport = board.Report(2, (uint)second, [Peer(1), Peer(3, true)], Three, connected, now)!;
+            IReadOnlyList<long> first = board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, now)!;
+            IReadOnlyList<long> secondReport = board.Report(2, 0, [Peer(1), Peer(3, true)], Three, connected, now)!;
             if (second < 45)
             {
                 Assert.Empty(first);
@@ -34,7 +34,7 @@ public class MatchRefereeTests
                 Assert.Equal(new long[] { 3 }, secondReport);
             }
         }
-        Assert.Equal(new long[] { 3 }, board.Report(1, 46, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(46)));
+        Assert.Equal(new long[] { 3 }, board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(46)));
     }
 
     [Fact]
@@ -46,8 +46,8 @@ public class MatchRefereeTests
         {
             bool silent = second < 40;
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2), Peer(3, silent)], Three, connected, now);
-            Assert.Empty(board.Report(2, (uint)second, [Peer(1), Peer(3, silent)], Three, connected, now)!);
+            board.Report(1, 0, [Peer(2), Peer(3, silent)], Three, connected, now);
+            Assert.Empty(board.Report(2, 0, [Peer(1), Peer(3, silent)], Three, connected, now)!);
         }
     }
 
@@ -72,10 +72,10 @@ public class MatchRefereeTests
         for (int second = 0; second <= 65; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            Assert.Null(board.Report(9, (uint)second, [Peer(3, true)], Three, Three, now));
-            Assert.Empty(board.Report(1, (uint)second, [Peer(2), Peer(3, true)], Three, Three, now)!);
-            Assert.Empty(board.Report(2, (uint)second, [Peer(1), Peer(3)], Three, Three, now)!);
-            Assert.Empty(board.Report(3, (uint)second, [Peer(1), Peer(2)], Three, Three, now)!);
+            Assert.Null(board.Report(9, 0, [Peer(3, true)], Three, Three, now));
+            Assert.Empty(board.Report(1, 0, [Peer(2), Peer(3, true)], Three, Three, now)!);
+            Assert.Empty(board.Report(2, 0, [Peer(1), Peer(3)], Three, Three, now)!);
+            Assert.Empty(board.Report(3, 0, [Peer(1), Peer(2)], Three, Three, now)!);
         }
     }
 
@@ -91,8 +91,8 @@ public class MatchRefereeTests
             {
                 long first = reverse ? 2 : 1;
                 long other = reverse ? 1 : 2;
-                board.Report(first, (uint)second, [Peer(other, true)], two, two, Start.AddSeconds(second));
-                board.Report(other, (uint)second, [Peer(first, true)], two, two, Start.AddSeconds(second));
+                board.Report(first, 0, [Peer(other, true)], two, two, Start.AddSeconds(second));
+                board.Report(other, 0, [Peer(first, true)], two, two, Start.AddSeconds(second));
                 removed = board.Removed;
                 if (second < 45) Assert.Empty(removed);
             }
@@ -108,11 +108,11 @@ public class MatchRefereeTests
         HashSet<long> connected = [1, 2];
         for (int second = 0; second <= 30; second++)
         {
-            board.Report(1, (uint)second, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(second));
-            board.Report(2, (uint)second, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(second));
+            board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(second));
+            board.Report(2, 0, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(second));
         }
-        board.Report(1, 90, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(90));
-        Assert.Empty(board.Report(2, 90, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(90))!);
+        board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(90));
+        Assert.Empty(board.Report(2, 0, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(90))!);
     }
 
     [Fact]
@@ -123,9 +123,9 @@ public class MatchRefereeTests
         {
             HashSet<long> connected = second < 30 ? [1, 2, 3] : [1, 3];
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2, true), Peer(3)], Three, connected, now);
-            if (second < 30) board.Report(2, (uint)second, [Peer(1, true), Peer(3)], Three, connected, now);
-            board.Report(3, (uint)second, [Peer(1), Peer(2)], Three, connected, now);
+            board.Report(1, 0, [Peer(2, true), Peer(3)], Three, connected, now);
+            if (second < 30) board.Report(2, 0, [Peer(1, true), Peer(3)], Three, connected, now);
+            board.Report(3, 0, [Peer(1), Peer(2)], Three, connected, now);
             if (second < 45) Assert.Empty(board.Removed);
         }
         Assert.Equal(new long[] { 2 }, board.Removed);
@@ -139,8 +139,8 @@ public class MatchRefereeTests
         MatchPeerHealth forged = new() { UserId = 3, SilentMs = int.MaxValue, LinkDown = true };
         Assert.Empty(board.Report(1, 0, [Peer(2), forged], Three, connected, Start)!);
         Assert.Empty(board.Report(2, 0, [Peer(1), forged], Three, connected, Start)!);
-        Assert.Empty(board.Report(1, 1, [forged], Three, connected, Start.AddSeconds(1))!);
-        Assert.Null(board.Report(2, 1, [Peer(1), forged, forged], Three, connected, Start.AddSeconds(1)));
+        Assert.Empty(board.Report(1, 0, [forged], Three, connected, Start.AddSeconds(1))!);
+        Assert.Null(board.Report(2, 0, [Peer(1), forged, forged], Three, connected, Start.AddSeconds(1)));
         Assert.Empty(board.Removed);
     }
 
@@ -169,8 +169,8 @@ public class MatchRefereeTests
         for (int second = 0; second <= 60; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2), Peer(3, true), Peer(4, true)], members, connected, now);
-            board.Report(2, (uint)second, [Peer(1), Peer(3, true), Peer(4, true)], members, connected, now);
+            board.Report(1, 0, [Peer(2), Peer(3, true), Peer(4, true)], members, connected, now);
+            board.Report(2, 0, [Peer(1), Peer(3, true), Peer(4, true)], members, connected, now);
         }
         Assert.Equal(new long[] { 3, 4 }, board.Removed);
     }
@@ -191,7 +191,7 @@ public class MatchRefereeTests
                 {
                     if (a != b) peers.Add(new MatchPeerHealth { UserId = b, SilentMs = second * 1000, LinkDown = a != 1 && b != 1 });
                 }
-                board.Report(a, 42, peers, players, players, now);
+                board.Report(a, 0, peers, players, players, now);
             }
         }
         Assert.DoesNotContain(1L, board.Removed);
@@ -206,9 +206,9 @@ public class MatchRefereeTests
         for (int second = 0; second <= 60; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2), silent], Three, connected, now);
-            board.Report(2, (uint)second, [Peer(1), silent], Three, connected, now);
-            board.Report(3, (uint)second, [Peer(1), Peer(2)], Three, connected, now);
+            board.Report(1, 0, [Peer(2), silent], Three, connected, now);
+            board.Report(2, 0, [Peer(1), silent], Three, connected, now);
+            board.Report(3, 0, [Peer(1), Peer(2)], Three, connected, now);
         }
         Assert.Equal(new long[] { 3 }, board.Removed);
     }
@@ -222,8 +222,8 @@ public class MatchRefereeTests
         for (int second = 0; second <= 60; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2), Peer(3, true)], members, connected, now);
-            board.Report(2, (uint)second, [Peer(1), Peer(3, true)], members, connected, now);
+            board.Report(1, 0, [Peer(2), Peer(3, true)], members, connected, now);
+            board.Report(2, 0, [Peer(1), Peer(3, true)], members, connected, now);
         }
         Assert.Equal(new long[] { 3 }, board.Removed);
         Assert.DoesNotContain(4L, board.Removed);
@@ -237,17 +237,17 @@ public class MatchRefereeTests
         for (int second = 0; second <= 30; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            board.Report(1, (uint)second, [Peer(2), Peer(3, true)], Three, connected, now);
-            board.Report(2, (uint)second, [Peer(1), Peer(3, true)], Three, connected, now);
+            board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, now);
+            board.Report(2, 0, [Peer(1), Peer(3, true)], Three, connected, now);
         }
         for (int second = 31; second < 60; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
-            Assert.Null(board.Report(1, (uint)second, [Peer(2), Peer(3, true), Peer(99)], Three, connected, now));
-            Assert.Null(board.Report(2, (uint)second, [Peer(1), Peer(3, true), Peer(99)], Three, connected, now));
+            Assert.Null(board.Report(1, 0, [Peer(2), Peer(3, true), Peer(99)], Three, connected, now));
+            Assert.Null(board.Report(2, 0, [Peer(1), Peer(3, true), Peer(99)], Three, connected, now));
         }
-        board.Report(1, 60, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(60));
-        board.Report(2, 60, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(60));
+        board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(60));
+        board.Report(2, 0, [Peer(1), Peer(3, true)], Three, connected, Start.AddSeconds(60));
         Assert.Empty(board.Removed);
     }
 

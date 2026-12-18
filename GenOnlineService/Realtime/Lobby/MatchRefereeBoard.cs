@@ -25,7 +25,11 @@ public sealed record MatchPeerHealth
 
 }
 
-public sealed record MatchRefereeReport(long Reporter, uint Frame, DateTimeOffset At, IReadOnlyList<MatchPeerHealth> Peers);
+public sealed record MatchRefereeReport(long Reporter, uint Frame, DateTimeOffset At, IReadOnlyList<MatchPeerHealth> Peers)
+{
+    // Peers this report calls silent although the reporter kept advancing frames, which lockstep cannot do without their commands.
+    public IReadOnlySet<long> Refuted { get; init; } = new HashSet<long>();
+}
 
 public sealed record MatchRefereeDecision(long Removed, long Seed, DateTimeOffset At, IReadOnlySet<long> Connected,
     IReadOnlyList<MatchRefereeReport> Reports);
@@ -108,7 +112,13 @@ public sealed class MatchRefereeBoard(long seed)
 
         // Expire evidence before replacing this report so a reporting gap cannot bridge the timer.
         UpdateConditions(active, connected, now);
-        m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray());
+        HashSet<long> refuted = new();
+        if (m_reports.TryGetValue(reporter, out MatchRefereeReport? previous) && frame > previous.Frame)
+        {
+            refuted.UnionWith(peers.Where(peer => peer.SilentMs >= SilenceThresholdMs
+                && previous.Peers.Any(old => old.UserId == peer.UserId && old.SilentMs >= SilenceThresholdMs)).Select(peer => peer.UserId));
+        }
+        m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray()) { Refuted = refuted };
         HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
         // Evidence is incomplete while restored timers wait for the players to report again.
         if (m_holding) return Removed;
@@ -270,7 +280,7 @@ public sealed class MatchRefereeBoard(long seed)
 
     // A common lockstep stall makes silence alone ambiguous unless another peer is demonstrably healthy.
     private static bool IsSilent(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
-        peer.SilentMs >= SilenceThresholdMs && (active.Count == 2
+        peer.SilentMs >= SilenceThresholdMs && !report.Refuted.Contains(peer.UserId) && (active.Count == 2
             || report.Peers.Any(other => other.UserId != peer.UserId && active.Contains(other.UserId) && IsHealthy(other)));
 
     private bool IsSilent(long reporter, long target, HashSet<long> active) =>

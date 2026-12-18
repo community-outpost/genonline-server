@@ -30,6 +30,7 @@ public class MatchRefereeLobbyTests : IDisposable
     private readonly HashSet<long> m_users = new();
     private readonly SteppedClock m_clock = new();
     private uint m_frame;
+    private readonly Dictionary<long, uint> m_frames = new();
     private readonly List<(long UserID, string Method)> m_events = new();
 
     public void Dispose()
@@ -109,11 +110,19 @@ public class MatchRefereeLobbyTests : IDisposable
 
     private void Disconnect(long user) => m_sockets.TryRemove(user, out _);
 
-    private async Task<MatchRefereeDelivery?> ReportAsync(Lobby lobby, long user, params MatchPeerHealth[] peers)
+    // A reporter that waits on a silent peer stays on its frame like a lockstep client.
+    private Task<MatchRefereeDelivery?> ReportAsync(Lobby lobby, long user, params MatchPeerHealth[] peers)
+    {
+        uint frame = peers.Any(peer => peer.SilentMs >= MatchRefereeBoard.SilenceThresholdMs) && m_frames.TryGetValue(user, out uint stuck) ? stuck : m_frame;
+        m_frames[user] = frame;
+        return ReportAtFrameAsync(lobby, user, frame, peers);
+    }
+
+    private async Task<MatchRefereeDelivery?> ReportAtFrameAsync(Lobby lobby, long user, uint frame, params MatchPeerHealth[] peers)
     {
         if (!m_sockets.TryGetValue(user, out RealtimeConnection? connection)) return null;
         return await lobby.ReportMatchHealthAsync(m_sessions[user], connection,
-            new ReportMatchHealthRequest { MatchId = (long)MatchID, Frame = m_frame, Peers = peers });
+            new ReportMatchHealthRequest { MatchId = (long)MatchID, Frame = frame, Peers = peers });
     }
 
     private void Tick()
@@ -484,6 +493,19 @@ public class MatchRefereeLobbyTests : IDisposable
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
         Assert.Equal(LobbyMembershipStatus.NotInSetup, await lobby.KickMemberAsync(new KickLobbyMemberCommand(lobby.LobbyID, 98101, 98102)));
         await ReportAsync(lobby, 98101, Silent(98102));
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ALoneLiarWhoseGameKeepsRunningCannotRemoveTheOpponent()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 120; second++)
+        {
+            await ReportAtFrameAsync(lobby, 98101, m_frame, Silent(98102));
+            await ReportAsync(lobby, 98102, Ok(98101));
+            Tick();
+        }
         Assert.Empty(Removed(lobby));
     }
 }
