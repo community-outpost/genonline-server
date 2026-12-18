@@ -257,6 +257,7 @@ namespace GenOnlineService.Failover
 	{
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
+		public List<long>? RefereeOrder { get; init; }
 		public Dictionary<string, string?> ScreenshotUrls { get; init; } = new();
 	}
 

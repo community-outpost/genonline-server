@@ -182,6 +182,7 @@ namespace GenOnlineService
 				{
 					MatchId = start.MatchId,
 					RngSeed = start.RngSeed,
+					RefereeOrder = start.RefereeOrder.ToList(),
 					ScreenshotUrls = start.ScreenshotURLs.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value)
 				},
 				Mesh = new LobbyMeshLive
@@ -324,7 +325,7 @@ namespace GenOnlineService
 			if (live.Start != null)
 			{
 				lobby.m_StartData = new LobbyStartData(live.Start.MatchId, live.Start.RngSeed,
-					(live.Start.ScreenshotUrls ?? new()).ToDictionary(entry => ParseID(entry.Key), entry => entry.Value));
+					(live.Start.ScreenshotUrls ?? new()).ToDictionary(entry => ParseID(entry.Key), entry => entry.Value), live.Start.RefereeOrder ?? []);
 			}
 
 			// the last outcome stays readable, the check itself is over on this copy

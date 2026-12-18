@@ -558,7 +558,11 @@ namespace GenOnlineService
 			}
 
 			// LobbyState carries the same start data, so a member who misses GameStart still starts
-			m_StartData = new LobbyStartData((long)MatchID, RNGSeed, screenshotURLs);
+			long matchId = (long)MatchID;
+			HashSet<long> refereePlayers = Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
+				.Select(member => member.UserID).ToHashSet();
+			long[] refereeOrder = RefereeOrder.Rank(refereePlayers, LinkHealth.RefereeMeasures(refereePlayers, Clock.GetUtcNow()), matchId).ToArray();
+			m_StartData = new LobbyStartData(matchId, RNGSeed, screenshotURLs, refereeOrder);
 			foreach (LobbyMember lobbyMember in Members)
 			{
 				if (lobbyMember.GetSession().TryGetTarget(out UserSession? sess) && sess != null)
@@ -567,6 +571,7 @@ namespace GenOnlineService
 					{
 						LobbyId = LobbyID,
 						MatchId = (long)MatchID,
+						RefereeOrder = refereeOrder,
 						RngSeed = RNGSeed,
 						ScreenshotUrl = screenshotURLs.GetValueOrDefault(lobbyMember.UserID)
 					}));
@@ -582,7 +587,7 @@ namespace GenOnlineService
 			{
 				return null;
 			}
-			return new LobbyStart { MatchId = start.MatchId, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID) };
+			return new LobbyStart { MatchId = start.MatchId, RefereeOrder = start.RefereeOrder, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID) };
 		}
 
 		private bool IsCurrentMeshParticipant(MeshParticipant participant) =>
@@ -1310,7 +1315,7 @@ namespace GenOnlineService
 
 		public int RNGSeed { get; private set; } = -1;
 
-		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs);
+		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs, IReadOnlyList<long> RefereeOrder);
 		private volatile LobbyStartData? m_StartData;
 
 		private readonly ConcurrentDictionary<(Int64 Reporter, Int64 Peer), byte> m_ReportedConnections = new();

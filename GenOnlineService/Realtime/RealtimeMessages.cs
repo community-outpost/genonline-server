@@ -983,6 +983,7 @@ namespace GenOnlineService.Realtime
 	public sealed record LobbyStart
 	{
 		public long MatchId { get; init; }
+		public IReadOnlyList<long>? RefereeOrder { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
 	}
@@ -990,6 +991,7 @@ namespace GenOnlineService.Realtime
 	public sealed record GameStartEvent
 	{
 		public long LobbyId { get; init; }
+		public IReadOnlyList<long>? RefereeOrder { get; init; }
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }

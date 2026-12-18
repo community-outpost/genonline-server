@@ -29,6 +29,7 @@ namespace GenOnlineService.Realtime
 
 	// One measured link as a client reports it
 	public sealed record LinkMeasure(long PeerId, int RttMs, double? LossPercent, int? JitterMs, string Transport, bool Connected);
+	public sealed record RefereeLinkMeasure(long UserId, LinkMeasure Link);
 
 	// Quality of a link as 0 (not connected) or 1..5 bars, with the round trip bands of the client's connection rating
 	public static class LinkScoring
@@ -154,6 +155,16 @@ namespace GenOnlineService.Realtime
 			lock (m_gate)
 			{
 				return Compute(members, now);
+			}
+		}
+
+		public IReadOnlyList<RefereeLinkMeasure> RefereeMeasures(IReadOnlySet<long> members, DateTimeOffset now)
+		{
+			lock (m_gate)
+			{
+				return m_entries.Where(pair => members.Contains(pair.Key.Reporter) && members.Contains(pair.Key.Peer)
+					&& now - pair.Value.At <= MaxAge)
+				.Select(pair => new RefereeLinkMeasure(pair.Key.Reporter, pair.Value.Link)).ToArray();
 			}
 		}
 
