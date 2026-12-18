@@ -47,6 +47,9 @@ public sealed class MatchRefereeBoard(long seed)
     // A connected player is removed only after a bridge to its accusers was watched this long without its signed frames advancing.
     public static readonly TimeSpan ConfirmPeriod = TimeSpan.FromSeconds(10);
     public const int ConfirmFrames = 30;
+    // Nobody runs further ahead of a player than this without that player's commands, the larger limit of both games.
+    public const int MaxRunAheadFrames = 256;
+    public const int LogicFramesPerSecond = 30;
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
     private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
@@ -429,8 +432,12 @@ public sealed class MatchRefereeBoard(long seed)
 
     // Blame follows the stall to its cause: a peer stuck on an earlier frame waiting for someone else is not the cause of this silence.
     private bool Accuses(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
-        IsSilent(report, peer, active) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
+        IsSilent(report, peer, active) && !Trails(report) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
             && target.Frame < report.Frame && IsStuck(target, active));
+
+    // A reporter whose frame trails another by more than the run ahead is not stuck in this match, its silence claims are false.
+    private bool Trails(MatchRefereeReport report) => m_reports.Values.Any(other => other.Reporter != report.Reporter
+        && (long)other.Frame - report.Frame > MaxRunAheadFrames + LogicFramesPerSecond * Math.Abs((other.At - report.At).TotalSeconds));
 
     private static bool IsStuck(MatchRefereeReport report, HashSet<long> active) =>
         report.Peers.Any(peer => active.Contains(peer.UserId) && IsSilent(report, peer, active));

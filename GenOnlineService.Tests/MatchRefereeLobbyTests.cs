@@ -753,4 +753,31 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         Assert.Empty(Removed(lobby));
     }
+
+    [Fact]
+    public async Task AFrozenFrameLiarCannotRemoveTheOpponent()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 180; second++)
+        {
+            await ReportAtFrameAsync(lobby, 98101, 400, Silent(98102));
+            await ReportAtFrameAsync(lobby, 98102, 400 + (uint)second * 30, Ok(98101));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task TwoFrozenFrameLiarsCannotRemoveAThirdPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
+        for (int second = 0; second < 180; second++)
+        {
+            await ReportAtFrameAsync(lobby, 98101, 400, Ok(98102), Silent(98103));
+            await ReportAtFrameAsync(lobby, 98102, 400, Ok(98101), Silent(98103));
+            await ReportAtFrameAsync(lobby, 98103, 400 + (uint)second * 30, Ok(98101), Ok(98102));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
 }
