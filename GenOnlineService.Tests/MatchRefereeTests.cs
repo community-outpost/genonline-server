@@ -15,16 +15,16 @@ public class MatchRefereeTests
         new() { UserId = id, SilentMs = silent ? 1000 : 0, LinkDown = silent };
 
     [Fact]
-    public void CorroboratedLossWaitsForTheFullMinute()
+    public void CorroboratedLossWaitsForTheLossBudget()
     {
         MatchRefereeBoard board = new(100);
         HashSet<long> connected = [1, 2];
-        for (int second = 0; second <= 60; second++)
+        for (int second = 0; second <= 45; second++)
         {
             DateTimeOffset now = Start.AddSeconds(second);
             IReadOnlyList<long> first = board.Report(1, (uint)second, [Peer(2), Peer(3, true)], Three, connected, now)!;
             IReadOnlyList<long> secondReport = board.Report(2, (uint)second, [Peer(1), Peer(3, true)], Three, connected, now)!;
-            if (second < 60)
+            if (second < 45)
             {
                 Assert.Empty(first);
                 Assert.Empty(secondReport);
@@ -34,7 +34,7 @@ public class MatchRefereeTests
                 Assert.Equal(new long[] { 3 }, secondReport);
             }
         }
-        Assert.Equal(new long[] { 3 }, board.Report(1, 61, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(61)));
+        Assert.Equal(new long[] { 3 }, board.Report(1, 46, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(46)));
     }
 
     [Fact]
@@ -42,14 +42,13 @@ public class MatchRefereeTests
     {
         MatchRefereeBoard board = new(100);
         HashSet<long> connected = [1, 2];
-        for (int second = 0; second <= 119; second++)
+        for (int second = 0; second <= 120; second++)
         {
-            bool silent = second != 59;
+            bool silent = second < 40;
             DateTimeOffset now = Start.AddSeconds(second);
             board.Report(1, (uint)second, [Peer(2), Peer(3, silent)], Three, connected, now);
             Assert.Empty(board.Report(2, (uint)second, [Peer(1), Peer(3, silent)], Three, connected, now)!);
         }
-        Assert.Equal(new long[] { 3 }, board.Report(1, 120, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(120)));
     }
 
     [Fact]
@@ -88,14 +87,14 @@ public class MatchRefereeTests
         {
             MatchRefereeBoard board = new(100);
             IReadOnlyList<long> removed = [];
-            for (int second = 0; second <= 60; second++)
+            for (int second = 0; second <= 45; second++)
             {
                 long first = reverse ? 2 : 1;
                 long other = reverse ? 1 : 2;
                 board.Report(first, (uint)second, [Peer(other, true)], two, two, Start.AddSeconds(second));
                 board.Report(other, (uint)second, [Peer(first, true)], two, two, Start.AddSeconds(second));
                 removed = board.Removed;
-                if (second < 60) Assert.Empty(removed);
+                if (second < 45) Assert.Empty(removed);
             }
             return Assert.Single(removed);
         }
@@ -120,14 +119,14 @@ public class MatchRefereeTests
     public void MutualFailureKeepsItsTimerWhenOneEndpointLosesTheService()
     {
         MatchRefereeBoard board = new(100);
-        for (int second = 0; second <= 60; second++)
+        for (int second = 0; second <= 45; second++)
         {
             HashSet<long> connected = second < 30 ? [1, 2, 3] : [1, 3];
             DateTimeOffset now = Start.AddSeconds(second);
             board.Report(1, (uint)second, [Peer(2, true), Peer(3)], Three, connected, now);
             if (second < 30) board.Report(2, (uint)second, [Peer(1, true), Peer(3)], Three, connected, now);
             board.Report(3, (uint)second, [Peer(1), Peer(2)], Three, connected, now);
-            if (second < 60) Assert.Empty(board.Removed);
+            if (second < 45) Assert.Empty(board.Removed);
         }
         Assert.Equal(new long[] { 2 }, board.Removed);
     }

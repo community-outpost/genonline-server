@@ -34,32 +34,39 @@ public sealed record MatchRefereeDecision(long Removed, long Seed, DateTimeOffse
 public sealed class MatchRefereeBoard(long seed)
 {
     public const int SilenceThresholdMs = 1000;
-    private static readonly TimeSpan LossPeriod = TimeSpan.FromSeconds(60);
+    // A condition held for the budget within the window removes a player however the time is split.
+    public static readonly TimeSpan LossBudget = TimeSpan.FromSeconds(45);
+    public static readonly TimeSpan LossWindow = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ReportLifetime = TimeSpan.FromSeconds(5);
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
     private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
-    private readonly Dictionary<(long A, long? B), DateTimeOffset> m_since = new();
+    private readonly Dictionary<(long A, long? B), LossTrack> m_loss = new();
     private readonly SortedSet<long> m_removed = new();
     private readonly List<MatchRefereeDecision> m_decisions = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
     private bool m_holding;
 
     public long Seed => seed;
-    // Counts changes of the removed list and the loss timers, the state that survives a restart.
+    // Counts changes of the removed list and the loss intervals, the state that survives a restart.
     public int Changes { get; private set; }
-    public IEnumerable<(long A, long? B, DateTimeOffset Since)> Timers =>
-        m_since.OrderBy(timer => timer.Key.A).ThenBy(timer => timer.Key.B).Select(timer => (timer.Key.A, timer.Key.B, timer.Value));
+    public IEnumerable<LossInterval> Timers => m_loss.OrderBy(track => track.Key.A).ThenBy(track => track.Key.B)
+        .SelectMany(track => track.Value.Intervals(track.Key.A, track.Key.B));
     public IReadOnlyList<MatchRefereeDecision> Decisions => m_decisions;
     public IReadOnlyList<long> Removed => m_removed.ToArray();
     public bool IsRemoved(long user) => m_removed.Contains(user);
 
-    public static MatchRefereeBoard Restore(long seed, IEnumerable<long> removed,
-        IEnumerable<(long A, long? B, DateTimeOffset Since)> timers, DateTimeOffset now)
+    public static MatchRefereeBoard Restore(long seed, IEnumerable<long> removed, IEnumerable<LossInterval> timers, DateTimeOffset now)
     {
         MatchRefereeBoard board = new(seed);
         board.m_removed.UnionWith(removed);
-        foreach ((long a, long? b, DateTimeOffset since) in timers) board.m_since[(a, b)] = since;
+        foreach (LossInterval interval in timers.Where(interval => interval.End >= interval.Start).OrderBy(interval => interval.Start))
+        {
+            LossTrack track = board.Track((interval.A, interval.B));
+            if (track.Current is (DateTimeOffset start, DateTimeOffset seen)) track.Closed.Add((start, seen));
+            if (interval.Open) track.Current = (interval.Start, interval.End);
+            else track.Closed.Add((interval.Start, interval.End));
+        }
         board.m_holdUntil = now + RestoreHold;
         return board;
     }
@@ -69,18 +76,15 @@ public sealed class MatchRefereeBoard(long seed)
         if (!m_removed.Add(user)) return false;
         Changes++;
         m_reports.Remove(user);
-        foreach ((long a, long? b) in m_since.Keys.ToArray())
-        {
-            if (a == user || b == user) m_since.Remove((a, b));
-        }
+        ForgetLoss(user);
         return true;
     }
 
     public void ResetEvidence()
     {
         m_reports.Clear();
-        if (m_since.Count != 0) Changes++;
-        m_since.Clear();
+        if (m_loss.Count != 0) Changes++;
+        m_loss.Clear();
     }
 
     public IReadOnlyList<long>? Report(long reporter, uint frame, IReadOnlyList<MatchPeerHealth>? peers,
@@ -110,7 +114,7 @@ public sealed class MatchRefereeBoard(long seed)
         if (m_holding) return Removed;
         foreach ((long a, long? b) in conditions.OrderBy(c => c.B.HasValue).ThenBy(c => c.A).ThenBy(c => c.B))
         {
-            if (now - m_since[(a, b)] < LossPeriod)
+            if (m_loss[(a, b)].Held(now) < LossBudget)
             {
                 continue;
             }
@@ -121,10 +125,7 @@ public sealed class MatchRefereeBoard(long seed)
             Changes++;
             m_decisions.Add(new MatchRefereeDecision(removed, seed, now, connected.ToHashSet(), m_reports.Values.ToArray()));
             m_reports.Remove(removed);
-            foreach ((long keyA, long? keyB) in m_since.Keys.ToArray())
-            {
-                if (keyA == removed || keyB == removed) m_since.Remove((keyA, keyB));
-            }
+            ForgetLoss(removed);
             break;
         }
         return Removed;
@@ -176,7 +177,7 @@ public sealed class MatchRefereeBoard(long seed)
                 bool firstSilent = IsSilent(ids[i], ids[j], active);
                 bool secondSilent = IsSilent(ids[j], ids[i], active);
                 // A previously corroborated pair remains impaired while its disconnected endpoint cannot report.
-                bool lostEndpoint = m_since.ContainsKey(pair)
+                bool lostEndpoint = m_loss.TryGetValue(pair, out LossTrack? held) && held.Current != null
                     && ((!connected.Contains(ids[i]) && secondSilent) || (!connected.Contains(ids[j]) && firstSilent));
                 // Silence on one side only falls to the tie rule when more bystanders see the accused peer silent than delivering, or none report it.
                 bool oneSided = firstSilent != secondSilent
@@ -188,20 +189,80 @@ public sealed class MatchRefereeBoard(long seed)
             }
         }
 
-        // Until every connected player has reported to this copy a restored timer is not taken as resolved.
+        // Until every connected player has reported to this copy a restored interval is not taken as ended.
         m_holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
-        foreach ((long a, long? b) in m_since.Keys.ToArray())
+        foreach (((long a, long? b), LossTrack track) in m_loss.ToArray())
         {
             bool participants = active.Contains(a) && (b is not long other || active.Contains(other));
-            // A fresh report of delivery on the timer's link resolves it even while held.
+            // A fresh report of delivery on the interval's link ends it even while held.
             bool delivered = b is long peer ? IsHealthy(a, peer) || IsHealthy(peer, a) : active.Any(id => id != a && IsHealthy(id, a));
-            if (!conditions.Contains((a, b)) && (!m_holding || !participants || delivered) && m_since.Remove((a, b))) Changes++;
+            if (!conditions.Contains((a, b)) && (!m_holding || !participants || delivered) && track.Current is (DateTimeOffset start, DateTimeOffset seen))
+            {
+                track.Closed.Add((start, seen));
+                track.Current = null;
+                Changes++;
+            }
+            if (track.Prune(now)) Changes++;
+            if (track.Current == null && track.Closed.Count == 0) m_loss.Remove((a, b));
         }
         foreach ((long a, long? b) in conditions)
         {
-            if (m_since.TryAdd((a, b), now)) Changes++;
+            Track((a, b)).See(now);
+            Changes++;
         }
         return conditions;
+    }
+
+    private LossTrack Track((long A, long? B) key)
+    {
+        if (!m_loss.TryGetValue(key, out LossTrack? track)) m_loss[key] = track = new LossTrack();
+        return track;
+    }
+
+    private void ForgetLoss(long user)
+    {
+        foreach ((long a, long? b) in m_loss.Keys.ToArray())
+        {
+            if (a == user || b == user) m_loss.Remove((a, b));
+        }
+    }
+
+    public sealed record LossInterval(long A, long? B, DateTimeOffset Start, DateTimeOffset End, bool Open);
+
+    private sealed class LossTrack
+    {
+        public readonly List<(DateTimeOffset Start, DateTimeOffset End)> Closed = new();
+        // The running interval ends at its last observation, so a gap in reports never counts as held time.
+        public (DateTimeOffset Start, DateTimeOffset Seen)? Current;
+
+        public void See(DateTimeOffset now)
+        {
+            if (Current is (DateTimeOffset start, DateTimeOffset seen) && now >= seen && now - seen <= ReportLifetime)
+            {
+                Current = (start, now);
+                return;
+            }
+            if (Current is (DateTimeOffset oldStart, DateTimeOffset oldSeen)) Closed.Add((oldStart, oldSeen));
+            Current = (now, now);
+        }
+
+        public bool Prune(DateTimeOffset now) => Closed.RemoveAll(interval => interval.End < now - LossWindow) != 0;
+
+        public TimeSpan Held(DateTimeOffset now)
+        {
+            DateTimeOffset from = now - LossWindow;
+            TimeSpan held = TimeSpan.Zero;
+            foreach ((DateTimeOffset start, DateTimeOffset end) in Current is (DateTimeOffset s, DateTimeOffset e) ? Closed.Append((s, e)) : Closed)
+            {
+                DateTimeOffset begin = start > from ? start : from;
+                DateTimeOffset finish = end < now ? end : now;
+                if (finish > begin) held += finish - begin;
+            }
+            return held;
+        }
+
+        public IEnumerable<LossInterval> Intervals(long a, long? b) => Closed.Select(interval => new LossInterval(a, b, interval.Start, interval.End, false))
+            .Concat(Current is (DateTimeOffset start, DateTimeOffset seen) ? [new LossInterval(a, b, start, seen, true)] : []);
     }
 
     // Delivery alone decides health, a link reported down while gameplay still arrives over a bridge or router is healthy.

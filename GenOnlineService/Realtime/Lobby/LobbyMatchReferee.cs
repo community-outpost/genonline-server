@@ -89,7 +89,8 @@ public partial class Lobby
         m_refereeVersions.Clear();
         foreach ((string user, int version) in live.Versions) m_refereeVersions[ParseID(user)] = version;
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
-            live.Timers.Select(timer => (timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs))), RefereeNow);
+            live.Timers.Select(timer => new MatchRefereeBoard.LossInterval(timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs),
+                DateTimeOffset.FromUnixTimeMilliseconds(timer.UntilMs), timer.Open)), RefereeNow);
         foreach (MatchBridgeRelay relay in m_bridgeRelays.Values) relay.Close();
         m_bridgeRelays.Clear();
         m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), live.Revision, live.NextAttempt);
@@ -108,7 +109,10 @@ public partial class Lobby
         Roster = m_refereeRoster.Order().ToList(),
         Versions = m_refereeVersions.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
         Removed = board.Removed.ToList(),
-        Timers = board.Timers.Select(timer => new RefereeTimerLive { A = timer.A, B = timer.B, SinceMs = timer.Since.ToUnixTimeMilliseconds() }).ToList(),
+        Timers = board.Timers.Select(timer => new RefereeTimerLive
+        {
+            A = timer.A, B = timer.B, SinceMs = timer.Start.ToUnixTimeMilliseconds(), UntilMs = timer.End.ToUnixTimeMilliseconds(), Open = timer.Open
+        }).ToList(),
         Bridges = m_matchBridges.Open.Select(bridge => new MatchBridgeLive { Low = bridge.Low, High = bridge.High, Attempt = bridge.Attempt }).ToList(),
         NextAttempt = m_matchBridges.NextAttempt,
         Revision = m_matchBridges.Revision

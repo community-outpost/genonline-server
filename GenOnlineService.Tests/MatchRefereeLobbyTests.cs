@@ -19,6 +19,7 @@ public class MatchRefereeLobbyTests : IDisposable
 {
     private const long LobbyID = 98100;
     private const long MatchID = 1986594543617;
+    private static readonly int Budget = (int)MatchRefereeBoard.LossBudget.TotalSeconds;
     private const int ObserverSide = -2;
 
     private static readonly FieldInfo s_Sockets = typeof(WebSocketManager).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -206,7 +207,7 @@ public class MatchRefereeLobbyTests : IDisposable
         Lobby lobby = await StartAsync(version, (98101, 0), (98102, 1), (98103, 2));
         await OpenBridgeAsync(lobby);
         Disconnect(98103);
-        for (int second = 0; second < 60; second++)
+        for (int second = 0; second < Budget; second++)
         {
             if (second == 20) MatchRefereeCapabilities.Set(m_sockets[98101], 0);
             if (second == 30) Connect(lobby, 98102, 0);
@@ -221,12 +222,12 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
-    public async Task ACrashedPlayerInTheOneVersusOneLeftAfterAQuitIsRemovedAfterTheMinute()
+    public async Task ACrashedPlayerInTheOneVersusOneLeftAfterAQuitIsRemovedAfterTheLossBudget()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
         Assert.NotNull(await lobby.RemoveMemberAsync(98103));
         Disconnect(98102);
-        for (int second = 0; second < 60; second++)
+        for (int second = 0; second < Budget; second++)
         {
             await ReportAsync(lobby, 98101, Silent(98102));
             Assert.DoesNotContain(98102L, Removed(lobby));
@@ -306,7 +307,7 @@ public class MatchRefereeLobbyTests : IDisposable
         (Lobby lobby, MatchRefereeEvent before) = await RestartMidMatchAsync(keepRefereeState: true);
         int attempt = Assert.Single(before.Bridges).Attempt;
         MatchRefereeEvent? after = null;
-        for (int second = 41; second < 60; second++)
+        for (int second = 41; second < Budget; second++)
         {
             after = EventFor(await ReportAsync(lobby, 98101, new MatchPeerHealth { UserId = 98102, LinkDown = true, BridgeAttempt = attempt }, Silent(98103)), 98101) ?? after;
             await ReportAsync(lobby, 98102, new MatchPeerHealth { UserId = 98101, LinkDown = true, BridgeAttempt = attempt }, Silent(98103));
@@ -331,7 +332,11 @@ public class MatchRefereeLobbyTests : IDisposable
                 Seed = 7,
                 Roster = players.ToList(),
                 Versions = players.ToDictionary(user => user.ToString(), _ => 1),
-                Timers = [new RefereeTimerLive { A = 98101, B = 98102, SinceMs = m_clock.GetUtcNow().AddSeconds(-70).ToUnixTimeMilliseconds() }]
+                Timers = [new RefereeTimerLive
+                {
+                    A = 98101, B = 98102, SinceMs = m_clock.GetUtcNow().AddSeconds(-70).ToUnixTimeMilliseconds(),
+                    UntilMs = m_clock.GetUtcNow().ToUnixTimeMilliseconds(), Open = true
+                }]
             }
         };
         Lobby lobby = Restore(live);
@@ -339,7 +344,7 @@ public class MatchRefereeLobbyTests : IDisposable
         return lobby;
     }
 
-    private static IEnumerable<(long A, long? B, DateTimeOffset Since)> Timers(Lobby lobby) => ((MatchRefereeBoard)s_Board.GetValue(lobby)!).Timers;
+    private static IEnumerable<MatchRefereeBoard.LossInterval> Timers(Lobby lobby) => ((MatchRefereeBoard)s_Board.GetValue(lobby)!).Timers;
 
     [Fact]
     public async Task TheFirstReportAfterARestartCannotRemoveAPlayer()
@@ -354,7 +359,7 @@ public class MatchRefereeLobbyTests : IDisposable
     {
         Lobby lobby = RestoreWithPairTimer();
         await ReportAsync(lobby, 98101, Ok(98102), Ok(98103), Ok(98104));
-        Assert.Empty(Timers(lobby));
+        Assert.DoesNotContain(Timers(lobby), interval => interval.Open);
     }
 
     [Fact]
@@ -379,10 +384,10 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
-    public async Task APeerThatKeepsItsSocketButStopsSendingIsRemovedAfterTheMinute()
+    public async Task APeerThatKeepsItsSocketButStopsSendingIsRemovedAfterTheLossBudget()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-        for (int second = 0; second < 60; second++)
+        for (int second = 0; second < Budget; second++)
         {
             await ReportAsync(lobby, 98101, Silent(98102));
             await ReportAsync(lobby, 98102, Ok(98101));
@@ -399,7 +404,7 @@ public class MatchRefereeLobbyTests : IDisposable
         for (int match = 0; match < 8; match++)
         {
             Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
-            for (int second = 0; second <= 60; second++)
+            for (int second = 0; second <= Budget; second++)
             {
                 await ReportAsync(lobby, 98101, Silent(98102));
                 Tick();
@@ -412,7 +417,7 @@ public class MatchRefereeLobbyTests : IDisposable
     public async Task ASilentPeerCannotDodgeByTogglingItsVersionOrReconnecting()
     {
         Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2));
-        for (int second = 0; second < 60; second++)
+        for (int second = 0; second < Budget; second++)
         {
             if (second == 15) MatchRefereeCapabilities.Set(m_sockets[98103], 0);
             if (second == 30) Disconnect(98103);
@@ -425,5 +430,51 @@ public class MatchRefereeLobbyTests : IDisposable
         }
         await ReportAsync(lobby, 98101, Ok(98102), Silent(98103));
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
+    }
+
+    // One second of delivery every ten seconds.
+    private async Task DripAsync(Lobby lobby, int second)
+    {
+        await ReportAsync(lobby, 98101, second % 10 == 0 ? Ok(98102) : Silent(98102));
+        await ReportAsync(lobby, 98102, Ok(98101));
+        Tick();
+    }
+
+    [Fact]
+    public async Task APeerThatDeliversOneSecondInTenIsStillRemoved()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 1; second < 120 && Removed(lobby).Count == 0; second++)
+        {
+            await DripAsync(lobby, second);
+            if (second < Budget) Assert.Empty(Removed(lobby));
+        }
+        Assert.Single(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ShortSpikesNeverRemoveAPlayer()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        for (int second = 0; second < 600; second++)
+        {
+            await ReportAsync(lobby, 98101, second % 20 < 3 ? Silent(98102) : Ok(98102));
+            await ReportAsync(lobby, 98102, Ok(98101));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task ARestartKeepsTheLossTimeOfEndedIntervals()
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1));
+        int second = 1;
+        for (; second <= 35; second++) await DripAsync(lobby, second);
+        lobby = Restore(RoundTrip(lobby));
+        Connect(lobby, 98101, 1);
+        Connect(lobby, 98102, 1);
+        for (; second < 80 && Removed(lobby).Count == 0; second++) await DripAsync(lobby, second);
+        Assert.Single(Removed(lobby));
     }
 }

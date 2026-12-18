@@ -257,6 +257,9 @@ namespace GenOnlineService.Failover
 		// absent for a timer on one silent player instead of a pair
 		public long? B { get; init; }
 		public long SinceMs { get; init; }
+		public long UntilMs { get; init; }
+		// true while the condition still held at the capture
+		public bool Open { get; init; }
 	}
 
 	public sealed record MatchBridgeLive
