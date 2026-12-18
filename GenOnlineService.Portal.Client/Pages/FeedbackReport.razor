@@ -31,8 +31,8 @@ else if (m_error != null)
 }
 else if (m_report is PortalFeedbackReport report)
 {
-    <div class="bb:grid bb:gap-4 lg:bb:grid-cols-3">
-        <BbCard Class="lg:bb:col-span-2">
+    <div class="go-two-column">
+        <BbCard>
             <BbCardHeader>
                 <BbCardTitle As="h2">@PortalFeedback.CategoryLabel(report.Category)</BbCardTitle>
                 <BbCardDescription>Sent <When Value="@report.CreatedAt" Exact="true" /></BbCardDescription>

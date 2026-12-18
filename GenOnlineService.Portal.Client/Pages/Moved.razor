@@ -1,0 +1,30 @@
+@page "/admin/investigate"
+@page "/admin/cases"
+@page "/admin/appeals"
+@page "/admin/live/{Id:long}"
+@page "/admin/players/{Id:long}/case"
+@* The old addresses of pages that became a mode, a type or another route, the query travels with them *@
+@inject NavigationManager Navigation
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Uri uri = new(Navigation.Uri);
+        string path = uri.AbsolutePath.TrimEnd('/');
+        string query = uri.Query.TrimStart('?');
+        string target = path switch
+        {
+            PortalRoutes.InvestigatePage => PortalRoutes.PlayersByDevice,
+            PortalRoutes.CasesPage => PortalRoutes.InboxOf("cases"),
+            PortalRoutes.AppealsPage => PortalRoutes.InboxOf("appeals"),
+            _ when path.EndsWith("/case", StringComparison.Ordinal) => PortalRoutes.PlayerCasePage(Id),
+            _ => PortalRoutes.LobbyPage(Id)
+        };
+        // A target that has a query takes the old one after it
+        string joined = query.Length == 0 ? target : target + (target.Contains('?') ? "&" : "?") + query;
+        Navigation.NavigateTo(joined, replace: true);
+    }
+}

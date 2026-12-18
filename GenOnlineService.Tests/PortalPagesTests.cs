@@ -77,7 +77,7 @@ namespace GenOnlineService.Tests
 			string layout = ClientFile("Layout", "PortalLayout.razor");
 			foreach (PortalPage page in PortalPages.All)
 			{
-				// the review queue, appeals and rule hits are listed by the inbox
+				// the inbox, appeals and rule hits are listed by the inbox
 				if (page.InSidebar)
 				{
 					Assert.Contains($"PortalPages.{page.Name}.Route", layout);
@@ -92,6 +92,30 @@ namespace GenOnlineService.Tests
 					Assert.Contains($"PortalPages.{page.Name}.Allows(", ClientFile("Pages", page.Name + ".razor"));
 				}
 			}
+		}
+
+		// Investigate, Cases and Appeals are a search mode and inbox types now, so only the old addresses are left and the sidebar has no entry
+		[Fact]
+		public void TheOldAddressesRedirectAndTheSidebarHasNoEntryForThem()
+		{
+			string moved = ClientFile("Pages", "Moved.razor");
+			foreach (string route in new[] { "/admin/investigate", "/admin/cases", "/admin/appeals", "/admin/live/{Id:long}", "/admin/players/{Id:long}/case" })
+			{
+				Assert.Contains($"@page \"{route}\"", moved);
+			}
+			foreach (string page in new[] { "Cases", "Appeals", "Investigate", "Live", "Case", "Lobby" })
+			{
+				string source = ClientFile("Pages", page + ".razor");
+				foreach (string old in new[] { "@page \"/admin/investigate\"", "@page \"/admin/cases\"", "@page \"/admin/appeals\"", "@page \"/admin/live/{Id:long}\"", "@page \"/admin/players/{Id:long}/case\"" })
+				{
+					Assert.DoesNotContain(old, source);
+				}
+			}
+			Assert.False(PortalPages.Cases.InSidebar);
+			Assert.False(PortalPages.Appeals.InSidebar);
+			Assert.False(PortalPages.Investigate.InSidebar);
+			Assert.Equal("/admin/players?by=device&kind=ip&value=10.0.0.1", PortalRoutes.InvestigateOf("ip", "10.0.0.1"));
+			Assert.Equal("/admin/lobbies/7", PortalRoutes.LobbyPage(7));
 		}
 
 		[Fact]

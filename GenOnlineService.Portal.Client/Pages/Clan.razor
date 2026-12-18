@@ -52,8 +52,8 @@ else
         </Actions>
     </PageHeader>
 
-    <div class="bb:grid bb:gap-4 bb:lg:grid-cols-3">
-        <BbCard Class="bb:lg:col-span-2">
+    <div class="go-two-column">
+        <BbCard>
             <BbCardHeader>
                 <BbCardTitle As="h2">Members (@m_clan.Members.Count)</BbCardTitle>
                 <BbCardDescription>Owner first, then officers and members in the order they joined. A removed member can join another clan at once. Removing the owner makes the oldest officer, else the oldest member, the owner.</BbCardDescription>
@@ -214,6 +214,9 @@ else
 @code {
     [Parameter] public long Id { get; set; }
 
+    [CascadingParameter]
+    public PortalLayout? Shell { get; set; }
+
     private PortalSessionInfo Session => Api.Session!;
     private PortalClanDetail? m_clan;
     private string? m_error;
@@ -252,6 +255,7 @@ else
         PortalAnswer<PortalClanDetail> answer = await Api.GetClanAsync(Id);
         m_clan = answer.Value;
         m_error = answer.Ok ? null : answer.Error;
+        Shell?.SetCrumb(m_clan?.Clan.Name);
     }
 
     private void OpenEdit()

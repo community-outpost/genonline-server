@@ -1920,8 +1920,12 @@ table a:hover {
 }
 
 /* the welcome screen's list box at 800x600, where the game lays it out: 324 by 413 pixels, Arial 10 point drawn 13 pixels high on 16 pixel rows */
+/* The preview paints as one layer under a dialog backdrop, since its zoomed scroll box otherwise paints above it */
 .go-motd-stage {
   container-type: inline-size;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
 }
 
 .go-motd-game {
@@ -3752,4 +3756,17 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
   height: auto !important;
   flex-wrap: wrap;
   justify-content: flex-start;
+}
+
+/* The main card takes two thirds beside a narrow card and the cards stack below the wide breakpoint, since the bundled utility sheet holds no column spans */
+.go-two-column {
+  display: grid;
+  gap: var(--go-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 64rem) {
+  .go-two-column {
+    grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  }
 }

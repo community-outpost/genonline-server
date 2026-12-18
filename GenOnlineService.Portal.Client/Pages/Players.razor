@@ -5,13 +5,16 @@
 
 <PageTitle>Players · Generals Online</PageTitle>
 
-<PageHeader Description="Every account, the most recently signed in first. Search by a part of a player name, Name#tag or a player id; filter and sort below.">
+<PageHeader Description="@(m_device ? "Find every account that used a MAC address, machine id, volume serial, device fingerprint, IP address or range, or signed in from a country. Each search is in the audit log." : "Every account, the most recently signed in first. Search by a part of a player name, Name#tag or a player id; filter and sort below.")">
     <Title>Players</Title>
     <Actions>
-        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-            Refresh
-        </BbButton>
+        @if (!m_device)
+        {
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                Refresh
+            </BbButton>
+        }
     </Actions>
 </PageHeader>
 
@@ -21,169 +24,190 @@
 }
 else
 {
-    @if (m_error != null)
+    @if (PortalPages.Investigate.Allows(Api.Session!))
     {
-        <LoadFailure Title="The list could not load" Error="@m_error" />
+        <div class="go-chips bb:mb-4" role="group" aria-label="Search by">
+            <BbButton Variant="@(m_device ? ButtonVariant.Outline : ButtonVariant.Secondary)" Size="ButtonSize.Small" OnClick="@(() => Navigation.NavigateTo(PortalRoutes.PlayersPage))" aria-pressed="@(m_device ? "false" : "true")" data-testid="mode-name">
+                <LucideIcon Name="user-search" Class="bb:h-4 bb:w-4" />
+                By name or id
+            </BbButton>
+            <BbButton Variant="@(m_device ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Navigation.NavigateTo(PortalRoutes.PlayersByDevice))" aria-pressed="@(m_device ? "true" : "false")" data-testid="mode-device">
+                <LucideIcon Name="scan-search" Class="bb:h-4 bb:w-4" />
+                By device or address
+            </BbButton>
+        </div>
     }
 
-    <BbCard Class="go-filtered">
-        <BbCardContent Class="bb:pt-6">
-            <FilterBar role="search" aria-label="Filter players">
-                @* The live player list of the top bar sits under the box, Enter without a picked row searches this list *@
-                <TopBarSearch IdPrefix="player-search" Class="go-filterbar-search" InputClass="" ShowIcon="false" Placeholder="Name, Name#tag or player id…" AriaLabel="Search players"
-                              Invalid="@(m_shortTerm ? true : null)" @bind-Value="m_typed" OnSearch="Search" />
-                <div class="go-chips" role="group" aria-label="Show only">
-                    @foreach ((string filter, string label, string icon) in s_filters)
-                    {
-                        bool on = m_query.Filters.Contains(filter);
-                        <BbButton Variant="@(on ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(filter))" aria-pressed="@(on ? "true" : "false")" data-testid="@($"filter-{filter}")">
-                            <LucideIcon Name="@(on ? "check" : icon)" Class="bb:h-4 bb:w-4" />
-                            @label
-                        </BbButton>
-                    }
-                </div>
-                <div class="go-filterbar-selects">
-                    <BbNativeSelect TValue="string" Value="@(m_query.SignedInWithin ?? "")" ValueChanged="@((string? v) => Show(m_query with { SignedInWithin = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Signed in" Class="go-select">
-                        <option value="">Signed in any time</option>
-                        <option value="24h">Signed in, last 24 hours</option>
-                        <option value="7d">Signed in, last 7 days</option>
-                        <option value="30d">Signed in, last 30 days</option>
-                    </BbNativeSelect>
-                    <BbNativeSelect TValue="string" Value="@(m_query.OrderBy ?? "")" ValueChanged="@((string? v) => Show(m_query with { OrderBy = String.IsNullOrEmpty(v) ? null : v, Sort = null }))" AriaLabel="Sort by" Class="go-select">
-                        <option value="">@(m_query.Search == null ? "Sort by last seen" : "Sort by best match")</option>
-                        @if (m_query.Search != null)
-                        {
-                            <option value="last_sign_in_at">Sort by last seen</option>
-                        }
-                        <option value="created_at">Sort by created</option>
-                        <option value="name">Sort by name</option>
-                        <option value="matches">Sort by matches</option>
-                    </BbNativeSelect>
-                    @if (m_query.OrderBy != null || m_query.Search == null)
-                    {
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Icon" Class="bb:h-8 bb:w-8" OnClick="FlipSort" AriaLabel="@(Descending ? "Sorted descending; sort ascending" : "Sorted ascending; sort descending")" data-testid="sort-direction">
-                            <LucideIcon Name="@(Descending ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide")" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                    }
-                    @if (m_query.IsFiltered || m_query.Search != null || m_query.OrderBy != null || m_query.Sort != null)
-                    {
-                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalPlayerQuery()))">
-                            <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
-                            Clear
-                        </BbButton>
-                    }
-                </div>
-                <PortalGridCount Paging="m_rows" One="player" Many="players" Beyond="10,000+" />
-            </FilterBar>
-            @if (m_shortTerm)
-            {
-                <p class="go-filterbar-hint" role="alert">A search needs at least 2 characters of a name, or a whole player id.</p>
-            }
+    @if (m_device)
+    {
+        <Investigate Kind="@Kind" Value="@Value" Key="@Key" PageNumber="@PageNumber" />
+    }
+    else
+    {
+        @if (m_error != null)
+        {
+            <LoadFailure Title="The list could not load" Error="@m_error" />
+        }
 
-            <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalPlayerRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(p => p.Id)" AriaLabel="Players">
-                <Columns>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => p.FullName)" Title="Player" Hideable="false">
-                        <CellTemplate>
-                            <div class="go-cell-player">
-                                <BbLink Href="@PortalRoutes.PlayerPage(context.Id)" data-testid="player-link"><bdi>@context.Name@if (context.Tag != null)
+        <BbCard Class="go-filtered">
+            <BbCardContent Class="bb:pt-6">
+                <FilterBar role="search" aria-label="Filter players">
+                    @* The live player list of the top bar sits under the box, Enter without a picked row searches this list *@
+                    <TopBarSearch IdPrefix="player-search" Class="go-filterbar-search" InputClass="" ShowIcon="false" Placeholder="Name, Name#tag or player id…" AriaLabel="Search players"
+                                  Invalid="@(m_shortTerm ? true : null)" @bind-Value="m_typed" OnSearch="Search" />
+                    <div class="go-chips" role="group" aria-label="Show only">
+                        @foreach ((string filter, string label, string icon) in s_filters)
+                        {
+                            bool on = m_query.Filters.Contains(filter);
+                            <BbButton Variant="@(on ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(filter))" aria-pressed="@(on ? "true" : "false")" data-testid="@($"filter-{filter}")">
+                                <LucideIcon Name="@(on ? "check" : icon)" Class="bb:h-4 bb:w-4" />
+                                @label
+                            </BbButton>
+                        }
+                    </div>
+                    <div class="go-filterbar-selects">
+                        <BbNativeSelect TValue="string" Value="@(m_query.SignedInWithin ?? "")" ValueChanged="@((string? v) => Show(m_query with { SignedInWithin = String.IsNullOrEmpty(v) ? null : v }))" AriaLabel="Signed in" Class="go-select">
+                            <option value="">Signed in any time</option>
+                            <option value="24h">Signed in, last 24 hours</option>
+                            <option value="7d">Signed in, last 7 days</option>
+                            <option value="30d">Signed in, last 30 days</option>
+                        </BbNativeSelect>
+                        <BbNativeSelect TValue="string" Value="@(m_query.OrderBy ?? "")" ValueChanged="@((string? v) => Show(m_query with { OrderBy = String.IsNullOrEmpty(v) ? null : v, Sort = null }))" AriaLabel="Sort by" Class="go-select">
+                            <option value="">@(m_query.Search == null ? "Sort by last seen" : "Sort by best match")</option>
+                            @if (m_query.Search != null)
+                            {
+                                <option value="last_sign_in_at">Sort by last seen</option>
+                            }
+                            <option value="created_at">Sort by created</option>
+                            <option value="name">Sort by name</option>
+                            <option value="matches">Sort by matches</option>
+                        </BbNativeSelect>
+                        @if (m_query.OrderBy != null || m_query.Search == null)
+                        {
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Icon" Class="bb:h-8 bb:w-8" OnClick="FlipSort" AriaLabel="@(Descending ? "Sorted descending; sort ascending" : "Sorted ascending; sort descending")" data-testid="sort-direction">
+                                <LucideIcon Name="@(Descending ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide")" Class="bb:h-4 bb:w-4" />
+                            </BbButton>
+                        }
+                        @if (m_query.IsFiltered || m_query.Search != null || m_query.OrderBy != null || m_query.Sort != null)
+                        {
+                            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalPlayerQuery()))">
+                                <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
+                                Clear
+                            </BbButton>
+                        }
+                    </div>
+                    <PortalGridCount Paging="m_rows" One="player" Many="players" Beyond="10,000+" />
+                </FilterBar>
+                @if (m_shortTerm)
+                {
+                    <p class="go-filterbar-hint" role="alert">A search needs at least 2 characters of a name, or a whole player id.</p>
+                }
+
+                <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalPlayerRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(p => p.Id)" AriaLabel="Players">
+                    <Columns>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => p.FullName)" Title="Player" Hideable="false">
+                            <CellTemplate>
+                                <div class="go-cell-player">
+                                    <BbLink Href="@PortalRoutes.PlayerPage(context.Id)" data-testid="player-link"><bdi>@context.Name@if (context.Tag != null)
+                                        {
+                                            <span class="go-name-tag">#@context.Tag</span>
+                                        }</bdi></BbLink>
+                                    @foreach (string role in context.Roles)
                                     {
-                                        <span class="go-name-tag">#@context.Tag</span>
-                                    }</bdi></BbLink>
-                                @foreach (string role in context.Roles)
+                                        <BbBadge Variant="BadgeVariant.Outline">@role</BbBadge>
+                                    }
+                                </div>
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="long" Property="@(p => p.Id)" Title="Id" Width="100px">
+                            <CellTemplate>
+                                <span class="go-muted bb:font-mono">@context.Id</span>
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                        <BbDataGridTemplateColumn TData="PortalPlayerRow" Title="Status" Width="220px">
+                            <ChildContent Context="player">
+                                <div class="go-cell-badges">
+                                    @if (player.Online)
+                                    {
+                                        <BbBadge Variant="@PortalBadges.Live" Class="go-badge-live"><span class="go-dot" aria-hidden="true"></span>online</BbBadge>
+                                    }
+                                    @if (player.State != "active")
+                                    {
+                                        <BbBadge Variant="@PortalBadges.OfPlayerState(player.State)">@PortalWords.PlayerState(player.State)</BbBadge>
+                                    }
+                                    @if (player.Banned)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="gavel" />banned</BbBadge>
+                                    }
+                                    @if (player.Muted)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="mic-off" />muted</BbBadge>
+                                    }
+                                    @if (player.Flagged)
+                                    {
+                                        <BbBadge Variant="BadgeVariant.Outline"><BbBadgeIcon Name="flag" />flagged</BbBadge>
+                                    }
+                                    @if (!player.Online && player.State == "active" && !player.Banned && !player.Muted && !player.Flagged)
+                                    {
+                                        <span class="go-muted">offline</span>
+                                    }
+                                </div>
+                            </ChildContent>
+                        </BbDataGridTemplateColumn>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="int" Property="@(p => p.Matches)" Title="Matches" Width="100px">
+                            <CellTemplate>
+                                <span class="go-num">@PortalText.Count(context.Matches)</span>
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="int?" Property="@(p => p.Rating)" Title="ZH Elo" Width="90px">
+                            <CellTemplate>
+                                @if (context.Rating is int rating)
                                 {
-                                    <BbBadge Variant="BadgeVariant.Outline">@role</BbBadge>
+                                    <span class="go-num">@rating</span>
                                 }
-                            </div>
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="long" Property="@(p => p.Id)" Title="Id" Width="100px">
-                        <CellTemplate>
-                            <span class="go-muted bb:font-mono">@context.Id</span>
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                    <BbDataGridTemplateColumn TData="PortalPlayerRow" Title="Status" Width="220px">
-                        <ChildContent Context="player">
-                            <div class="go-cell-badges">
-                                @if (player.Online)
+                                else
                                 {
-                                    <BbBadge Variant="@PortalBadges.Live" Class="go-badge-live"><span class="go-dot" aria-hidden="true"></span>online</BbBadge>
+                                    <span class="go-num go-muted" title="No rated match yet">–</span>
                                 }
-                                @if (player.State != "active")
-                                {
-                                    <BbBadge Variant="@PortalBadges.OfPlayerState(player.State)">@PortalWords.PlayerState(player.State)</BbBadge>
-                                }
-                                @if (player.Banned)
-                                {
-                                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="gavel" />banned</BbBadge>
-                                }
-                                @if (player.Muted)
-                                {
-                                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="mic-off" />muted</BbBadge>
-                                }
-                                @if (player.Flagged)
-                                {
-                                    <BbBadge Variant="BadgeVariant.Outline"><BbBadgeIcon Name="flag" />flagged</BbBadge>
-                                }
-                                @if (!player.Online && player.State == "active" && !player.Banned && !player.Muted && !player.Flagged)
-                                {
-                                    <span class="go-muted">offline</span>
-                                }
-                            </div>
-                        </ChildContent>
-                    </BbDataGridTemplateColumn>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="int" Property="@(p => p.Matches)" Title="Matches" Width="100px">
-                        <CellTemplate>
-                            <span class="go-num">@PortalText.Count(context.Matches)</span>
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="int?" Property="@(p => p.Rating)" Title="ZH Elo" Width="90px">
-                        <CellTemplate>
-                            @if (context.Rating is int rating)
-                            {
-                                <span class="go-num">@rating</span>
-                            }
-                            else
-                            {
-                                <span class="go-num go-muted" title="No rated match yet">–</span>
-                            }
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => PortalText.Date(p.LastSignInAt))" Title="Last seen" Width="140px">
-                        <CellTemplate>
-                            <When Value="@context.LastSignInAt" Empty="never" />
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                    <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => PortalText.Day(p.CreatedAt))" Title="Created" Width="120px">
-                        <CellTemplate>
-                            <When Value="@context.CreatedAt" />
-                        </CellTemplate>
-                    </BbDataGridPropertyColumn>
-                </Columns>
-                <EmptyTemplate>
-                    @if (m_query.Search != null || m_query.IsFiltered)
-                    {
-                        <EmptyState Title="No player matches" Description="No account matches this search and these filters. Clear them to see every account.">
-                            <Icon>
-                                <LucideIcon Name="user-x" />
-                            </Icon>
-                        </EmptyState>
-                    }
-                    else
-                    {
-                        <EmptyState Title="No accounts yet" Description="Accounts show here once players sign up.">
-                            <Icon>
-                                <LucideIcon Name="users" />
-                            </Icon>
-                        </EmptyState>
-                    }
-                </EmptyTemplate>
-                <LoadingTemplate>
-                    <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
-                </LoadingTemplate>
-            </BbDataGrid>
-            <PortalPager Paging="m_rows" Label="Player pages" Beyond="10,000+" />
-        </BbCardContent>
-    </BbCard>
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => PortalText.Date(p.LastSignInAt))" Title="Last seen" Width="140px">
+                            <CellTemplate>
+                                <When Value="@context.LastSignInAt" Empty="never" />
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                        <BbDataGridPropertyColumn TData="PortalPlayerRow" TProp="string" Property="@(p => PortalText.Day(p.CreatedAt))" Title="Created" Width="120px">
+                            <CellTemplate>
+                                <When Value="@context.CreatedAt" />
+                            </CellTemplate>
+                        </BbDataGridPropertyColumn>
+                    </Columns>
+                    <EmptyTemplate>
+                        @if (m_query.Search != null || m_query.IsFiltered)
+                        {
+                            <EmptyState Title="No player matches" Description="No account matches this search and these filters. Clear them to see every account.">
+                                <Icon>
+                                    <LucideIcon Name="user-x" />
+                                </Icon>
+                            </EmptyState>
+                        }
+                        else
+                        {
+                            <EmptyState Title="No accounts yet" Description="Accounts show here once players sign up.">
+                                <Icon>
+                                    <LucideIcon Name="users" />
+                                </Icon>
+                            </EmptyState>
+                        }
+                    </EmptyTemplate>
+                    <LoadingTemplate>
+                        <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
+                    </LoadingTemplate>
+                </BbDataGrid>
+                <PortalPager Paging="m_rows" Label="Player pages" Beyond="10,000+" />
+            </BbCardContent>
+        </BbCard>
+    }
 }
 
 @code {
@@ -195,6 +219,23 @@ else
         (PortalPlayerQuery.Staff, "Staff", "shield"),
         (PortalPlayerQuery.Flagged, "Flagged for review", "flag")
     };
+
+    // by=device is the search by device or address, it needs the players.inspect permission
+    [SupplyParameterFromQuery(Name = "by")]
+    public string? By { get; set; }
+
+    // the by device search reads these four
+    [SupplyParameterFromQuery(Name = "kind")]
+    public string? Kind { get; set; }
+
+    [SupplyParameterFromQuery(Name = "value")]
+    public string? Value { get; set; }
+
+    [SupplyParameterFromQuery(Name = "key")]
+    public string? Key { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    public int? PageNumber { get; set; }
 
     [SupplyParameterFromQuery(Name = "q")]
     public string? Q { get; set; }
@@ -211,6 +252,7 @@ else
     [SupplyParameterFromQuery(Name = "sort")]
     public string? Sort { get; set; }
 
+    private bool m_device;
     private PortalPlayerQuery m_query = new PortalPlayerQuery();
     private string? m_viewKey;
     private PortalPaging<PortalPlayerRow> m_rows = default!;
@@ -235,6 +277,7 @@ else
 
     protected override void OnParametersSet()
     {
+        m_device = By == "device" && PortalPages.Investigate.Allows(Api.Session!);
         PortalPlayerQuery query = PortalPlayerQuery.FromAddress(Q, Filter, SignedInWithin, OrderBy, Sort);
         // the address keeps a short term so the hint shows; the list leaves it out
         m_shortTerm = query.Search != null && !IsSearchable(query.Search);

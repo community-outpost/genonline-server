@@ -33,7 +33,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly PortalPage Community = new(nameof(Community), PortalRoutes.CommunityPage, "Community", PermissionNames.AnnouncementsSend + "|" + PermissionNames.SettingsManage + "|" + PermissionNames.ChannelsManage);
 		public static readonly PortalPage ModerationRules = new(nameof(ModerationRules), PortalRoutes.ModerationRulesPage, "Moderation rules", PermissionNames.RulesManage + "|" + PermissionNames.TextRulesManage + "|" + PermissionNames.ModerationOffencesManage);
 		public static readonly PortalPage Live = new(nameof(Live), PortalRoutes.LivePage, "Live", PermissionGroups.Moderate + "|" + PermissionNames.ServerStats + "|" + PermissionGroups.ChatModeration);
-		public static readonly PortalPage Cases = new(nameof(Cases), PortalRoutes.CasesPage, "Review queue", PermissionGroups.Cases, false);
+		public static readonly PortalPage Cases = new(nameof(Cases), PortalRoutes.CasesPage, "Reports and cases", PermissionGroups.Cases, false);
 		public static readonly PortalPage Watchlist = new(nameof(Watchlist), PortalRoutes.WatchlistPage, "Watchlist", PermissionGroups.Moderate);
 		public static readonly PortalPage Appeals = new(nameof(Appeals), PortalRoutes.AppealsPage, "Appeals", PermissionNames.AppealsReview, false);
 		public static readonly PortalPage ChatLogs = new(nameof(ChatLogs), PortalRoutes.ChatLogsPage, "Chat logs", PermissionNames.ChatLogs);
@@ -44,7 +44,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly PortalPage Players = new(nameof(Players), PortalRoutes.PlayersPage, "Players", PermissionGroups.PlayerRecords);
 		public static readonly PortalPage Matches = new(nameof(Matches), PortalRoutes.MatchesPage, "Matches", PermissionGroups.PlayerRecords);
 		public static readonly PortalPage Leaderboards = new(nameof(Leaderboards), PortalRoutes.LeaderboardsPage, "Leaderboards", "");
-		public static readonly PortalPage Investigate = new(nameof(Investigate), PortalRoutes.InvestigatePage, "Investigate", PermissionNames.PlayersInspect);
+		public static readonly PortalPage Investigate = new(nameof(Investigate), PortalRoutes.InvestigatePage, "By device or address", PermissionNames.PlayersInspect, false);
 		public static readonly PortalPage Rules = new(nameof(Rules), PortalRoutes.RulesPage, "Rules", PermissionNames.RulesManage, false);
 		public static readonly PortalPage RuleMatches = new(nameof(RuleMatches), PortalRoutes.RuleMatchesPage, "Rule hits", PermissionNames.AnticheatReview, false);
 		public static readonly PortalPage Announcements = new(nameof(Announcements), PortalRoutes.AnnouncementsPage, "Announcements", PermissionNames.AnnouncementsSend, false);
