@@ -26,7 +26,7 @@ namespace GenOnlineService
 {
 	public sealed record StaffAlert(int Count, IReadOnlyList<string> Names);
 
-	// New players in the review queue, posted to the staff alerts Discord channel. The watermark is a database row and the copy
+	// New players in the inbox, posted to the staff alerts Discord channel. The watermark is a database row and the copy
 	// whose update moves it posts, so several service copies post each alert once.
 	public static class StaffAlerts
 	{

@@ -27,7 +27,7 @@ namespace GenOnlineService.Portal.Client
 	public static class PortalPages
 	{
 		public static readonly PortalPage Overview = new(nameof(Overview), PortalRoutes.OverviewPage, "Overview", "");
-		// The inbox lists the review queue, appeals and rule hits, which stay reachable by their own routes
+		// The inbox lists the reports and cases, appeals and rule hits, which stay reachable by their own routes
 		public static readonly PortalPage Inbox = new(nameof(Inbox), PortalRoutes.InboxPage, "Inbox", PermissionGroups.Cases + "|" + PermissionNames.AppealsReview);
 		// The community and moderation rules hubs hold the pages that stay reachable by their own routes, which redirect to the hub
 		public static readonly PortalPage Community = new(nameof(Community), PortalRoutes.CommunityPage, "Community", PermissionNames.AnnouncementsSend + "|" + PermissionNames.SettingsManage + "|" + PermissionNames.ChannelsManage);

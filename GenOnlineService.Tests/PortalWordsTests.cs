@@ -81,7 +81,7 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void ACaseRuleLineUsesTheRuleLabels()
 		{
-			Assert.Equal("Send to review queue, Ban", PortalWords.RuleActions("flag, ban"));
+			Assert.Equal("Send to inbox, Ban", PortalWords.RuleActions("flag, ban"));
 		}
 
 		[Fact]
@@ -90,7 +90,7 @@ namespace GenOnlineService.Tests
 			Assert.Equal("Watch", PortalRuleWords.ModeLabel("watch"));
 			Assert.Equal("Review", PortalRuleWords.ModeLabel("flag"));
 			Assert.Equal("Enforce", PortalRuleWords.ModeLabel("enforce"));
-			Assert.Equal("Send to review queue", PortalRuleWords.ActionLabel("flag"));
+			Assert.Equal("Send to inbox", PortalRuleWords.ActionLabel("flag"));
 			Assert.Equal("Sent to review", PortalRuleWords.OutcomeLabel("flagged"));
 		}
 

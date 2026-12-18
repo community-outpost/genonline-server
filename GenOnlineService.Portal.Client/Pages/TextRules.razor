@@ -32,7 +32,7 @@ else
         <BbTabsList>
             <BbTabsTrigger Value="words">Words</BbTabsTrigger>
             <BbTabsTrigger Value="exceptions">Exceptions</BbTabsTrigger>
-            <BbTabsTrigger Value="rules">Rules</BbTabsTrigger>
+            <BbTabsTrigger Value="rules">Decisions</BbTabsTrigger>
             <BbTabsTrigger Value="test">Test a text</BbTabsTrigger>
         </BbTabsList>
 
@@ -200,7 +200,7 @@ else
             <BbCard>
                 <BbCardHeader>
                     <BbCardTitle As="h2">Text decisions</BbCardTitle>
-                    <BbCardDescription>A word counts in every class it belongs to, and the strongest outcome of its classes decides. Block refuses the text, flag accepts it and tells the automated rules, and a flag in the chat column also puts the words on the chat filter list. A block or a flag raises the text_blocked or text_flagged event, so automated rules on the <a href="@PortalRoutes.RulesPage" class="bb:underline">Rules page</a> can act on the player.</BbCardDescription>
+                    <BbCardDescription>A word counts in every class it belongs to, and the strongest outcome of its classes decides. Block refuses the text, flag accepts it and tells the automated rules, and a flag in the chat column also puts the words on the chat filter list. A block or a flag raises the text_blocked or text_flagged event, so automated rules on the <a href="@PortalRoutes.RulesPage" class="bb:underline">Moderation rules page</a> can act on the player.</BbCardDescription>
                 </BbCardHeader>
                 <BbCardContent Class="bb:space-y-4">
                     @if (m_decisionsError != null)

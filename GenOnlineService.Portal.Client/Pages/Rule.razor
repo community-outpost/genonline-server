@@ -120,7 +120,7 @@ else
             </Icon>
             <ChildContent>
                 <BbAlertTitle>The circuit breaker switched this rule to Review</BbAlertTitle>
-                <BbAlertDescription>At @PortalText.Date(tripped) UTC it acted more often in an hour than the limit allows. Its matches wait in the review queue until you set its mode again.</BbAlertDescription>
+                <BbAlertDescription>At @PortalText.Date(tripped) UTC it acted more often in an hour than the limit allows. Its matches wait in the inbox until you set its mode again.</BbAlertDescription>
             </ChildContent>
         </BbAlert>
     }
@@ -854,7 +854,7 @@ else
     private static string SweepConsequence(PortalRule rule) => rule.Mode switch
     {
         PortalRuleWords.Enforce => $"Every player version {rule.CurrentVersion} matches gets its actions now, as in Enforce mode. Staff are never acted on.",
-        PortalRuleWords.Review => $"Every player version {rule.CurrentVersion} matches goes to the review queue.",
+        PortalRuleWords.Review => $"Every player version {rule.CurrentVersion} matches goes to the inbox.",
         _ => $"Every player version {rule.CurrentVersion} matches is recorded, nothing else happens."
     };
 

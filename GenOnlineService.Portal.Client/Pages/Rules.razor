@@ -13,7 +13,7 @@
 }
 else
 {
-    <PageHeader Description="Rules over player data that send players to the review queue, kick, mute or ban. A new rule starts in Watch mode and switched off; preview it before you turn it on.">
+    <PageHeader Description="Rules over player data that send players to the inbox, kick, mute or ban. A new rule starts in Watch mode and switched off; preview it before you turn it on.">
         <Title>Rules</Title>
         <Actions>
             @if (Api.Session!.Can(PermissionNames.AnticheatReview))
@@ -146,7 +146,7 @@ else
         <BbDialogContent>
             <BbDialogHeader>
                 <BbDialogTitle>New rule</BbDialogTitle>
-                <BbDialogDescription>The rule starts in Watch mode and switched off, with one condition and a Send to review queue action to edit on the canvas.</BbDialogDescription>
+                <BbDialogDescription>The rule starts in Watch mode and switched off, with one condition and a Send to inbox action to edit on the canvas.</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
                 <div class="bb:space-y-2">

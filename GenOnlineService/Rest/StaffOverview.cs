@@ -114,7 +114,7 @@ namespace GenOnlineService.Rest
 		}
 	}
 
-	// Any staff permission; the anti-cheat and rule match numbers need anticheat.review, as in the review queue. A cookie answer is never cached (ApiAuthentication)
+	// Any staff permission; the anti-cheat and rule match numbers need anticheat.review, as in the inbox. A cookie answer is never cached (ApiAuthentication)
 	[ApiController]
 	[Authorize]
 	public sealed class StaffOverviewController : ControllerBase
