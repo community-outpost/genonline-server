@@ -100,43 +100,39 @@ else
         </BbCardContent>
     </BbCard>
 
-    <BbDialog @bind-Open="m_createOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>New integration</BbDialogTitle>
-                <BbDialogDescription>A service account for an integration site or tool. Its tokens never carry more than the permissions chosen here.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-4">
-                <div class="bb:space-y-2">
-                    <BbLabel For="integration-name">Name</BbLabel>
-                    <BbInput Id="integration-name" @bind-Value="m_name" Placeholder="integration-site" autocomplete="off" spellcheck="false" />
-                    <p class="bb:text-xs bb:text-muted-foreground">1 to 64 characters of a-z, 0-9, - and _, starting with a letter or digit.</p>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="integration-description">Description (optional)</BbLabel>
-                    <BbTextarea Id="integration-description" @bind-Value="m_description" Placeholder="Who runs it and what it does…" autocomplete="off" />
-                </div>
-                <div class="bb:space-y-2">
-                    <p class="bb:text-sm bb:font-medium">Permissions</p>
-                    <div class="bb:flex bb:flex-wrap bb:gap-2">
-                        @foreach (string permission in PortalIntegrationPermissions.Grantable(m_catalog, []).Where(p => p.Kind == PortalIntegrationPermissions.Machine).Select(p => p.Name))
-                        {
-                            bool chosen = m_permissions.Contains(permission);
-                            <BbButton Variant="@(chosen ? ButtonVariant.Default : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(permission))" aria-pressed="@(chosen ? "true" : "false")" Class="bb:font-mono">
-                                <LucideIcon Name="@(chosen ? "check" : "plus")" Class="bb:h-4 bb:w-4" />
-                                @permission
-                            </BbButton>
-                        }
-                    </div>
-                    <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the integration's page once it is created." : "Only an admin grants permissions to an integration.")</p>
-                </div>
+    <SideSheet @bind-Open="m_createOpen" Wide="true" Title="New integration" Eyebrow="Integration" TestId="integration-sheet" Description="A service account for an integration site or tool. Its tokens never carry more than the permissions chosen here.">
+        <ChildContent>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="integration-name">Name</BbLabel>
+                <BbInput Id="integration-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" Placeholder="For example integration-site" autocomplete="off" spellcheck="false" />
+                <p class="bb:text-xs bb:text-muted-foreground">1 to 64 characters of a-z, 0-9, - and _, starting with a letter or digit.</p>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="CreateAsync" Loading="@m_saving" data-testid="create-integration">Create</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+            <div class="bb:space-y-2">
+                <BbLabel For="integration-description">Description (optional)</BbLabel>
+                <BbTextarea Id="integration-description" @bind-Value="m_description" Placeholder="For example who runs it and what it does" autocomplete="off" />
+            </div>
+            <div class="bb:space-y-2">
+                <p class="bb:text-sm bb:font-medium">Permissions</p>
+                <div class="bb:flex bb:flex-wrap bb:gap-2">
+                    @foreach (string permission in PortalIntegrationPermissions.Grantable(m_catalog, []).Where(p => p.Kind == PortalIntegrationPermissions.Machine).Select(p => p.Name))
+                    {
+                        bool chosen = m_permissions.Contains(permission);
+                        <BbButton Variant="@(chosen ? ButtonVariant.Default : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => Toggle(permission))" aria-pressed="@(chosen ? "true" : "false")" Class="bb:font-mono">
+                            <LucideIcon Name="@(chosen ? "check" : "plus")" Class="bb:h-4 bb:w-4" />
+                            @permission
+                        </BbButton>
+                    }
+                </div>
+                <p class="bb:text-xs bb:text-muted-foreground">@(m_mayManage ? "The role permissions you hold yourself can be granted on the integration's page once it is created." : "Only an admin grants permissions to an integration.")</p>
+            </div>
+        </div>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="CreateAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="create-integration">Create</BbButton>
+        </Footer>
+    </SideSheet>
 }
 
 @code {
@@ -208,7 +204,8 @@ else
         if (!created.Ok)
         {
             m_saving = false;
-            Toasts.Error(PortalText.Error(created.Error), "Not created");
+            // the shared conflict text also speaks of tokens, which does not apply to a new integration
+            Toasts.Error(created.Error == "conflict" ? "An integration with that name exists already." : PortalText.Error(created.Error), "Not created");
             return;
         }
 

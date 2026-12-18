@@ -337,73 +337,69 @@ else
         </BbTabsContent>
     </BbTabs>
 
-    <BbDialog @bind-Open="m_editOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>@(m_editing == null ? "New word" : "Edit word")</BbDialogTitle>
-                <BbDialogDescription>Folding reads through case, accents, tashkeel, tatweel, look-alike letters, leetspeak, Arabizi digits, spacing and repeated letters, so list each word once in its plain form.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-4">
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-term">Word or phrase</BbLabel>
-                    <BbInput Id="word-term" @bind-Value="m_draft.Term" Placeholder="A word…" autocomplete="off" spellcheck="false" dir="auto" />
-                    <p class="bb:text-xs bb:text-muted-foreground">At most 64 characters; it is saved in lower case.</p>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-language">Language</BbLabel>
-                    <BbNativeSelect TValue="string" Id="word-language" @bind-Value="m_draft.Language" Class="bb:w-full">
-                        @foreach ((string value, string title) in PortalTextChoices.Languages)
-                        {
-                            <option value="@value">@title</option>
-                        }
-                    </BbNativeSelect>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-category">Category</BbLabel>
-                    <BbNativeSelect TValue="string" Id="word-category" @bind-Value="m_draft.Category" Class="bb:w-full">
-                        @foreach (string category in PortalTextChoices.Categories)
-                        {
-                            <option value="@category">@category</option>
-                        }
-                    </BbNativeSelect>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-severity">Severity</BbLabel>
-                    <BbNativeSelect TValue="string" Id="word-severity" @bind-Value="m_draft.Severity" Class="bb:w-full">
-                        @foreach (string severity in PortalTextChoices.Severities)
-                        {
-                            <option value="@severity">@severity</option>
-                        }
-                    </BbNativeSelect>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-level">Level</BbLabel>
-                    <BbNativeSelect TValue="string" Id="word-level" @bind-Value="m_draft.Level" Class="bb:w-full">
-                        <option value="">Follow the category</option>
-                        @foreach (string level in PortalTextChoices.Levels)
-                        {
-                            <option value="@level">@PortalWords.TextLevel(level)</option>
-                        }
-                    </BbNativeSelect>
-                    <p class="bb:text-xs bb:text-muted-foreground">The chat filter setting that turns the word on: extreme, standard (adds extreme) or strict (adds both). Slurs follow extreme, sexual words and insults standard, profanity strict; impersonation and reserved words have no level.</p>
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="word-match">Match</BbLabel>
-                    <BbNativeSelect TValue="string" Id="word-match" @bind-Value="m_draft.Match" Class="bb:w-full">
-                        @foreach (string match in PortalTextChoices.Matches)
-                        {
-                            <option value="@match">@PortalWords.TextMatch(match)</option>
-                        }
-                    </BbNativeSelect>
-                    <p class="bb:text-xs bb:text-muted-foreground">word: the whole word only; anywhere: also inside a longer word, unless an exception word covers it; literal: the text contains the word as typed, nothing folded.</p>
-                </div>
+    <SideSheet @bind-Open="m_editOpen" Wide="true" Title="@(m_editing == null ? "New word" : "Edit word")" Eyebrow="Chat filter" TestId="word-sheet" Description="Folding reads through case, accents, tashkeel, tatweel, look-alike letters, leetspeak, Arabizi digits, spacing and repeated letters, so list each word once in its plain form.">
+        <ChildContent>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="word-term">Word or phrase</BbLabel>
+                <BbInput Id="word-term" @bind-Value="m_draft.Term" Placeholder="A word…" autocomplete="off" spellcheck="false" dir="auto" />
+                <p class="bb:text-xs bb:text-muted-foreground">At most 64 characters; it is saved in lower case.</p>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">@(m_editing == null ? "Create" : "Save")</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+            <div class="bb:space-y-2">
+                <BbLabel For="word-language">Language</BbLabel>
+                <BbNativeSelect TValue="string" Id="word-language" @bind-Value="m_draft.Language" Class="bb:w-full">
+                    @foreach ((string value, string title) in PortalTextChoices.Languages)
+                    {
+                        <option value="@value">@title</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="word-category">Category</BbLabel>
+                <BbNativeSelect TValue="string" Id="word-category" @bind-Value="m_draft.Category" Class="bb:w-full">
+                    @foreach (string category in PortalTextChoices.Categories)
+                    {
+                        <option value="@category">@category</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="word-severity">Severity</BbLabel>
+                <BbNativeSelect TValue="string" Id="word-severity" @bind-Value="m_draft.Severity" Class="bb:w-full">
+                    @foreach (string severity in PortalTextChoices.Severities)
+                    {
+                        <option value="@severity">@severity</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="word-level">Level</BbLabel>
+                <BbNativeSelect TValue="string" Id="word-level" @bind-Value="m_draft.Level" Class="bb:w-full">
+                    <option value="">Follow the category</option>
+                    @foreach (string level in PortalTextChoices.Levels)
+                    {
+                        <option value="@level">@PortalWords.TextLevel(level)</option>
+                    }
+                </BbNativeSelect>
+                <p class="bb:text-xs bb:text-muted-foreground">The chat filter setting that turns the word on: extreme, standard (adds extreme) or strict (adds both). Slurs follow extreme, sexual words and insults standard, profanity strict; impersonation and reserved words have no level.</p>
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="word-match">Match</BbLabel>
+                <BbNativeSelect TValue="string" Id="word-match" @bind-Value="m_draft.Match" Class="bb:w-full">
+                    @foreach (string match in PortalTextChoices.Matches)
+                    {
+                        <option value="@match">@PortalWords.TextMatch(match)</option>
+                    }
+                </BbNativeSelect>
+                <p class="bb:text-xs bb:text-muted-foreground">word: the whole word only; anywhere: also inside a longer word, unless an exception word covers it; literal: the text contains the word as typed, nothing folded.</p>
+            </div>
+        </div>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">@(m_editing == null ? "Create" : "Save")</BbButton>
+        </Footer>
+    </SideSheet>
 
     <ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="Remove this word?" Description="@(m_removing == null ? "" : $"\"{m_removing.Term}\" stops matching on every service copy within about 5 seconds.")" ConfirmText="Remove word" Destructive="true" Busy="@m_saving" Confirm="RemoveTermAsync" TestId="remove-word" />
 }
