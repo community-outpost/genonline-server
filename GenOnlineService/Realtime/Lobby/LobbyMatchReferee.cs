@@ -35,7 +35,8 @@ public partial class Lobby
         bridgeAttempt != 0 && failedAttempt != null && step == ConnectionOrder.RelayStep;
 
     private MatchRefereeBoard? m_matchReferee;
-    private MatchBridgeTable m_matchBridges = MatchBridgeTable.StartingAt(DateTimeOffset.UtcNow);
+    // Every match start and restore bases the counters on Clock.
+    private MatchBridgeTable m_matchBridges = new();
     // Stored state of a restored match, taken over by the first referee use under this copy's clock.
     private MatchRefereeLive? m_restoredReferee;
     private readonly Dictionary<(long Low, long High), MatchBridgeRelay> m_bridgeRelays = new();

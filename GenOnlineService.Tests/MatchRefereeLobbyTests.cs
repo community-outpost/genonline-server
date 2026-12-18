@@ -353,6 +353,14 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
+    public async Task BridgeCountersFollowTheLobbyClock()
+    {
+        m_clock.Advance(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero) - m_clock.GetUtcNow());
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1));
+        Assert.Equal(m_clock.GetUtcNow().ToUnixTimeMilliseconds() * 1000, Bridges(lobby).Revision);
+    }
+
+    [Fact]
     public async Task ARestartWithoutStoredStateReopensBridgesWithHigherCounters()
     {
         (Lobby lobby, MatchRefereeEvent before) = await RestartMidMatchAsync(keepRefereeState: false);
