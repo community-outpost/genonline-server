@@ -84,15 +84,69 @@ public class DiscordBot
 	private Dictionary<EDiscordChannelIDs, ulong> g_dictChannelIDs = new Dictionary<EDiscordChannelIDs, ulong>();
 	private Dictionary<EDiscordChannelIDs, ISocketMessageChannel> g_dictChannels = new Dictionary<EDiscordChannelIDs, ISocketMessageChannel>();
 
-	public DiscordBot()
+	private readonly SemaphoreSlim m_lifecycle = new(1, 1);
+	private int m_connectFailures;
+	private long m_nextConnectAt;
+
+	// The wait after the given count of consecutive failed connects: 5 seconds, doubling, capped at 5 minutes
+	internal static TimeSpan ConnectBackoff(int failures) => TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(2, Math.Max(0, failures - 1))));
+
+	// Connects the gateway while this copy is the lease holder and disconnects it otherwise
+	public async Task SetActiveAsync(bool active)
 	{
 #if !DEBUG
-		_ = InitAsync().ContinueWith(t =>
+		await m_lifecycle.WaitAsync().ConfigureAwait(false);
+		try
 		{
-			if (t.IsFaulted)
-				s_log.LogError(t.Exception, "Discord initialization failed");
-		}, TaskContinuationOptions.OnlyOnFaulted);
+			if (!active)
+			{
+				m_connectFailures = 0;
+			}
+			if (active && discord == null && Environment.TickCount64 >= m_nextConnectAt)
+			{
+				try
+				{
+					await InitAsync().ConfigureAwait(false);
+					m_connectFailures = 0;
+				}
+				catch
+				{
+					m_nextConnectAt = Environment.TickCount64 + (long)ConnectBackoff(++m_connectFailures).TotalMilliseconds;
+					await StopAsync().ConfigureAwait(false);
+					throw;
+				}
+			}
+			else if (!active && discord != null)
+			{
+				await StopAsync().ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			m_lifecycle.Release();
+		}
+#else
+		await Task.CompletedTask;
 #endif
+	}
+
+	private async Task StopAsync()
+	{
+		DiscordSocketClient? client = discord;
+		discord = null;
+		g_dictChannels.Clear();
+		if (client != null)
+		{
+			try
+			{
+				await client.StopAsync().ConfigureAwait(false);
+				await client.LogoutAsync().ConfigureAwait(false);
+			}
+			finally
+			{
+				client.Dispose();
+			}
+		}
 	}
 
 	~DiscordBot()

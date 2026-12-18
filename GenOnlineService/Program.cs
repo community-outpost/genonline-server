@@ -739,14 +739,24 @@ namespace GenOnlineService
 			return true;
 		}
 
+		internal static Func<bool> LeaseHolder { get; set; } = () => GenOnlineService.Failover.RealtimeFailover.Serving;
+
+		// The Discord bot connects only on the copy that is the active lease holder, not on a handing over, draining or target copy
+		internal static Func<bool> BotHolder { get; set; } = () => GenOnlineService.Failover.RealtimeFailover.Current is not { } copy || (copy.Role == GenOnlineService.Failover.FailoverRole.Active && copy.IsReady);
+
 		// An UpstreamUnavailableException is an expected outage: one Warning line without the stack trace, the next run retries.
 		// An ObjectDisposedException once stopping fired is the service shutting down under the job, logged at Debug.
 		internal static async Task RunObservedBackgroundJobAsync(
 			string jobName,
 			ILogger logger,
 			Func<Task> operation,
-			CancellationToken stopping = default)
+			CancellationToken stopping = default,
+			bool leaseHolderOnly = false)
 		{
+			if (leaseHolderOnly && !LeaseHolder())
+			{
+				return;
+			}
 			bool succeeded = true;
 			using Activity? activity = AppMetrics.StartActivity(
 				$"background.{jobName}",
@@ -1536,6 +1546,14 @@ namespace GenOnlineService
 				});
 			}
 
+			if (g_Discord != null)
+			{
+				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Discord bot lease timer failed", async () =>
+				{
+					await RunObservedBackgroundJobAsync("discord_bot_lease", app.Logger, () => g_Discord.SetActiveAsync(BotHolder()), stopping);
+				});
+			}
+
 			if (g_Discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
 			{
 				string? portalOrigin = null;
@@ -1584,7 +1602,7 @@ namespace GenOnlineService
 					{
 						var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await GenOnlineService.Service.MatchFileUploads.CheckDueAsync(factory, S3CredentialManager.Store, DateTime.UtcNow);
-					}, stopping);
+					}, stopping, leaseHolderOnly: true);
 				});
 
 				_ = Task.Run(async () =>
@@ -1704,7 +1722,7 @@ namespace GenOnlineService
 						{
 							app.Logger.LogError(ex, "Case media retention purge failed");
 						}
-					}, stopping);
+					}, stopping, leaseHolderOnly: true);
 				});
 			}
 
@@ -1713,7 +1731,7 @@ namespace GenOnlineService
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "OAuth prune timer failed", async () =>
 				{
-					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping);
+					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping, leaseHolderOnly: true);
 				});
 			}
 
