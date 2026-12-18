@@ -734,16 +734,21 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
-    public async Task APlayerWithoutAMatchKeyLosesOnlyAFullWindowOfLoss()
+    public async Task ADripFeederThatWithholdsItsMatchKeyIsRemoved()
     {
         Lobby lobby = Restore(Live((98101, 0), (98102, 1), (98103, 2)));
         foreach (long user in new long[] { 98101, 98102, 98103 }) Connect(lobby, user, 2);
         MatchRefereeCapabilities.SetKey(m_sockets[98103], null);
         await lobby.InitializeMatchRefereeAsync();
-        int window = (int)MatchRefereeBoard.LossWindow.TotalSeconds;
-        await AccuseThirdAsync(window - 1, _ => null, lobby: lobby);
-        Assert.Empty(Removed(lobby));
-        await AccuseThirdAsync(3, _ => null, lobby: lobby);
+        for (int second = 1; second < 300 && Removed(lobby).Count == 0; second++)
+        {
+            MatchPeerHealth drip = second % 10 < 2 ? Ok(98103) : Silent(98103);
+            await ReportAtFrameAsync(lobby, 98101, 400, Ok(98102), drip);
+            await ReportAtFrameAsync(lobby, 98102, 400, Ok(98101), drip);
+            await ReportAtFrameAsync(lobby, 98103, 400, Ok(98101), Ok(98102));
+            if (second < Budget) Assert.Empty(Removed(lobby));
+            Tick();
+        }
         Assert.Equal(new long[] { 98103 }, Removed(lobby));
     }
 

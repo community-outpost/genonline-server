@@ -176,7 +176,7 @@ public sealed class MatchRefereeBoard(long seed)
         m_confirming.Clear();
     }
 
-    // Unkeyed players advertised bridges but have no match key, they cannot clear an accusation and only lose a full window of loss.
+    // Unkeyed players advertised bridges but have no match key, they have no confirmation and lose at the budget.
     // A confirmation between two bridged players waits for their bridge, any other starts at the accusation.
     public IReadOnlyList<long>? Report(long reporter, uint frame, IReadOnlyList<MatchPeerHealth>? peers,
         IReadOnlySet<long> members, IReadOnlySet<long> connected, DateTimeOffset now, IReadOnlySet<long>? unkeyed = null,
@@ -248,7 +248,6 @@ public sealed class MatchRefereeBoard(long seed)
 
             if (unkeyed != null && unkeyed.Contains(candidate))
             {
-                if (HeldOf(candidate, now) < LossWindow) continue;
                 RemovePlayer(candidate, connected, now);
                 complete = false;
                 break;
