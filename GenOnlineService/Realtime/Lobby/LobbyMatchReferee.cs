@@ -301,8 +301,11 @@ public partial class Lobby
         DateTimeOffset now = RefereeNow;
         // Reports name every connected slot, entries for observers and former members carry no evidence.
         MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || m_refereeRoster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
+        HashSet<long> capable = BridgeCapableUsers(m_refereeRoster, m_refereeVersions);
+        HashSet<long> unkeyed = capable.Where(id => !m_refereeKeys.ContainsKey(id)).ToHashSet();
+        HashSet<long> bridged = capable.Where(id => m_refereeKeys.ContainsKey(id) && live.ContainsKey(id)).ToHashSet();
         IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
-            live.Keys.ToHashSet(), now);
+            live.Keys.ToHashSet(), now, unkeyed, bridged);
         if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
         if (board.Changes != changes) MarkLiveDirty();
 
@@ -321,9 +324,15 @@ public partial class Lobby
         HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
         if (bridgeCapable.Contains(session.m_UserID))
             bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, peers!, active, bridgeConnected, now));
+        HashSet<(long Low, long High)> routeReady = bridgeChanges.Where(change => !change.Opened).Select(change => (change.Low, change.High)).ToHashSet();
         // An accused player gets a bridge to each accuser, its signed frames over the bridge decide the accusation.
-        foreach ((long accused, long accuser) in board.Confirming)
-            if (bridgeConnected.Contains(accused) && bridgeConnected.Contains(accuser)) bridgeChanges.AddRange(m_matchBridges.Ensure(accused, accuser));
+        foreach ((long accused, long accuser) in board.Confirming.ToArray())
+        {
+            if (!bridgeConnected.Contains(accused) || !bridgeConnected.Contains(accuser) || !m_refereeKeys.ContainsKey(accused)) continue;
+            if (board.Accused.Contains(accused) && !routeReady.Contains(PairKey(accused, accuser)))
+                bridgeChanges.AddRange(m_matchBridges.Ensure(accused, accuser));
+            if (m_matchBridges.IsOpen(accused, accuser)) board.BridgeOpened(accused, now);
+        }
         foreach ((long accused, DateTimeOffset _) in board.Cleared.Skip(cleared))
             s_log.LogInformation("Match {MatchId} referee kept {UserId} whose signed frames arrived over the bridge", request.MatchId, accused);
         ApplyBridgeChangesLocked(bridgeChanges);
@@ -376,7 +385,10 @@ public partial class Lobby
         {
             RealtimeConnection destination = target!;
             if (relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow, () => ForwardBridgePacketAsync(source, destination, request, payload)))
+            {
+                m_matchReferee?.BridgeTraffic(source.m_UserID, request.To, RefereeNow);
                 NoteFrameProofLocked(source.m_UserID, request.To, request.FrameProof);
+            }
         }
         return Task.CompletedTask;
     });

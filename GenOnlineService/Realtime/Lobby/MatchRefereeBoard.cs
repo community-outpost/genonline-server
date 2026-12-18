@@ -47,6 +47,11 @@ public sealed class MatchRefereeBoard(long seed)
     // A connected player is removed only after a bridge to its accusers was watched this long without its signed frames advancing.
     public static readonly TimeSpan ConfirmPeriod = TimeSpan.FromSeconds(10);
     public const int ConfirmFrames = 30;
+    // A bridge that carries nothing this long after it opened starts the confirmation anyway.
+    public static readonly TimeSpan BridgeSetup = TimeSpan.FromSeconds(10);
+    // A player cleared this often within the window is removed at its next accusation, repeated stalls end the match for it.
+    public const int MaxClears = 2;
+    public static readonly TimeSpan ClearWindow = TimeSpan.FromMinutes(10);
     // Nobody runs further ahead of a player than this without that player's commands, the larger limit of both games.
     public const int MaxRunAheadFrames = 256;
     public const int LogicFramesPerSecond = 30;
@@ -61,14 +66,18 @@ public sealed class MatchRefereeBoard(long seed)
     private readonly Dictionary<long, Confirmation> m_confirming = new();
     private readonly List<(long Accused, DateTimeOffset At)> m_cleared = new();
 
-    private sealed class Confirmation(DateTimeOffset start)
+    private sealed class Confirmation
     {
-        public readonly DateTimeOffset Start = start;
+        public DateTimeOffset? Opened;
+        // The period runs from the first bridge traffic, a bridge is not up at the accusation.
+        public DateTimeOffset? Start;
         public readonly HashSet<long> Accusers = new();
+        // The frame each accuser reported when the period started.
+        public readonly Dictionary<long, uint> StartFrames = new();
         // The first and last signed frame each accuser got over the bridge since the start.
         public readonly Dictionary<long, (uint First, uint Last)> Delivered = new();
-        public bool Cleared => Delivered.Values.Any(frames => frames.Last - frames.First >= ConfirmFrames);
     }
+    private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
     private bool m_holding;
 
@@ -81,6 +90,33 @@ public sealed class MatchRefereeBoard(long seed)
     public IEnumerable<(long Accused, long Accuser)> Confirming =>
         m_confirming.OrderBy(entry => entry.Key).SelectMany(entry => entry.Value.Accusers.Order().Select(accuser => (entry.Key, accuser)));
     public IReadOnlyList<(long Accused, DateTimeOffset At)> Cleared => m_cleared;
+    // The players the last report put in or kept in confirmation.
+    public IReadOnlySet<long> Accused => m_accused;
+
+    public void BridgeOpened(long accused, DateTimeOffset now)
+    {
+        if (m_confirming.TryGetValue(accused, out Confirmation? confirm)) confirm.Opened ??= now;
+    }
+
+    // Traffic in either direction shows the bridge is up for both ends.
+    public void BridgeTraffic(long a, long b, DateTimeOffset now)
+    {
+        if (m_confirming.TryGetValue(a, out Confirmation? first) && first.Accusers.Contains(b)) StartConfirmation(first, now);
+        if (m_confirming.TryGetValue(b, out Confirmation? second) && second.Accusers.Contains(a)) StartConfirmation(second, now);
+    }
+
+    private void StartConfirmation(Confirmation confirm, DateTimeOffset at)
+    {
+        if (confirm.Start != null) return;
+        confirm.Start = at;
+        foreach (long accuser in confirm.Accusers)
+            if (m_reports.TryGetValue(accuser, out MatchRefereeReport? report)) confirm.StartFrames.TryAdd(accuser, report.Frame);
+    }
+
+    // Delivery counts only when the accuser's own game advanced with it, a valid signature alone proves the sender is alive.
+    private bool Delivered(Confirmation confirm) => confirm.Delivered.Any(entry => (long)entry.Value.Last - entry.Value.First >= ConfirmFrames
+        && confirm.StartFrames.TryGetValue(entry.Key, out uint from) && m_reports.TryGetValue(entry.Key, out MatchRefereeReport? accuser)
+        && (long)accuser.Frame - from >= ConfirmFrames);
     public IEnumerable<(long From, long To, uint Frame)> VerifiedFrames =>
         m_verified.OrderBy(entry => entry.Key).Select(entry => (entry.Key.From, entry.Key.To, entry.Value));
 
@@ -92,8 +128,14 @@ public sealed class MatchRefereeBoard(long seed)
         if (!IsNewFrame(from, to, frame)) return false;
         m_verified[(from, to)] = frame;
         Changes++;
-        if (m_confirming.TryGetValue(from, out Confirmation? confirm) && confirm.Accusers.Contains(to) && now >= confirm.Start)
-            confirm.Delivered[to] = confirm.Delivered.TryGetValue(to, out (uint First, uint Last) frames) ? (frames.First, frame) : (frame, frame);
+        if (m_confirming.TryGetValue(from, out Confirmation? confirm) && confirm.Accusers.Contains(to) && confirm.Start is DateTimeOffset start
+            && now >= start && m_reports.TryGetValue(to, out MatchRefereeReport? accuser))
+        {
+            // A frame beyond the run ahead of the accuser cannot have been computed with its commands.
+            uint counted = (uint)Math.Min(frame, (long)accuser.Frame + MaxRunAheadFrames);
+            confirm.Delivered[to] = confirm.Delivered.TryGetValue(to, out (uint First, uint Last) frames)
+                ? (frames.First, Math.Max(frames.Last, counted)) : (counted, counted);
+        }
         return true;
     }
     public IReadOnlyList<long> Removed => m_removed.ToArray();
@@ -134,8 +176,11 @@ public sealed class MatchRefereeBoard(long seed)
         m_confirming.Clear();
     }
 
+    // Unkeyed players advertised bridges but have no match key, they cannot clear an accusation and only lose a full window of loss.
+    // A confirmation between two bridged players waits for their bridge, any other starts at the accusation.
     public IReadOnlyList<long>? Report(long reporter, uint frame, IReadOnlyList<MatchPeerHealth>? peers,
-        IReadOnlySet<long> members, IReadOnlySet<long> connected, DateTimeOffset now)
+        IReadOnlySet<long> members, IReadOnlySet<long> connected, DateTimeOffset now, IReadOnlySet<long>? unkeyed = null,
+        IReadOnlySet<long>? bridged = null)
     {
         HashSet<long> active = members.Where(id => !m_removed.Contains(id)).ToHashSet();
         if (!active.Contains(reporter) || !connected.Contains(reporter) || peers == null || peers.Count > 16)
@@ -164,12 +209,21 @@ public sealed class MatchRefereeBoard(long seed)
         HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
         // Evidence is incomplete while restored timers wait for the players to report again.
         if (m_holding) return Removed;
-        HashSet<long> accused = new();
+        HashSet<long> accused = m_accused = new();
+        foreach ((long user, Confirmation confirm) in m_confirming.ToArray())
+        {
+            if (confirm.Start == null || !Delivered(confirm)) continue;
+            // Signed frames that moved the accuser forward prove delivery, the accusation is false and nobody is removed.
+            m_confirming.Remove(user);
+            m_cleared.Add((user, now));
+            ForgetLoss(user);
+            Changes++;
+        }
         bool complete = true;
         foreach (long blamed in Blamed(conditions, active).Order())
         {
             // The budget belongs to the blamed player, time another player was blamed in the same pair never counts against it.
-            if (m_loss[(blamed, null)].Held(now) < LossBudget)
+            if (HeldOf(blamed, now) < LossBudget)
             {
                 continue;
             }
@@ -192,24 +246,27 @@ public sealed class MatchRefereeBoard(long seed)
                 break;
             }
 
-            accused.Add(candidate);
-            if (!m_confirming.TryGetValue(candidate, out Confirmation? confirm))
+            if (unkeyed != null && unkeyed.Contains(candidate))
             {
-                m_confirming[candidate] = confirm = new Confirmation(now);
-                Changes++;
-            }
-            if (accuser is long by) confirm.Accusers.Add(by);
-            if (confirm.Cleared)
-            {
-                // Signed frames the service relayed prove delivery, the accusation is false and nobody is removed.
-                m_confirming.Remove(candidate);
-                m_cleared.Add((candidate, now));
-                ForgetLoss(candidate);
-                Changes++;
+                if (HeldOf(candidate, now) < LossWindow) continue;
+                RemovePlayer(candidate, connected, now);
                 complete = false;
                 break;
             }
-            if (now - confirm.Start >= ConfirmPeriod)
+            if (m_cleared.Count(entry => entry.Accused == candidate && now - entry.At < ClearWindow) >= MaxClears)
+            {
+                RemovePlayer(candidate, connected, now);
+                complete = false;
+                break;
+            }
+
+            accused.Add(candidate);
+            if (!m_confirming.TryGetValue(candidate, out Confirmation? confirm)) m_confirming[candidate] = confirm = new Confirmation();
+            if (accuser is long by && confirm.Accusers.Add(by) && confirm.Start != null && m_reports.TryGetValue(by, out MatchRefereeReport? accusing))
+                confirm.StartFrames.TryAdd(by, accusing.Frame);
+            if (bridged == null || !bridged.Contains(candidate) || !confirm.Accusers.Any(bridged.Contains)) StartConfirmation(confirm, now);
+            if (confirm.Start == null && confirm.Opened is DateTimeOffset opened && now - opened >= BridgeSetup) StartConfirmation(confirm, opened + BridgeSetup);
+            if (confirm.Start is DateTimeOffset start && now - start >= ConfirmPeriod)
             {
                 RemovePlayer(candidate, connected, now);
                 complete = false;
@@ -220,7 +277,7 @@ public sealed class MatchRefereeBoard(long seed)
         if (complete)
         {
             foreach (long user in m_confirming.Keys.Where(user => !accused.Contains(user)
-                && !(m_loss.TryGetValue((user, null), out LossTrack? track) && track.Held(now) >= LossBudget)).ToArray())
+                && HeldOf(user, now) < LossBudget).ToArray())
                 m_confirming.Remove(user);
         }
         return Removed;
@@ -357,6 +414,8 @@ public sealed class MatchRefereeBoard(long seed)
         .DefaultIfEmpty(now).Min();
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+
+    private TimeSpan HeldOf(long user, DateTimeOffset now) => m_loss.TryGetValue((user, null), out LossTrack? track) ? track.Held(now) : TimeSpan.Zero;
 
     private bool Blamed(long user) => m_loss.TryGetValue((user, null), out LossTrack? track) && track.Current != null;
 
