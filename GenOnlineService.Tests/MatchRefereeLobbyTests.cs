@@ -840,7 +840,7 @@ public class MatchRefereeLobbyTests : IDisposable
 
     // Two stuck accusers against a third just ahead of them, the third answers each proof request as the scenario says.
     private async Task<Lobby> ProveAsync(Func<int, MatchProveFrame?, (long To, MatchFrameProofRequest Proof)?> answer, Func<Lobby, uint> accuserFrame,
-        int seconds = 120)
+        int seconds = 120, Func<int, uint>? accusedFrame = null)
     {
         Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
         for (int second = 0; second < seconds && Removed(lobby).Count == 0; second++)
@@ -848,7 +848,7 @@ public class MatchRefereeLobbyTests : IDisposable
             uint frame = accuserFrame(lobby);
             await ReportAtFrameAsync(lobby, 98101, frame, Ok(98102), Silent(98103));
             await ReportAtFrameAsync(lobby, 98102, frame, Ok(98101), Silent(98103));
-            MatchProveFrame? ask = EventFor(await ReportAtFrameAsync(lobby, 98103, 410, Ok(98101), Ok(98102)), 98103)?.ProveFrame;
+            MatchProveFrame? ask = EventFor(await ReportAtFrameAsync(lobby, 98103, accusedFrame?.Invoke(second) ?? 410, Ok(98101), Ok(98102)), 98103)?.ProveFrame;
             if (answer(second, ask) is (long to, MatchFrameProofRequest proof) && Bridges(lobby).IsOpen(98103, to))
             {
                 await SendBridgedAsync(lobby, 98103, to, proof);
@@ -874,6 +874,20 @@ public class MatchRefereeLobbyTests : IDisposable
     {
         bool moved = false;
         Lobby lobby = await ProveAsync((_, ask) => Answer(ask), current => (moved |= Board(current).RelayedAt(98103) != null) ? 430u : 400u, seconds: 90);
+        Assert.True(moved);
+        Assert.Empty(Removed(lobby));
+        Assert.Contains(Board(lobby).Cleared, entry => entry.Accused == 98103);
+    }
+
+    [Fact]
+    public async Task AnAccusedBehindTheRequestedFrameAnswersWhenItGetsThere()
+    {
+        // Past the plain period and inside the extension.
+        int arrives = Confirmed + Setup + 4;
+        bool moved = false;
+        Lobby lobby = await ProveAsync((second, ask) => second >= arrives ? Answer(ask) : null,
+            current => (moved |= Board(current).RelayedAt(98103) != null) ? 430u : 400u, seconds: 100,
+            accusedFrame: second => second >= arrives ? 410u : 100u);
         Assert.True(moved);
         Assert.Empty(Removed(lobby));
         Assert.Contains(Board(lobby).Cleared, entry => entry.Accused == 98103);

@@ -84,6 +84,8 @@ public sealed class MatchRefereeBoard(long seed)
         public bool Unanswerable;
         public bool Answered;
         public DateTimeOffset? RelayedAt;
+        // The last time the accused reported a frame too far behind the request to answer it.
+        public DateTimeOffset? BehindAt;
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
@@ -316,10 +318,15 @@ public sealed class MatchRefereeBoard(long seed)
                 confirm.StartFrames.TryAdd(by, accusing.Frame);
             if (bridged == null || !bridged.Contains(candidate) || !confirm.Accusers.Any(bridged.Contains)) StartConfirmation(confirm, now);
             if (confirm.Start == null && confirm.Opened is DateTimeOffset opened && now - opened >= BridgeSetup) StartConfirmation(confirm, opened + BridgeSetup);
+            if (confirm.Requested is (long, uint wanted) && m_reports.TryGetValue(candidate, out MatchRefereeReport? own)
+                && (long)own.Frame + MaxRunAheadFrames < wanted) confirm.BehindAt = now;
             if (confirm.Start is DateTimeOffset start && now - start >= ConfirmPeriod)
             {
                 // The accuser still has a report lifetime to move after the answer arrived.
                 if (confirm.Requested != null && confirm.RelayedAt is DateTimeOffset relayed && now - relayed < ReportLifetime) continue;
+                // An accused that has not reached the requested frame answers later, up to one more period and a report lifetime after it got there.
+                if (confirm.Requested != null && confirm.RelayedAt == null && now - start < ConfirmPeriod * 2
+                    && confirm.BehindAt is DateTimeOffset behind && now - behind < ReportLifetime) continue;
                 // Advancing signed frames that never moved the accuser leave a junk sender and a frozen liar alike, the pair draws.
                 if (confirm.Requested == null && !Delivered(confirm) && Proved(confirm) is long witness)
                     candidate = SelectLoser(seed, candidate, witness, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
