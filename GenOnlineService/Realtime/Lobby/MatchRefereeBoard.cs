@@ -52,14 +52,14 @@ public sealed class MatchRefereeBoard(long seed)
     // A player cleared this often within the window cannot be cleared again, repeated stalls end the match for it.
     public const int MaxClears = 2;
     public static readonly TimeSpan ClearWindow = TimeSpan.FromMinutes(10);
-    // Nobody runs further ahead of a player than this without that player's commands, the larger limit of both games.
-    public const int MaxRunAheadFrames = 256;
+    // Nobody runs further ahead of a player than this without that player's commands, the client cap of 128 plus a margin.
+    public const int MaxRunAheadFrames = 128 + 8;
     public const int LogicFramesPerSecond = 60;
     // The client keeps its last 129 frames, a request further back than this cannot be answered with its own frame.
     public const int KeptFrames = 120;
     // A report this far below a signed frame of its own that arrived before it is a lie, the run ahead cap plus the kept frames.
     public const int CounterSlack = 128 + KeptFrames;
-    // Answered requests that move the accuser short of the clear span end in the draw after this many rounds.
+    // Answered requests that move the accuser short of the clear span are decided by the bridged frames after this many rounds.
     public const int MaxProofRounds = 3;
     private static readonly TimeSpan ProveResend = TimeSpan.FromSeconds(2);
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
@@ -315,7 +315,12 @@ public sealed class MatchRefereeBoard(long seed)
                 if (!answer.Peers.Any(peer => peer.UserId == user && IsSilent(answer, peer, active))) continue;
                 if (++confirm.Rounds >= MaxProofRounds)
                 {
-                    RemovePlayer(SelectLoser(seed, user, asked, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet()), connected, now);
+                    // Bridged frames well past the accuser show it lies, nothing past the requested frames shows the accused starves it.
+                    uint sent = m_verified.GetValueOrDefault((user, asked));
+                    long loser = (long)sent >= (long)answer.Frame + ConfirmFrames ? asked
+                        : sent <= wanted ? user
+                        : SelectLoser(seed, user, asked, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
+                    RemovePlayer(loser, connected, now);
                     return Removed;
                 }
                 confirm.Requested = (asked, answer.Frame);

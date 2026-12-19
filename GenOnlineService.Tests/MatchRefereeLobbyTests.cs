@@ -935,7 +935,8 @@ public class MatchRefereeLobbyTests : IDisposable
                 await SendBridgedAsync(lobby, accused, to, proof, counter);
                 // The relay forwards on its own task, the accuser sees the frame once the send completes.
                 for (int wait = 0; proof != null && Board(lobby).IsRequested(accused, to, proof.Frame) && wait < 200; wait++) await Task.Delay(10);
-                if (proof != null && !Board(lobby).IsRequested(accused, to, proof.Frame) && Board(lobby).RelayedAt(accused) != null) stall.Received(to, proof.Frame);
+                if (proof != null && proof.Frame == ask?.Frame && !Board(lobby).IsRequested(accused, to, proof.Frame) && Board(lobby).RelayedAt(accused) != null)
+                    stall.Received(to, proof.Frame);
             }
             Tick();
         }
@@ -969,21 +970,47 @@ public class MatchRefereeLobbyTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Seats))]
-    public async Task AStarverThatAnswersOnlyTheRequestedFrameEndsInTheDraw(int players)
+    public async Task AStarverThatAnswersOnlyTheRequestedFrameIsRemoved(int players)
     {
         long accused = s_StallSeats[players - 1];
-        await AssertDrawAsync(players, () =>
+        for (int match = 0; match < 8; match++)
         {
             Dictionary<long, uint> frames = new();
-            return new Stall
+            Lobby lobby = await StallAsync(players, new Stall
             {
                 AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
                 AccusedFrame = _ => 410,
                 Send = (_, ask) => AnswerAs(accused, players - 1, ask),
                 // The requested frame alone moves every accuser one frame, the starver withholds the rest.
                 Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
+            });
+            Assert.Equal(new long[] { accused }, Removed(lobby));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ALiarSteppingOneFramePerAnswerWhileTheVictimsFramesRunAheadIsRemoved(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        for (int match = 0; match < 8; match++)
+        {
+            Dictionary<long, uint> frames = new();
+            uint ahead = 440;
+            Stall stall = null!;
+            stall = new Stall
+            {
+                AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
+                AccusedFrame = _ => 520,
+                // The victim answers each request and otherwise keeps sending its normal frames to the lowest remaining accuser.
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask)
+                    ?? (s_StallSeats.First(user => !Removed(stall.Lobby!).Contains(user)), Proof(accused, players - 1, ahead++), null),
+                Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
             };
-        });
+            Lobby lobby = await StallAsync(players, stall);
+            Assert.Contains(s_StallSeats[0], Removed(lobby));
+            Assert.DoesNotContain(accused, Removed(lobby));
+        }
     }
 
     // A stalling accused that answers each request and an accuser that fakes a move after each answer look the same.
