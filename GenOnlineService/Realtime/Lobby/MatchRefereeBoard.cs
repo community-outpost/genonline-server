@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
+using GenOnlineService.Failover;
 
 namespace GenOnlineService.Realtime;
 
@@ -104,6 +105,8 @@ public sealed class MatchRefereeBoard(long seed)
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
+    // Reports of the earlier copy are evidence but never end the hold, each player reports to this copy first.
+    private DateTimeOffset m_restoredAt = DateTimeOffset.MinValue;
     private bool m_holding;
 
     public long Seed => seed;
@@ -214,10 +217,11 @@ public sealed class MatchRefereeBoard(long seed)
     public bool IsRemoved(long user) => m_removed.Contains(user);
 
     public static MatchRefereeBoard Restore(long seed, IEnumerable<long> removed, IEnumerable<LossInterval> timers, DateTimeOffset now,
-        IEnumerable<(long From, long To, uint Frame)>? verified = null)
+        IEnumerable<(long From, long To, uint Frame)>? verified = null, RefereeBoardLive? state = null)
     {
         MatchRefereeBoard board = new(seed);
         board.m_removed.UnionWith(removed);
+        board.RestoreBoard(state);
         foreach ((long from, long to, uint frame) in verified ?? []) board.m_verified[(from, to)] = board.m_stored[(from, to)] = frame;
         foreach (LossInterval interval in timers.Where(interval => interval.End >= interval.Start).OrderBy(interval => interval.Start))
         {
@@ -227,7 +231,82 @@ public sealed class MatchRefereeBoard(long seed)
             else track.Closed.Add((interval.Start, interval.End));
         }
         board.m_holdUntil = now + RestoreHold;
+        board.m_restoredAt = now;
         return board;
+    }
+
+    private static long? Ms(DateTimeOffset? at) => at?.ToUnixTimeMilliseconds();
+
+    private static DateTimeOffset? At(long? ms) => ms is long value ? DateTimeOffset.FromUnixTimeMilliseconds(value) : null;
+
+    // The state a restored copy needs to reach the same verdicts, times in UTC milliseconds like the loss timers.
+    public RefereeBoardLive Capture() => new()
+    {
+        Reports = m_reports.OrderBy(entry => entry.Key).Select(entry => new RefereeReportLive
+        {
+            Reporter = entry.Key, Frame = entry.Value.Frame, AtMs = entry.Value.At.ToUnixTimeMilliseconds(), Peers = entry.Value.Peers.ToList(),
+            Refuted = entry.Value.Refuted.Order().ToList(), PreviousMs = Ms(entry.Value.Previous)
+        }).ToList(),
+        Highest = m_highest.OrderBy(entry => entry.Key).Select(entry => new RefereeFrameLive { User = entry.Key, Frame = entry.Value }).ToList(),
+        Cleared = m_cleared.Select(entry => new RefereeClearLive { Accused = entry.Accused, AtMs = entry.At.ToUnixTimeMilliseconds() })
+            .Concat(m_proofCleared.Select(entry => new RefereeClearLive { Accused = entry.Accused, Accuser = entry.Accuser, AtMs = entry.At.ToUnixTimeMilliseconds() }))
+            .ToList(),
+        Confirmations = m_confirming.OrderBy(entry => entry.Key).Select(entry => new RefereeConfirmationLive
+        {
+            Accused = entry.Key,
+            OpenedMs = Ms(entry.Value.Opened),
+            StartMs = Ms(entry.Value.Start),
+            Accusers = entry.Value.Accusers.Order().ToList(),
+            StartFrames = entry.Value.StartFrames.OrderBy(frame => frame.Key).Select(frame => new RefereeFrameLive { User = frame.Key, Frame = frame.Value }).ToList(),
+            Delivered = entry.Value.Delivered.OrderBy(frame => frame.Key)
+                .Select(frame => new RefereeDeliveredLive { Accuser = frame.Key, First = frame.Value.First, Last = frame.Value.Last }).ToList(),
+            RequestedAccuser = entry.Value.Requested?.Accuser,
+            RequestedFrame = entry.Value.Requested?.Frame ?? 0,
+            RelayedMs = Ms(entry.Value.RelayedAt),
+            SentMs = Ms(entry.Value.SentAt),
+            BehindMs = Ms(entry.Value.BehindAt),
+            Discredited = entry.Value.Discredited.Order().ToList(),
+            Rounds = entry.Value.Rounds,
+            Counter = entry.Value.Counter is (uint frame, DateTimeOffset at, int below, var last)
+                ? new RefereeCounterLive { Frame = frame, AtMs = at.ToUnixTimeMilliseconds(), Below = below, LastBelowMs = Ms(last) } : null
+        }).ToList()
+    };
+
+    // A capture of an older copy has no board state and restores with none.
+    private void RestoreBoard(RefereeBoardLive? live)
+    {
+        if (live == null) return;
+        foreach (RefereeReportLive report in live.Reports.Where(report => !m_removed.Contains(report.Reporter)))
+            m_reports[report.Reporter] = new MatchRefereeReport(report.Reporter, report.Frame, DateTimeOffset.FromUnixTimeMilliseconds(report.AtMs), report.Peers)
+            {
+                Refuted = report.Refuted.ToHashSet(), Previous = At(report.PreviousMs)
+            };
+        foreach (RefereeFrameLive frame in live.Highest) m_highest[frame.User] = frame.Frame;
+        foreach (RefereeClearLive clear in live.Cleared)
+        {
+            if (clear.Accuser is long accuser) m_proofCleared.Add((clear.Accused, accuser, DateTimeOffset.FromUnixTimeMilliseconds(clear.AtMs)));
+            else m_cleared.Add((clear.Accused, DateTimeOffset.FromUnixTimeMilliseconds(clear.AtMs)));
+        }
+        foreach (RefereeConfirmationLive entry in live.Confirmations.Where(entry => !m_removed.Contains(entry.Accused)))
+        {
+            Confirmation confirm = new()
+            {
+                Opened = At(entry.OpenedMs),
+                Start = At(entry.StartMs),
+                Requested = entry.RequestedAccuser is long accuser ? (accuser, entry.RequestedFrame) : null,
+                RelayedAt = At(entry.RelayedMs),
+                SentAt = At(entry.SentMs),
+                BehindAt = At(entry.BehindMs),
+                Rounds = entry.Rounds,
+                Counter = entry.Counter is RefereeCounterLive counter
+                    ? (counter.Frame, DateTimeOffset.FromUnixTimeMilliseconds(counter.AtMs), counter.Below, At(counter.LastBelowMs)) : null
+            };
+            confirm.Accusers.UnionWith(entry.Accusers);
+            foreach (RefereeFrameLive frame in entry.StartFrames) confirm.StartFrames[frame.User] = frame.Frame;
+            foreach (RefereeDeliveredLive frame in entry.Delivered) confirm.Delivered[frame.Accuser] = (frame.First, frame.Last);
+            confirm.Discredited.UnionWith(entry.Discredited);
+            m_confirming[entry.Accused] = confirm;
+        }
     }
 
     public bool Leave(long user)
@@ -510,7 +589,7 @@ public sealed class MatchRefereeBoard(long seed)
         }
 
         // Until every connected player has reported to this copy a restored interval is not taken as ended.
-        m_holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !m_reports.ContainsKey(id));
+        m_holding = now < m_holdUntil && active.Any(id => connected.Contains(id) && !(m_reports.TryGetValue(id, out MatchRefereeReport? report) && report.At >= m_restoredAt));
         HashSet<long> blamed = Blamed(conditions, active);
         foreach (((long a, long? b), LossTrack track) in m_loss.ToArray())
         {

@@ -908,6 +908,10 @@ public class MatchRefereeLobbyTests : IDisposable
         public Action<long, uint> Received = (_, _) => { };
         public Func<long, bool> Accuses = _ => true;
         public Lobby? Lobby;
+        // The service restarts from its stored state at the start of this second.
+        public int RestartAt = -1;
+        public List<int> RemovedAt = new();
+        public List<int> ClearedAt = new();
         public List<int> ProveSeconds = new();
     }
 
@@ -920,6 +924,13 @@ public class MatchRefereeLobbyTests : IDisposable
         Lobby lobby = stall.Lobby = await StartAsync(2, seats.Select((user, slot) => (user, slot)).ToArray());
         for (int second = 0; second < seconds && !Removed(lobby).Contains(accused) && Removed(lobby).Count < players - 1; second++)
         {
+            if (second == stall.RestartAt)
+            {
+                lobby = stall.Lobby = Restore(RoundTrip(lobby));
+                foreach (long user in seats) Connect(lobby, user, 2);
+            }
+            int removedBefore = Removed(lobby).Count;
+            int clearedBefore = Board(lobby)?.Cleared.Count ?? 0;
             MatchProveFrame? ask = null;
             foreach (long accuser in seats[..^1].Where(user => !Removed(lobby).Contains(user)))
             {
@@ -943,9 +954,118 @@ public class MatchRefereeLobbyTests : IDisposable
                 if (proof != null && proof.Frame == ask?.Frame && !Board(lobby).IsRequested(accused, to, proof.Frame) && Board(lobby).RelayedAt(accused) != null)
                     stall.Received(to, proof.Frame);
             }
+            if (Removed(lobby).Count != removedBefore) stall.RemovedAt.Add(second);
+            if ((Board(lobby)?.Cleared.Count ?? 0) != clearedBefore) stall.ClearedAt.Add(second);
             Tick();
         }
         return lobby;
+    }
+
+    // A restart from the stored state in the middle of the run reaches the first removal at the same second, the same player when it is no draw.
+    private async Task AssertSameAfterRestartAsync(int players, Func<Stall> script, Func<Stall, int> restartAt, bool draw = false, int seconds = 120)
+    {
+        Stall plain = script();
+        Lobby before = await StallAsync(players, plain, seconds);
+        Assert.NotEmpty(plain.RemovedAt);
+        Stall restarted = script();
+        restarted.RestartAt = restartAt(plain);
+        Assert.InRange(restarted.RestartAt, 1, plain.RemovedAt[0]);
+        Lobby after = await StallAsync(players, restarted, seconds);
+        Assert.Equal(plain.RemovedAt[0], restarted.RemovedAt.FirstOrDefault());
+        if (!draw) Assert.Equal(Removed(before), Removed(after));
+        else Assert.Contains(Removed(after)[0], new[] { s_StallSeats[0], s_StallSeats[players - 1] });
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ARestartKeepsTheCountedReportsOfACounterProof(int players)
+    {
+        await AssertSameAfterRestartAsync(players, () => new Stall
+        {
+            AccuserFrame = (_, _) => 100,
+            AccusedFrame = _ => 410,
+            Send = (second, ask) => ask == null ? null
+                : (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), 400 + (uint)second * 60))
+        }, plain => plain.RemovedAt[0]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ARestartKeepsTheReaskRoundsOfAStarver(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        await AssertSameAfterRestartAsync(players, () =>
+        {
+            Dictionary<long, uint> frames = new();
+            return new Stall
+            {
+                AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
+                AccusedFrame = _ => 410,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
+            };
+        }, plain => plain.RemovedAt[0] - 1, draw: true);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ARestartKeepsTheRelayedFrameOfAParkingLiar(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        await AssertSameAfterRestartAsync(players, () =>
+        {
+            bool relayed = false;
+            return new Stall
+            {
+                AccuserFrame = (_, _) => relayed ? 405u : 400u,
+                AccusedFrame = _ => 420,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, _) => relayed = true
+            };
+        }, plain => plain.RemovedAt[0] - 2, seconds: 200);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ARestartKeepsTheFirstProofClearOfAPair(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        await AssertSameAfterRestartAsync(players, () =>
+        {
+            Dictionary<long, uint> frames = new();
+            HashSet<long> jump = new();
+            return new Stall
+            {
+                AccuserFrame = (_, user) => frames[user] = frames.GetValueOrDefault(user, 400u) + (jump.Remove(user) ? (uint)MatchRefereeBoard.ConfirmFrames : 0),
+                AccusedFrame = second => 1000 + (uint)second,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, _) => jump.UnionWith(s_StallSeats)
+            };
+        }, plain => plain.ClearedAt[0] + 2, draw: true, seconds: 600);
+    }
+
+    [Fact]
+    public async Task ARestartStillDropsAReportWhoseFrameWentBack()
+    {
+        Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1));
+        await ReportAtFrameAsync(lobby, 98101, 500, Ok(98102));
+        await ReportAtFrameAsync(lobby, 98102, 500, Ok(98101));
+        Tick();
+        lobby = Restore(RoundTrip(lobby));
+        Connect(lobby, 98101, 2);
+        Connect(lobby, 98102, 2);
+        await ReportAtFrameAsync(lobby, 98102, 530, Ok(98101));
+        Assert.True(Board(lobby).IsBackwards(98101, 400));
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ANormalMatchRestartsWithNobodyRemoved(int players)
+    {
+        Stall stall = new() { AccuserFrame = (second, _) => 400 + (uint)second * 60, AccusedFrame = second => 400 + (uint)second * 60, Accuses = _ => false, RestartAt = 30 };
+        Lobby lobby = await StallAsync(players, stall, seconds: 90);
+        Assert.Empty(Removed(lobby));
+        Assert.Empty(Board(lobby).Confirming);
     }
 
     private static (long, MatchFrameProofRequest?, MatchFrameProofRequest?)? AnswerAs(long accused, int slot, MatchProveFrame? ask) =>

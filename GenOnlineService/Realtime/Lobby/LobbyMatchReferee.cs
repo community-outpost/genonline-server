@@ -151,7 +151,7 @@ public partial class Lobby
         m_matchReferee = MatchRefereeBoard.Restore(live.Seed, live.Removed,
             live.Timers.Select(timer => new MatchRefereeBoard.LossInterval(timer.A, timer.B, DateTimeOffset.FromUnixTimeMilliseconds(timer.SinceMs),
                 DateTimeOffset.FromUnixTimeMilliseconds(timer.UntilMs), timer.Open)), RefereeNow,
-            live.Verified.Select(frame => (frame.From, frame.To, frame.Frame)));
+            live.Verified.Select(frame => (frame.From, frame.To, frame.Frame)), live.Board);
         foreach (MatchBridgeRelay relay in m_bridgeRelays.Values) relay.Close();
         m_bridgeRelays.Clear();
         m_matchBridges = MatchBridgeTable.StartingAt(Clock.GetUtcNow(), live.Revision, live.NextAttempt);
@@ -179,7 +179,8 @@ public partial class Lobby
         }).ToList(),
         Bridges = m_matchBridges.Open.Select(bridge => new MatchBridgeLive { Low = bridge.Low, High = bridge.High, Attempt = bridge.Attempt }).ToList(),
         NextAttempt = m_matchBridges.NextAttempt,
-        Revision = m_matchBridges.Revision
+        Revision = m_matchBridges.Revision,
+        Board = board.Capture()
     };
 
     private DateTimeOffset RefereeNow => m_refereeEpoch + Clock.GetElapsedTime(m_refereeStartTimestamp);
@@ -306,6 +307,7 @@ public partial class Lobby
         int previous = board.Removed.Count;
         int cleared = board.Cleared.Count;
         int changes = board.Changes;
+        bool confirming = board.Confirming.Any();
         DateTimeOffset now = RefereeNow;
         // Reports name every connected slot, entries for observers and former members carry no evidence.
         MatchPeerHealth[]? peers = request.Peers?.Where(peer => peer == null || m_refereeRoster.Contains(peer.UserId) || !WasEverMember(peer.UserId)).ToArray();
@@ -314,13 +316,14 @@ public partial class Lobby
         HashSet<long> bridged = capable.Where(id => m_refereeKeys.ContainsKey(id) && live.ContainsKey(id)).ToHashSet();
         IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
             live.Keys.ToHashSet(), now, unkeyed, bridged);
+        // An open confirmation changes with most reports, the publisher writes only a capture that differs.
+        if (board.Changes != changes || confirming || board.Confirming.Any()) MarkLiveDirty();
         if (removed == null)
         {
             if (board.IsBackwards(session.m_UserID, request.Frame))
                 s_log.LogWarning("Match {MatchId} referee dropped a report of {UserId} whose frame {Frame} went back", request.MatchId, session.m_UserID, request.Frame);
             return Task.FromResult<MatchRefereeDelivery?>(null);
         }
-        if (board.Changes != changes) MarkLiveDirty();
 
         bool changed = previous != removed.Count;
         if (changed)
@@ -404,7 +407,7 @@ public partial class Lobby
             RealtimeConnection destination = target!;
             // The accuser's own signed frame is judged against the later reports of the accuser.
             MatchFrameProofRequest? counter = request.CounterProof is MatchFrameProofRequest held && VerifiedLocked(request.To, held) ? held : null;
-            if (counter != null) m_matchReferee?.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow);
+            if (counter != null && m_matchReferee?.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow) == true) MarkLiveDirty();
             // The answer to a request travels with its proof, the accuser takes the accused's commands from the signed bytes.
             MatchFrameProofRequest? answer = request.FrameProof is MatchFrameProofRequest proof
                 && m_matchReferee?.IsRequested(source.m_UserID, request.To, proof.Frame) == true && VerifiedLocked(source.m_UserID, proof) ? proof : null;
@@ -443,7 +446,9 @@ public partial class Lobby
         if (answer != null)
             await RunExclusiveAsync(() =>
             {
-                if ((ulong)request.MatchId == MatchID) m_matchReferee?.Relayed(source.m_UserID, request.To, answer.Frame, RefereeNow);
+                if ((ulong)request.MatchId != MatchID) return Task.CompletedTask;
+                m_matchReferee?.Relayed(source.m_UserID, request.To, answer.Frame, RefereeNow);
+                MarkLiveDirty();
                 return Task.CompletedTask;
             });
     }
