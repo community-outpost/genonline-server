@@ -667,6 +667,7 @@ namespace GenOnlineService.Realtime
 				LobbyMembershipStatus.Success => Result.Success(),
 				LobbyMembershipStatus.ActorNotMember => Result.Fail(ErrorCodes.LobbyNotMember),
 				LobbyMembershipStatus.ActorNotHost => Result.Fail(ErrorCodes.LobbyNotHost),
+				LobbyMembershipStatus.NotInSetup => Result.Fail(ErrorCodes.LobbyNotInSetup),
 				_ => Result.NotFound("user"),
 			};
 		}
@@ -906,6 +907,9 @@ namespace GenOnlineService.Realtime
 			RealtimeConnection connection = Connection;
 			if (connection.OwnerSession.SetPeerTransports(connection, request.Transports))
 			{
+				MatchRefereeCapabilities.Set(connection, request.RefereeVersion);
+				byte[]? key = MatchRefereeCapabilities.ParseKey(request.MatchPublicKey);
+				MatchRefereeCapabilities.SetKey(connection, key != null && CurrentLobby() is Lobby lobby && !lobby.AcceptsMatchKey(UserID, key) ? null : key);
 				await ResendSignallingIfDueAsync(connection.OwnerSession);
 			}
 		}

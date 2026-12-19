@@ -535,9 +535,99 @@ namespace GenOnlineService.Realtime
 		public string Transport { get; init; } = "";
 	}
 
+	public sealed record ReportMatchHealthRequest
+	{
+		[System.Text.Json.Serialization.JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("frame")]
+		public uint Frame { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("peers")]
+		public IReadOnlyList<MatchPeerHealth>? Peers { get; init; } = [];
+	}
+
+	public sealed record MatchRefereeEvent
+	{
+		[System.Text.Json.Serialization.JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[System.Text.Json.Serialization.JsonPropertyName("removed")]
+		public IReadOnlyList<long> Removed { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("bridges")]
+		public IReadOnlyList<MatchBridgePeer> Bridges { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("bridgeRevision")]
+		public long BridgeRevision { get; init; }
+		// the frame this player must sign and send to the accuser over their bridge
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[System.Text.Json.Serialization.JsonPropertyName("proveFrame")]
+		public MatchProveFrame? ProveFrame { get; init; }
+	}
+
+	public sealed record MatchProveFrame
+	{
+		[JsonPropertyName("accuser")]
+		public long Accuser { get; init; }
+		[JsonPropertyName("frame")]
+		public uint Frame { get; init; }
+	}
+
+	public sealed record BridgePacketRequest
+	{
+		[JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[JsonPropertyName("to")]
+		public long To { get; init; }
+		[JsonPropertyName("attempt")]
+		public int Attempt { get; init; }
+		[JsonPropertyName("payload")]
+		public byte[]? Payload { get; init; }
+		// present when the packet completes a frame the sender signed
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("frameProof")]
+		public MatchFrameProofRequest? FrameProof { get; init; }
+		// the newest signed frame of the accuser that the sender holds, it shows how far the accuser really got
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("counterProof")]
+		public MatchFrameProofRequest? CounterProof { get; init; }
+	}
+
+	public sealed record MatchFrameProofRequest
+	{
+		[JsonPropertyName("frame")]
+		public uint Frame { get; init; }
+		// the exact signed bytes of the frame and the 64 byte Ed25519 signature, both base64
+		[JsonPropertyName("signed")]
+		public byte[]? Signed { get; init; }
+		[JsonPropertyName("signature")]
+		public byte[]? Signature { get; init; }
+	}
+
+	public sealed record BridgePacketEvent
+	{
+		[JsonPropertyName("matchId")]
+		public long MatchId { get; init; }
+		[JsonPropertyName("from")]
+		public long From { get; init; }
+		[JsonPropertyName("attempt")]
+		public int Attempt { get; init; }
+		[JsonPropertyName("payload")]
+		public byte[] Payload { get; init; } = [];
+		// present when the packet answers a proveFrame request, the receiver ingests the frame from the signed bytes
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("frameProof")]
+		public MatchFrameProofRequest? FrameProof { get; init; }
+		// the newest signed frame of the accuser that the sender holds, it shows how far the accuser really got
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("counterProof")]
+		public MatchFrameProofRequest? CounterProof { get; init; }
+	}
+
 	public sealed record SetPeerTransportsRequest
 	{
 		public IReadOnlyList<string> Transports { get; init; } = [];
+		[System.Text.Json.Serialization.JsonPropertyName("refereeVersion")]
+		public int RefereeVersion { get; init; }
+		// the 32 byte Ed25519 public match key of the lobby in base64
+		[JsonPropertyName("matchPublicKey")]
+		public string? MatchPublicKey { get; init; }
 	}
 
 	public sealed record RelayRequest
@@ -935,16 +1025,25 @@ namespace GenOnlineService.Realtime
 	public sealed record LobbyStart
 	{
 		public long MatchId { get; init; }
+		public IReadOnlyList<long>? RefereeOrder { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
+		// user id to the base64 match public key the service took at the start, a player without one has no referee evidence
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("matchKeys")]
+		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record GameStartEvent
 	{
 		public long LobbyId { get; init; }
+		public IReadOnlyList<long>? RefereeOrder { get; init; }
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
 		public string? ScreenshotUrl { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("matchKeys")]
+		public IReadOnlyDictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record MatchmakingStatusEvent
@@ -1021,6 +1120,9 @@ namespace GenOnlineService.Realtime
 		public bool Relay { get; init; }
 		public IReadOnlyList<SignallingCandidate> Candidates { get; init; } = [];
 		public int TimeoutS { get; init; }
+		[JsonPropertyName("bridgeAttempt")]
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public int BridgeAttempt { get; init; }
 	}
 
 	public sealed record SignallingCandidate

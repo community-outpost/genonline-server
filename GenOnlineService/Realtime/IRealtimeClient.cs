@@ -55,6 +55,8 @@ namespace GenOnlineService.Realtime
 		Task LobbyLeft(LobbyLeftEvent e);
 		Task LobbyMemberMute(LobbyMemberMuteEvent e);
 		Task LobbyHealth(LobbyHealthEvent e);
+		Task MatchReferee(MatchRefereeEvent e);
+		Task BridgePacket(BridgePacketEvent e);
 		Task LobbyInvite(LobbyInviteEvent e);
 		Task CountdownStarted(CountdownStartedEvent e);
 		Task CountdownCancelled(CountdownCancelledEvent e);

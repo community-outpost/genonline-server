@@ -33,7 +33,7 @@ namespace GenOnlineService
 	public partial class LobbyManager
 	{
 		// A leave from a lobby during its move, a kick, ban, logout, supersede or expiry, sent to the copy that takes the lobby
-		internal static Action<long, long>? MovingLeave { get; set; }
+		internal static Action<long, long, bool>? MovingLeave { get; set; }
 
 		// The lobbies that left this copy for another one, a matchmaking bucket of one of them is released without an abort
 		private readonly ConcurrentDictionary<long, byte> m_movedAway = new();

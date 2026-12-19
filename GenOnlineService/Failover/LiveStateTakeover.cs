@@ -125,7 +125,7 @@ namespace GenOnlineService.Failover
 					if (seats.TryGetValue(userID, out long newer))
 					{
 						s_log.LogWarning("User {UserId} is stored in lobby {LobbyId} and in the newer lobby {NewerLobbyId}, the seat in the newer one is kept", userID, lobby.LobbyID, newer);
-						lobby.RemoveRestoredSeat(userID);
+						lobby.RemoveRestoredSeat(userID, voluntary: false);
 					}
 					else
 					{

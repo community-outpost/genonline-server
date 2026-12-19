@@ -546,6 +546,7 @@ namespace GenOnlineService
 
 		public async Task BroadcastStartGameAsync()
 		{
+			IReadOnlyDictionary<string, string> matchKeys = await InitializeMatchRefereeAsync();
 			Dictionary<Int64, string?> screenshotURLs = new();
 			foreach (LobbyMember lobbyMember in Members)
 			{
@@ -557,7 +558,11 @@ namespace GenOnlineService
 			}
 
 			// LobbyState carries the same start data, so a member who misses GameStart still starts
-			m_StartData = new LobbyStartData((long)MatchID, RNGSeed, screenshotURLs);
+			long matchId = (long)MatchID;
+			HashSet<long> refereePlayers = Members.Where(member => member.IsHuman() && member.Side != ClientFeatures.ObserverSide)
+				.Select(member => member.UserID).ToHashSet();
+			long[] refereeOrder = RefereeOrder.Rank(refereePlayers, LinkHealth.RefereeMeasures(refereePlayers, Clock.GetUtcNow()), matchId).ToArray();
+			m_StartData = new LobbyStartData(matchId, RNGSeed, screenshotURLs, refereeOrder, matchKeys);
 			foreach (LobbyMember lobbyMember in Members)
 			{
 				if (lobbyMember.GetSession().TryGetTarget(out UserSession? sess) && sess != null)
@@ -566,6 +571,8 @@ namespace GenOnlineService
 					{
 						LobbyId = LobbyID,
 						MatchId = (long)MatchID,
+						RefereeOrder = refereeOrder,
+						MatchKeys = matchKeys,
 						RngSeed = RNGSeed,
 						ScreenshotUrl = screenshotURLs.GetValueOrDefault(lobbyMember.UserID)
 					}));
@@ -581,7 +588,7 @@ namespace GenOnlineService
 			{
 				return null;
 			}
-			return new LobbyStart { MatchId = start.MatchId, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID) };
+			return new LobbyStart { MatchId = start.MatchId, RefereeOrder = start.RefereeOrder, RngSeed = start.RngSeed, ScreenshotUrl = start.ScreenshotURLs.GetValueOrDefault(userID), MatchKeys = start.MatchKeys };
 		}
 
 		private bool IsCurrentMeshParticipant(MeshParticipant participant) =>
@@ -773,6 +780,8 @@ namespace GenOnlineService
 				return Task.CompletedTask;
 			}
 
+			int bridgeAttempt = m_matchBridges.AttemptFor(sourceUserID, targetUserID);
+			if (SuppressBridgeSignallingRequest(bridgeAttempt, failedAttempt, m_PeerPairs.Current(sourceUserID, targetUserID).Step)) return Task.CompletedTask;
 			IReadOnlyList<string>? transportsSource = TransportsOf(source);
 			IReadOnlyList<string>? transportsTarget = TransportsOf(target);
 			if (m_PeerPairs.Request(sourceUserID, targetUserID, failedAttempt, ConnectionOrder.SharedTransport(transportsSource, transportsTarget, LinkedAccountProviderNames()) != null, NowMs) == null)
@@ -783,8 +792,8 @@ namespace GenOnlineService
 			MarkLiveDirty();
 			PeerStepValues values = PairValuesLocked(source, target, transportsSource, transportsTarget);
 			ForgetConnection(sourceUserID, targetUserID);
-			RealtimeOut.Fire(caller.StartSignalling(StartSignallingFor(target, values)));
-			RealtimeOut.Fire(RealtimeOut.UserGame(targetUserID).StartSignalling(StartSignallingFor(source, values)));
+			RealtimeOut.Fire(caller.StartSignalling(StartSignallingFor(target, values) with { BridgeAttempt = bridgeAttempt }));
+			RealtimeOut.Fire(RealtimeOut.UserGame(targetUserID).StartSignalling(StartSignallingFor(source, values) with { BridgeAttempt = bridgeAttempt }));
 			return Task.CompletedTask;
 		});
 
@@ -1307,7 +1316,8 @@ namespace GenOnlineService
 
 		public int RNGSeed { get; private set; } = -1;
 
-		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs);
+		private sealed record LobbyStartData(long MatchId, int RngSeed, IReadOnlyDictionary<Int64, string?> ScreenshotURLs, IReadOnlyList<long> RefereeOrder,
+			IReadOnlyDictionary<string, string>? MatchKeys);
 		private volatile LobbyStartData? m_StartData;
 
 		private readonly ConcurrentDictionary<(Int64 Reporter, Int64 Peer), byte> m_ReportedConnections = new();
@@ -2018,13 +2028,17 @@ public async Task FinalizeACChecks()
 		}
 
 		// graceEnded: the member's realtime connection ran out its grace, which in a match does not mean it left the game
-		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null, bool graceEnded = false)
+		internal async Task<LobbyMember?> RemoveMemberAsync(long userID, LobbyMember? expectedMember = null, bool graceEnded = false, bool voluntary = false)
 		{
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
 				var member = GetMemberFromUserID(userID);
-				return Task.FromResult(member != null && (expectedMember == null || ReferenceEquals(member, expectedMember))
-					&& RemoveMemberLocked(member) ? member : null);
+				bool removedNow = member != null && (expectedMember == null || ReferenceEquals(member, expectedMember)) && RemoveMemberLocked(member);
+				if (removedNow && voluntary && !graceEnded)
+				{
+					NoteRefereeLeaverLocked(userID);
+				}
+				return Task.FromResult(removedNow ? member : null);
 			});
 			if (removed != null) PublishMemberRemoval(removed, graceEnded: graceEnded);
 			return removed;
@@ -2048,6 +2062,9 @@ public async Task FinalizeACChecks()
 						return Task.FromResult(LobbyMembershipStatus.ActorNotHost);
 					if (command.TargetUserID == Owner)
 						return Task.FromResult(LobbyMembershipStatus.NoChange);
+					// A host kick during the match would turn the opponent into a player off the service for the referee
+					if (State == ELobbyState.INGAME)
+						return Task.FromResult(LobbyMembershipStatus.NotInSetup);
 				}
 				var member = command.TargetUserID.HasValue ? GetMemberFromUserID(command.TargetUserID.Value) : null;
 				if (member != null && RemoveMemberLocked(member))
@@ -2134,6 +2151,7 @@ public async Task FinalizeACChecks()
 			Members[member.SlotIndex] = placeholderMember;
 			TimeMemberLeft[member.UserID] = DateTime.UtcNow;
 			ForgetConnectionsOf(member.UserID);
+			CloseMatchBridgesForLocked(member.UserID);
 			RefreshLobbyNamesLocked();
 
 			ForgetHandoverReturnLocked(member.UserID);
@@ -2392,6 +2410,7 @@ public async Task FinalizeACChecks()
 		{
 			await RunExclusiveAsync(() =>
 			{
+				if (state != ELobbyState.INGAME) ClearMatchBridgesLocked();
 				State = state;
 				return Task.CompletedTask;
 			});
@@ -2932,6 +2951,9 @@ public async Task FinalizeACChecks()
 		}
 
 		public IEnumerable<Lobby> GetLobbies() => m_dictLobbies.Values;
+
+		internal Lobby? GetLobbyOfMatch(long matchID) => matchID <= 0 ? null
+			: m_dictLobbies.Values.FirstOrDefault(lobby => (long)lobby.MatchID == matchID && lobby.State == ELobbyState.INGAME);
 
 		public Lobby? GetLobby(Int64 lobbyID)
 		{

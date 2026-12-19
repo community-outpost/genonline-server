@@ -148,6 +148,16 @@ namespace GenOnlineService.Realtime
 			return state;
 		}
 
+		public PeerPairState RestartFresh(long userA, long userB, bool shared, long nowMs)
+		{
+			(long Low, long High) key = Key(userA, userB);
+			int attempt = m_pairs.TryGetValue(key, out PeerPairState current) ? checked(current.Attempt + 1) : 1;
+			PeerPairState next = new(attempt, shared ? ConnectionOrder.RaceStep : ConnectionOrder.DirectStep);
+			m_pairs[key] = next;
+			m_restartedAtMs[key] = nowMs;
+			return next;
+		}
+
 		public PeerPairState Restart(long userA, long userB, bool advance, bool shared, long nowMs)
 		{
 			(long Low, long High) key = Key(userA, userB);

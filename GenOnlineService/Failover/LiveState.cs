@@ -232,6 +232,121 @@ namespace GenOnlineService.Failover
 		public Dictionary<string, DateTime> AbandonedInGame { get; init; } = new();
 		public Dictionary<string, bool> ReportedOutcomes { get; init; } = new();
 		public bool ProbesEnabled { get; init; }
+
+		// absent in a capture of an older copy or before the match referee started
+		public MatchRefereeLive? Referee { get; init; }
+	}
+
+	// The service referee and bridge table of the running match, times in UTC milliseconds
+	public sealed record MatchRefereeLive
+	{
+		public long MatchId { get; init; }
+		public long Seed { get; init; }
+		public List<long> Roster { get; init; } = new();
+		public Dictionary<string, int> Versions { get; init; } = new();
+		// base64 match public keys taken at the start, absent in a capture of an older copy
+		public Dictionary<string, string>? Keys { get; init; }
+		// game slots of the roster at the start
+		public Dictionary<string, int>? Slots { get; init; }
+		public List<long> Removed { get; init; } = new();
+		public List<RefereeTimerLive> Timers { get; init; } = new();
+		// the highest signed frame each sender delivered over a bridge to each peer
+		public List<VerifiedFrameLive> Verified { get; init; } = new();
+		public List<MatchBridgeLive> Bridges { get; init; } = new();
+		public int NextAttempt { get; init; }
+		public long Revision { get; init; }
+		// the open confirmations, clears and reported frames of the board, absent in a capture of an older copy
+		public RefereeBoardLive? Board { get; init; }
+	}
+
+	public sealed record RefereeBoardLive
+	{
+		public List<RefereeReportLive> Reports { get; init; } = new();
+		public List<RefereeFrameLive> Highest { get; init; } = new();
+		public List<RefereeClearLive> Cleared { get; init; } = new();
+		public List<RefereeConfirmationLive> Confirmations { get; init; } = new();
+	}
+
+	public sealed record RefereeReportLive
+	{
+		public long Reporter { get; init; }
+		public uint Frame { get; init; }
+		public long AtMs { get; init; }
+		public List<GenOnlineService.Realtime.MatchPeerHealth> Peers { get; init; } = new();
+		public List<long> Refuted { get; init; } = new();
+		public long? PreviousMs { get; init; }
+	}
+
+	public sealed record RefereeFrameLive
+	{
+		public long User { get; init; }
+		public uint Frame { get; init; }
+	}
+
+	public sealed record RefereeClearLive
+	{
+		public long Accused { get; init; }
+		// present for a clear won by a relayed frame
+		public long? Accuser { get; init; }
+		public long AtMs { get; init; }
+	}
+
+	public sealed record RefereeConfirmationLive
+	{
+		public long Accused { get; init; }
+		public long? OpenedMs { get; init; }
+		public long? StartMs { get; init; }
+		public List<long> Accusers { get; init; } = new();
+		public List<RefereeFrameLive> StartFrames { get; init; } = new();
+		public List<RefereeDeliveredLive> Delivered { get; init; } = new();
+		public long? RequestedAccuser { get; init; }
+		public uint RequestedFrame { get; init; }
+		public long? RelayedMs { get; init; }
+		public long? SentMs { get; init; }
+		public long? BehindMs { get; init; }
+		public List<long> Discredited { get; init; } = new();
+		public int Rounds { get; init; }
+		public RefereeCounterLive? Counter { get; init; }
+	}
+
+	public sealed record RefereeDeliveredLive
+	{
+		public long Accuser { get; init; }
+		public uint First { get; init; }
+		public uint Last { get; init; }
+	}
+
+	public sealed record RefereeCounterLive
+	{
+		public uint Frame { get; init; }
+		public long AtMs { get; init; }
+		public int Below { get; init; }
+		public long? LastBelowMs { get; init; }
+	}
+
+	public sealed record VerifiedFrameLive
+	{
+		public long From { get; init; }
+		public long To { get; init; }
+		public uint Frame { get; init; }
+	}
+
+	public sealed record RefereeTimerLive
+	{
+		public long A { get; init; }
+		// absent for a timer on one silent player instead of a pair
+		public long? B { get; init; }
+		public long SinceMs { get; init; }
+		public long UntilMs { get; init; }
+		// true while the condition still held at the capture
+		public bool Open { get; init; }
+	}
+
+	public sealed record MatchBridgeLive
+	{
+		public long Low { get; init; }
+		public long High { get; init; }
+		public int Attempt { get; init; }
 	}
 
 	public sealed record LobbyMemberLive
@@ -257,7 +372,9 @@ namespace GenOnlineService.Failover
 	{
 		public long MatchId { get; init; }
 		public int RngSeed { get; init; }
+		public List<long>? RefereeOrder { get; init; }
 		public Dictionary<string, string?> ScreenshotUrls { get; init; } = new();
+		public Dictionary<string, string>? MatchKeys { get; init; }
 	}
 
 	public sealed record LobbyMeshLive
@@ -304,6 +421,9 @@ namespace GenOnlineService.Failover
 	{
 		public long LobbyId { get; init; }
 		public long UserId { get; init; }
+
+		// absent from an older copy, which counts the leave as the end of a reconnect grace
+		public bool Voluntary { get; init; }
 	}
 
 	public sealed record QueueTicketLive

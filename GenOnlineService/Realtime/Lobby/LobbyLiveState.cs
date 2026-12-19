@@ -182,7 +182,9 @@ namespace GenOnlineService
 				{
 					MatchId = start.MatchId,
 					RngSeed = start.RngSeed,
-					ScreenshotUrls = start.ScreenshotURLs.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value)
+					RefereeOrder = start.RefereeOrder.ToList(),
+					ScreenshotUrls = start.ScreenshotURLs.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
+					MatchKeys = start.MatchKeys?.ToDictionary()
 				},
 				Mesh = new LobbyMeshLive
 				{
@@ -197,7 +199,8 @@ namespace GenOnlineService
 				AtStart = m_cachedAtStart_numHumans < 0 ? null : new LobbyCountsLive { Humans = m_cachedAtStart_numHumans, Ai = m_cachedAtStart_numAI, Open = m_cachedAtStart_numOpen, Closed = m_cachedAtStart_numClosed },
 				AbandonedInGame = TimePlayerAbandonedIngame.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
 				ReportedOutcomes = ReportedOutcomes.OrderBy(entry => entry.Key).ToDictionary(entry => Id(entry.Key), entry => entry.Value),
-				ProbesEnabled = m_ProbesEnabled
+				ProbesEnabled = m_ProbesEnabled,
+				Referee = CaptureRefereeLocked()
 			};
 		}
 
@@ -324,8 +327,11 @@ namespace GenOnlineService
 			if (live.Start != null)
 			{
 				lobby.m_StartData = new LobbyStartData(live.Start.MatchId, live.Start.RngSeed,
-					(live.Start.ScreenshotUrls ?? new()).ToDictionary(entry => ParseID(entry.Key), entry => entry.Value));
+					(live.Start.ScreenshotUrls ?? new()).ToDictionary(entry => ParseID(entry.Key), entry => entry.Value), live.Start.RefereeOrder ?? [],
+					live.Start.MatchKeys);
 			}
+
+			lobby.m_restoredReferee = live.Referee;
 
 			// the last outcome stays readable, the check itself is over on this copy
 			lobby.LastFullMeshConnectivityCheckOutcome = live.Mesh?.LastOutcome;
@@ -426,17 +432,17 @@ namespace GenOnlineService
 		}
 
 		// Frees the seat of a member that a newer restored lobby also holds, before the lobby is live
-		internal void RemoveRestoredSeat(Int64 userID)
+		internal void RemoveRestoredSeat(Int64 userID, bool voluntary = false)
 		{
 			LobbyMember? member = GetMemberFromUserID(userID);
-			if (member != null && !member.HasLiveSession())
+			if (member != null && !member.HasLiveSession() && RemoveMemberLocked(member) && voluntary)
 			{
-				RemoveMemberLocked(member);
+				NoteRefereeLeaverLocked(userID);
 			}
 		}
 
-		// as the end of a reconnect grace does
-		internal async Task<bool> DropRestoredMemberAsync(Int64 userID)
+		// as the end of a reconnect grace does, or as a leave when the player left on its own during a handover
+		internal async Task<bool> DropRestoredMemberAsync(Int64 userID, bool voluntary = false)
 		{
 			LobbyMember? removed = await RunExclusiveAsync(() =>
 			{
@@ -445,15 +451,20 @@ namespace GenOnlineService
 				{
 					return Task.FromResult<LobbyMember?>(null);
 				}
-				if (State == ELobbyState.INGAME)
+				if (State == ELobbyState.INGAME && !voluntary)
 				{
 					RecordPlayerIngameAbandon(userID);
 				}
-				return Task.FromResult(RemoveMemberLocked(member) ? member : null);
+				bool removedNow = RemoveMemberLocked(member);
+				if (removedNow && voluntary)
+				{
+					NoteRefereeLeaverLocked(userID);
+				}
+				return Task.FromResult(removedNow ? member : null);
 			});
 			if (removed != null)
 			{
-				PublishMemberRemoval(removed, graceEnded: true);
+				PublishMemberRemoval(removed, graceEnded: !voluntary);
 			}
 			return removed != null;
 		}

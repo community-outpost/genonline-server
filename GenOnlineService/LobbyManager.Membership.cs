@@ -109,7 +109,7 @@ public partial class LobbyManager
 		using var membership = await AcquireMembershipGateAsync(command.UserID);
 		var lobby = GetLobby(command.LobbyID);
 		if (lobby == null) return false;
-		return await RemoveMembershipAsync(lobby, command.UserID) != null;
+		return await RemoveMembershipAsync(lobby, command.UserID, voluntary: true) != null;
 	}
 
 	public async Task<LobbyMembershipStatus> KickAsync(KickLobbyMemberCommand command)
@@ -170,19 +170,20 @@ public partial class LobbyManager
 	}
 
 	// Caller holds the user's membership gate through removal and session cleanup.
-	private async Task<LobbyMember?> RemoveMembershipAsync(Lobby lobby, long userID, LobbyMember? expectedMember = null, bool graceEnded = false)
+	// Only a leave the player asked for is voluntary, a replaced or cleared session falls to the referee evidence like a lost connection.
+	private async Task<LobbyMember?> RemoveMembershipAsync(Lobby lobby, long userID, LobbyMember? expectedMember = null, bool graceEnded = false, bool voluntary = false)
 	{
 		// a lobby handed to another copy stays frozen here, the leave reaches the new copy as a note
 		if (lobby.IsMovingAway)
 		{
 			if (lobby.GetMemberFromUserID(userID) != null)
 			{
-				MovingLeave?.Invoke(lobby.LobbyID, userID);
+				MovingLeave?.Invoke(lobby.LobbyID, userID, voluntary);
 			}
 			return null;
 		}
 
-		var removed = await lobby.RemoveMemberAsync(userID, expectedMember, graceEnded);
+		var removed = await lobby.RemoveMemberAsync(userID, expectedMember, graceEnded, voluntary);
 		if (removed != null && removed.GetSession().TryGetTarget(out var session)
 			&& IsCurrentSession(session) && !session.IsRetired && session.currentLobbyID == lobby.LobbyID)
 			await ClearSessionMembershipStateAsync(userID, session.GetSessionType());
