@@ -45,6 +45,7 @@ namespace GenOnlineService.Rest
 
 		public static readonly TimeSpan FailurePause = TimeSpan.FromMinutes(1);
 		public static readonly TimeSpan PointerRefresh = TimeSpan.FromMinutes(5);
+		public static readonly TimeSpan MaxFailurePause = TimeSpan.FromMinutes(30);
 
 		private static readonly ILogger s_log = AppLog.For(typeof(ReleaseBuilds));
 
@@ -62,8 +63,7 @@ namespace GenOnlineService.Rest
 		private readonly SemaphoreSlim m_readLock = new SemaphoreSlim(1, 1);
 		private readonly ConcurrentDictionary<string, ReleaseBuildResponse> m_builds = new(StringComparer.Ordinal);
 		private DateTime m_pausedUntil = DateTime.MinValue;
-		// The build of each client from the pointer read last, and when that pointer was read
-		private readonly ConcurrentDictionary<string, (DateTime ReadAt, ReleaseBuildResponse? Build)> m_feedBuilds = new(StringComparer.Ordinal);
+		private readonly ConcurrentDictionary<string, FeedState> m_feedStates = new(StringComparer.Ordinal);
 
 		public ReleaseBuilds(IConfiguration config) : this(config, s_httpClient.Value, TimeProvider.System, id => ClientRegistry.FindEnabled(id))
 		{
@@ -100,7 +100,7 @@ namespace GenOnlineService.Rest
 			string? url = UrlOf(m_config, clientID);
 			if (url == null)
 			{
-				return await GetFromFeedAsync(client);
+				return GetFromFeed(client);
 			}
 
 			string key = clientID + " " + url;
@@ -120,7 +120,8 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		private async Task<Result<ReleaseBuildResponse>> GetFromFeedAsync(RegisteredClient client)
+		// A request never waits on the network: it gets the build read last while a background refresh keeps it current
+		private Result<ReleaseBuildResponse> GetFromFeed(RegisteredClient client)
 		{
 			ReleaseFeed.Settings settings = ReleaseFeed.Read(m_config);
 			if (!settings.Usable || !ReleaseFeed.IsToken(client.Game))
@@ -128,46 +129,59 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("release_build");
 			}
 
-			string key = client.ClientID + " " + settings.Channel;
-			if (m_feedBuilds.TryGetValue(key, out var known) && m_time.GetUtcNow().UtcDateTime < known.ReadAt + PointerRefresh)
+			FeedState state = m_feedStates.GetOrAdd(client.ClientID + " " + settings.Channel, _ => new FeedState());
+			lock (state)
 			{
-				return known.Build != null ? Result.Success(known.Build) : Result.NotFound("release_build");
-			}
+				if (state.Refresh == null && m_time.GetUtcNow().UtcDateTime >= state.NextRefresh)
+				{
+					state.Refresh = Task.Run(() => RefreshFeedAsync(state, client, settings));
+				}
 
-			await m_readLock.WaitAsync();
-			try
-			{
-				return await ReadFeedOnceAsync(key, client, settings);
-			}
-			finally
-			{
-				m_readLock.Release();
+				if (!state.Loaded)
+				{
+					return Result.Fail(RestCodes.ServiceUnavailable);
+				}
+				return state.Build != null ? Result.Success(state.Build) : Result.NotFound("release_build");
 			}
 		}
 
-		// The pointer is read again every few minutes, and the executable only when the pointer names another manifest.
-		// While the feed cannot be read, the build read last stays in use.
-		private async Task<Result<ReleaseBuildResponse>> ReadFeedOnceAsync(string key, RegisteredClient client, ReleaseFeed.Settings settings)
+		// Waits for the refreshes running now
+		internal Task SettleAsync()
 		{
-			DateTime now = m_time.GetUtcNow().UtcDateTime;
-			bool haveKnown = m_feedBuilds.TryGetValue(key, out var known);
-			if (haveKnown && now < known.ReadAt + PointerRefresh)
-			{
-				return known.Build != null ? Result.Success(known.Build) : Result.NotFound("release_build");
-			}
-			if (now < m_pausedUntil)
-			{
-				return haveKnown && known.Build != null ? Result.Success(known.Build) : Result.Fail(RestCodes.ServiceUnavailable);
-			}
+			return Task.WhenAll(m_feedStates.Values.Select(state => { lock (state) { return state.Refresh ?? Task.CompletedTask; } }));
+		}
 
+		// The pointer is read again every few minutes, and the executable only when the pointer names another manifest.
+		// Only a feed that was read and verified changes the build. Any other outcome keeps the build read last and retries after a growing pause.
+		private async Task RefreshFeedAsync(FeedState state, RegisteredClient client, ReleaseFeed.Settings settings)
+		{
 			try
 			{
 				ReleaseFeed.Pointer? pointer = await m_feed.ReadPointerAsync(settings, client.Game);
 				if (pointer == null)
 				{
-					m_feedBuilds[key] = (now, null);
-					s_log.LogInformation("The {Channel} channel of {Game} names no release, so {ClientID} has no release build", settings.Channel, client.Game, client.ClientID);
-					return Result.NotFound("release_build");
+					// Not signed, so it clears nothing that was verified before
+					if (state.Build != null)
+					{
+						throw new InvalidDataException($"The {settings.Channel} channel of {client.Game} has no pointer now");
+					}
+					Commit(state, null, state.Sequence);
+					s_log.LogInformation("The {Channel} channel of {Game} has no pointer, so {ClientID} has no release build", settings.Channel, client.Game, client.ClientID);
+					return;
+				}
+				if (pointer.Sequence < state.Sequence)
+				{
+					throw new InvalidDataException($"The pointer of {client.Game} has sequence {pointer.Sequence} after {state.Sequence}");
+				}
+				if (pointer.Expires <= m_time.GetUtcNow())
+				{
+					throw new InvalidDataException($"The pointer of {client.Game} expired at {pointer.Expires:u}");
+				}
+				if (pointer.Disabled)
+				{
+					Commit(state, null, pointer.Sequence);
+					s_log.LogInformation("The {Channel} channel of {Game} is turned off, so {ClientID} has no release build", settings.Channel, client.Game, client.ClientID);
+					return;
 				}
 
 				string buildKey = client.ClientID + " " + pointer.ManifestSha256.ToLowerInvariant();
@@ -189,15 +203,50 @@ namespace GenOnlineService.Rest
 					s_log.LogInformation("Release build of {ClientID} from release {Release} (sequence {Sequence}): {FileName}, {Size} bytes, CRC {Crc}, SHA-256 {Sha256}", client.ClientID, pointer.Release, pointer.Sequence, build.FileName, build.Size, build.Crc, build.Sha256);
 				}
 
-				m_feedBuilds[key] = (now, build);
-				return Result.Success(build);
+				Commit(state, build, pointer.Sequence);
 			}
 			catch (Exception ex)
 			{
-				m_pausedUntil = now + FailurePause;
-				s_log.LogWarning(ex, "Could not read the release build of {ClientID} from the release feed", client.ClientID);
-				return haveKnown && known.Build != null ? Result.Success(known.Build) : Result.Fail(RestCodes.ServiceUnavailable);
+				TimeSpan pause;
+				lock (state)
+				{
+					state.Failures++;
+					pause = TimeSpan.FromTicks(Math.Min(FailurePause.Ticks << Math.Min(state.Failures - 1, 5), MaxFailurePause.Ticks));
+					state.NextRefresh = m_time.GetUtcNow().UtcDateTime + pause;
+				}
+				// One line per attempt, and the attempts are spaced by the pause
+				s_log.LogWarning(ex, "Could not read the release build of {ClientID} from the release feed, so the build read last stays and the next try is in {Pause}", client.ClientID, pause);
 			}
+			finally
+			{
+				lock (state)
+				{
+					state.Refresh = null;
+				}
+			}
+		}
+
+		private void Commit(FeedState state, ReleaseBuildResponse? build, ulong sequence)
+		{
+			lock (state)
+			{
+				state.Build = build;
+				state.Loaded = true;
+				state.Sequence = sequence;
+				state.Failures = 0;
+				state.NextRefresh = m_time.GetUtcNow().UtcDateTime + PointerRefresh;
+			}
+		}
+
+		private sealed class FeedState
+		{
+			public ReleaseBuildResponse? Build;
+			public bool Loaded;
+			// The highest sequence of a verified pointer, which no later pointer may fall below
+			public ulong Sequence;
+			public DateTime NextRefresh = DateTime.MinValue;
+			public int Failures;
+			public Task? Refresh;
 		}
 
 		// The download serves every waiting request, so the cancellation of one request never stops it

@@ -35,8 +35,13 @@ namespace GenOnlineService.Rest
 		public const string Prefix = "v1";
 		public const int Format = 1;
 		public const int DisabledFormat = 2;
-		public const long DocumentLimit = 1L << 20;
-		public const long SignatureLimit = 4096;
+		// The limits of the launcher for a channel pointer, a release manifest and a signature
+		public const long PointerLimit = 64 * 1024;
+		public const long ManifestLimit = 16L * 1024 * 1024;
+		public const long SignatureLimit = 16 * 1024;
+
+		public TimeSpan DocumentTimeout { get; init; } = TimeSpan.FromSeconds(15);
+		public TimeSpan ObjectTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
 		private readonly HttpClient m_http;
 
@@ -97,6 +102,9 @@ namespace GenOnlineService.Rest
 			public ulong Sequence { get; init; }
 			[JsonPropertyName("disabled")]
 			public bool Disabled { get; init; }
+			// The time after which the pointer is no longer valid, when the publisher sets one
+			[JsonPropertyName("expires")]
+			public DateTimeOffset? Expires { get; init; }
 		}
 
 		public sealed record FileEntry
@@ -124,13 +132,13 @@ namespace GenOnlineService.Rest
 		// No content host has the object
 		public sealed class NotPublishedException(string key) : Exception($"{key} is not published");
 
-		// The pointer of the channel of a game, or null when the channel has no release or is turned off
+		// The pointer of the channel of a game, or null when the channel has none. A turned off channel has a pointer with Disabled set.
 		public async Task<Pointer?> ReadPointerAsync(Settings settings, string game)
 		{
 			byte[] bytes;
 			try
 			{
-				bytes = await ReadSignedAsync(settings, $"{Prefix}/channels/{settings.Channel}/{game}.json");
+				bytes = await ReadSignedAsync(settings, $"{Prefix}/channels/{settings.Channel}/{game}.json", PointerLimit);
 			}
 			catch (NotPublishedException)
 			{
@@ -140,7 +148,7 @@ namespace GenOnlineService.Rest
 			Pointer pointer = JsonSerializer.Deserialize<Pointer>(bytes) ?? throw new InvalidDataException("The channel pointer is empty");
 			if (pointer.Format == DisabledFormat && pointer.Disabled)
 			{
-				return null;
+				return pointer;
 			}
 			if (pointer.Format != Format || !IsToken(pointer.Release) || !IsSha256(pointer.ManifestSha256))
 			{
@@ -151,7 +159,7 @@ namespace GenOnlineService.Rest
 
 		public async Task<Manifest> ReadManifestAsync(Settings settings, string game, Pointer pointer)
 		{
-			byte[] bytes = await ReadSignedAsync(settings, $"{Prefix}/releases/{game}/{pointer.Release}/manifest.json");
+			byte[] bytes = await ReadSignedAsync(settings, $"{Prefix}/releases/{game}/{pointer.Release}/manifest.json", ManifestLimit);
 			if (!String.Equals(Convert.ToHexString(SHA256.HashData(bytes)), pointer.ManifestSha256, StringComparison.OrdinalIgnoreCase))
 			{
 				throw new InvalidDataException($"The manifest of {game} {pointer.Release} is not the one its pointer names");
@@ -174,13 +182,16 @@ namespace GenOnlineService.Rest
 			}
 
 			string key = $"{Prefix}/store/{entry.Sha256.ToLowerInvariant()}";
-			byte[] packed = await ReadAsync(settings, key, maxSize);
+			// A zstd object is never much larger than its content, so the object is capped by the manifest size
+			long packedLimit = Math.Min(maxSize, entry.Size + (entry.Size >> 7) + 1024);
+			await using FileStream packed = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+			await ReadIntoAsync(settings, key, packedLimit, packed, ObjectTimeout);
+			packed.Position = 0;
 			FileStream file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
 			try
 			{
 				using IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-				using (MemoryStream source = new MemoryStream(packed, writable: false))
-				using (ZstdSharp.DecompressionStream unpacked = new ZstdSharp.DecompressionStream(source))
+				using (ZstdSharp.DecompressionStream unpacked = new ZstdSharp.DecompressionStream(packed, leaveOpen: true))
 				{
 					byte[] buffer = new byte[81920];
 					int read;
@@ -208,9 +219,9 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		private async Task<byte[]> ReadSignedAsync(Settings settings, string key)
+		private async Task<byte[]> ReadSignedAsync(Settings settings, string key, long limit)
 		{
-			byte[] document = await ReadAsync(settings, key, DocumentLimit);
+			byte[] document = await ReadAsync(settings, key, limit);
 			byte[] signature = await ReadAsync(settings, key + ".minisig", SignatureLimit);
 			if (!MinisignKey.Verify(settings.Keys, document, Encoding.UTF8.GetString(signature)))
 			{
@@ -219,17 +230,27 @@ namespace GenOnlineService.Rest
 			return document;
 		}
 
-		// Tries the hosts in order. A host that answers that the object does not exist counts as one vote for unpublished
 		private async Task<byte[]> ReadAsync(Settings settings, string key, long limit)
+		{
+			using MemoryStream copy = new MemoryStream();
+			await ReadIntoAsync(settings, key, limit, copy, DocumentTimeout);
+			return copy.ToArray();
+		}
+
+		// Tries the hosts in order, each within the timeout. A host that answers that the object does not exist counts as one vote for unpublished.
+		// Any other failure, a 403 included, is an error so that it never reads as an unpublished object.
+		private async Task ReadIntoAsync(Settings settings, string key, long limit, Stream destination, TimeSpan timeout)
 		{
 			Exception? last = null;
 			int missing = 0;
 			foreach (Uri baseUrl in settings.BaseUrls)
 			{
+				destination.SetLength(0);
+				using CancellationTokenSource cancel = new CancellationTokenSource(timeout);
 				try
 				{
-					using HttpResponseMessage response = await m_http.GetAsync(new Uri(baseUrl, key), HttpCompletionOption.ResponseHeadersRead);
-					if (response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.Forbidden)
+					using HttpResponseMessage response = await m_http.GetAsync(new Uri(baseUrl, key), HttpCompletionOption.ResponseHeadersRead, cancel.Token);
+					if (response.StatusCode == HttpStatusCode.NotFound)
 					{
 						missing++;
 						last = new NotPublishedException(key);
@@ -241,21 +262,20 @@ namespace GenOnlineService.Rest
 						throw new InvalidDataException($"{key} is larger than {limit} bytes");
 					}
 
-					await using Stream body = await response.Content.ReadAsStreamAsync();
-					using MemoryStream copy = new MemoryStream();
+					await using Stream body = await response.Content.ReadAsStreamAsync(cancel.Token);
 					byte[] buffer = new byte[81920];
 					int read;
-					while ((read = await body.ReadAsync(buffer)) > 0)
+					while ((read = await body.ReadAsync(buffer, cancel.Token)) > 0)
 					{
-						if (copy.Length + read > limit)
+						if (destination.Length + read > limit)
 						{
 							throw new InvalidDataException($"{key} is larger than {limit} bytes");
 						}
-						copy.Write(buffer, 0, read);
+						await destination.WriteAsync(buffer.AsMemory(0, read), cancel.Token);
 					}
-					return copy.ToArray();
+					return;
 				}
-				catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is IOException || ex is InvalidDataException)
+				catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException || ex is IOException || ex is InvalidDataException)
 				{
 					last = ex;
 				}
