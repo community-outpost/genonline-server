@@ -509,13 +509,19 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalAnswer<PortalSettings>> GetSettingsAsync() => GetAsync<PortalSettings>(PortalRoutes.Settings);
 
-		// An empty message of the day clears it; the answer is the settings as saved
-		public Task<PortalAnswer<PortalSettings>> SaveSettingsAsync(string? motd)
+		// An empty message of the day stages no message, players see the draft only after it is published
+		public Task<PortalAnswer<PortalSettings>> SaveMotdDraftAsync(string? motd)
 		{
-			// an explicit null clears the row, a dictionary writes it where the options would leave a null property out
+			// an explicit null stages an empty message, a dictionary writes it where the options would leave a null property out
 			var body = new Dictionary<string, string?> { ["motd"] = String.IsNullOrEmpty(motd) ? null : motd };
-			return SendForAsync<PortalSettings>(HttpMethod.Put, PortalRoutes.Settings, body);
+			return SendForAsync<PortalSettings>(HttpMethod.Put, PortalRoutes.Settings + "/motd_draft", body);
 		}
+
+		// The draft text the page showed goes along, so a draft saved meanwhile is refused instead of published unseen
+		public Task<PortalAnswer<PortalSettings>> PublishMotdDraftAsync(string? shown) =>
+			SendForAsync<PortalSettings>(HttpMethod.Post, PortalRoutes.Settings + "/motd_draft/publish", new Dictionary<string, string?> { ["motd_draft"] = shown ?? "" });
+
+		public Task<PortalAnswer<PortalSettings>> DiscardMotdDraftAsync() => SendForAsync<PortalSettings>(HttpMethod.Delete, PortalRoutes.Settings + "/motd_draft", new { });
 
 		public Task<PortalAnswer<PortalPage<PortalClanSummary>>> ListClansAsync(string? query, int start, int count, CancellationToken cancellationToken = default) =>
 			GetListAsync<PortalClanList, PortalClanSummary>(PortalRoutes.Clans + (String.IsNullOrWhiteSpace(query) ? "" : "?query=" + Uri.EscapeDataString(query.Trim())), start, count, list => list.Clans, cancellationToken);

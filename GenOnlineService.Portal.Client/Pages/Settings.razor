@@ -31,7 +31,21 @@ else
     IReadOnlyList<PortalMotdRow> shown = PortalMotd.Parse(m_motd, SamplePlayers, m_theme);
     <LeaveGuard Dirty="@Changed" />
     <div role="list">
-    <SettingRow Name="Welcome screen text" Description="What the welcome screen of the game shows below the news." ControlId="motd" Wide="true" Changed="@Changed" StatusText="Changed, not saved" Undo="@(() => m_motd = m_saved!.Motd)" Busy="@m_saving" TestId="motd-setting">
+    @if (m_saved.HasMotdDraft)
+    {
+        <BbAlert Variant="AlertVariant.Warning" Class="bb:m-4" data-testid="motd-draft">
+            <Icon>
+                <LucideIcon Name="file-pen-line" Class="bb:h-4 bb:w-4" />
+            </Icon>
+            <ChildContent>
+                <BbAlertTitle>A draft is waiting to be published</BbAlertTitle>
+                <BbAlertDescription>
+                    <p>Players still see the live message. @(Changed ? "Save the changes to the draft before publishing it." : "Publishing shows the draft to every player online at once.") The buttons are in the bar below the message.</p>
+                </BbAlertDescription>
+            </ChildContent>
+        </BbAlert>
+    }
+    <SettingRow Name="Welcome screen text" Description="What the welcome screen of the game shows below the news." ControlId="motd" Wide="true" Changed="@Changed" StatusText="Changed, not saved" Undo="@(() => m_motd = Baseline)" Busy="@m_saving" TestId="motd-setting">
         <Control>
     <div class="go-motd-split">
         <section class="go-motd" aria-labelledby="motd-label">
@@ -112,7 +126,17 @@ else
         </Control>
     </SettingRow>
     </div>
-    <SaveBar Changes="@(Changed ? 1 : 0)" Note="@(Changed ? "The message has unsaved changes" : SaveBar.CountText(0))" CanSave="@Changed" Saving="@m_saving" Save="SaveAsync" Undo="@(() => m_motd = m_saved!.Motd)" TestId="motd-save-bar" />
+    <SaveBar Changes="@(Changed ? 1 : 0)" Note="@(Changed ? "The message has unsaved changes" : SaveBar.CountText(0))" SaveText="Save to the draft" CanSave="@Changed" Saving="@m_saving" Save="SaveAsync" Undo="@(() => m_motd = Baseline)" TestId="motd-save-bar">
+        <Start>
+            @if (m_saved.HasMotdDraft)
+            {
+                <BbButton Size="ButtonSize.Small" OnClick="@(() => m_publishing = true)" Disabled="@(Changed || m_saving)" data-testid="motd-publish">Publish the draft</BbButton>
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_discarding = true)" Disabled="@m_saving" data-testid="motd-discard">Discard the draft</BbButton>
+            }
+        </Start>
+    </SaveBar>
+    <ConfirmDialog @bind-Open="m_publishing" Title="Publish the message of the day?" Description="@(String.IsNullOrEmpty(m_saved.MotdDraft) ? "Players will see no message of the day, at once." : "Every player online sees the draft at once and new players see it on the welcome screen.")" ConfirmText="Publish" Busy="@m_saving" Confirm="PublishAsync" TestId="confirm-motd-publish" />
+    <ConfirmDialog @bind-Open="m_discarding" Title="Discard the draft?" Description="The draft is deleted. Players keep seeing the live message." ConfirmText="Discard draft" Destructive="true" Busy="@m_saving" Confirm="DiscardAsync" TestId="confirm-motd-discard" />
 }
 
 @code {
@@ -143,7 +167,13 @@ else
 
     private PortalSessionInfo Session => Api.Session!;
 
-    private bool Changed => (m_motd ?? "") != (m_saved?.Motd ?? "");
+    // The editor starts from the draft when one waits, else from the live message
+    private string Baseline => m_saved == null ? "" : (m_saved.HasMotdDraft ? m_saved.MotdDraft : m_saved.Motd) ?? "";
+
+    private bool m_publishing;
+    private bool m_discarding;
+
+    private bool Changed => (m_motd ?? "") != Baseline;
 
     private static string Warning(PortalMotdProblem problem) => problem switch
     {
@@ -163,7 +193,7 @@ else
 
         PortalAnswer<PortalSettings> answer = await Api.GetSettingsAsync();
         m_saved = answer.Value;
-        m_motd = m_saved?.Motd;
+        m_motd = Baseline;
         m_error = answer.Ok ? null : answer.Error;
     }
 
@@ -278,18 +308,56 @@ else
     private async Task SaveAsync()
     {
         m_saving = true;
-        PortalAnswer<PortalSettings> answer = await Api.SaveSettingsAsync(m_motd);
+        PortalAnswer<PortalSettings> answer = await Api.SaveMotdDraftAsync(m_motd);
         m_saving = false;
 
         if (answer.Ok)
         {
             m_saved = answer.Value;
-            m_motd = m_saved!.Motd;
-            Toasts.Success(String.IsNullOrEmpty(m_saved.Motd) ? "Players see no message of the day." : "Players see the new message at once.", "Saved");
+            m_motd = Baseline;
+            Toasts.Success("Players see it after the draft is published.", "Saved to the draft");
         }
         else
         {
             Toasts.Error(PortalText.Error(answer.Error), "Not saved");
+        }
+    }
+
+    private async Task PublishAsync()
+    {
+        m_saving = true;
+        PortalAnswer<PortalSettings> answer = await Api.PublishMotdDraftAsync(m_saved?.MotdDraft);
+        m_saving = false;
+        m_publishing = false;
+
+        if (answer.Ok)
+        {
+            m_saved = answer.Value;
+            m_motd = Baseline;
+            Toasts.Success(String.IsNullOrEmpty(m_saved!.Motd) ? "Players see no message of the day." : "Players see the new message at once.", "Published");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(answer.Error), "Not published");
+        }
+    }
+
+    private async Task DiscardAsync()
+    {
+        m_saving = true;
+        PortalAnswer<PortalSettings> answer = await Api.DiscardMotdDraftAsync();
+        m_saving = false;
+        m_discarding = false;
+
+        if (answer.Ok)
+        {
+            m_saved = answer.Value;
+            m_motd = Baseline;
+            Toasts.Success("Players keep seeing the live message.", "Draft discarded");
+        }
+        else
+        {
+            Toasts.Error(PortalText.Error(answer.Error), "Not discarded");
         }
     }
 

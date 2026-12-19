@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
 {
@@ -38,6 +39,25 @@ namespace GenOnlineService.Rest
 	public sealed record ApplicationSettingsResponse
 	{
 		public string? Motd { get; init; }
+
+		// A message staged for the next publish, players do not see it yet
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+		public bool HasMotdDraft { get; init; }
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? MotdDraft { get; init; }
+	}
+
+	// null stores a draft with no message
+	public sealed record MotdDraftRequest
+	{
+		public string? Motd { get; init; }
+	}
+
+	// The staged text the staff confirmed, so a draft saved meanwhile is never published unseen
+	public sealed record MotdPublishRequest
+	{
+		[JsonPropertyName("motd_draft")]
+		public string? MotdDraft { get; init; }
 	}
 
 	public static class ApplicationSettingsRules
@@ -127,7 +147,7 @@ namespace GenOnlineService.Rest
 					}
 					if (changes.TryGetValue(SettingKeys.Motd, out string? motd))
 					{
-						await MotdImages.PruneAsync(db, motd);
+						await MotdImages.PruneAsync(db, motd, ReadString(SettingKeys.MotdDraft, await Database.Upstream.GetSetting(db, SettingKeys.MotdDraft)));
 					}
 					await tx.CommitAsync();
 				}
@@ -141,9 +161,86 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(await Answer(db));
 		}
 
+		[AllowSignInCookie]
+		[EndpointSummary("Stages a message of the day that players see only after it is published; null stages an empty message.")]
+		[ProducesResponseType<ApplicationSettingsResponse>(StatusCodes.Status200OK)]
+		[HttpPut("~/api/v1/application/settings/motd_draft")]
+		public async Task<IActionResult> PutMotdDraft([FromBody] MotdDraftRequest? request)
+		{
+			if (request == null || request.Motd is { Length: > ApplicationSettingsRules.MaximumMotdLength })
+			{
+				return RestResults.Invalid("motd");
+			}
+
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			Database.ModerationActor actor = CallerActors.Of(User);
+			await using var tx = await db.Database.BeginTransactionAsync();
+			await Database.Upstream.SetSetting(db, SettingKeys.MotdDraft, JsonSerializer.Serialize(request.Motd ?? String.Empty), actor.Name);
+			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, value = request.Motd });
+			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)), request.Motd);
+			await tx.CommitAsync();
+			return RestResults.Ok(await Answer(db));
+		}
+
+		[AllowSignInCookie]
+		[EndpointSummary("Discards the staged message of the day.")]
+		[ProducesResponseType<ApplicationSettingsResponse>(StatusCodes.Status200OK)]
+		[HttpDelete("~/api/v1/application/settings/motd_draft")]
+		public async Task<IActionResult> DeleteMotdDraft()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			Database.ModerationActor actor = CallerActors.Of(User);
+			await using var tx = await db.Database.BeginTransactionAsync();
+			if (await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft))
+			{
+				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, discarded = true });
+			}
+			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)));
+			await tx.CommitAsync();
+			return RestResults.Ok(await Answer(db));
+		}
+
+		[AllowSignInCookie]
+		[EndpointSummary("Publishes the staged message of the day to every player online.")]
+		[ProducesResponseType<ApplicationSettingsResponse>(StatusCodes.Status200OK)]
+		[HttpPost("~/api/v1/application/settings/motd_draft/publish")]
+		public async Task<IActionResult> PublishMotdDraft([FromBody] MotdPublishRequest? request)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			Database.ModerationActor actor = CallerActors.Of(User);
+			string? motd;
+			await using (var tx = await db.Database.BeginTransactionAsync())
+			{
+				// the row lock makes a draft saved at the same moment wait, so the text checked is the text published
+				string? staged = (await db.ApplicationSettings.FromSqlRaw("SELECT * FROM application_settings WHERE key = {0} FOR UPDATE", SettingKeys.MotdDraft).AsNoTracking().ToListAsync()).FirstOrDefault()?.Value;
+				if (staged == null)
+				{
+					return RestResults.Fail(Result.NotFound("motd_draft"));
+				}
+				motd = ReadString(SettingKeys.MotdDraft, staged);
+				if (request?.MotdDraft != null && request.MotdDraft != (motd ?? String.Empty))
+				{
+					return RestResults.Fail(Result.Fail(GenOnlineService.Flags.FlagCodes.Stale, new { What = "motd_draft" }));
+				}
+				await Database.Upstream.SetSetting(db, SettingKeys.Motd, JsonSerializer.Serialize(motd ?? String.Empty), actor.Name);
+				await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft);
+				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.Motd, value = motd, published_draft = true });
+				await MotdImages.PruneAsync(db, motd);
+				await tx.CommitAsync();
+			}
+			await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
+			return RestResults.Ok(await Answer(db));
+		}
+
 		private static async Task<ApplicationSettingsResponse> Answer(AppDbContext db)
 		{
-			return new ApplicationSettingsResponse { Motd = ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)) };
+			string? staged = await Database.Upstream.GetSetting(db, SettingKeys.MotdDraft);
+			return new ApplicationSettingsResponse
+			{
+				Motd = ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)),
+				HasMotdDraft = staged != null,
+				MotdDraft = ReadString(SettingKeys.MotdDraft, staged)
+			};
 		}
 
 		// Values are stored as JSON; a row that is not a JSON string reads as unset

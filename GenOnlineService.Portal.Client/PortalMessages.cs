@@ -1250,6 +1250,8 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalSettings
 	{
 		public string? Motd { get; init; }
+		public bool HasMotdDraft { get; init; }
+		public string? MotdDraft { get; init; }
 	}
 
 	public sealed record PortalRoom

@@ -233,6 +233,8 @@ namespace GenOnlineService.Rest
 	public static class SettingKeys
 	{
 		public const string Motd = "motd";
+		// The message a staff member staged, players see it only after it is published, and it is no editable key of its own
+		public const string MotdDraft = "motd_draft";
 
 		public static readonly IReadOnlyList<string> Editable = [Motd];
 	}
