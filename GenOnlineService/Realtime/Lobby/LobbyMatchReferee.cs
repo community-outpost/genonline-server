@@ -402,7 +402,7 @@ public partial class Lobby
         if (m_bridgeRelays.TryGetValue(key, out MatchBridgeRelay? relay))
         {
             RealtimeConnection destination = target!;
-            // The accuser's own signed frame is judged against the next report of the accuser.
+            // The accuser's own signed frame is judged against the later reports of the accuser.
             MatchFrameProofRequest? counter = request.CounterProof is MatchFrameProofRequest held && VerifiedLocked(request.To, held) ? held : null;
             if (counter != null) m_matchReferee?.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow);
             // The answer to a request travels with its proof, the accuser takes the accused's commands from the signed bytes.

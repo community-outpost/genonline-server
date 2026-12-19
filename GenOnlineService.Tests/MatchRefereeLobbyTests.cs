@@ -970,47 +970,65 @@ public class MatchRefereeLobbyTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Seats))]
-    public async Task AStarverThatAnswersOnlyTheRequestedFrameIsRemoved(int players)
+    public async Task AStarverThatAnswersOnlyTheRequestedFrameEndsInTheDraw(int players)
     {
         long accused = s_StallSeats[players - 1];
-        for (int match = 0; match < 8; match++)
+        await AssertDrawAsync(players, () =>
         {
             Dictionary<long, uint> frames = new();
-            Lobby lobby = await StallAsync(players, new Stall
+            return new Stall
             {
                 AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
                 AccusedFrame = _ => 410,
                 Send = (_, ask) => AnswerAs(accused, players - 1, ask),
                 // The requested frame alone moves every accuser one frame, the starver withholds the rest.
                 Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
-            });
-            Assert.Equal(new long[] { accused }, Removed(lobby));
-        }
+            };
+        });
     }
 
+    // A liar stepping after each answer and a starver that bridges one forged far frame look the same, neither side loses for certain.
+    public static TheoryData<int, uint> SteppingCases => new() { { 2, 1 }, { 3, 1 }, { 4, 1 }, { 2, 31 }, { 3, 31 }, { 4, 31 } };
+
     [Theory]
-    [MemberData(nameof(Seats))]
-    public async Task ALiarSteppingOneFramePerAnswerWhileTheVictimsFramesRunAheadIsRemoved(int players)
+    [MemberData(nameof(SteppingCases))]
+    public async Task AnAccuserSteppingOneFramePerAnswerWithFramesBridgedPastItEndsInTheDraw(int players, uint past)
     {
         long accused = s_StallSeats[players - 1];
-        for (int match = 0; match < 8; match++)
+        await AssertDrawAsync(players, () =>
         {
             Dictionary<long, uint> frames = new();
-            uint ahead = 440;
             Stall stall = null!;
             stall = new Stall
             {
                 AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
                 AccusedFrame = _ => 520,
-                // The victim answers each request and otherwise keeps sending its normal frames to the lowest remaining accuser.
-                Send = (_, ask) => AnswerAs(accused, players - 1, ask)
-                    ?? (s_StallSeats.First(user => !Removed(stall.Lobby!).Contains(user)), Proof(accused, players - 1, ahead++), null),
+                // The accused answers each request and otherwise bridges its own signed frame past the lowest remaining accuser.
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask) ?? (s_StallSeats.First(user => !Removed(stall.Lobby!).Contains(user)),
+                    Proof(accused, players - 1, frames.GetValueOrDefault(s_StallSeats.First(user => !Removed(stall.Lobby!).Contains(user)), 400u) + past), null),
                 Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
             };
-            Lobby lobby = await StallAsync(players, stall);
-            Assert.Contains(s_StallSeats[0], Removed(lobby));
-            Assert.DoesNotContain(accused, Removed(lobby));
-        }
+            return stall;
+        });
+    }
+
+    // A parked liar withholds its commands so the victim signs nothing new, it steps five frames after each answer.
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AWithholdingLiarSteppingAfterEachAnswerEndsInTheDraw(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        await AssertDrawAsync(players, () =>
+        {
+            Dictionary<long, uint> frames = new();
+            return new Stall
+            {
+                AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 1000u),
+                AccusedFrame = _ => 1064,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 5; }
+            };
+        });
     }
 
     // A stalling accused that answers each request and an accuser that fakes a move after each answer look the same.
@@ -1145,6 +1163,29 @@ public class MatchRefereeLobbyTests : IDisposable
             Accuses = _ => !sent
         }, seconds: 90);
         Assert.True(sent);
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnAccuserReportSentBeforeTheCounterProofDoesNotRemoveIt(int players)
+    {
+        // The accuser moved 200 frames and signed up to its run ahead, its report from before arrives after the counter proof.
+        uint signed = 400 + 200 + 128;
+        int sentAt = -1;
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            AccuserFrame = (second, _) => sentAt < 0 || second <= sentAt + 1 ? 400u : 600u,
+            AccusedFrame = _ => 410,
+            Send = (second, ask) =>
+            {
+                if (ask == null || sentAt >= 0) return null;
+                sentAt = second;
+                return (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), signed));
+            },
+            Accuses = _ => sentAt < 0
+        }, seconds: 90);
+        Assert.True(sentAt >= 0);
         Assert.Empty(Removed(lobby));
     }
 

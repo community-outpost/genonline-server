@@ -59,7 +59,7 @@ public sealed class MatchRefereeBoard(long seed)
     public const int KeptFrames = 120;
     // A report this far below a signed frame of its own that arrived before it is a lie, the run ahead cap plus the kept frames.
     public const int CounterSlack = 128 + KeptFrames;
-    // Answered requests that move the accuser short of the clear span are decided by the bridged frames after this many rounds.
+    // Answered requests that move the accuser short of the clear span end in the draw after this many rounds.
     public const int MaxProofRounds = 3;
     private static readonly TimeSpan ProveResend = TimeSpan.FromSeconds(2);
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
@@ -98,8 +98,8 @@ public sealed class MatchRefereeBoard(long seed)
         // Accusers that reported a lower frame than before, their silence claims no longer count here.
         public readonly HashSet<long> Discredited = new();
         public int Rounds;
-        // A signed frame of the accuser that the accused holds, judged against the next report of the accuser.
-        public (uint Frame, DateTimeOffset At)? Counter;
+        // A signed frame of the accuser that the accused holds, the frame the accuser reported then and the later reports below it.
+        public (uint Frame, DateTimeOffset At, uint Reported, int Below)? Counter;
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
@@ -156,8 +156,8 @@ public sealed class MatchRefereeBoard(long seed)
     {
         if (!m_confirming.TryGetValue(accused, out Confirmation? confirm) || confirm.Requested is not (long asker, uint wanted) || asker != accuser
             || confirm.RelayedAt != null || !m_highest.TryGetValue(accuser, out uint reported) || reported > wanted
-            || (confirm.Counter is (uint held, _) && held >= frame)) return false;
-        confirm.Counter = (frame, now);
+            || (confirm.Counter is (uint held, _, _, _) && held >= frame)) return false;
+        confirm.Counter = (frame, now, reported, 0);
         return true;
     }
 
@@ -286,11 +286,16 @@ public sealed class MatchRefereeBoard(long seed)
         m_reports[reporter] = new MatchRefereeReport(reporter, frame, now, peers.ToArray()) { Refuted = refuted, Previous = previous?.At };
         foreach (Confirmation confirm in m_confirming.Values.Where(confirm => confirm.Requested?.Accuser == reporter && confirm.Counter != null).ToArray())
         {
-            // A report sent after the accuser signed a frame far ahead of it is a lie, a report that caught up ends the doubt.
-            if (now <= confirm.Counter!.Value.At) continue;
-            bool lies = (long)frame < (long)confirm.Counter.Value.Frame - CounterSlack;
-            confirm.Counter = null;
-            if (!lies) continue;
+            // Two reports in a row far below a signed frame of the accuser are a lie, one report may have been sent before the frame.
+            (uint signed, DateTimeOffset at, uint reported, int below) = confirm.Counter!.Value;
+            if (now <= at || frame < reported) continue;
+            if ((long)frame >= (long)signed - CounterSlack)
+            {
+                confirm.Counter = null;
+                continue;
+            }
+            confirm.Counter = (signed, at, reported, below + 1);
+            if (below + 1 < 2) continue;
             RemovePlayer(reporter, connected, now);
             return Removed;
         }
@@ -315,12 +320,8 @@ public sealed class MatchRefereeBoard(long seed)
                 if (!answer.Peers.Any(peer => peer.UserId == user && IsSilent(answer, peer, active))) continue;
                 if (++confirm.Rounds >= MaxProofRounds)
                 {
-                    // Bridged frames well past the accuser show it lies, nothing past the requested frames shows the accused starves it.
-                    uint sent = m_verified.GetValueOrDefault((user, asked));
-                    long loser = (long)sent >= (long)answer.Frame + ConfirmFrames ? asked
-                        : sent <= wanted ? user
-                        : SelectLoser(seed, user, asked, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
-                    RemovePlayer(loser, connected, now);
+                    // Neither a starving accused nor a stepping accuser can be told apart from the frames, the pair draws.
+                    RemovePlayer(SelectLoser(seed, user, asked, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet()), connected, now);
                     return Removed;
                 }
                 confirm.Requested = (asked, answer.Frame);
