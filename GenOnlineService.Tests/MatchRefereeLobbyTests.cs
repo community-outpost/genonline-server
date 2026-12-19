@@ -900,6 +900,8 @@ public class MatchRefereeLobbyTests : IDisposable
     private sealed class Stall
     {
         public required Func<int, long, uint> AccuserFrame;
+        // The frames an accuser reports in one second when it does not report exactly once.
+        public Func<int, long, uint[]>? AccuserFrames;
         public required Func<int, uint> AccusedFrame;
         public Func<int, MatchProveFrame?, (long To, MatchFrameProofRequest? Proof, MatchFrameProofRequest? Counter)?> Send = (_, _) => null;
         // Called with the accuser and frame once a requested frame reached it.
@@ -922,9 +924,12 @@ public class MatchRefereeLobbyTests : IDisposable
             foreach (long accuser in seats[..^1].Where(user => !Removed(lobby).Contains(user)))
             {
                 MatchPeerHealth[] peers = seats.Where(peer => peer != accuser).Select(peer => peer == accused && stall.Accuses(accuser) ? Silent(peer) : Ok(peer)).ToArray();
-                MatchProveFrame? heard = EventFor(await ReportAtFrameAsync(lobby, accuser, stall.AccuserFrame(second, accuser), peers), accused)?.ProveFrame;
-                if (heard != null) stall.ProveSeconds.Add(second);
-                ask = heard ?? ask;
+                foreach (uint frame in stall.AccuserFrames?.Invoke(second, accuser) ?? [stall.AccuserFrame(second, accuser)])
+                {
+                    MatchProveFrame? heard = EventFor(await ReportAtFrameAsync(lobby, accuser, frame, peers), accused)?.ProveFrame;
+                    if (heard != null) stall.ProveSeconds.Add(second);
+                    ask = heard ?? ask;
+                }
             }
             MatchProveFrame? own = EventFor(await ReportAtFrameAsync(lobby, accused, stall.AccusedFrame(second),
                 seats[..^1].Select(Ok).ToArray()), accused)?.ProveFrame;
@@ -1140,6 +1145,54 @@ public class MatchRefereeLobbyTests : IDisposable
             Assert.Contains(liar, Removed(lobby));
             Assert.DoesNotContain(accused, Removed(lobby));
         }
+    }
+
+    public static TheoryData<int, double> SlowLiarCases => new() { { 2, 2.5 }, { 3, 2.5 }, { 4, 2.5 }, { 2, 4.5 }, { 3, 4.5 }, { 4, 4.5 } };
+
+    // The accused refreshes its counter proof with each resent request, a liar reporting slower than the refresh is still removed.
+    [Theory]
+    [MemberData(nameof(SlowLiarCases))]
+    public async Task ALiarReportingSlowerThanTheCounterRefreshIsRemoved(int players, double period)
+    {
+        long accused = s_StallSeats[players - 1];
+        for (int match = 0; match < 16; match++)
+        {
+            Lobby lobby = await StallAsync(players, new Stall
+            {
+                AccuserFrame = (_, _) => 100,
+                AccuserFrames = (second, _) => second < 20 || (int)(second / period) != (int)((second - 1) / period) ? [100] : [],
+                AccusedFrame = _ => 410,
+                Send = (second, ask) => ask == null ? null
+                    : (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), 400 + (uint)second * 60))
+            });
+            Assert.Contains(s_StallSeats[0], Removed(lobby));
+            Assert.DoesNotContain(accused, Removed(lobby));
+        }
+    }
+
+    public static TheoryData<int, uint> BurstCases => new() { { 2, 400 }, { 3, 400 }, { 4, 400 }, { 2, 460 }, { 3, 460 }, { 4, 460 } };
+
+    // Two old reports of an honest accuser delivered together after the counter proof, then a report that caught up.
+    [Theory]
+    [MemberData(nameof(BurstCases))]
+    public async Task TwoStaleReportsDeliveredTogetherDoNotRemoveAnHonestAccuser(int players, uint second)
+    {
+        int sentAt = -1;
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            AccuserFrame = (_, _) => 400,
+            AccuserFrames = (now, _) => sentAt < 0 ? [400] : now == sentAt + 1 ? [400, second] : [600],
+            AccusedFrame = _ => 410,
+            Send = (now, ask) =>
+            {
+                if (ask == null || sentAt >= 0) return null;
+                sentAt = now;
+                return (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), 728));
+            },
+            Accuses = _ => sentAt < 0
+        }, seconds: 90);
+        Assert.True(sentAt >= 0);
+        Assert.Empty(Removed(lobby));
     }
 
     [Theory]

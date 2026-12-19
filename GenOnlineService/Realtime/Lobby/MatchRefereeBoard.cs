@@ -62,6 +62,7 @@ public sealed class MatchRefereeBoard(long seed)
     // Answered requests that move the accuser short of the clear span end in the draw after this many rounds.
     public const int MaxProofRounds = 3;
     private static readonly TimeSpan ProveResend = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ReportInterval = TimeSpan.FromSeconds(1);
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
     private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
@@ -98,8 +99,8 @@ public sealed class MatchRefereeBoard(long seed)
         // Accusers that reported a lower frame than before, their silence claims no longer count here.
         public readonly HashSet<long> Discredited = new();
         public int Rounds;
-        // A signed frame of the accuser that the accused holds, the frame the accuser reported then and the later reports below it.
-        public (uint Frame, DateTimeOffset At, uint Reported, int Below)? Counter;
+        // A signed frame of the accuser that the accused holds, the later reports below it and when the last of them counted.
+        public (uint Frame, DateTimeOffset At, int Below, DateTimeOffset? LastBelow)? Counter;
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
@@ -157,7 +158,8 @@ public sealed class MatchRefereeBoard(long seed)
         if (!m_confirming.TryGetValue(accused, out Confirmation? confirm) || confirm.Requested is not (long asker, uint wanted) || asker != accuser
             || confirm.RelayedAt != null || !m_highest.TryGetValue(accuser, out uint reported) || reported > wanted
             || (confirm.Counter is (uint held, _, _, _) && held >= frame)) return false;
-        confirm.Counter = (frame, now, reported, 0);
+        // A refreshed proof keeps the reports already counted against the accuser.
+        confirm.Counter = (frame, now, confirm.Counter?.Below ?? 0, confirm.Counter?.LastBelow);
         return true;
     }
 
@@ -287,14 +289,16 @@ public sealed class MatchRefereeBoard(long seed)
         foreach (Confirmation confirm in m_confirming.Values.Where(confirm => confirm.Requested?.Accuser == reporter && confirm.Counter != null).ToArray())
         {
             // Two reports in a row far below a signed frame of the accuser are a lie, one report may have been sent before the frame.
-            (uint signed, DateTimeOffset at, uint reported, int below) = confirm.Counter!.Value;
-            if (now <= at || frame < reported) continue;
+            (uint signed, DateTimeOffset at, int below, DateTimeOffset? last) = confirm.Counter!.Value;
+            if (now <= at) continue;
             if ((long)frame >= (long)signed - CounterSlack)
             {
                 confirm.Counter = null;
                 continue;
             }
-            confirm.Counter = (signed, at, reported, below + 1);
+            // Reports delivered together were sent before the frame alike, the next one counts a report interval later.
+            if (last is DateTimeOffset counted && now - counted < ReportInterval) continue;
+            confirm.Counter = (signed, at, below + 1, now);
             if (below + 1 < 2) continue;
             RemovePlayer(reporter, connected, now);
             return Removed;
