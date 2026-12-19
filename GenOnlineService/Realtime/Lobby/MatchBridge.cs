@@ -193,7 +193,11 @@ public sealed class MatchBridgeRelay
             if (budget.Bytes < bytes || budget.Packets < 1 || !m_queue.Writer.TryWrite(send)) return false;
             budget.Bytes -= bytes;
             budget.Packets--;
-            if (Interlocked.CompareExchange(ref m_running, 1, 0) == 0) _ = Task.Run(DrainAsync);
+            if (Interlocked.CompareExchange(ref m_running, 1, 0) == 0)
+            {
+                // The drain outlives the caller, so it must not inherit the lobby gate flag of the Debug reentrancy guard.
+                using (ExecutionContext.SuppressFlow()) _ = Task.Run(DrainAsync);
+            }
             return true;
         }
     }
