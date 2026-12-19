@@ -231,7 +231,7 @@ namespace GenOnlineService.Rest
 			ExternalMediaId = media.ExternalMediaID,
 			AddedAt = media.AddedAt,
 			AddedByKind = media.AddedByKind,
-			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? RealtimeMembers.Of(by, names) : null
+			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? RealtimeMembers.StaffOf(by, names) : null
 		};
 
 		public sealed record SignalState(long UserID, long? CaseID, bool Waiting);

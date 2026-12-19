@@ -122,7 +122,7 @@ namespace GenOnlineService.Rules
 				RuleId = m.RuleID,
 				RuleName = rules.GetValueOrDefault(m.RuleID, ""),
 				RuleVersion = m.RuleVersion,
-				Player = RealtimeMembers.Of(m.UserID, names),
+				Player = RealtimeMembers.StaffOf(m.UserID, names),
 				Trigger = m.Trigger,
 				MatchedAt = m.MatchedAt,
 				Mode = m.Mode,

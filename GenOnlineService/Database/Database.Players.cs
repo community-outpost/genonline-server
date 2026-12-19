@@ -47,6 +47,8 @@ public class PlayerPreference
 	public string? Map { get; set; }
 	public int? StartingMoney { get; set; }
 	public bool? LimitSuperweapons { get; set; }
+	// Hides the clan tag and the role badges from everyone who sees the player
+	public bool Undercover { get; set; }
 	public DateTime UpdatedAt { get; set; } = DateTime.UnixEpoch;
 }
 
@@ -96,6 +98,7 @@ public class PlayerPreferenceConfiguration : IEntityTypeConfiguration<PlayerPref
 		builder.Property(e => e.Map).HasColumnName("map").HasMaxLength(PlayerPreference.MapMaxLength);
 		builder.Property(e => e.StartingMoney).HasColumnName("starting_money");
 		builder.Property(e => e.LimitSuperweapons).HasColumnName("limit_superweapons");
+		builder.Property(e => e.Undercover).HasColumnName("undercover").HasDefaultValue(false);
 		builder.Property(e => e.UpdatedAt).HasColumnName("updated_at");
 	}
 }

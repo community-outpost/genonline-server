@@ -614,7 +614,7 @@ namespace GenOnlineService.Realtime
 				Hardware = hardware.Contains(row.ID),
 				AddressBlock = blocks.Contains(row.ID),
 				AcknowledgedAt = row.AcknowledgedAt,
-				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.Of(creator, names) : null,
+				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.StaffOf(creator, names) : null,
 				ReplacesId = row.ReplacesID,
 				OffenceId = row.OffenceID,
 				RoomId = row.RoomID
@@ -690,7 +690,7 @@ namespace GenOnlineService.Realtime
 				orderby t.ID
 				select new { Target = t, s.UserID }).ToListAsync();
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.UserID).Distinct());
-			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.Of(r.UserID, names))).ToArray() });
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.StaffOf(r.UserID, names))).ToArray() });
 		}
 
 		// Removes one device or address from a ban, with a reason in the audit log; the ban itself stays. Needs moderation.ban, like lifting it.

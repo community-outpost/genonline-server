@@ -417,7 +417,7 @@ namespace Database
 			}
 		}
 
-		private static async Task SetPreference(AppDbContext db, long userId, Action<PlayerPreference> apply, string operation)
+		private static async Task<bool> SetPreference(AppDbContext db, long userId, Action<PlayerPreference> apply, string operation)
 		{
 			for (int attempt = 0; attempt < 2; attempt++)
 			{
@@ -433,7 +433,7 @@ namespace Database
 					apply(row);
 					row.UpdatedAt = DateTime.UtcNow;
 					await db.SaveChangesAsync();
-					return;
+					return true;
 				}
 				catch (DbUpdateException ex) when (attempt == 0 && DbHelpers.IsUniqueViolation(ex))
 				{
@@ -444,9 +444,10 @@ namespace Database
 				{
 					s_log.LogError(ex, "{Operation} failed", operation);
 					db.ChangeTracker.Clear();
-					return;
+					return false;
 				}
 			}
+			return false;
 		}
 
 		public static Task SetFavorite_LimitSuperweapons(AppDbContext db, long userId, bool bLimitSuperweapons)
@@ -469,6 +470,14 @@ namespace Database
 		{
 			return SetPreference(db, userId, p => p.Side = side, "SetFavorite_Side");
 		}
+
+		public static async Task<bool> SetUndercover(AppDbContext db, long userId, bool undercover)
+		{
+			return await SetPreference(db, userId, p => p.Undercover = undercover, "SetUndercover");
+		}
+
+		public static Task<List<long>> UndercoverUsers(AppDbContext db, CancellationToken cancellationToken = default) =>
+			db.PlayerPreferences.AsNoTracking().Where(p => p.Undercover).Select(p => p.UserID).ToListAsync(cancellationToken);
 
 		public static Task SetFavorite_Color(AppDbContext db, long userId, int color)
 		{

@@ -67,7 +67,7 @@ namespace GenOnlineService.Rest
 		public string Note { get; init; } = "";
 
 		public static CaseEscalation? Of(ModerationCase? c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => c?.EscalatedAt is DateTime at
-			? new CaseEscalation { At = at, By = c.EscalatedByID is long by ? RealtimeMembers.Of(by, names) : null, Note = c.EscalationNote ?? "" }
+			? new CaseEscalation { At = at, By = c.EscalatedByID is long by ? RealtimeMembers.StaffOf(by, names) : null, Note = c.EscalationNote ?? "" }
 			: null;
 	}
 
@@ -362,7 +362,7 @@ namespace GenOnlineService.Rest
 					ModerationCase? claim = claims.GetValueOrDefault(e.UserID);
 					return new CaseQueueRow
 					{
-						Player = RealtimeMembers.Of(e.UserID, names),
+						Player = RealtimeMembers.StaffOf(e.UserID, names),
 						AccountCreatedAt = created.GetValueOrDefault(e.UserID),
 						Banned = banned.Contains(e.UserID),
 						Muted = muted.Contains(e.UserID),
@@ -370,7 +370,7 @@ namespace GenOnlineService.Rest
 						Waiting = e.Waiting,
 						FirstAt = e.FirstAt,
 						LastAt = e.LastAt,
-						ClaimedBy = claim?.ClaimedByID is long by ? RealtimeMembers.Of(by, names) : null,
+						ClaimedBy = claim?.ClaimedByID is long by ? RealtimeMembers.StaffOf(by, names) : null,
 						ClaimedAt = claim?.ClaimedAt,
 						ClaimExpired = claim?.ClaimedByID != null && !Database.Cases.IsLive(claim, now),
 						Escalation = CaseEscalation.Of(claim, names),
@@ -466,7 +466,7 @@ namespace GenOnlineService.Rest
 
 			return new CaseResponse
 			{
-				Player = RealtimeMembers.Of(userID, names),
+				Player = RealtimeMembers.StaffOf(userID, names),
 				// the case on screen is no earlier case
 				Standing = await StandingAsync(db, userID, history.Where(c => c.ID != shown?.ID).ToList(), names, cancellationToken),
 				Case = shown == null ? null : SummaryOf(shown, names),
@@ -520,13 +520,13 @@ namespace GenOnlineService.Rest
 			Id = c.ID,
 			Status = c.Status,
 			OpenedAt = c.OpenedAt,
-			ClaimedBy = c.ClaimedByID is long claimer ? RealtimeMembers.Of(claimer, names) : null,
+			ClaimedBy = c.ClaimedByID is long claimer ? RealtimeMembers.StaffOf(claimer, names) : null,
 			ClaimedAt = c.ClaimedAt,
 			LastActiveAt = c.Status == ModerationCaseStatuses.Open ? c.LastActiveAt ?? c.ClaimedAt : null,
 			ClaimExpired = c.Status == ModerationCaseStatuses.Open && c.ClaimedByID != null && !Database.Cases.IsLive(c, DateTime.UtcNow),
 			Escalation = CaseEscalation.Of(c, names),
 			ClosedAt = c.ClosedAt,
-			ClosedBy = c.ClosedByID is long closer ? RealtimeMembers.Of(closer, names) : null,
+			ClosedBy = c.ClosedByID is long closer ? RealtimeMembers.StaffOf(closer, names) : null,
 			Outcome = c.Outcome,
 			Note = c.Note,
 			SanctionId = c.SanctionID
@@ -541,14 +541,14 @@ namespace GenOnlineService.Rest
 				Database.Chat.ReportEvidence found = evidence[row.ID];
 				CaseMessage Line(Database.Chat.ReportEvidenceMessage m, string part) => new CaseMessage
 				{
-					Id = m.ID, Author = RealtimeMembers.Of(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope, Translation = translations.GetValueOrDefault(m.ID)
+					Id = m.ID, Author = RealtimeMembers.StaffOf(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope, Translation = translations.GetValueOrDefault(m.ID)
 				};
 				List<CaseMessage> conversation = found.Message == null
 					? [.. found.Messages.Select(m => Line(m, "recent")), .. found.MatchMessages.Select(m => Line(m, "match"))]
 					: [.. found.Before.Select(m => Line(m, "before")), Line(found.Message, "message"), .. found.After.Select(m => Line(m, "after"))];
 				return signal with
 				{
-					Reporter = RealtimeMembers.Of(report.ReporterID, names),
+					Reporter = RealtimeMembers.StaffOf(report.ReporterID, names),
 					ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(report.ReporterID)),
 					Category = report.Category,
 					Reason = report.Reason,
@@ -591,7 +591,7 @@ namespace GenOnlineService.Rest
 				SelfReported = row.SelfReported,
 				Witnesses = row.Kind == AntiCheatReviewKinds.Eac ? witnesses.GetValueOrDefault(row.ID, []).Select(w => new CaseEacWitness
 				{
-					Reporter = RealtimeMembers.Of(w.ReporterId, names), ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(w.ReporterId)), At = w.CreatedAt, Action = w.Action, ReasonCode = w.ReasonCode, ViolationType = w.ViolationType, Details = w.Details
+					Reporter = RealtimeMembers.StaffOf(w.ReporterId, names), ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(w.ReporterId)), At = w.CreatedAt, Action = w.Action, ReasonCode = w.ReasonCode, ViolationType = w.ViolationType, Details = w.Details
 				}).ToArray() : null,
 				EpicReferenceId = row.EpicReferenceId,
 				EpicAction = row.EpicAction,
@@ -814,7 +814,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { Me, claim.Case.ClaimedByID ?? Me, claim.Case.EscalatedByID ?? Me });
 			if (claim.Result == Database.CaseClaimResult.Held)
 			{
-				return RestResults.Fail(RestCodes.Conflict, new { What = "claim", Holder = RealtimeMembers.Of(claim.Case.ClaimedByID!.Value, names).Name });
+				return RestResults.Fail(RestCodes.Conflict, new { What = "claim", Holder = RealtimeMembers.StaffOf(claim.Case.ClaimedByID!.Value, names).Name });
 			}
 			return RestResults.Ok(CaseActions.SummaryOf(claim.Case, names));
 		}
@@ -845,8 +845,8 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { next.UserID, Me });
 			return RestResults.Ok(new ClaimedCaseResponse
 			{
-				Player = RealtimeMembers.Of(next.UserID, names),
-				Case = new CaseSummary { Id = next.ID, Status = next.Status, OpenedAt = next.OpenedAt, ClaimedBy = RealtimeMembers.Of(Me, names), ClaimedAt = next.ClaimedAt }
+				Player = RealtimeMembers.StaffOf(next.UserID, names),
+				Case = new CaseSummary { Id = next.ID, Status = next.Status, OpenedAt = next.OpenedAt, ClaimedBy = RealtimeMembers.StaffOf(Me, names), ClaimedAt = next.ClaimedAt }
 			});
 		}
 

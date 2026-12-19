@@ -268,8 +268,8 @@ namespace GenOnlineService.Rest
 				{
 					Id = r.ID,
 					LobbyId = r.LobbyID,
-					Reporter = RealtimeMembers.Of(r.ReporterID, names),
-					Target = RealtimeMembers.Of(r.TargetUserID, names),
+					Reporter = RealtimeMembers.StaffOf(r.ReporterID, names),
+					Target = RealtimeMembers.StaffOf(r.TargetUserID, names),
 					Attempt = r.Attempt,
 					Outcome = r.Outcome,
 					Transport = r.Transport,

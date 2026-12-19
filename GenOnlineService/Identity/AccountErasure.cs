@@ -167,6 +167,7 @@ namespace GenOnlineService.Identity
 
 			// the group rows went with the erasure, the clan tag no longer shows on the name
 			GenOnlineService.Realtime.ClanDirectory.Set(userID, null);
+			GenOnlineService.Realtime.UndercoverDirectory.Set(userID, false);
 
 			await UserResets.EndLive(db, userID, live, tokens, "account erased");
 			if (live)

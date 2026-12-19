@@ -143,7 +143,7 @@ namespace GenOnlineService.Rest
 				Id = player.Value.ID,
 				Name = player.Value.Name,
 				Tag = PlayerTags.Of(player.Value.NameTag),
-				Badges = RealtimeBadges.For(userID),
+				Badges = RealtimeMembers.DisplayTagsOf(userID).Badges,
 				CreatedAt = player.Value.CreatedAt,
 				EloRating = elo.Rating,
 				MonthlyEloRating = elo.MonthlyRating,

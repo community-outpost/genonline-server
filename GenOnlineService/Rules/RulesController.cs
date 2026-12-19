@@ -130,7 +130,7 @@ namespace GenOnlineService.Rules
 				return new Dictionary<string, Member>(StringComparer.Ordinal);
 			}
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, ids.Values.Distinct());
-			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => RealtimeMembers.Of(a.Value, names), StringComparer.Ordinal);
+			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => RealtimeMembers.StaffOf(a.Value, names), StringComparer.Ordinal);
 		}
 	}
 
@@ -419,7 +419,7 @@ namespace GenOnlineService.Rules
 				Matched = result.Matched,
 				Complete = result.Complete,
 				TimedOut = result.TimedOut,
-				Players = result.Players.Select(p => new RulePreviewPlayer { Player = RealtimeMembers.Of(p.UserID, names), Actions = p.Actions, Facts = JsonDocument.Parse(p.Facts).RootElement.Clone() }).ToList()
+				Players = result.Players.Select(p => new RulePreviewPlayer { Player = RealtimeMembers.StaffOf(p.UserID, names), Actions = p.Actions, Facts = JsonDocument.Parse(p.Facts).RootElement.Clone() }).ToList()
 			});
 		}
 

@@ -1770,6 +1770,7 @@ namespace GenOnlineService
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
 						await GenOnlineService.Realtime.ClanDirectory.Reload(db);
+						await GenOnlineService.Realtime.UndercoverDirectory.Reload(db);
 						await GenOnlineService.Realtime.ClanActions.ExpireInvitesAsync(factory);
 					}, stopping);
 
@@ -1820,6 +1821,7 @@ namespace GenOnlineService
 				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
 				await StaffRoles.Reload(db);
 				await GenOnlineService.Realtime.ClanDirectory.Reload(db);
+				await GenOnlineService.Realtime.UndercoverDirectory.Reload(db);
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);
 

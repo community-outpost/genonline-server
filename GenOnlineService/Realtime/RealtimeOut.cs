@@ -124,19 +124,29 @@ namespace GenOnlineService.Realtime
 		public static int TagOf(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID)?.m_NameTag ?? 0;
 
 		// displayName and nameTag come from the database for users who may be offline; otherwise the online data is used
-		public static Member Of(Int64 userID, string? displayName = null, ClientType? client = null, int? nameTag = null)
+		public static Member Of(Int64 userID, string? displayName = null, ClientType? client = null, int? nameTag = null, bool real = false)
 		{
 			int tag = nameTag ?? (displayName == null ? TagOf(userID) : 0);
+			(IReadOnlyList<string> badges, ClanRef? clan) = DisplayTagsOf(userID, real);
 			return new Member
 			{
 				Id = userID,
 				Name = displayName ?? NameOf(userID),
 				Tag = tag > 0 ? Database.DisplayNames.FormatTag(tag) : null,
-				Badges = RealtimeBadges.For(userID),
+				Badges = badges,
 				Client = client,
-				Clan = ClanDirectory.Of(userID)
+				Clan = clan
 			};
 		}
+
+		// The one place that decides the badges and the clan players see for a user: an undercover user shows neither, to everyone including themself.
+		// Staff tools ask for the real ones so moderation is never blind.
+		public static (IReadOnlyList<string> Badges, ClanRef? Clan) DisplayTagsOf(Int64 userID, bool real = false) =>
+			!real && UndercoverDirectory.Is(userID) ? ([], null) : (RealtimeBadges.For(userID), ClanDirectory.Of(userID));
+
+		// The member of a staff tool, with the real clan and badges
+		public static Member StaffOf(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
+			names.TryGetValue(userID, out (string Name, int Tag) stored) ? Of(userID, stored.Name, null, stored.Tag, real: true) : Of(userID, real: true);
 
 		// A name looked up with RealtimeHub.NamesAsync; users not in it fall back to the online data
 		public static Member Of(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>

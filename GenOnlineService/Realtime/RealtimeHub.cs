@@ -216,6 +216,7 @@ namespace GenOnlineService.Realtime
 				ProtocolVersion = ProtocolVersion,
 				SessionType = RealtimeMembers.ClientOf(session.GetSessionType()),
 				User = RealtimeMembers.Of(userID),
+				Undercover = UndercoverDirectory.Is(userID),
 				Permissions = ReadyPermissions(userID),
 				Features = ReadyFeatures(userID),
 				ChatFilterRevision = TextRules.TextChecks.Current.ChatFilter.Revision,

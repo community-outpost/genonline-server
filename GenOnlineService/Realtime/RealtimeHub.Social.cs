@@ -67,6 +67,29 @@ namespace GenOnlineService.Realtime
 			return Result.Success();
 		}
 
+		// Each change writes a row and fans out to everyone who sees the player
+		internal static readonly ChatRateLimiter UndercoverLimiter = new(5, 60_000);
+
+		// Saved first, so a failed save changes nothing; then everyone who sees the player gets the member without or with the tags
+		public async Task<Result<UndercoverState>> SetUndercover(SetUndercoverRequest request)
+		{
+			SharedUserData? user = WebSocketManager.GetSharedDataForUser(Session.m_UserID);
+			if (user != null && !UndercoverLimiter.TryConsume(user, out long retryAfterMs))
+			{
+				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });
+			}
+
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(Context.ConnectionAborted);
+			if (!await Database.Users.SetUndercover(db, Session.m_UserID, request.Enabled))
+			{
+				return Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
+			}
+
+			UndercoverDirectory.Set(Session.m_UserID, request.Enabled);
+			RealtimeNames.RefreshMember(Session.m_UserID);
+			return Result.Success(new UndercoverState { Enabled = request.Enabled });
+		}
+
 		public enum ChannelChange { None, Visibility, Status }
 
 		// Becoming or leaving invisible removes or adds the member, any other change of a visible status updates it

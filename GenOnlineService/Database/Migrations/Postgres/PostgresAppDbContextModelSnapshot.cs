@@ -3562,6 +3562,12 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("integer")
                         .HasColumnName("starting_money");
 
+                    b.Property<bool>("Undercover")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("undercover");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");

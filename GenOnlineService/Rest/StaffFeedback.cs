@@ -210,7 +210,7 @@ namespace GenOnlineService.Rest
 			return reports.Select(r => new StaffFeedbackReport
 			{
 				Id = r.ID,
-				Reporter = RealtimeMembers.Of(r.ReporterID, names),
+				Reporter = RealtimeMembers.StaffOf(r.ReporterID, names),
 				Category = r.Category,
 				Faction = r.Faction,
 				Description = r.Description,
@@ -224,7 +224,7 @@ namespace GenOnlineService.Rest
 				Frame = r.Frame,
 				CreatedAt = r.CreatedAt,
 				Status = r.Status,
-				ReviewedBy = r.ReviewedBy is long reviewer ? RealtimeMembers.Of(reviewer, names) : null,
+				ReviewedBy = r.ReviewedBy is long reviewer ? RealtimeMembers.StaffOf(reviewer, names) : null,
 				ReviewedAt = r.ReviewedAt,
 				SenderScore = FeedbackSenderScoreView.Of(scores.GetValueOrDefault(r.ReporterID))
 			}).ToArray();

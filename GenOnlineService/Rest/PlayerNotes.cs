@@ -82,7 +82,7 @@ namespace GenOnlineService.Rest
 				Notes = notes.Select(n => new PlayerNoteView
 				{
 					Id = n.ID,
-					Author = RealtimeMembers.Of(n.AuthorID, names),
+					Author = RealtimeMembers.StaffOf(n.AuthorID, names),
 					Text = n.Text,
 					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
 					CanRemove = MayRemove(me, myRank, n.AuthorID, ranks[n.AuthorID])

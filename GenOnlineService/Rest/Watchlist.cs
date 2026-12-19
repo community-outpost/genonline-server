@@ -108,8 +108,8 @@ namespace GenOnlineService.Rest
 			{
 				Players = watches.Select(w => new WatchView
 				{
-					Player = RealtimeMembers.Of(w.UserID, names),
-					AddedBy = RealtimeMembers.Of(w.AddedByID, names),
+					Player = RealtimeMembers.StaffOf(w.UserID, names),
+					AddedBy = RealtimeMembers.StaffOf(w.AddedByID, names),
 					Reason = w.Reason,
 					CreatedAt = Utc(w.CreatedAt),
 					LastSignInAt = seen.GetValueOrDefault(w.UserID) is DateTime last ? Utc(last) : null
@@ -134,7 +134,7 @@ namespace GenOnlineService.Rest
 					Kind = r.Kind,
 					Id = r.ID,
 					At = Utc(r.At),
-					Player = RealtimeMembers.Of(r.UserID, names),
+					Player = RealtimeMembers.StaffOf(r.UserID, names),
 					Category = r.Report?.Category,
 					Reason = r.Report?.Reason ?? r.Sanction?.Reason,
 					Type = r.Sanction?.Type,
@@ -226,7 +226,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { watch.UserID, watch.AddedByID });
 			return RestResults.Ok(new WatchView
 			{
-				Player = RealtimeMembers.Of(watch.UserID, names), AddedBy = RealtimeMembers.Of(watch.AddedByID, names), Reason = watch.Reason, CreatedAt = DateTime.SpecifyKind(watch.CreatedAt, DateTimeKind.Utc)
+				Player = RealtimeMembers.StaffOf(watch.UserID, names), AddedBy = RealtimeMembers.StaffOf(watch.AddedByID, names), Reason = watch.Reason, CreatedAt = DateTime.SpecifyKind(watch.CreatedAt, DateTimeKind.Utc)
 			});
 		}
 

@@ -61,9 +61,9 @@ namespace GenOnlineService.Rest
 				{
 					Id = n.ID,
 					Kind = n.Kind,
-					Player = RealtimeMembers.Of(n.PlayerID, names),
+					Player = RealtimeMembers.StaffOf(n.PlayerID, names),
 					CaseId = n.CaseID,
-					Actor = n.ActorID is long actor ? RealtimeMembers.Of(actor, names) : null,
+					Actor = n.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null,
 					Note = n.Note,
 					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
 					Seen = n.SeenAt != null

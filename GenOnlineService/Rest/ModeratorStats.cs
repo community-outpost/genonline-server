@@ -99,7 +99,7 @@ namespace GenOnlineService.Rest
 				To = end,
 				Staff = rows.Select(r => new ModeratorStatsRow
 				{
-					Staff = RealtimeMembers.Of(r.StaffID, names),
+					Staff = RealtimeMembers.StaffOf(r.StaffID, names),
 					CasesDecided = r.CasesDecided,
 					CasesNoAction = r.CasesNoAction,
 					Sanctions = r.SanctionsByType,

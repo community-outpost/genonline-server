@@ -460,6 +460,17 @@ namespace GenOnlineService.Realtime
 		public string? Status { get; init; }
 	}
 
+	// Undercover hides the clan tag and the role badges of the player from everyone, themself included
+	public sealed record SetUndercoverRequest
+	{
+		public bool Enabled { get; init; }
+	}
+
+	public sealed record UndercoverState
+	{
+		public bool Enabled { get; init; }
+	}
+
 	public sealed record SetHasMapRequest
 	{
 		public bool HasMap { get; init; }
@@ -794,6 +805,8 @@ namespace GenOnlineService.Realtime
 		public int ProtocolVersion { get; init; }
 		public ClientType SessionType { get; init; }
 		public Member User { get; init; } = new Member();
+		// The stored undercover choice of the player, so the client shows the toggle without asking
+		public bool Undercover { get; init; }
 		public IReadOnlyList<string> Permissions { get; init; } = [];
 		public IReadOnlyList<string> Features { get; init; } = [];
 		public string ChatFilterRevision { get; init; } = "";
