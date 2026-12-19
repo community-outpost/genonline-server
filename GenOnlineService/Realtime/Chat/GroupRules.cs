@@ -73,7 +73,9 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Fail(ErrorCodes.ClanTagInvalid, new { Min = Database.GroupStore.TagMinLength, Max = Database.GroupStore.TagMaxLength });
 			}
-			if (!unrestricted && (reservedKeys.Contains(NameKey.Of(tag!)) || textRefusal(tag!) != null))
+			// Punctuation around a reserved word does not make it a new tag
+			string bare = new(tag!.Where(Char.IsLetterOrDigit).ToArray());
+			if (!unrestricted && (reservedKeys.Contains(NameKey.Of(tag!)) || (bare.Length > 0 && reservedKeys.Contains(NameKey.Of(bare))) || textRefusal(tag!) != null))
 			{
 				return Result.Fail(ErrorCodes.ClanTagReserved);
 			}

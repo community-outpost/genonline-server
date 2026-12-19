@@ -46,12 +46,12 @@ public class StaffClanPagesTests
 		Assert.False(GroupRules.IsValidMemberLimit(PortalClanRules.MemberLimitMax + 1));
 
 		// the portal lets through every tag the rules take, and turns away what is plainly too short, too long or ends in punctuation
-		foreach (string tag in new[] { "NR", "B0B", "A.B", "Xyz", "ABCDE" })
+		foreach (string tag in new[] { "NR", "B0B", "A.B", "Xyz", "ABCDE", "AB.", "(AB)" })
 		{
 			Assert.True(GroupRules.IsTagFormat(tag), tag);
 			Assert.True(PortalClanRules.IsTagShape(tag), tag);
 		}
-		foreach (string tag in new[] { "N", "ABCDEF", "AB.", "", " AB" })
+		foreach (string tag in new[] { "N", "ABCDEF", "", " AB", "A B", "[AB]" })
 		{
 			Assert.False(PortalClanRules.IsTagShape(tag), tag);
 		}

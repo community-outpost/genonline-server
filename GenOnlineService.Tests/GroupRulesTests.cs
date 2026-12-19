@@ -24,10 +24,19 @@ public class GroupRulesTests
 	[InlineData("A")]
 	[InlineData("ABCDEF")]
 	[InlineData("AB CD")]
-	[InlineData("-ABC")]
-	[InlineData("ABC-")]
+	[InlineData("@ABC")]
+	[InlineData("ABC@")]
 	[InlineData("AB\u200B")]
+	[InlineData("[GM]")]
+	[InlineData("A]B")]
 	public void AnyOtherShapeIsInvalid(string? tag) => Assert.Equal("clan.tag_invalid", TagCode(tag));
+
+	[Theory]
+	[InlineData("(MOD)")]
+	[InlineData("MOD.")]
+	[InlineData("{GM}")]
+	[InlineData("G.M")]
+	public void PunctuationAroundAReservedWordIsStillReserved(string tag) => Assert.Equal("clan.tag_reserved", TagCode(tag));
 
 	[Theory]
 	[InlineData("STAFF")]

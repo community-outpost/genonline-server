@@ -38,7 +38,7 @@ namespace GenOnlineService.Names
 		public const string Latin = "Latin";
 
 		// Previously valid username punctuation stays valid.
-		private const string NamePunctuation = "-_.'[](){}";
+		private const string NamePunctuation = "-_.'[](){}^";
 
 		private const string InnerPunctuation = "-_.@|$%!&+";
 
@@ -57,11 +57,8 @@ namespace GenOnlineService.Names
 			return letterOrDigit && s_status.Value.Find(c) == "Allowed";
 		}
 
-		public static bool IsValidTag(string? tag) =>
-			tag != null && tag.Length > 0 && tag.IsNormalized(NormalizationForm.FormC)
-			&& IsAllowedLetterOrDigit(tag[0]) && IsAllowedLetterOrDigit(tag[^1])
-			&& tag.All(c => IsAllowedLetterOrDigit(c) || InnerPunctuation.Contains(c))
-			&& ScriptsAreAllowed(tag);
+		// A clan tag takes the characters of a name without its spaces and brackets, as the tag is shown in brackets
+		public static bool IsValidTag(string? tag) => tag != null && tag.IndexOfAny([' ', '[', ']']) < 0 && IsValidName(tag);
 
 		// A display name: letters and digits, the punctuation, and inner single spaces
 		public static bool IsValidName(string? name)
