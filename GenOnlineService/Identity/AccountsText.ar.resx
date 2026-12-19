@@ -1043,6 +1043,93 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>أخرى</value>
   </data>
+  <data name="Appeals.Title" xml:space="preserve">
+    <value>العقوبات والطعون</value>
+  </data>
+  <data name="Appeals.Intro" xml:space="preserve">
+    <value>حالات الكتم والحظر على حسابك وطعونك عليها. يمكنك الطعن في العقوبة مرة واحدة، ما دامت سارية وحتى 30 يومًا بعد انتهائها. يقرأ أحد المشرفين الطعن، والقرار نهائي.</value>
+  </data>
+  <data name="Appeals.List.Title" xml:space="preserve">
+    <value>العقوبات</value>
+  </data>
+  <data name="Appeals.List.Description" xml:space="preserve">
+    <value>الأحدث أولًا.</value>
+  </data>
+  <data name="Appeals.EmptyTitle" xml:space="preserve">
+    <value>لا توجد عقوبات</value>
+  </data>
+  <data name="Appeals.EmptyBody" xml:space="preserve">
+    <value>لا يوجد على حسابك كتم أو حظر.</value>
+  </data>
+  <data name="Appeals.Done.Sent" xml:space="preserve">
+    <value>تم إرسال طعنك. سيراجعه أحد المشرفين.</value>
+  </data>
+  <data name="Appeals.Error.Exists" xml:space="preserve">
+    <value>لقد طعنت في هذه العقوبة من قبل.</value>
+  </data>
+  <data name="Appeals.Error.Closed" xml:space="preserve">
+    <value>لا يمكن الطعن في هذه العقوبة.</value>
+  </data>
+  <data name="Appeals.Error.Text" xml:space="preserve">
+    <value>اكتب طعنك في {0} حرف كحد أقصى.</value>
+  </data>
+  <data name="Appeals.Ended" xml:space="preserve">
+    <value>منتهية</value>
+  </data>
+  <data name="Appeals.Until" xml:space="preserve">
+    <value>سارية حتى {0}</value>
+  </data>
+  <data name="Appeals.Permanent" xml:space="preserve">
+    <value>سارية، دائمة</value>
+  </data>
+  <data name="Appeals.Status" xml:space="preserve">
+    <value>الحالة</value>
+  </data>
+  <data name="Appeals.Reason" xml:space="preserve">
+    <value>السبب</value>
+  </data>
+  <data name="Appeals.Appeal" xml:space="preserve">
+    <value>الطعن</value>
+  </data>
+  <data name="Appeals.Outcome.open" xml:space="preserve">
+    <value>بانتظار مشرف</value>
+  </data>
+  <data name="Appeals.Outcome.upheld" xml:space="preserve">
+    <value>أُبقيت العقوبة</value>
+  </data>
+  <data name="Appeals.Outcome.lifted" xml:space="preserve">
+    <value>رُفعت العقوبة</value>
+  </data>
+  <data name="Appeals.Outcome.shortened" xml:space="preserve">
+    <value>خُففت العقوبة</value>
+  </data>
+  <data name="Appeals.YourText" xml:space="preserve">
+    <value>طعنك</value>
+  </data>
+  <data name="Appeals.Answer" xml:space="preserve">
+    <value>الرد</value>
+  </data>
+  <data name="Appeals.Field.Text" xml:space="preserve">
+    <value>طعنك</value>
+  </data>
+  <data name="Appeals.Field.Hint" xml:space="preserve">
+    <value>اشرح لماذا يجب رفع العقوبة أو تقصيرها، في {0} حرف كحد أقصى.</value>
+  </data>
+  <data name="Appeals.Submit" xml:space="preserve">
+    <value>إرسال الطعن</value>
+  </data>
+  <data name="Appeals.Type.ban" xml:space="preserve">
+    <value>حظر</value>
+  </data>
+  <data name="Appeals.Type.mute" xml:space="preserve">
+    <value>كتم</value>
+  </data>
+  <data name="Appeals.Card.ban" xml:space="preserve">
+    <value>يمنعك الحظر من اللعب عبر الإنترنت.</value>
+  </data>
+  <data name="Appeals.Card.mute" xml:space="preserve">
+    <value>يمنعك الكتم من الدردشة.</value>
+  </data>
   <data name="Integrations.Title" xml:space="preserve">
     <value>التكاملات</value>
   </data>
