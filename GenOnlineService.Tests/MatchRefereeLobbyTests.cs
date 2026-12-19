@@ -608,10 +608,10 @@ public class MatchRefereeLobbyTests : IDisposable
         return new MatchFrameProofRequest { Frame = claimed ?? frame, Signed = signed, Signature = signature };
     }
 
-    private Task SendBridgedAsync(Lobby lobby, long from, long to, MatchFrameProofRequest? proof) =>
+    private Task SendBridgedAsync(Lobby lobby, long from, long to, MatchFrameProofRequest? proof, MatchFrameProofRequest? counter = null) =>
         lobby.EnqueueBridgePacketAsync(m_sockets[from], new BridgePacketRequest
         {
-            MatchId = (long)MatchID, To = to, Attempt = Bridges(lobby).AttemptFor(from, to), Payload = [1, 2, 3], FrameProof = proof
+            MatchId = (long)MatchID, To = to, Attempt = Bridges(lobby).AttemptFor(from, to), Payload = [1, 2, 3], FrameProof = proof, CounterProof = counter
         });
 
     private static uint? VerifiedFrame(Lobby lobby, long from, long to) =>
@@ -799,7 +799,7 @@ public class MatchRefereeLobbyTests : IDisposable
                 if (Bridges(lobby).IsOpen(98103, 98101)) await SendBridgedAsync(lobby, 98103, 98101, Proof(98103, 2, ahead));
             }
             await ReportAtFrameAsync(lobby, 98102, 400, Ok(98101), Silent(98103));
-            await ReportAtFrameAsync(lobby, 98103, ahead, Ok(98101), Ok(98102));
+            await ReportAtFrameAsync(lobby, 98103, 410, Ok(98101), Ok(98102));
             if (!quit && Board(lobby).Accused.Contains(98103) && second > Budget + 3)
             {
                 Assert.NotNull(await lobby.RemoveMemberAsync(98101, voluntary: true));
@@ -812,13 +812,13 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Fact]
-    public async Task AColluderRemovedByTheDrawLeavesTheOtherToRemoveAWithholder()
+    public async Task AColluderRemovedByTheDrawLeavesTheOtherPairToADecision()
     {
         int drawnColluders = 0;
         for (int match = 0; match < 24; match++)
         {
             Lobby lobby = await StartAsync(2, (98101, 0), (98102, 1), (98103, 2));
-            for (int second = 0; second < 300 && !Removed(lobby).Contains(98103); second++)
+            for (int second = 0; second < 300 && !Removed(lobby).Contains(98103) && Removed(lobby).Count < 2; second++)
             {
                 uint ahead = 400 + (uint)second * 30;
                 bool drawn = Removed(lobby).Count != 0;
@@ -830,10 +830,12 @@ public class MatchRefereeLobbyTests : IDisposable
                 await ReportAtFrameAsync(lobby, 98103, ahead, Ok(98101), Ok(98102));
                 Tick();
             }
-            Assert.Contains(98103L, Removed(lobby));
             MatchRefereeDecision[] decisions = Board(lobby).Decisions.ToArray();
             Assert.Equal(decisions.Length, decisions.Select(decision => decision.Removed).Distinct().Count());
-            if (decisions.Length == 2) drawnColluders++;
+            if (decisions[0].Removed == 98103) continue;
+            // The remaining pair is decided again instead of stalling on the removed witness.
+            Assert.Equal(2, decisions.Length);
+            drawnColluders++;
         }
         Assert.NotEqual(0, drawnColluders);
     }
@@ -846,9 +848,10 @@ public class MatchRefereeLobbyTests : IDisposable
         for (int second = 0; second < seconds && Removed(lobby).Count == 0; second++)
         {
             uint frame = accuserFrame(lobby);
-            await ReportAtFrameAsync(lobby, 98101, frame, Ok(98102), Silent(98103));
-            await ReportAtFrameAsync(lobby, 98102, frame, Ok(98101), Silent(98103));
-            MatchProveFrame? ask = EventFor(await ReportAtFrameAsync(lobby, 98103, accusedFrame?.Invoke(second) ?? 410, Ok(98101), Ok(98102)), 98103)?.ProveFrame;
+            // A request reaches the accused with whichever report triggered it.
+            MatchProveFrame? ask = EventFor(await ReportAtFrameAsync(lobby, 98101, frame, Ok(98102), Silent(98103)), 98103)?.ProveFrame;
+            ask = EventFor(await ReportAtFrameAsync(lobby, 98102, frame, Ok(98101), Silent(98103)), 98103)?.ProveFrame ?? ask;
+            ask = EventFor(await ReportAtFrameAsync(lobby, 98103, accusedFrame?.Invoke(second) ?? 410, Ok(98101), Ok(98102)), 98103)?.ProveFrame ?? ask;
             if (answer(second, ask) is (long to, MatchFrameProofRequest proof) && Bridges(lobby).IsOpen(98103, to))
             {
                 await SendBridgedAsync(lobby, 98103, to, proof);
@@ -887,10 +890,198 @@ public class MatchRefereeLobbyTests : IDisposable
         bool moved = false;
         Lobby lobby = await ProveAsync((second, ask) => second >= arrives ? Answer(ask) : null,
             current => (moved |= Board(current).RelayedAt(98103) != null) ? 430u : 400u, seconds: 100,
-            accusedFrame: second => second >= arrives ? 410u : 100u);
+            accusedFrame: second => second >= arrives ? 410u : 390u);
         Assert.True(moved);
         Assert.Empty(Removed(lobby));
         Assert.Contains(Board(lobby).Cleared, entry => entry.Accused == 98103);
+    }
+
+    // The last seat is accused by every other seat, the script decides frames and what the accused sends over the bridge.
+    private sealed class Stall
+    {
+        public required Func<int, long, uint> AccuserFrame;
+        public required Func<int, uint> AccusedFrame;
+        public Func<int, MatchProveFrame?, (long To, MatchFrameProofRequest? Proof, MatchFrameProofRequest? Counter)?> Send = (_, _) => null;
+        // Called with the accuser and frame once a requested frame reached it.
+        public Action<long, uint> Received = (_, _) => { };
+        public Func<long, bool> Accuses = _ => true;
+        public Lobby? Lobby;
+        public List<int> ProveSeconds = new();
+    }
+
+    private static readonly long[] s_StallSeats = [98101, 98102, 98103, 98104];
+
+    private async Task<Lobby> StallAsync(int players, Stall stall, int seconds = 120)
+    {
+        long[] seats = s_StallSeats.Take(players).ToArray();
+        long accused = seats[^1];
+        Lobby lobby = stall.Lobby = await StartAsync(2, seats.Select((user, slot) => (user, slot)).ToArray());
+        for (int second = 0; second < seconds && !Removed(lobby).Contains(accused) && Removed(lobby).Count < players - 1; second++)
+        {
+            MatchProveFrame? ask = null;
+            foreach (long accuser in seats[..^1].Where(user => !Removed(lobby).Contains(user)))
+            {
+                MatchPeerHealth[] peers = seats.Where(peer => peer != accuser).Select(peer => peer == accused && stall.Accuses(accuser) ? Silent(peer) : Ok(peer)).ToArray();
+                MatchProveFrame? heard = EventFor(await ReportAtFrameAsync(lobby, accuser, stall.AccuserFrame(second, accuser), peers), accused)?.ProveFrame;
+                if (heard != null) stall.ProveSeconds.Add(second);
+                ask = heard ?? ask;
+            }
+            MatchProveFrame? own = EventFor(await ReportAtFrameAsync(lobby, accused, stall.AccusedFrame(second),
+                seats[..^1].Select(Ok).ToArray()), accused)?.ProveFrame;
+            if (own != null) stall.ProveSeconds.Add(second);
+            ask = own ?? ask;
+            if (stall.Send(second, ask) is (long to, var proof, var counter) && Bridges(lobby).IsOpen(accused, to))
+            {
+                await SendBridgedAsync(lobby, accused, to, proof, counter);
+                // The relay forwards on its own task, the accuser sees the frame once the send completes.
+                for (int wait = 0; proof != null && Board(lobby).IsRequested(accused, to, proof.Frame) && wait < 200; wait++) await Task.Delay(10);
+                if (proof != null && !Board(lobby).IsRequested(accused, to, proof.Frame) && Board(lobby).RelayedAt(accused) != null) stall.Received(to, proof.Frame);
+            }
+            Tick();
+        }
+        return lobby;
+    }
+
+    private static (long, MatchFrameProofRequest?, MatchFrameProofRequest?)? AnswerAs(long accused, int slot, MatchProveFrame? ask) =>
+        ask == null ? null : (ask.Accuser, Proof(accused, slot, ask.Frame), null);
+
+    public static TheoryData<int> Seats => [2, 3, 4];
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnAccuserThatMovesOnlyOnItsOwnFrameIsUnstuckByTheRequest(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        Dictionary<long, uint> frames = new();
+        HashSet<long> flowing = new();
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            // Delivery resumes for good once the accuser gets the frame it waits on.
+            AccuserFrame = (_, user) => frames[user] = flowing.Contains(user) ? frames.GetValueOrDefault(user, 400u) + 30 : 400,
+            AccusedFrame = _ => 410,
+            Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+            Received = (user, frame) => { if (frame == frames.GetValueOrDefault(user, 400u)) flowing.Add(user); },
+            Accuses = user => !flowing.Contains(user)
+        });
+        Assert.Empty(Removed(lobby));
+        Assert.Contains(Board(lobby).Cleared, entry => entry.Accused == accused);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AStarverThatAnswersOnlyTheRequestedFrameIsRemoved(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        Dictionary<long, uint> frames = new();
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
+            AccusedFrame = _ => 410,
+            Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+            // The requested frame alone moves the accuser one frame, the starver withholds the rest.
+            Received = (user, frame) => { if (frame == frames.GetValueOrDefault(user, 400u)) frames[user] = frame + 1; }
+        });
+        Assert.Equal(new long[] { accused }, Removed(lobby));
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnAccuserThatFakesAMoveAfterEachAnswerIsRemovedAsTheLiar(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        Dictionary<long, uint> frames = new();
+        Dictionary<long, int> jump = new();
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            // One report past the clear span after each answer, then stuck there and accusing again.
+            AccuserFrame = (_, user) => frames[user] = frames.GetValueOrDefault(user, 400u) + (jump.Remove(user) ? (uint)MatchRefereeBoard.ConfirmFrames : 0),
+            AccusedFrame = second => 1000 + (uint)second,
+            Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+            Received = (user, _) => jump[user] = 1
+        }, seconds: 600);
+        Assert.DoesNotContain(accused, Removed(lobby));
+        Assert.NotEmpty(Removed(lobby));
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnAccuserThatDropsBackToAnOldFrameLosesItsClaim(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        for (int match = 0; match < 8; match++)
+        {
+            Dictionary<long, uint> frames = new();
+            bool cleared = false;
+            HashSet<long> moved = new();
+            Stall stall = null!;
+            stall = new Stall
+            {
+                // After the clear each accuser that reported its moved frame goes back to the requested frame and accuses again.
+                AccuserFrame = (_, user) =>
+                {
+                    cleared = cleared || Board(stall.Lobby!).Cleared.Count != 0;
+                    if (cleared && moved.Contains(user)) return 400;
+                    if (frames.GetValueOrDefault(user, 400u) > 400) moved.Add(user);
+                    return frames.GetValueOrDefault(user, 400u);
+                },
+                // The accused plays on beyond the frames it keeps, the old frame can no longer be signed.
+                AccusedFrame = second => cleared ? 410 + (uint)second * 30 : 410,
+                Send = (_, ask) => cleared ? null : AnswerAs(accused, players - 1, ask),
+                // Every accuser moves on the commands it was missing.
+                Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + MatchRefereeBoard.ConfirmFrames; }
+            };
+            Lobby lobby = await StallAsync(players, stall, seconds: 200);
+            Assert.True(cleared);
+            Assert.DoesNotContain(accused, Removed(lobby));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnAccuserReportingFarBelowItsSignedFrameIsRemovedByTheCounterProof(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        long liar = s_StallSeats[0];
+        for (int match = 0; match < 8; match++)
+        {
+            Lobby lobby = await StallAsync(players, new Stall
+            {
+                AccuserFrame = (_, _) => 210,
+                AccusedFrame = _ => 410,
+                // The requested frame is gone from the accused, it holds a newer signed frame of the accuser.
+                Send = (_, ask) => ask == null ? null : (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), 400))
+            });
+            Assert.Contains(liar, Removed(lobby));
+            Assert.DoesNotContain(accused, Removed(lobby));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ARequestOlderThanTheAccusedKeepsEndsInTheDrawWithoutACounterProof(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        HashSet<long> outcomes = new();
+        for (int match = 0; match < 16; match++)
+        {
+            Lobby lobby = await StallAsync(players, new Stall { AccuserFrame = (_, _) => 210, AccusedFrame = _ => 410 });
+            // Each remaining accuser repeats the draw for its own request.
+            outcomes.Add(Removed(lobby)[0]);
+            Assert.Empty(Board(lobby).Cleared);
+        }
+        Assert.Contains(s_StallSeats[0], outcomes);
+        Assert.Contains(accused, outcomes);
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task TheRequestIsSentOnceAndRepeatedOnlyWhileUnanswered(int players)
+    {
+        Stall stall = new() { AccuserFrame = (_, _) => 400, AccusedFrame = _ => 410 };
+        await StallAsync(players, stall, seconds: Confirmed + Setup + 10);
+        Assert.NotEmpty(stall.ProveSeconds);
+        // Unanswered requests repeat every resend delay, never with every report.
+        Assert.All(stall.ProveSeconds.Zip(stall.ProveSeconds.Skip(1)), pair => Assert.True(pair.Second - pair.First >= 2));
     }
 
     public static TheoryData<string> Unanswered => ["withhold", "otherFrame"];
@@ -980,23 +1171,29 @@ public class MatchRefereeLobbyTests : IDisposable
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task AnAccusedThatInflatesItsFrameCannotVetoItsAccusers(int players)
+    public async Task AnAccusedThatInflatesItsFrameReachesTheDrawAtBest(int players)
     {
         long[] seats = [98101, 98102, 98103];
         long accused = seats[players - 1];
-        Lobby lobby = await StartAsync(2, seats.Take(players).Select((user, slot) => (user, slot)).ToArray());
-        for (int second = 0; second < Confirmed + Setup + 5 && Removed(lobby).Count == 0; second++)
+        HashSet<long> outcomes = new();
+        for (int match = 0; match < 16; match++)
         {
-            foreach (long user in seats.Take(players))
+            Lobby lobby = await StartAsync(2, seats.Take(players).Select((user, slot) => (user, slot)).ToArray());
+            for (int second = 0; second < Confirmed + 2 * Setup + 5 && Removed(lobby).Count == 0; second++)
             {
-                MatchPeerHealth[] peers = seats.Take(players).Where(peer => peer != user)
-                    .Select(peer => peer == accused ? Silent(peer) : Ok(peer)).ToArray();
-                await ReportAtFrameAsync(lobby, user, user == accused ? 400 + (uint)second * 1000 : 400,
-                    user == accused ? peers.Select(peer => Ok(peer.UserId)).ToArray() : peers);
+                foreach (long user in seats.Take(players))
+                {
+                    MatchPeerHealth[] peers = seats.Take(players).Where(peer => peer != user)
+                        .Select(peer => peer == accused ? Silent(peer) : Ok(peer)).ToArray();
+                    await ReportAtFrameAsync(lobby, user, user == accused ? 400 + (uint)second * 1000 : 400,
+                        user == accused ? peers.Select(peer => Ok(peer.UserId)).ToArray() : peers);
+                }
+                Tick();
             }
-            Tick();
+            outcomes.Add(Assert.Single(Removed(lobby)));
+            Assert.Empty(Board(lobby).Cleared);
         }
-        Assert.Equal(new long[] { accused }, Removed(lobby));
+        Assert.Contains(accused, outcomes);
     }
 
     [Fact]

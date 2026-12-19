@@ -215,13 +215,13 @@ public partial class Lobby
             RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
     }
 
-    private MatchRefereeEvent RefereeEventLocked(long user) => new()
+    private MatchRefereeEvent RefereeEventLocked(long user, (long Accuser, uint Frame)? prove = null) => new()
     {
         MatchId = m_refereeMatchId,
         Removed = m_matchReferee?.Removed ?? [],
         Bridges = m_matchBridges.For(user),
         BridgeRevision = m_matchBridges.Revision,
-        ProveFrame = m_matchReferee?.ProveFrame(user) is (long accuser, uint frame) ? new MatchProveFrame { Accuser = accuser, Frame = frame } : null
+        ProveFrame = prove is (long accuser, uint frame) ? new MatchProveFrame { Accuser = accuser, Frame = frame } : null
     };
 
     private void ApplyBridgeChangesLocked(IEnumerable<MatchBridgeChange> changes)
@@ -314,7 +314,12 @@ public partial class Lobby
         HashSet<long> bridged = capable.Where(id => m_refereeKeys.ContainsKey(id) && live.ContainsKey(id)).ToHashSet();
         IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
             live.Keys.ToHashSet(), now, unkeyed, bridged);
-        if (removed == null) return Task.FromResult<MatchRefereeDelivery?>(null);
+        if (removed == null)
+        {
+            if (board.IsBackwards(session.m_UserID, request.Frame))
+                s_log.LogWarning("Match {MatchId} referee dropped a report of {UserId} whose frame {Frame} went back", request.MatchId, session.m_UserID, request.Frame);
+            return Task.FromResult<MatchRefereeDelivery?>(null);
+        }
         if (board.Changes != changes) MarkLiveDirty();
 
         bool changed = previous != removed.Count;
@@ -351,10 +356,13 @@ public partial class Lobby
             notify.Add(change.Low);
             notify.Add(change.High);
         }
-        // An accused with an open request hears it again until it answers.
-        notify.UnionWith(board.Confirming.Select(pair => pair.Accused).Where(user => board.ProveFrame(user) != null));
+        // An accused hears its request once and again while it stays unanswered.
+        Dictionary<long, (long Accuser, uint Frame)> proves = new();
+        foreach (long accused in board.Confirming.Select(pair => pair.Accused).Distinct().Where(live.ContainsKey))
+            if (board.TakeProveFrame(accused, now) is (long, uint) prove) proves[accused] = prove;
+        notify.UnionWith(proves.Keys);
         MatchRefereeNotice[] notices = notify.Where(live.ContainsKey)
-            .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id))).ToArray();
+            .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id, proves.TryGetValue(id, out var prove) ? prove : null))).ToArray();
         return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
 
@@ -394,13 +402,24 @@ public partial class Lobby
         if (m_bridgeRelays.TryGetValue(key, out MatchBridgeRelay? relay))
         {
             RealtimeConnection destination = target!;
+            // The accuser's own signed frame far past its claim proves the accuser lies.
+            MatchFrameProofRequest? counter = request.CounterProof is MatchFrameProofRequest held && VerifiedLocked(request.To, held) ? held : null;
+            if (counter != null && m_matchReferee is MatchRefereeBoard board && board.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow))
+            {
+                MarkLiveDirty();
+                s_log.LogInformation("Match {MatchId} referee removed {UserId} whose signed frame {Frame} ran ahead of its reports",
+                    m_refereeMatchId, request.To, counter.Frame);
+                CloseMatchBridgesForLocked(request.To);
+                foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
+                    RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
+                return Task.CompletedTask;
+            }
             // The answer to a request travels with its proof, the accuser takes the accused's commands from the signed bytes.
             MatchFrameProofRequest? answer = request.FrameProof is MatchFrameProofRequest proof
                 && m_matchReferee?.IsRequested(source.m_UserID, request.To, proof.Frame) == true && VerifiedLocked(source.m_UserID, proof) ? proof : null;
-            if (relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow, () => ForwardBridgePacketAsync(source, destination, request, payload, answer)))
+            if (relay.TryEnqueue(source.m_UserID, payload.Length, RefereeNow, () => ForwardBridgePacketAsync(source, destination, request, payload, answer, counter)))
             {
                 m_matchReferee?.BridgeTraffic(source.m_UserID, request.To, RefereeNow);
-                if (answer != null) m_matchReferee?.Answer(source.m_UserID, RefereeNow);
                 NoteFrameProofLocked(source.m_UserID, request.To, request.FrameProof);
             }
         }
@@ -420,20 +439,20 @@ public partial class Lobby
         && MatchFrameProof.Verify(key, m_refereeMatchId, from, slot, proof);
 
     private async Task ForwardBridgePacketAsync(RealtimeConnection source, RealtimeConnection destination,
-        BridgePacketRequest request, byte[] payload, MatchFrameProofRequest? answer = null)
+        BridgePacketRequest request, byte[] payload, MatchFrameProofRequest? answer = null, MatchFrameProofRequest? counter = null)
     {
         bool authorized = await RunExclusiveAsync(() => Task.FromResult(
             BridgeAuthorizedLocked(request.MatchId, source.m_UserID, request.To, request.Attempt, source, destination, out _)));
         if (!authorized) return;
         await RealtimeOut.Session(destination.OwnerSession).BridgePacket(new BridgePacketEvent
         {
-            MatchId = request.MatchId, From = source.m_UserID, Attempt = request.Attempt, Payload = payload, FrameProof = answer
+            MatchId = request.MatchId, From = source.m_UserID, Attempt = request.Attempt, Payload = payload, FrameProof = answer, CounterProof = counter
         });
         // The accuser has a report lifetime to move from the time the answer was sent.
         if (answer != null)
             await RunExclusiveAsync(() =>
             {
-                if ((ulong)request.MatchId == MatchID) m_matchReferee?.Relayed(source.m_UserID, request.To, RefereeNow);
+                if ((ulong)request.MatchId == MatchID) m_matchReferee?.Relayed(source.m_UserID, request.To, answer.Frame, RefereeNow);
                 return Task.CompletedTask;
             });
     }

@@ -583,6 +583,10 @@ namespace GenOnlineService.Realtime
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		[JsonPropertyName("frameProof")]
 		public MatchFrameProofRequest? FrameProof { get; init; }
+		// the newest signed frame of the accuser that the sender holds, it shows how far the accuser really got
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("counterProof")]
+		public MatchFrameProofRequest? CounterProof { get; init; }
 	}
 
 	public sealed record MatchFrameProofRequest
@@ -610,6 +614,10 @@ namespace GenOnlineService.Realtime
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 		[JsonPropertyName("frameProof")]
 		public MatchFrameProofRequest? FrameProof { get; init; }
+		// the newest signed frame of the accuser that the sender holds, it shows how far the accuser really got
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		[JsonPropertyName("counterProof")]
+		public MatchFrameProofRequest? CounterProof { get; init; }
 	}
 
 	public sealed record SetPeerTransportsRequest

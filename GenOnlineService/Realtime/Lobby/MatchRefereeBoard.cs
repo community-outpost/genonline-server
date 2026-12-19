@@ -55,6 +55,11 @@ public sealed class MatchRefereeBoard(long seed)
     // Nobody runs further ahead of a player than this without that player's commands, the larger limit of both games.
     public const int MaxRunAheadFrames = 256;
     public const int LogicFramesPerSecond = 30;
+    // The client keeps its last 129 frames, a request further back than this cannot be answered with its own frame.
+    public const int KeptFrames = 120;
+    // A signed frame of the accuser this far past its reported frame shows that the accuser runs ahead of what it reports.
+    public const int CounterSlack = 128 + 8;
+    private static readonly TimeSpan ProveResend = TimeSpan.FromSeconds(2);
     // Restored timers outlive the reports lost with the earlier copy while the players reconnect.
     private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
@@ -67,6 +72,10 @@ public sealed class MatchRefereeBoard(long seed)
     private readonly Dictionary<(long From, long To), uint> m_stored = new();
     private readonly Dictionary<long, Confirmation> m_confirming = new();
     private readonly List<(long Accused, DateTimeOffset At)> m_cleared = new();
+    // Clears won by a relayed frame count against the accuser, never toward the limit of the accused.
+    private readonly List<(long Accused, long Accuser, DateTimeOffset At)> m_proofCleared = new();
+    // Reported frames never go back within a match.
+    private readonly Dictionary<long, uint> m_highest = new();
 
     private sealed class Confirmation
     {
@@ -80,12 +89,12 @@ public sealed class MatchRefereeBoard(long seed)
         public readonly Dictionary<long, (uint First, uint Last)> Delivered = new();
         // The frame the accused must sign for one accuser, the frame that accuser waits on.
         public (long Accuser, uint Frame)? Requested;
-        // No request exists when the accused runs beyond the run ahead of the frame it would have to sign.
-        public bool Unanswerable;
-        public bool Answered;
         public DateTimeOffset? RelayedAt;
-        // The last time the accused reported a frame too far behind the request to answer it.
+        public DateTimeOffset? SentAt;
+        // The last time the accused reported a frame below the request, it answers once it gets there.
         public DateTimeOffset? BehindAt;
+        // Accusers that reported a lower frame than before, their silence claims no longer count here.
+        public readonly HashSet<long> Discredited = new();
     }
     private HashSet<long> m_accused = new();
     private DateTimeOffset m_holdUntil = DateTimeOffset.MinValue;
@@ -99,7 +108,8 @@ public sealed class MatchRefereeBoard(long seed)
     public IReadOnlyList<MatchRefereeDecision> Decisions => m_decisions;
     public IEnumerable<(long Accused, long Accuser)> Confirming =>
         m_confirming.OrderBy(entry => entry.Key).SelectMany(entry => entry.Value.Accusers.Order().Select(accuser => (entry.Key, accuser)));
-    public IReadOnlyList<(long Accused, DateTimeOffset At)> Cleared => m_cleared;
+    public IReadOnlyList<(long Accused, DateTimeOffset At)> Cleared =>
+        m_cleared.Concat(m_proofCleared.Select(entry => (entry.Accused, entry.At))).OrderBy(entry => entry.At).ToList();
     // The players the last report put in or kept in confirmation.
     public IReadOnlySet<long> Accused => m_accused;
 
@@ -108,33 +118,44 @@ public sealed class MatchRefereeBoard(long seed)
         if (!m_confirming.TryGetValue(accused, out Confirmation? confirm)) return;
         confirm.Opened ??= now;
         long accuser = confirm.Accusers.Where(m_reports.ContainsKey).Order().FirstOrDefault();
-        if (confirm.Requested != null || confirm.Unanswerable || accuser == 0) return;
-        uint frame = m_reports[accuser].Frame + 1;
-        // An honest accused never runs further ahead of a stuck accuser, a frame outside its window leaves the draw.
-        if (m_reports.TryGetValue(accused, out MatchRefereeReport? own) && (long)own.Frame - frame > MaxRunAheadFrames) confirm.Unanswerable = true;
-        else confirm.Requested = (accuser, frame);
+        if (confirm.Requested != null || accuser == 0) return;
+        // The reported frame is the one the accuser is stuck on, waiting for the commands of the accused.
+        confirm.Requested = (accuser, m_reports[accuser].Frame);
     }
 
     // The frame the accused still has to sign for its accuser.
     public (long Accuser, uint Frame)? ProveFrame(long accused) =>
-        m_confirming.TryGetValue(accused, out Confirmation? confirm) && !confirm.Answered ? confirm.Requested : null;
+        m_confirming.TryGetValue(accused, out Confirmation? confirm) && confirm.RelayedAt == null ? confirm.Requested : null;
+
+    // The request when it is due to be sent, once and again after the resend delay without an answer.
+    public (long Accuser, uint Frame)? TakeProveFrame(long accused, DateTimeOffset now)
+    {
+        if (ProveFrame(accused) is not (long, uint) request || m_confirming[accused] is not Confirmation confirm
+            || (confirm.SentAt is DateTimeOffset sent && now - sent < ProveResend)) return null;
+        confirm.SentAt = now;
+        return request;
+    }
 
     public bool IsRequested(long accused, long accuser, uint frame) => ProveFrame(accused) == (accuser, frame);
 
-    // A valid answer was queued for the accuser.
-    public void Answer(long accused, DateTimeOffset now)
+    // The answer reached the accuser, its next reports show whether the frame moved it.
+    public void Relayed(long accused, long accuser, uint frame, DateTimeOffset now)
     {
-        if (!m_confirming.TryGetValue(accused, out Confirmation? confirm)) return;
-        confirm.Answered = true;
+        if (!m_confirming.TryGetValue(accused, out Confirmation? confirm) || confirm.Requested != (accuser, frame)) return;
+        confirm.RelayedAt ??= now;
         StartConfirmation(confirm, now);
     }
 
-    // The answer reached the accuser, its next reports show whether the frame moved it.
-    public void Relayed(long accused, long accuser, DateTimeOffset now)
+    // A signed frame of the accuser that the accused holds, far past the accuser's reported frame, proves the accuser lies.
+    public bool CounterProof(long accused, long accuser, uint frame, DateTimeOffset now)
     {
-        if (m_confirming.TryGetValue(accused, out Confirmation? confirm) && confirm.Answered && confirm.Requested?.Accuser == accuser)
-            confirm.RelayedAt ??= now;
+        if (!m_confirming.TryGetValue(accused, out Confirmation? confirm) || confirm.Requested?.Accuser != accuser
+            || !m_highest.TryGetValue(accuser, out uint reported) || (long)frame <= (long)reported + CounterSlack) return false;
+        RemovePlayer(accuser, m_reports.Keys.ToHashSet(), now);
+        return true;
     }
+
+    public bool IsBackwards(long reporter, uint frame) => m_highest.TryGetValue(reporter, out uint highest) && frame < highest;
 
     public DateTimeOffset? RelayedAt(long accused) => m_confirming.TryGetValue(accused, out Confirmation? confirm) ? confirm.RelayedAt : null;
 
@@ -241,6 +262,14 @@ public sealed class MatchRefereeBoard(long seed)
             }
         }
 
+        if (IsBackwards(reporter, frame))
+        {
+            // The game frame never goes back, the claims of a player that reports one lower are void in its confirmations.
+            foreach (Confirmation confirm in m_confirming.Values.Where(confirm => confirm.Accusers.Contains(reporter))) confirm.Discredited.Add(reporter);
+            return null;
+        }
+        m_highest[reporter] = frame;
+
         ExpireReports(active, connected, now);
         HashSet<long> refuted = new();
         if (m_reports.TryGetValue(reporter, out MatchRefereeReport? previous) && frame > previous.Frame)
@@ -263,11 +292,18 @@ public sealed class MatchRefereeBoard(long seed)
                 RemovePlayer(asked, connected, now);
                 return Removed;
             }
-            if (!moved || Exhausted(user, now)) continue;
+            // One frame only shows the accuser was waiting, delivery shows when the accuser keeps moving.
+            if (!moved || answer!.Frame < (long)wanted + ConfirmFrames) continue;
             m_confirming.Remove(user);
-            m_cleared.Add((user, now));
+            m_proofCleared.Add((user, asked, now));
             ForgetLoss(user);
             Changes++;
+            if (m_proofCleared.Count(entry => entry.Accuser == asked && now - entry.At < ClearWindow) >= MaxClears)
+            {
+                // An accuser whose victims keep proving delivery accuses falsely.
+                RemovePlayer(asked, connected, now);
+                return Removed;
+            }
         }
         foreach ((long user, Confirmation confirm) in m_confirming.ToArray())
         {
@@ -318,8 +354,8 @@ public sealed class MatchRefereeBoard(long seed)
                 confirm.StartFrames.TryAdd(by, accusing.Frame);
             if (bridged == null || !bridged.Contains(candidate) || !confirm.Accusers.Any(bridged.Contains)) StartConfirmation(confirm, now);
             if (confirm.Start == null && confirm.Opened is DateTimeOffset opened && now - opened >= BridgeSetup) StartConfirmation(confirm, opened + BridgeSetup);
-            if (confirm.Requested is (long, uint wanted) && m_reports.TryGetValue(candidate, out MatchRefereeReport? own)
-                && (long)own.Frame + MaxRunAheadFrames < wanted) confirm.BehindAt = now;
+            if (confirm.Requested is (long, uint wanted) && m_reports.TryGetValue(candidate, out MatchRefereeReport? own) && own.Frame < wanted)
+                confirm.BehindAt = now;
             if (confirm.Start is DateTimeOffset start && now - start >= ConfirmPeriod)
             {
                 // The accuser still has a report lifetime to move after the answer arrived.
@@ -327,8 +363,14 @@ public sealed class MatchRefereeBoard(long seed)
                 // An accused that has not reached the requested frame answers later, up to one more period and a report lifetime after it got there.
                 if (confirm.Requested != null && confirm.RelayedAt == null && now - start < ConfirmPeriod * 2
                     && confirm.BehindAt is DateTimeOffset behind && now - behind < ReportLifetime) continue;
+                // A request goes stale once the accuser moved past it without an answer.
+                bool waiting = confirm.Requested is (long waiter, uint waited) && !(m_highest.TryGetValue(waiter, out uint latest) && latest > waited);
+                // A request older than the accused keeps is no evidence either way without a counter proof, the pair draws.
+                if (waiting && confirm.Requested is (long asker, uint asked) && confirm.RelayedAt == null && m_highest.TryGetValue(candidate, out uint reached)
+                    && (long)reached - asked > KeptFrames)
+                    candidate = SelectLoser(seed, candidate, asker, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
                 // Advancing signed frames that never moved the accuser leave a junk sender and a frozen liar alike, the pair draws.
-                if (confirm.Requested == null && !Delivered(confirm) && Proved(confirm) is long witness)
+                else if (!waiting && !Delivered(confirm) && Proved(confirm) is long witness)
                     candidate = SelectLoser(seed, candidate, witness, connected, new Dictionary<long, int>(), m_reports.Keys.ToHashSet());
                 RemovePlayer(candidate, connected, now);
                 complete = false;
@@ -557,7 +599,8 @@ public sealed class MatchRefereeBoard(long seed)
 
     // Blame follows the stall to its cause: a peer stuck on an earlier frame waiting for someone else is not the cause of this silence.
     private bool Accuses(MatchRefereeReport report, MatchPeerHealth peer, HashSet<long> active) =>
-        IsSilent(report, peer, active) && !Trails(report) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
+        IsSilent(report, peer, active) && !Trails(report)
+        && !(m_confirming.TryGetValue(peer.UserId, out Confirmation? confirm) && confirm.Discredited.Contains(report.Reporter)) && !(m_reports.TryGetValue(peer.UserId, out MatchRefereeReport? target)
             && target.Frame < report.Frame && IsStuck(target, active));
 
     // A reporter whose frame trails the match by more than the run ahead is not stuck in it, its silence claims are false.

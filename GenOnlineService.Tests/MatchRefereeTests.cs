@@ -289,4 +289,17 @@ public class MatchRefereeTests
         Assert.False(MatchFrameProof.Verify(key, 0x0123456789abcdef, 4242, 3, proof));
     }
 
+    [Fact]
+    public void TheClientGoldenCounterProofVerifiesForTheAccuserOnly()
+    {
+        byte[] signed = Convert.FromHexString("474f534601efcdab8967452301611e000000000000012b0100000000");
+        byte[] key = Convert.FromHexString("79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664");
+        byte[] signature = Convert.FromHexString("a869243bb180e42ade7d35bd05cd538383a8c3b8024f6f6d750ff1b382ed30a673a5ff74cdc2caa80b27c1f4cc88086ca62a729ff3f768b670878a728c1c420a");
+        MatchFrameProofRequest counter = new() { Frame = 299, Signed = signed, Signature = signature };
+        Assert.True(MatchFrameProof.Verify(key, 0x0123456789abcdef, 7777, 1, counter));
+        Assert.False(MatchFrameProof.Verify(key, 0x0123456789abcdef, 7778, 1, counter));
+        Assert.False(MatchFrameProof.Verify(key, 0x0123456789abcdef, 7777, 2, counter));
+        Assert.False(MatchFrameProof.Verify(key, 0x0123456789abcdef, 7777, 1, counter with { Frame = 400 }));
+    }
+
 }
