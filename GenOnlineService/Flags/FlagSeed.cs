@@ -102,7 +102,16 @@ namespace GenOnlineService.Flags
 				"sniping_empty_stinger_sites": "fixed",
 				"nuke_outer_radius_search": "fixed",
 				"nuke_outer_radius_damage": "fixed",
-				"radar_warning_suppression": "original"
+				"radar_warning_suppression": "original",
+				"multi_crate_pickup": "fixed",
+				"occupant_detection_via_drag_selection": "fixed",
+				"perpetual_horde_bonus": "original",
+				"tunnel_heal_stacking": "original",
+				"unreliable_firestorms": "fixed",
+				"diagonal_speed_discrepancy": "original",
+				"diagonal_speed_average": "original",
+				"playable_area_restriction": "fixed",
+				"ping_wheel": "fixed"
 			}
 		}
 		""";
@@ -169,7 +178,16 @@ namespace GenOnlineService.Flags
 			["client.gameplay_fixes.sniping_empty_stinger_sites"] = Fix("Fixed lets snipers target a Stinger Site that has soldiers and still ignores an empty one, original never allows it."),
 			["client.gameplay_fixes.nuke_outer_radius_search"] = Fix("Fixed lets objects whose edge reaches into the outer blast radius of a nuke take damage, original only counts objects whose center is inside."),
 			["client.gameplay_fixes.nuke_outer_radius_damage"] = Fix("Fixed measures the outer blast damage of a nuke halfway between the edge and the center of an object, which gives large structures fairer damage than the center alone."),
-			["client.gameplay_fixes.radar_warning_suppression"] = Fix("Fixed shows an under attack radar warning for every new attack, original hides it map wide while an earlier one is still recent.")
+			["client.gameplay_fixes.radar_warning_suppression"] = Fix("Fixed shows an under attack radar warning for every new attack, original hides it map wide while an earlier one is still recent."),
+			["client.gameplay_fixes.multi_crate_pickup"] = Fix("Fixed lets only the first unit collect a crate in a frame, original lets several units collect the same crate in one frame."),
+			["client.gameplay_fixes.occupant_detection_via_drag_selection"] = Fix("Fixed keeps objects hidden by fog or stealth out of a drag selection in both games and lets a Zero Hour drag selection include enemy buildings and vehicles with passengers, original lets a Generals drag selection catch hidden objects and makes a Zero Hour drag selection skip enemy buildings and vehicles with passengers, which shows whether they are loaded."),
+			["client.gameplay_fixes.perpetual_horde_bonus"] = Fix("Fixed removes the Nationalism and Fanaticism bonus of a unit that leaves its horde, original keeps it. Only horde modules that name no action are affected, stock units name one."),
+			["client.gameplay_fixes.tunnel_heal_stacking"] = Fix("Fixed heals the units in a tunnel network once per frame, original heals them once per frame for every tunnel so more tunnels heal faster."),
+			["client.gameplay_fixes.unreliable_firestorms"] = Fix("Fixed starts a firestorm when enough hits land inside the time window of the weapon, original expires hits with one global time limit and can miss the firestorm."),
+			["client.gameplay_fixes.diagonal_speed_discrepancy"] = Fix("Fixed moves units at the same speed in every direction, original moves them up to 1.41 times faster diagonally."),
+			["client.gameplay_fixes.diagonal_speed_average"] = Fix("Only counts while diagonal_speed_discrepancy is fixed. Fixed moves units at their authored speed, original scales it up by about 17 percent to keep the average pace close to the original game."),
+			["client.gameplay_fixes.playable_area_restriction"] = Fix("Fixed keeps units and aircraft inside the playable area of a map, original lets them move outside it."),
+			["client.gameplay_fixes.ping_wheel"] = Fix("Fixed lets players ping the map with the ping wheel, original has no map pings.")
 		};
 
 		public static List<FlagDefinition> FromGroupedConfig(JsonObject config)
