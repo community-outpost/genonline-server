@@ -59,12 +59,9 @@ namespace GenOnlineService.Rest
 			return (result.ToList(), null);
 		}
 
-		// The rank of a user from the role rows in the database (every source), so a change made a moment ago counts; a
-		// failed read throws instead of ranking the user as a player
+		// The rank of a user, the position of their highest role, from the role rows in the database (every source), so a change
+		// made a moment ago counts; a failed read throws instead of ranking the user as a player
 		public static async Task<int> RankAsync(AppDbContext db, long userID) => StaffRoles.RankOf((await Database.Moderation.GetRoles(db, userID)).Select(r => r.Role));
-
-		// The highest staff place of a user from the role rows in the database, for changes that hand over the account
-		public static async Task<int> StaffPositionAsync(AppDbContext db, long userID) => StaffRoles.StaffPositionOf((await Database.Moderation.GetRoles(db, userID)).Select(r => r.Role));
 
 		// The account acting: a session or a user's token; a service account token stores its own id in UserID
 		internal static long? AccountOf(Database.ModerationActor actor) => actor.Kind == AuditActorKinds.User ? actor.UserID : null;
@@ -73,7 +70,7 @@ namespace GenOnlineService.Rest
 		public static async Task<int> CallerRankAsync(AppDbContext db, Database.ModerationActor actor) => AccountOf(actor) is long id ? await RankAsync(db, id) : StaffRoles.AdminRank;
 
 		// The moderation rank rule applied to roles: the caller outranks the player (so never acts on themself or a peer), and every role granted or revoked ranks strictly below the caller's own.
-		// So an owner manages admins, an admin moderators and casters, and owner itself is granted with the CLI only
+		// So an owner manages admins, an admin the roles below admin, and owner itself is granted with the CLI only
 		public static Failure? Check(Database.ModerationActor actor, int actorRank, long target, int targetRank, IEnumerable<string> changed)
 		{
 			Failure? failure = Names.PlayerNames.CheckStaff(AccountOf(actor), actorRank, target, targetRank, null);

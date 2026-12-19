@@ -53,6 +53,9 @@ namespace GenOnlineService.Portal.Client
 			return places;
 		}
 
+		// Owner and admin stay at the top and everyone at the bottom, as the host keeps them
+		public static bool HasFixedPosition(string name) => name is "owner" or "admin" or Everyone;
+
 		public static bool SameSet(IEnumerable<string> a, IEnumerable<string> b) => a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
 
 		// A typed member is a numeric id or a name part; the host refuses a name part of one character

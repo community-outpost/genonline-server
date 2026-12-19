@@ -709,11 +709,11 @@ else
         <BbTabsContent Value="roles" Class="bb:mt-4">
             <BbCard>
                 <BbCardHeader>
-                    <BbCardTitle As="h2">Staff roles</BbCardTitle>
+                    <BbCardTitle As="h2">Roles</BbCardTitle>
                     <BbCardDescription>Local roles are granted here or with the roles CLI. A role from a sign-in provider follows that provider’s sign-ins and cannot be changed here. Every change is in the audit log.</BbCardDescription>
                 </BbCardHeader>
                 <BbCardContent Class="bb:space-y-4">
-                    <BbDataTable TData="PortalRoleGrant" Data="@player.RoleGrants" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Staff roles">
+                    <BbDataTable TData="PortalRoleGrant" Data="@player.RoleGrants" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Roles">
                         <Columns>
                             <BbDataTableColumn TData="PortalRoleGrant" TValue="string" Property="@(g => g.Role)" Header="Role">
                                 <CellTemplate Context="grant">
@@ -752,7 +752,7 @@ else
                             </BbDataTableColumn>
                         </Columns>
                         <EmptyTemplate>
-                            <EmptyState Title="A player" Description="No staff role, local or from a sign-in provider.">
+                            <EmptyState Title="A player" Description="No role, local or from a sign-in provider.">
                                 <Icon>
                                     <LucideIcon Name="shield-off" />
                                 </Icon>
@@ -828,7 +828,7 @@ else
                         }
                         else
                         {
-                            <p class="bb:text-sm bb:text-muted-foreground" data-testid="discord-bot-out-of-reach">You can link the Discord account of players you outrank only.</p>
+                            <p class="bb:text-sm bb:text-muted-foreground" data-testid="discord-bot-out-of-reach">You can link the Discord account only of players whose highest role is below yours.</p>
                         }
                     </BbCardContent>
                 </BbCard>

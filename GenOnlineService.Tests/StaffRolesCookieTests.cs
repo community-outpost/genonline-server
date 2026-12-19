@@ -99,10 +99,10 @@ public class StaffRolesCookieTests
 	public void AnOwnerHoldsEveryAdminPermissionAndTheTopRank()
 	{
 		Assert.True(StaffRoles.IsKnown(StaffRoles.Owner));
-		Assert.True(StaffRoles.IsStaff("owner"));
+		Assert.True(StaffRoles.NeedsTwoFactor("owner"));
 		Assert.Equal(StaffRoles.PermissionsFor([StaffRoles.Admin]).Order(), StaffRoles.PermissionsFor(["owner"]).Order());
 		Assert.Equal(StaffRoles.OwnerRank, StaffRoles.RankOf(["owner"]));
-		Assert.Equal((StaffRoles.AdminRank, RoleCatalog.ModeratorPosition, 0), (StaffRoles.RankOf([StaffRoles.Admin]), StaffRoles.RankOf([StaffRoles.Moderator]), StaffRoles.RankOf([StaffRoles.Caster])));
+		Assert.Equal((StaffRoles.AdminRank, RoleCatalog.ModeratorPosition, RoleCatalog.CasterPosition), (StaffRoles.RankOf([StaffRoles.Admin]), StaffRoles.RankOf([StaffRoles.Moderator]), StaffRoles.RankOf([StaffRoles.Caster])));
 		Assert.Equal(ClientFeatures.Defaults[StaffRoles.Admin], ClientFeatures.Defaults["owner"]);
 		Assert.Equal((IReadOnlyList<string>?)["owner"], Rest.RoleRules.Normalize(["Owner"]).Roles);
 	}

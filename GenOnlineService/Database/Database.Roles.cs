@@ -36,9 +36,6 @@ public class StoredRole
 
 	public bool BuiltIn { get; set; }
 
-	// When true the position is the holders' staff rank, otherwise the role gives permissions only
-	public bool Ranked { get; set; } = true;
-
 	public DateTime CreatedAt { get; set; } = DateTime.UnixEpoch;
 	public DateTime UpdatedAt { get; set; } = DateTime.UnixEpoch;
 
@@ -67,7 +64,6 @@ public class StoredRoleConfiguration : IEntityTypeConfiguration<StoredRole>
 		builder.Property(e => e.Description).HasColumnName("description").HasMaxLength(RoleCatalog.DescriptionMaxLength);
 		builder.Property(e => e.Position).HasColumnName("position");
 		builder.Property(e => e.BuiltIn).HasColumnName("built_in");
-		builder.Property(e => e.Ranked).HasColumnName("ranked").HasDefaultValue(true);
 		builder.Property(e => e.CreatedAt).HasColumnName("created_at");
 		builder.Property(e => e.UpdatedAt).HasColumnName("updated_at");
 		builder.Property(e => e.UpdatedBy).HasColumnName("updated_by").HasMaxLength(64);
@@ -104,7 +100,7 @@ namespace Database
 			List<StoredRolePermission> permissions = await db.StoredRolePermissions.AsNoTracking().ToListAsync(cancellationToken);
 			ILookup<string, string> byRole = permissions.ToLookup(p => p.Role, p => p.Permission, StringComparer.Ordinal);
 			return RoleCatalog.From(roles.Select(r => new RoleDefinition(r.Name, r.DisplayName, r.Color, r.Description, r.Position, r.BuiltIn,
-				new HashSet<string>(byRole[r.Name], StringComparer.Ordinal), r.Tag, r.Ranked)));
+				new HashSet<string>(byRole[r.Name], StringComparer.Ordinal), r.Tag)));
 		}
 
 		public static async Task<Dictionary<string, int>> MemberCountsAsync(AppDbContext db, CancellationToken cancellationToken = default)
@@ -124,14 +120,13 @@ namespace Database
 				Description = role.Description,
 				Position = role.Position,
 				BuiltIn = false,
-				Ranked = role.Ranked,
 				CreatedAt = now,
 				UpdatedAt = now,
 				UpdatedBy = actor.Name
 			});
 			db.StoredRolePermissions.AddRange(role.Permissions.Select(p => new StoredRolePermission { Role = role.Name, Permission = p }));
 			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleCreate, AuditTargetKinds.Role, null, null,
-				new { role = role.Name, display_name = role.DisplayName, color = role.Color, tag = role.Tag, position = role.Position, ranked = role.Ranked, permissions = role.Permissions.Order(StringComparer.Ordinal).ToArray() }, now));
+				new { role = role.Name, display_name = role.DisplayName, color = role.Color, tag = role.Tag, position = role.Position, permissions = role.Permissions.Order(StringComparer.Ordinal).ToArray() }, now));
 			return await SaveOrConflictAsync(db, cancellationToken);
 		}
 
@@ -156,7 +151,6 @@ namespace Database
 			row.Tag = wanted.Tag;
 			row.Description = wanted.Description;
 			row.Position = wanted.Position;
-			row.Ranked = wanted.Ranked;
 			row.UpdatedAt = now;
 			row.UpdatedBy = actor.Name;
 
@@ -168,7 +162,6 @@ namespace Database
 				tag_changed = wanted.Tag != before.Tag,
 				description_changed = wanted.Description != before.Description,
 				position = wanted.Position != before.Position ? wanted.Position : (int?)null,
-				ranked = wanted.Ranked != before.Ranked ? wanted.Ranked : (bool?)null,
 				added,
 				removed
 			}, now));

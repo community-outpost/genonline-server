@@ -56,13 +56,21 @@ public class PermissionRegistryTests
 		Assert.Equal(new[] { Permissions.UsersRevoke, Permissions.OpsDatabase, Permissions.MatchHistoryRead, Permissions.LobbiesRead, Permissions.PlayersRead, Permissions.StatsRead }.Order(), Permissions.Machine.Order());
 		Assert.Equal(new[] { Permissions.BotsRun }, Permissions.Bot);
 		Assert.Equal(new[] { Permissions.OpsDatabase, Permissions.UsersRevoke }, Permissions.Privileged.Order());
-		Assert.Equal(new[] { Permissions.AccountsSupport }, Permissions.StaffOnly);
+		Assert.Equal(new[] { Permissions.AccountsSupport }, Permissions.PortalOnly);
 		Assert.Empty(Permissions.Human.Intersect(Permissions.Machine));
 
-		string[] features = [Permissions.ChatObserverEveryone, Permissions.ClansCreate, Permissions.ClansAgeUnrestricted, Permissions.BotsRun, Permissions.LobbyTwelveSlots];
-		Assert.All(features, p => Assert.True(Permissions.ConfersNoStaff(p), p));
-		Assert.All(Permissions.All.Where(Permissions.IsLocalApi), p => Assert.True(Permissions.ConfersNoStaff(p), p));
-		Assert.Equal(features.Length + Permissions.All.Count(Permissions.IsLocalApi), Permissions.All.Count(Permissions.ConfersNoStaff));
+		// every human permission needs a second factor except these and the local API ones, as the old staff kind did
+		string[] plain = [Permissions.ChatObserverEveryone, Permissions.ClansCreate, Permissions.ClansAgeUnrestricted, Permissions.LobbyTwelveSlots];
+		Assert.Equal(Permissions.Human.Except(plain).Where(p => !Permissions.IsLocalApi(p)).Order(StringComparer.Ordinal), Permissions.TwoFactorRequired.Order(StringComparer.Ordinal));
+		Assert.Empty(Permissions.TwoFactorRequired.Intersect(Permissions.Machine.Concat(Permissions.Bot)));
+		Assert.All(Permissions.PortalPages, p => Assert.Contains(p, Permissions.TwoFactorRequired));
+	}
+
+	[Fact]
+	public void NoPermissionDescriptionTalksAboutStaffRoles()
+	{
+		Assert.All(Permissions.Registry, p => Assert.DoesNotContain("makes the role staff", p.Description, StringComparison.OrdinalIgnoreCase));
+		Assert.Equal(new[] { PermissionKind.Human, PermissionKind.Machine, PermissionKind.Bot }, Enum.GetValues<PermissionKind>());
 	}
 
 	// The role editor lists warn and offences_manage so a custom role can carry them
@@ -89,7 +97,7 @@ public class PermissionRegistryTests
 	public void EveryStaffPagePermissionOpensARoute()
 	{
 		HashSet<string> asked = Actions().SelectMany(a => RequiredBy(a.Controller, a.Action)).ToHashSet(StringComparer.Ordinal);
-		Assert.Empty(Permissions.StaffPages.Where(p => !asked.Contains(p)).Order(StringComparer.Ordinal));
+		Assert.Empty(Permissions.PortalPages.Where(p => !asked.Contains(p)).Order(StringComparer.Ordinal));
 	}
 
 	// a staff route never answers whoever is signed in: each names its permissions or the staff area
@@ -105,27 +113,25 @@ public class PermissionRegistryTests
 		Assert.Empty(open);
 	}
 
-	// a role without rank never carries a permission that is used on players its holder outranks
+	// a role ranks by its place whatever it holds, and only owner, admin and everyone keep a fixed place
 	[Fact]
-	public void AnUnrankedRoleCarriesNoPermissionThatActsOnPlayers()
+	public void EveryRoleRanksByItsPlaceAndOnlyTheTopAndBottomStayFixed()
 	{
-		var wanted = new RoleChange("triage", "Triage", null, null, 1500, new HashSet<string>([Permissions.FeedbackRead, Permissions.ModerationKick]), Ranked: false);
-		Failure? refused = RoleDefinitionRules.ValidateFields(wanted);
-		Assert.NotNull(refused);
-		Assert.Equal(RestCodes.RolePermissionNeedsRank, refused.Value.Code);
-		Assert.Null(RoleDefinitionRules.ValidateFields(wanted with { Permissions = new HashSet<string>([Permissions.FeedbackRead]) }));
-
 		RoleCatalog catalog = RoleCatalog.From(RoleCatalog.BuiltInDefinitions.Append(
-			new RoleDefinition("triage", "Triage", null, null, 1500, false, new HashSet<string>([Permissions.FeedbackRead]), Ranked: false)));
-		Assert.Equal(0, catalog.RankOf(["triage"]));
-		Assert.Equal(1500, RoleCatalog.From(RoleCatalog.BuiltInDefinitions.Append(
-			new RoleDefinition("triage", "Triage", null, null, 1500, false, new HashSet<string>([Permissions.FeedbackRead])))).RankOf(["triage"]));
-		// a built-in role is ranked whatever the row says
-		Assert.True(RoleCatalog.From([RoleCatalog.BuiltInDefinitions.First(r => r.Name == RoleCatalog.Moderator) with { Ranked = false }]).Roles[RoleCatalog.Moderator].Ranked);
+			new RoleDefinition("triage", "Triage", null, null, 1500, false, new HashSet<string>([Permissions.FeedbackRead]))));
+		Assert.Equal(1500, catalog.PositionOf(["triage"]));
+		Assert.Equal(RoleCatalog.ModeratorPosition, catalog.PositionOf([RoleCatalog.Moderator, RoleCatalog.Caster]));
+
+		RoleCatalog moved = RoleCatalog.From(RoleCatalog.BuiltInDefinitions.Select(r => r with { Position = r.Position + 7 }));
+		Assert.Equal(RoleCatalog.ModeratorPosition + 7, moved.Roles[RoleCatalog.Moderator].Position);
+		Assert.Equal(RoleCatalog.CasterPosition + 7, moved.Roles[RoleCatalog.Caster].Position);
+		Assert.Equal(RoleCatalog.AdminPosition, moved.Roles[RoleCatalog.Admin].Position);
+		Assert.Equal(RoleCatalog.OwnerPosition, moved.Roles[RoleCatalog.Owner].Position);
+		Assert.Equal(RoleCatalog.EveryonePosition, moved.EveryoneRole.Position);
 	}
 }
 
-// A roles row for a migration test that stops the schema before later migrations added columns the model now has (roles.ranked)
+// A roles row for a migration test that stops the schema at an older migration, so it names only the columns every version has
 internal static class OldSchemaRoles
 {
 	public static Task AddAsync(AppDbContext db, string name, string displayName, int position, DateTime now)

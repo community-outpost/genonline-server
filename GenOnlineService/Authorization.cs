@@ -88,10 +88,10 @@ namespace GenOnlineService
 		public const string RulesDelete = PermissionNames.RulesDelete;
 		public const string IntegrationsDelete = PermissionNames.IntegrationsDelete;
 
-		// Hosting a 12 slot lobby, a player permission that never marks staff
+		// Hosting a 12 slot lobby, a player permission
 		public const string LobbyTwelveSlots = PermissionNames.LobbyTwelveSlots;
 
-		// What the game's local API allows, held by players and never a mark of staff
+		// What the game's local API allows, held by players
 		public const string LocalApiPrefix = "local_api.";
 		public const string LocalApiMatch = PermissionNames.LocalApiMatch;
 		public const string LocalApiStats = PermissionNames.LocalApiStats;
@@ -108,7 +108,7 @@ namespace GenOnlineService
 		public const string LocalApiLobbyControl = PermissionNames.LocalApiLobbyControl;
 		public const string LocalApiLightingControl = PermissionNames.LocalApiLightingControl;
 
-		// Machine permissions are held only by service accounts, never by a staff role
+		// Machine permissions are held only by service accounts, never by a role
 		public const string UsersRevoke = PermissionNames.UsersRevoke;
 		public const string OpsDatabase = PermissionNames.OpsDatabase;
 		public const string MatchHistoryRead = PermissionNames.MatchHistoryRead;
@@ -120,72 +120,72 @@ namespace GenOnlineService
 		// The public stats and ratings of players by id, the batch route only
 		public const string StatsRead = PermissionNames.StatsRead;
 
-		// Held by the user account a bot runner signs in with, never by a staff role
+		// Held by the user account a bot runner signs in with
 		public const string BotsRun = PermissionNames.BotsRun;
 
 		// The one list of every permission with its kind, labels and pages, from which every other permission set is read
 		public static IReadOnlyList<PermissionDefinition> Registry { get; } =
 		[
-			Staff(ModerationKick, "Moderation", "Kick players", "Remove a player from a lobby or the service for now.") with { NeedsRank = true },
-			Staff(ModerationWarn, "Moderation", "Warn players", "Give a player a warning that counts towards their offences.") with { NeedsRank = true },
-			Staff(ModerationMute, "Moderation", "Mute players", "Stop a player from chatting, and lift the mute.") with { NeedsRank = true },
-			Staff(ModerationBan, "Moderation", "Ban players", "Ban an account and lift the ban.") with { NeedsRank = true },
-			Staff(ModerationRename, "Moderation", "Rename players", "Replace a name that breaks the rules with a placeholder.") with { NeedsRank = true },
-			Staff(ModerationOffencesManage, "Moderation", "Manage offences", "Edit the offence ladder that decides what a repeated offence costs a player."),
-			Staff(AppealsReview, "Moderation", "Review appeals", "Read the appeals of players. Deciding one that lifts or shortens a ban or mute also needs the ban or mute permission."),
-			Staff(ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases other staff escalated for a second opinion, and hand them back."),
-			Staff(ModerationStats, "Moderation", "Read moderator stats", "See per staff member how many decisions they made and how many were overturned, edited or escalated later."),
-			Staff(AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
-			Staff(RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the inbox, kick, mute or ban them."),
-			Staff(RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),
-			Staff(SanctionsDelete, "Moderation", "Delete sanctions", "Remove a sanction record for good, with its appeal and evidence. An active mute or ban ends first.") with { NeedsRank = true },
-			Staff(TextRulesManage, "Moderation", "Manage text rules", "Change the word lists, exceptions and rules of the name and chat checks."),
-			Staff(ChatDeleteAny, "Chat", "Delete any message", "Delete a message of any player.") with { NeedsRank = true },
-			Staff(ChatLogs, "Chat", "Read chat logs", "Read the chat of public channels, lobbies and matches, never direct or group messages. Every read is audited."),
-			Staff(ChatMessageAnyone, "Chat", "Message anyone", "Write to a player who blocked or muted direct messages.", pages: false),
-			Feature(ChatObserverEveryone, "Chat", "Observer chat to everyone", "Chat to all players while observing a match. Never makes the role staff."),
-			Staff(ChatStaffBadge, "Chat", "Staff badge in chat", "Show the role badge next to the name in chat.", pages: false),
-			Staff(ChannelsManage, "Chat", "Manage channels", "Create and change chat channels."),
+			TwoFactor(ModerationKick, "Moderation", "Kick players", "Remove a player from a lobby or the service for now."),
+			TwoFactor(ModerationWarn, "Moderation", "Warn players", "Give a player a warning that counts towards their offences."),
+			TwoFactor(ModerationMute, "Moderation", "Mute players", "Stop a player from chatting, and lift the mute."),
+			TwoFactor(ModerationBan, "Moderation", "Ban players", "Ban an account and lift the ban."),
+			TwoFactor(ModerationRename, "Moderation", "Rename players", "Replace a name that breaks the rules with a placeholder."),
+			TwoFactor(ModerationOffencesManage, "Moderation", "Manage offences", "Edit the offence ladder that decides what a repeated offence costs a player."),
+			TwoFactor(AppealsReview, "Moderation", "Review appeals", "Read the appeals of players. Deciding one that lifts or shortens a ban or mute also needs the ban or mute permission."),
+			TwoFactor(ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases others escalated for a second opinion, and hand them back."),
+			TwoFactor(ModerationStats, "Moderation", "Read moderator stats", "See per moderator how many decisions they made and how many were overturned, edited or escalated later."),
+			TwoFactor(AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
+			TwoFactor(RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the inbox, kick, mute or ban them."),
+			TwoFactor(RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),
+			TwoFactor(SanctionsDelete, "Moderation", "Delete sanctions", "Remove a sanction record for good, with its appeal and evidence. An active mute or ban ends first."),
+			TwoFactor(TextRulesManage, "Moderation", "Manage text rules", "Change the word lists, exceptions and rules of the name and chat checks."),
+			TwoFactor(ChatDeleteAny, "Chat", "Delete any message", "Delete a message of any player."),
+			TwoFactor(ChatLogs, "Chat", "Read chat logs", "Read the chat of public channels, lobbies and matches, never direct or group messages. Every read is audited."),
+			TwoFactor(ChatMessageAnyone, "Chat", "Message anyone", "Write to a player who blocked or muted direct messages.", pages: false),
+			Plain(ChatObserverEveryone, "Chat", "Observer chat to everyone", "Chat to all players while observing a match."),
+			TwoFactor(ChatStaffBadge, "Chat", "Role badge in chat", "Show the role badge next to the name in chat.", pages: false),
+			TwoFactor(ChannelsManage, "Chat", "Manage channels", "Create and change chat channels."),
 			// No page edits broadcasts, so it opens none
-			Staff(BroadcastsManage, "Chat", "Manage broadcasts", "Create and change service broadcasts.", pages: false),
-			Staff(GroupsManage, "Chat", "Manage groups", "Create staff groups and link roles to them, change member limits, and rename, retag or disband any clan. A group never grants a permission.") with { NeedsRank = true },
-			Feature(ClansCreate, "Chat", "Create clans", "Create a clan. Never makes the role staff, so it can go to the everyone role to open clans to all players."),
-			Feature(ClansAgeUnrestricted, "Chat", "Clans for new accounts", "Create a clan before the account is old enough, or as staff pick an owner who is not old enough yet. Never makes the role staff."),
-			Staff(ClansTagsUnrestricted, "Chat", "Any clan tag", "Pick a clan tag the reserved list refuses, such as the tag of an official team.", pages: false),
-			Staff(AnnouncementsSend, "Chat", "Send announcements", "Send an announcement to every connected player."),
-			Staff(NamesProtected, "Players", "Reserved words in own name", "The name of this account may contain words the reserved word list refuses. The length and character rules still apply.", pages: false),
-			Staff(NamesUnrestricted, "Players", "Any name", "Choose or give any name, also one the reserved word list refuses. The length and character rules still apply.", pages: false),
-			Staff(SocialUnblockable, "Players", "Cannot be blocked", "Players cannot block this account.", pages: false),
-			Staff(PlayersInspect, "Players", "Inspect players", "Read the sign-ins, devices, addresses and possible duplicate accounts of a player."),
-			Staff(AccountsSupport, "Players", "Account support", "Reset the password or two-factor sign-in of a player, from the staff pages only.") with { StaffPagesOnly = true, NeedsRank = true },
-			Staff(RolesManage, "Access", "Manage roles", "Create and edit roles below your own and give them to players.") with { NeedsRank = true },
-			Staff(TokensManage, "Access", "Manage integration tokens", "Create integration accounts and their access tokens.") with { NeedsRank = true },
-			Staff(IntegrationsDelete, "Access", "Delete integrations", "Remove an integration for good, with its tokens, clients and sign-ins."),
-			Staff(AuditRead, "Server", "Read the audit log", "Read every audited staff action."),
-			Staff(ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
-			Staff(FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
-			Staff(FeedbackReview, "Server", "Review player feedback", "Keep feedback reports or mark them as spam. A player whose reports are often spam may send fewer a day."),
-			Staff(SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
-			Staff(FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
-			Staff(PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),
+			TwoFactor(BroadcastsManage, "Chat", "Manage broadcasts", "Create and change service broadcasts.", pages: false),
+			TwoFactor(GroupsManage, "Chat", "Manage groups", "Create staff groups and link roles to them, change member limits, and rename, retag or disband any clan. A group never grants a permission."),
+			Plain(ClansCreate, "Chat", "Create clans", "Create a clan. It can go to the everyone role to open clans to all players."),
+			Plain(ClansAgeUnrestricted, "Chat", "Clans for new accounts", "Create a clan before the account is old enough, or pick an owner who is not old enough yet."),
+			TwoFactor(ClansTagsUnrestricted, "Chat", "Any clan tag", "Pick a clan tag the reserved list refuses, such as the tag of an official team.", pages: false),
+			TwoFactor(AnnouncementsSend, "Chat", "Send announcements", "Send an announcement to every connected player."),
+			TwoFactor(NamesProtected, "Players", "Reserved words in own name", "The name of this account may contain words the reserved word list refuses. The length and character rules still apply.", pages: false),
+			TwoFactor(NamesUnrestricted, "Players", "Any name", "Choose or give any name, also one the reserved word list refuses. The length and character rules still apply.", pages: false),
+			TwoFactor(SocialUnblockable, "Players", "Cannot be blocked", "Players cannot block this account.", pages: false),
+			TwoFactor(PlayersInspect, "Players", "Inspect players", "Read the sign-ins, devices, addresses and possible duplicate accounts of a player."),
+			TwoFactor(AccountsSupport, "Players", "Account support", "Reset the password or two-factor sign-in of a player, from the portal pages only.") with { PortalPagesOnly = true },
+			TwoFactor(RolesManage, "Access", "Manage roles", "Create and edit roles below your own and give them to players."),
+			TwoFactor(TokensManage, "Access", "Manage integration tokens", "Create integration accounts and their access tokens."),
+			TwoFactor(IntegrationsDelete, "Access", "Delete integrations", "Remove an integration for good, with its tokens, clients and sign-ins."),
+			TwoFactor(AuditRead, "Server", "Read the audit log", "Read every audited action."),
+			TwoFactor(ServerStats, "Server", "Read server status", "See the live status of the service, lobbies and queues."),
+			TwoFactor(FeedbackRead, "Server", "Read player feedback", "Read the bug reports, balance notes, feature requests and feedback players send from the game."),
+			TwoFactor(FeedbackReview, "Server", "Review player feedback", "Keep feedback reports or mark them as spam. A player whose reports are often spam may send fewer a day."),
+			TwoFactor(SettingsManage, "Server", "Manage settings", "Change application settings such as the message of the day."),
+			TwoFactor(FlagsManage, "Server", "Manage game config", "Edit and publish the config and flags the game reads."),
+			TwoFactor(PlaylistsManage, "Server", "Manage playlists", "Edit the matchmaking playlists."),
 			// No page edits ladders, so it opens none
-			Staff(LaddersManage, "Server", "Manage ladders", "Edit the ladders.", pages: false),
-			new(BotsRun, PermissionKind.Bot, "Server", "Run a bot", "Queue as a bot runner on a bot opponent playlist only. Never makes the role staff."),
-			Feature(LobbyTwelveSlots, "Lobbies", "Host 12 slot lobbies", "Create lobbies with 12 slots. Anyone can join one."),
-			Feature(LocalApiMatch, "Local API", "Match info", "Receive the match, match summary and UI state frames."),
-			Feature(LocalApiStats, "Local API", "Statistics", "Receive the statistics snapshot and in-view statistics frames."),
-			Feature(LocalApiEvents, "Local API", "Game events", "Receive the event frames."),
-			Feature(LocalApiInterest, "Local API", "Interest map", "Receive the interest map frames."),
-			Feature(LocalApiCameraRead, "Local API", "Read the camera", "Receive the camera frames."),
-			Feature(LocalApiChatRead, "Local API", "Read chat", "Receive the chat message frames."),
-			Feature(LocalApiChatSend, "Local API", "Send chat", "Send chat messages through the local API."),
-			Feature(LocalApiQuery, "Local API", "Run queries", "Ask the catalog, object, objects, player and map queries."),
-			Feature(LocalApiCameraControl, "Local API", "Control the camera", "Move and follow with the camera control and camera follow queries."),
-			Feature(LocalApiReplayControl, "Local API", "Control replays", "Use the replay control query."),
-			Feature(LocalApiObserve, "Local API", "Observe", "Use the observe query."),
-			Feature(LocalApiLobbyRead, "Local API", "Read the lobby", "Receive the lobby state frames."),
-			Feature(LocalApiLobbyControl, "Local API", "Control the lobby", "Use the lobby control query."),
-			Feature(LocalApiLightingControl, "Local API", "Control the lighting", "Change the map lighting through the local API in LAN and online matches. Skirmish and replays never need it."),
+			TwoFactor(LaddersManage, "Server", "Manage ladders", "Edit the ladders.", pages: false),
+			new(BotsRun, PermissionKind.Bot, "Server", "Run a bot", "Queue as a bot runner on a bot opponent playlist only."),
+			Plain(LobbyTwelveSlots, "Lobbies", "Host 12 slot lobbies", "Create lobbies with 12 slots. Anyone can join one."),
+			Plain(LocalApiMatch, "Local API", "Match info", "Receive the match, match summary and UI state frames."),
+			Plain(LocalApiStats, "Local API", "Statistics", "Receive the statistics snapshot and in-view statistics frames."),
+			Plain(LocalApiEvents, "Local API", "Game events", "Receive the event frames."),
+			Plain(LocalApiInterest, "Local API", "Interest map", "Receive the interest map frames."),
+			Plain(LocalApiCameraRead, "Local API", "Read the camera", "Receive the camera frames."),
+			Plain(LocalApiChatRead, "Local API", "Read chat", "Receive the chat message frames."),
+			Plain(LocalApiChatSend, "Local API", "Send chat", "Send chat messages through the local API."),
+			Plain(LocalApiQuery, "Local API", "Run queries", "Ask the catalog, object, objects, player and map queries."),
+			Plain(LocalApiCameraControl, "Local API", "Control the camera", "Move and follow with the camera control and camera follow queries."),
+			Plain(LocalApiReplayControl, "Local API", "Control replays", "Use the replay control query."),
+			Plain(LocalApiObserve, "Local API", "Observe", "Use the observe query."),
+			Plain(LocalApiLobbyRead, "Local API", "Read the lobby", "Receive the lobby state frames."),
+			Plain(LocalApiLobbyControl, "Local API", "Control the lobby", "Use the lobby control query."),
+			Plain(LocalApiLightingControl, "Local API", "Control the lighting", "Change the map lighting through the local API in LAN and online matches. Skirmish and replays never need it."),
 			MachineOnly(UsersRevoke, "Revoke sign-ins", "End every sign-in of any user.") with { Privileged = true },
 			MachineOnly(OpsDatabase, "Database operations", "Run the database maintenance operations.") with { Privileged = true },
 			MachineOnly(MatchHistoryRead, "Read match history", "Read the finished matches and their results."),
@@ -194,11 +194,11 @@ namespace GenOnlineService
 			MachineOnly(StatsRead, "Read player stats", "Read the public stats and ratings of up to 100 players at a time.")
 		];
 
-		private static PermissionDefinition Staff(string name, string area, string label, string description, bool pages = true)
-			=> new(name, PermissionKind.Staff, area, label, description) { OpensStaffPages = pages };
+		private static PermissionDefinition TwoFactor(string name, string area, string label, string description, bool pages = true)
+			=> new(name, PermissionKind.Human, area, label, description) { NeedsTwoFactor = true, OpensPortalPages = pages };
 
-		private static PermissionDefinition Feature(string name, string area, string label, string description)
-			=> new(name, PermissionKind.Feature, area, label, description);
+		private static PermissionDefinition Plain(string name, string area, string label, string description)
+			=> new(name, PermissionKind.Human, area, label, description);
 
 		private static PermissionDefinition MachineOnly(string name, string label, string description)
 			=> new(name, PermissionKind.Machine, "Integrations", label, description);
@@ -209,8 +209,8 @@ namespace GenOnlineService
 
 		public static PermissionDefinition? Find(string permission) => s_byName.GetValueOrDefault(permission);
 
-		// What staff and the built-in staff roles hold: staff permissions and client features, never machine or bot ones
-		public static readonly IReadOnlySet<string> Human = Where(p => p.Kind is PermissionKind.Staff or PermissionKind.Feature);
+		// What roles of people hold, never machine or bot ones
+		public static readonly IReadOnlySet<string> Human = Where(p => p.Kind == PermissionKind.Human);
 
 		public static readonly IReadOnlySet<string> Machine = Where(p => p.Kind == PermissionKind.Machine);
 
@@ -220,24 +220,22 @@ namespace GenOnlineService
 		// Privileged permissions act on any user's account and are granted and minted only through the CLI on the host
 		public static readonly IReadOnlySet<string> Privileged = Where(p => p.Privileged);
 
-		// Human permissions that act only through the staff pages, so no service account is ever granted them
-		public static readonly IReadOnlySet<string> StaffOnly = Where(p => p.StaffPagesOnly);
+		// Human permissions that act only through the portal pages, so no service account is ever granted them
+		public static readonly IReadOnlySet<string> PortalOnly = Where(p => p.PortalPagesOnly);
 
-		// The permissions that open a page of the staff area, and so its door
-		public static readonly IReadOnlySet<string> StaffPages = Where(p => p.OpensStaffPages);
+		// The permissions that open a page of the portal, and so its door
+		public static readonly IReadOnlySet<string> PortalPages = Where(p => p.OpensPortalPages);
+
+		// The permissions whose holders sign in with a second factor when their account has a password
+		public static readonly IReadOnlySet<string> TwoFactorRequired = Where(p => p.NeedsTwoFactor);
 
 		public static IEnumerable<string> All => Registry.Select(p => p.Name);
 
 		public static bool IsLocalApi(string permission) => permission.StartsWith(LocalApiPrefix, StringComparison.Ordinal);
 
-		// These permissions only switch on a client feature, so holding them alone never makes a user staff or gives rank
-		public static bool ConfersNoStaff(string permission) => Find(permission)?.Kind is PermissionKind.Feature or PermissionKind.Bot;
+		public static bool AnyNeedsTwoFactor(IEnumerable<string> permissions) => permissions.Any(TwoFactorRequired.Contains);
 
-		public static bool AnyStaff(IEnumerable<string> permissions) => permissions.Any(p => !ConfersNoStaff(p));
-
-		public static bool NeedsRank(string permission) => Find(permission)?.NeedsRank == true;
-
-		public static bool OpensStaffArea(IEnumerable<string> permissions) => permissions.Any(StaffPages.Contains);
+		public static bool OpensPortalArea(IEnumerable<string> permissions) => permissions.Any(PortalPages.Contains);
 
 		public static bool IsKnown(string permission) => s_byName.ContainsKey(permission);
 
@@ -247,15 +245,13 @@ namespace GenOnlineService
 
 		public static bool IsPrivileged(string permission) => Privileged.Contains(permission);
 
-		public static bool IsStaffOnly(string permission) => StaffOnly.Contains(permission);
+		public static bool IsPortalOnly(string permission) => PortalOnly.Contains(permission);
 	}
 
 	public enum PermissionKind
 	{
-		// Staff work: holding one makes a role staff and gives it rank
-		Staff,
-		// Only switches on something in the game, so it never makes staff
-		Feature,
+		// Held by the roles of people
+		Human,
 		// Held by service accounts only, never by a role
 		Machine,
 		// Held by the account a bot runner signs in with
@@ -266,14 +262,14 @@ namespace GenOnlineService
 	{
 		public bool Privileged { get; init; }
 
-		// Never on a token: acts through the staff pages only
-		public bool StaffPagesOnly { get; init; }
+		// Never on a token: acts through the portal pages only
+		public bool PortalPagesOnly { get; init; }
 
-		// Opens a page of the staff area, which badge and name permissions never do
-		public bool OpensStaffPages { get; init; }
+		// Opens a page of the portal, which badge and name permissions never do
+		public bool OpensPortalPages { get; init; }
 
-		// Acts on another player only when the holder outranks them, so only a ranked role carries it
-		public bool NeedsRank { get; init; }
+		// A holder whose account has a password must set up a second factor
+		public bool NeedsTwoFactor { get; init; }
 	}
 
 	// The in-memory copy is reloaded on the reconcile tick, so a change made in the database applies without a restart
@@ -288,13 +284,12 @@ namespace GenOnlineService
 		// roles CLI only (nobody outranks it), and never by a sign-in provider (Database.Upstream drops it)
 		public const string Owner = RoleCatalog.Owner;
 
-		// Caster grants no permission and no rank, it only switches on client features through Features:roles
+		// Caster chats to everyone as an observer and switches on client features through Features:roles
 		public const string Caster = RoleCatalog.Caster;
 
 		public const string Everyone = RoleCatalog.Everyone;
 
-		// Staff rank decides who may moderate whom, it is the position of the highest role that carries a permission,
-		// and a player without such a role ranks 0
+		// Rank decides who may act on whom, it is the position of the highest role a player holds, and a player without a role ranks 0
 		public const int AdminRank = RoleCatalog.AdminPosition;
 		public const int OwnerRank = RoleCatalog.OwnerPosition;
 
@@ -309,7 +304,9 @@ namespace GenOnlineService
 
 		public static bool IsKnown(string role) => s_catalog.IsKnown(role);
 
-		public static bool IsStaff(string role) => s_catalog.IsStaff(role);
+		public static bool NeedsTwoFactor(string role) => s_catalog.NeedsTwoFactor(role);
+
+		public static bool ExemptFromAutomation(IEnumerable<string> roles) => s_catalog.ExemptFromAutomation(roles);
 
 		public static bool HasPermission(Int64 userID, string permission)
 		{
@@ -328,15 +325,11 @@ namespace GenOnlineService
 
 		public static int Rank(Int64 userID) => RankOf(RolesOf(userID));
 
-		public static int RankOf(IEnumerable<string> roles) => s_catalog.RankOf(roles);
+		public static int RankOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
 
 		public static int PositionOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
 
-		public static int StaffPosition(Int64 userID) => s_catalog.StaffPositionOf(RolesOf(userID));
-
-		public static int StaffPositionOf(IEnumerable<string> roles) => s_catalog.StaffPositionOf(roles);
-
-		// Only a strictly higher rank may act on a user, so staff never moderate their peers or seniors
+		// Only a strictly higher rank may act on a user, so nobody acts on their peers or seniors
 		public static bool Outranks(int actorRank, Int64 targetID) => actorRank > Rank(targetID);
 
 		public static bool CanModerate(Int64 actorID, Int64 targetID) => actorID != targetID && Outranks(Rank(actorID), targetID);
@@ -368,7 +361,7 @@ namespace GenOnlineService
 			string unknown = string.Join(", ", rows.Select(r => r.Role).Where(r => !IsKnown(r)).Distinct().OrderBy(r => r, StringComparer.Ordinal));
 			if (unknown.Length > 0 && unknown != s_lastUnknownRoles)
 			{
-				s_log.LogWarning("Ignoring unknown staff role(s) {Roles} in user_roles", unknown);
+				s_log.LogWarning("Ignoring unknown role(s) {Roles} in user_roles", unknown);
 			}
 
 			s_lastUnknownRoles = unknown;
@@ -450,7 +443,7 @@ namespace GenOnlineService
 	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
 	public sealed class RequireStaffAreaAttribute : AuthorizeAttribute
 	{
-		public static readonly string AreaPolicy = PermissionPolicies.ForAny(Permissions.Registry.Where(p => p.OpensStaffPages).Select(p => p.Name));
+		public static readonly string AreaPolicy = PermissionPolicies.ForAny(Permissions.Registry.Where(p => p.OpensPortalPages).Select(p => p.Name));
 
 		public RequireStaffAreaAttribute() : base(AreaPolicy)
 		{

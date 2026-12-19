@@ -148,7 +148,7 @@ namespace GenOnlineService.Tests
 			}
 
 			// every permission but the staff-only ones is listed, since a service account may hold it through the CLI at least
-			Assert.Equal(Permissions.All.Where(p => !Permissions.IsStaffOnly(p)).OrderBy(p => p, StringComparer.Ordinal), catalog.Select(p => p.Name));
+			Assert.Equal(Permissions.All.Where(p => !Permissions.IsPortalOnly(p)).OrderBy(p => p, StringComparer.Ordinal), catalog.Select(p => p.Name));
 			Assert.Contains(catalog, p => p.Name == Permissions.ModerationKick && p.Grantable && p.Kind == ServiceAccountPermissionKinds.Role);
 			Assert.Contains(catalog, p => p.Name == Permissions.ModerationBan && !p.Grantable && !p.Privileged);
 			Assert.Contains(catalog, p => p.Name == Permissions.LobbiesRead && p.Grantable && p.Kind == ServiceAccountPermissionKinds.Machine);

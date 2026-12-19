@@ -61,18 +61,19 @@ namespace GenOnlineService.Identity
 			m_dbFactory = dbFactory;
 		}
 
-		// read from the database, not the few-second cache, so a fresh grant counts at once and a failed read fails the request instead of passing as "not staff"
-		public async Task<bool> IsStaff(Int64 userID)
+		// Whether a role of the user holds a permission that needs a second factor. Read from the database, not the few-second cache, so a
+		// fresh grant counts at once and a failed read fails the request instead of passing as not needed
+		public async Task<bool> NeedsTwoFactor(Int64 userID)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			List<string> roles = await db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
-			return roles.Any(StaffRoles.IsStaff);
+			return roles.Any(StaffRoles.NeedsTwoFactor);
 		}
 
-		// Staff with a password and no second factor set it up before any token is issued: Identity rebuilds the cookie every minute, so its claims are not evidence
+		// A user with a password and no second factor sets it up before any token is issued when a role needs it: Identity rebuilds the cookie every minute, so its claims are not evidence
 		public async Task<bool> MustSetUpTwoFactor(User user)
 		{
-			return !user.TwoFactorEnabled && user.PasswordHash != null && await IsStaff(user.ID);
+			return !user.TwoFactorEnabled && user.PasswordHash != null && await NeedsTwoFactor(user.ID);
 		}
 
 		public async Task<PasswordAccountResult> SignUp(string? displayName, string? email, string? password, string? honeypot)

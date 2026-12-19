@@ -20,8 +20,8 @@ using System.Text.RegularExpressions;
 
 namespace GenOnlineService
 {
-	// A ranked role's position is its holders' staff rank, and an unranked role gives only its permissions, so lower ranked staff still moderate its holders
-	public sealed record RoleDefinition(string Name, string DisplayName, string? Color, string? Description, int Position, bool BuiltIn, IReadOnlySet<string> Permissions, string? Tag = null, bool Ranked = true);
+	// A role's position is its place in the order, and the highest role a player holds is their rank
+	public sealed record RoleDefinition(string Name, string DisplayName, string? Color, string? Description, int Position, bool BuiltIn, IReadOnlySet<string> Permissions, string? Tag = null);
 
 	public sealed class RoleCatalog
 	{
@@ -33,6 +33,7 @@ namespace GenOnlineService
 		public const string Everyone = "everyone";
 
 		// The built-in positions leave room between them for custom roles. A role's position is its rank in the moderation rules.
+		// Moderator and caster start at their default position and move like custom roles.
 		public const int ModeratorPosition = 1000;
 		public const int AdminPosition = 2000;
 		public const int OwnerPosition = 3000;
@@ -77,6 +78,9 @@ namespace GenOnlineService
 
 		public static bool IsBuiltIn(string name) => name == Moderator || name == Admin || name == Owner || name == Caster || name == Everyone;
 
+		// Owner and admin stay at the top and everyone at the bottom, so their position never changes
+		public static bool HasFixedPosition(string name) => name == Owner || name == Admin || name == Everyone;
+
 		// The owner role always holds these, so roles and staff stay manageable: roles.manage gates the role routes, the player role routes and the Discord bot links
 		public static readonly IReadOnlySet<string> OwnerProtected = new HashSet<string>(StringComparer.Ordinal) { Permissions.RolesManage };
 
@@ -86,15 +90,15 @@ namespace GenOnlineService
 		public static IReadOnlyList<RoleDefinition> BuiltInDefinitions { get; } = new[]
 		{
 			new RoleDefinition(Owner, "Owner", StaffColor, "Everything an admin may do, and the only role above admin. Granted with the roles command only.", OwnerPosition, true, new HashSet<string>(Permissions.Human, StringComparer.Ordinal), StaffTag),
-			new RoleDefinition(Admin, "Admin", StaffColor, "Every staff permission. Manages moderators, casters and custom roles below it.", AdminPosition, true, new HashSet<string>(Permissions.Human, StringComparer.Ordinal), StaffTag),
+			new RoleDefinition(Admin, "Admin", StaffColor, "Every permission. Manages the roles below it.", AdminPosition, true, new HashSet<string>(Permissions.Human, StringComparer.Ordinal), StaffTag),
 			new RoleDefinition(Moderator, "Moderator", "#4aa3ff", "Kicks, warns, mutes and renames players and deletes chat messages.", ModeratorPosition, true, new HashSet<string>(s_moderatorPermissions, StringComparer.Ordinal), "MOD"),
-			new RoleDefinition(Caster, "Caster", null, "No rank. Chats to everyone as an observer and switches on client features through Features:roles.", CasterPosition, true, new HashSet<string>([Permissions.ChatObserverEveryone], StringComparer.Ordinal)),
+			new RoleDefinition(Caster, "Caster", null, "Chats to everyone as an observer and switches on client features through Features:roles.", CasterPosition, true, new HashSet<string>([Permissions.ChatObserverEveryone], StringComparer.Ordinal)),
 			new RoleDefinition(Everyone, "Everyone", null, "The baseline of every player. Holds no permission unless an owner adds one.", EveryonePosition, true, new HashSet<string>(StringComparer.Ordinal))
 		};
 
 		public static RoleCatalog Defaults { get; } = From(BuiltInDefinitions);
 
-		// Safe by construction: machine and unknown permissions are dropped, a built-in role keeps its fixed position, owner keeps
+		// Safe by construction: machine and unknown permissions are dropped, owner, admin and everyone keep their fixed position, owner keeps
 		// its protected permissions, and a built-in role missing from the input comes back with its defaults
 		public static RoleCatalog From(IEnumerable<RoleDefinition> definitions)
 		{
@@ -104,18 +108,16 @@ namespace GenOnlineService
 				HashSet<string> permissions = new(definition.Permissions.Where(Permissions.IsRoleAssignable), StringComparer.Ordinal);
 				int position = definition.Position;
 
-				bool ranked = definition.Ranked;
-				if (IsBuiltIn(definition.Name))
+				if (HasFixedPosition(definition.Name))
 				{
 					position = BuiltInDefinitions.First(b => b.Name == definition.Name).Position;
-					ranked = true;
 				}
 				if (definition.Name == Owner)
 				{
 					permissions.UnionWith(OwnerProtected);
 				}
 
-				roles[definition.Name] = definition with { Position = position, Permissions = permissions, Ranked = ranked };
+				roles[definition.Name] = definition with { Position = position, Permissions = permissions };
 			}
 
 			foreach (RoleDefinition builtIn in BuiltInDefinitions.Where(b => !roles.ContainsKey(b.Name)))
@@ -129,29 +131,12 @@ namespace GenOnlineService
 
 		public bool IsKnown(string role) => role != Everyone && Roles.ContainsKey(role);
 
-		public bool IsStaff(string role) => IsKnown(role) && Permissions.AnyStaff(Roles[role].Permissions);
+		public bool NeedsTwoFactor(string role) => IsKnown(role) && Permissions.AnyNeedsTwoFactor(Roles[role].Permissions);
 
-		public int RankOf(IEnumerable<string> roles)
-		{
-			int rank = 0;
-			foreach (string role in roles.Where(r => IsStaff(r) && Roles[r].Ranked))
-			{
-				rank = Math.Max(rank, Roles[role].Position);
-			}
-			return rank;
-		}
+		// Automated sanctions and rules skip a holder of any role with a permission that needs a second factor, whatever the role ranks
+		public bool ExemptFromAutomation(IEnumerable<string> roles) => roles.Any(NeedsTwoFactor);
 
-		// The highest place among staff roles, ranked or not, so no lower rank takes over an account that holds one
-		public int StaffPositionOf(IEnumerable<string> roles)
-		{
-			int position = 0;
-			foreach (string role in roles.Where(IsStaff))
-			{
-				position = Math.Max(position, Roles[role].Position);
-			}
-			return position;
-		}
-
+		// The highest place among the roles, which is the holder's rank, 0 for a player without a role
 		public int PositionOf(IEnumerable<string> roles)
 		{
 			int position = 0;

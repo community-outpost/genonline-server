@@ -813,9 +813,6 @@ namespace GenOnlineService.Portal.Client
 		public int Position { get; init; }
 		public bool BuiltIn { get; init; }
 
-		// When true the position is the holders' staff rank, otherwise the role gives permissions only
-		public bool Ranked { get; init; } = true;
-
 		// Owner: never deleted, renamed or moved
 		public bool Locked { get; init; }
 
@@ -877,7 +874,6 @@ namespace GenOnlineService.Portal.Client
 		public int? Position { get; init; }
 
 		public string? Above { get; init; }
-		public bool? Ranked { get; init; }
 		public IReadOnlyList<string>? Permissions { get; init; }
 	}
 

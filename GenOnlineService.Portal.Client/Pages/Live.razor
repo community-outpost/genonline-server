@@ -289,7 +289,7 @@ else
         </BbCard>
     }
 
-    <ReasonDialog Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of staff who outrank you stay."
+    <ReasonDialog Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of players whose highest role is at or above yours stay."
                   ConfirmText="Clear" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
                   Act="ClearAsync" OnDone="LoadAsync">
         <div class="bb:space-y-2">

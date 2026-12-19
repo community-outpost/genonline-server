@@ -124,7 +124,7 @@ namespace GenOnlineService.Api
 				return (null, Result.Invalid("reason"));
 			}
 
-			return (reason, PlayerNames.CheckStaff(Me, StaffRoles.Rank(Me), userID, StaffRoles.StaffPosition(userID), reason));
+			return (reason, PlayerNames.CheckStaff(Me, StaffRoles.Rank(Me), userID, StaffRoles.Rank(userID), reason));
 		}
 	}
 }

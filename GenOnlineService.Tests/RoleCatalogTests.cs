@@ -28,15 +28,15 @@ public class RoleCatalogTests
 	private static RoleCatalog WithRoles(params RoleDefinition[] extra) => RoleCatalog.From(RoleCatalog.BuiltInDefinitions.Concat(extra));
 
 	[Fact]
-	public void TheDefaultsGiveTheOldRanksAndStaffRules()
+	public void TheDefaultsRankByPlaceAndAskModeratorsForASecondFactor()
 	{
 		Assert.Equal(StaffRoles.OwnerRank, StaffRoles.RankOf(["owner"]));
 		Assert.Equal(StaffRoles.AdminRank, StaffRoles.RankOf(["admin"]));
 		Assert.Equal(RoleCatalog.ModeratorPosition, StaffRoles.RankOf(["moderator"]));
-		Assert.Equal(0, StaffRoles.RankOf(["caster"]));
+		Assert.Equal(RoleCatalog.CasterPosition, StaffRoles.RankOf(["caster"]));
 		Assert.Equal(0, StaffRoles.RankOf(["nonsense"]));
-		Assert.True(StaffRoles.IsStaff("moderator"));
-		Assert.False(StaffRoles.IsStaff("caster"));
+		Assert.True(StaffRoles.NeedsTwoFactor("moderator"));
+		Assert.False(StaffRoles.NeedsTwoFactor("caster"));
 		Assert.True(StaffRoles.IsKnown("caster"));
 		Assert.False(StaffRoles.IsKnown("everyone"));
 		Assert.Equal(new[] { "owner", "admin", "moderator", "caster" }, StaffRoles.All.ToArray());
@@ -51,14 +51,41 @@ public class RoleCatalogTests
 	}
 
 	[Fact]
-	public void ARoleWithoutPermissionsHasAPositionButNoRank()
+	public void ARoleWithoutPermissionsRanksByItsPlaceAndNeedsNoSecondFactor()
 	{
 		RoleCatalog catalog = WithRoles(Role("winner", 1500));
 
-		Assert.Equal(0, catalog.RankOf(["winner"]));
 		Assert.Equal(1500, catalog.PositionOf(["winner"]));
-		Assert.False(catalog.IsStaff("winner"));
+		Assert.False(catalog.NeedsTwoFactor("winner"));
 		Assert.True(catalog.IsKnown("winner"));
+	}
+
+	// a cosmetic role low in the order gives its holder a place above players only: no permission to act and no protection from moderators
+	[Fact]
+	public void ACosmeticRolePlacedLowGivesNoPower()
+	{
+		RoleCatalog catalog = WithRoles(Role("vip", 100));
+
+		Assert.Equal(catalog.PermissionsFor([]), catalog.PermissionsFor(["vip"]));
+		Assert.True(catalog.PositionOf([RoleCatalog.Moderator]) > catalog.PositionOf(["vip"]));
+		Assert.True(catalog.PositionOf(["vip"]) > catalog.PositionOf([]));
+		Assert.False(catalog.NeedsTwoFactor("vip"));
+	}
+
+	// automation skips the holders of a role with a flagged permission and nobody else, whatever the role ranks
+	[Fact]
+	public void AutomationSkipsOnlyTheHoldersOfARoleWithAFlaggedPermission()
+	{
+		RoleCatalog catalog = WithRoles(Role("badged", 400, Permissions.ChatStaffBadge), Role("winner", 1500), Role("lobbyist", 450, Permissions.LobbyTwelveSlots));
+
+		Assert.False(catalog.ExemptFromAutomation([RoleCatalog.Caster]));
+		Assert.False(catalog.ExemptFromAutomation(["winner", "lobbyist"]));
+		Assert.False(catalog.ExemptFromAutomation([]));
+		Assert.True(catalog.ExemptFromAutomation([RoleCatalog.Moderator]));
+		Assert.True(catalog.ExemptFromAutomation([RoleCatalog.Caster, RoleCatalog.Moderator]));
+		Assert.True(catalog.ExemptFromAutomation(["badged"]));
+		Assert.False(StaffRoles.ExemptFromAutomation([RoleCatalog.Caster]));
+		Assert.True(StaffRoles.ExemptFromAutomation([RoleCatalog.Moderator]));
 	}
 
 	[Fact]
@@ -71,9 +98,9 @@ public class RoleCatalogTests
 		Assert.DoesNotContain(Permissions.ModerationBan, catalog.PermissionsFor([]));
 		Assert.Contains(Permissions.ModerationKick, catalog.PermissionsFor([RoleCatalog.Moderator]));
 		Assert.Contains(Permissions.PlayersInspect, catalog.PermissionsFor([RoleCatalog.Moderator]));
-		Assert.Equal(0, catalog.RankOf([]));
+		Assert.Equal(0, catalog.PositionOf([]));
 		Assert.False(catalog.IsKnown(RoleCatalog.Everyone));
-		Assert.Equal(0, catalog.RankOf([RoleCatalog.Everyone]));
+		Assert.Equal(0, catalog.PositionOf([RoleCatalog.Everyone]));
 	}
 
 }

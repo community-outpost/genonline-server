@@ -92,12 +92,12 @@ public class BotOpponentTests
 	}
 
 	[Fact]
-	public void TheBotPermissionNeverReachesAStaffRole()
+	public void TheBotPermissionNeverReachesABuiltInRole()
 	{
 		Assert.True(Permissions.IsRoleAssignable(Permissions.BotsRun));
 		Assert.DoesNotContain(Permissions.BotsRun, Permissions.Human);
 		Assert.DoesNotContain(Permissions.BotsRun, RoleCatalog.Defaults.Roles[RoleCatalog.Owner].Permissions);
-		Assert.False(Permissions.AnyStaff([Permissions.BotsRun]));
+		Assert.False(Permissions.AnyNeedsTwoFactor([Permissions.BotsRun]));
 	}
 
 	private static RoleChange BotRole(string name) => new(name, "Bot", null, null, 10, new HashSet<string>([Permissions.BotsRun], StringComparer.Ordinal));

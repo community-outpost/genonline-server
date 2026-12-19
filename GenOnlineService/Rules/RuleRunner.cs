@@ -182,8 +182,8 @@ namespace GenOnlineService.Rules
 				ReviewState = RuleReviewStates.None
 			};
 
-			// the roles in the database decide, so a role granted on another copy counts at once
-			if (StaffRoles.RankOf(await Database.Moderation.GetRoleNames(db, ev.UserID)) > 0)
+			// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
+			if (await Database.Moderation.IsExemptFromAutomationAsync(db, ev.UserID))
 			{
 				match.Outcome = RuleOutcomes.StaffExempt;
 				return await SaveAsync(db, match);

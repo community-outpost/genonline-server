@@ -80,7 +80,7 @@ namespace GenOnlineService.Rest
 		public static async Task<bool> HasAnyAsync(IAuthorizationService authorization, ClaimsPrincipal user, params string[] anyOf)
 			=> (await authorization.AuthorizeAsync(user, PermissionPolicies.ForAny(PermissionGroups.Expand(anyOf)))).Succeeded;
 
-		// Any permission that opens a page of the staff area (Permissions.StaffPages)
+		// Any permission that opens a page of the staff area (Permissions.PortalPages)
 		public static async Task<bool> InStaffAreaAsync(IAuthorizationService authorization, ClaimsPrincipal user)
 			=> (await authorization.AuthorizeAsync(user, RequireStaffAreaAttribute.AreaPolicy)).Succeeded;
 	}

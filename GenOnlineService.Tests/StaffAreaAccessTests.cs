@@ -38,13 +38,13 @@ public class StaffAreaAccessTests
 		await StaffRoles.Reload(db);
 	}
 
-	private static async Task<AdminBrowser> SoloAsync(ProbeDatabase probe, bool ranked = true)
+	private static async Task<AdminBrowser> SoloAsync(ProbeDatabase probe)
 	{
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
 			await Database.StoredRoles.EnsureSeedAsync(db, now);
-			db.StoredRoles.Add(new StoredRole { Name = Role, DisplayName = "Solo", Position = 1500, Ranked = ranked, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+			db.StoredRoles.Add(new StoredRole { Name = Role, DisplayName = "Solo", Position = 1500, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
 			await db.SaveChangesAsync();
 		}
 		var browser = new AdminBrowser(probe);
@@ -65,7 +65,7 @@ public class StaffAreaAccessTests
 
 		try
 		{
-			foreach (string permission in Permissions.StaffPages.Order(StringComparer.Ordinal))
+			foreach (string permission in Permissions.PortalPages.Order(StringComparer.Ordinal))
 			{
 				await Give(probe, permission);
 				string because = "holding only " + permission;
@@ -136,7 +136,7 @@ public class StaffAreaAccessTests
 
 		try
 		{
-			foreach (string permission in Permissions.All.Where(p => Permissions.IsRoleAssignable(p) && !Permissions.StaffPages.Contains(p)).Order(StringComparer.Ordinal))
+			foreach (string permission in Permissions.All.Where(p => Permissions.IsRoleAssignable(p) && !Permissions.PortalPages.Contains(p)).Order(StringComparer.Ordinal))
 			{
 				await Give(probe, permission);
 				Assert.True(await Status(solo, "/admin") == 403, "holding only " + permission);
@@ -151,14 +151,14 @@ public class StaffAreaAccessTests
 		}
 	}
 
-	// Staff of a lower rank act on the holders of a role without rank, and a ranked role at the same place protects them
+	// A role ranks by its place: a moderator acts on the holder of a role below moderator and never on one above it, whatever the role holds
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task ModeratorsActOnTheHoldersOfARoleWithoutRank(string provider)
+	public async Task ModeratorsActOnlyOnTheHoldersOfALowerRole(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		await SoloAsync(probe, ranked: false);
+		await SoloAsync(probe);
 		var moderatorBrowser = new AdminBrowser(probe);
 		await moderatorBrowser.SignUp("Warden", "warden@example.org");
 		User moderator = await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Moderator);
@@ -166,68 +166,24 @@ public class StaffAreaAccessTests
 
 		try
 		{
-			await Give(probe, Permissions.FeedbackRead);
-			Assert.Equal(0, StaffRoles.Rank(holder.ID));
-			Assert.True(StaffRoles.CanModerate(moderator.ID, holder.ID));
-			Assert.Equal(1500, StaffRoles.StaffPosition(holder.ID));
+			await Give(probe);
+			Assert.Equal(1500, StaffRoles.Rank(holder.ID));
+			Assert.False(StaffRoles.CanModerate(moderator.ID, holder.ID));
 
 			await using (AppDbContext db = probe.Open())
 			{
-				await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Ranked, true));
+				await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 900));
 			}
 			await Give(probe, Permissions.FeedbackRead);
-			Assert.Equal(1500, StaffRoles.Rank(holder.ID));
-			Assert.False(StaffRoles.CanModerate(moderator.ID, holder.ID));
+			Assert.Equal(900, StaffRoles.Rank(holder.ID));
+			Assert.True(StaffRoles.CanModerate(moderator.ID, holder.ID));
+			Assert.False(StaffRoles.CanModerate(holder.ID, moderator.ID));
 		}
 		finally
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 			await db.UserRoles.Where(r => r.Role == Role || r.UserID == moderator.ID).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
-		}
-	}
-
-	// the role pages refuse a role without rank that would carry a moderation action, and save the flag otherwise
-	[ProbeTheory]
-	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task TheRolePagesSaveTheRankFlag(string provider)
-	{
-		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
-		if (probe == null) return;
-		await using (AppDbContext db = probe.Open())
-		{
-			await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
-		}
-		var admin = new AdminBrowser(probe);
-		await admin.SignUp("Chief", "chief@example.org");
-		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
-		await using (AppDbContext db = probe.Open())
-		{
-			await StaffRoles.Reload(db);
-		}
-
-		try
-		{
-			Dictionary<string, string> csrf = await admin.Csrf();
-			PageResponse refused = await admin.SendJson("POST", "/api/v1/roles", new { name = "triage", display_name = "Triage", position = 1500, ranked = false, permissions = new[] { Permissions.FeedbackRead, Permissions.ModerationKick } }, csrf);
-			Assert.Equal("roles.permission_needs_rank", AdminArea.ErrorOf(refused));
-
-			PageResponse created = await admin.SendJson("POST", "/api/v1/roles", new { name = "triage", display_name = "Triage", position = 1500, ranked = false, permissions = new[] { Permissions.FeedbackRead } }, csrf);
-			Assert.True(created.Status == 201, $"{created.Status} {created.Body}");
-			Assert.False(JsonDocument.Parse(created.Body).RootElement.GetProperty("ranked").GetBoolean());
-
-			PageResponse ranked = await admin.Patch("/api/v1/roles/triage", new { ranked = true }, csrf);
-			Assert.True(ranked.Status == 200, ranked.Body);
-			Assert.True(JsonDocument.Parse(ranked.Body).RootElement.GetProperty("ranked").GetBoolean());
-
-			PageResponse moderator = await admin.Patch("/api/v1/roles/moderator", new { ranked = false }, csrf);
-			Assert.Equal("invalid_argument", AdminArea.ErrorOf(moderator));
-		}
-		finally
-		{
-			await using AppDbContext db = probe.Open();
-			await db.StoredRoles.Where(r => r.Name == "triage").ExecuteDeleteAsync();
 			await StaffRoles.Reload(db);
 		}
 	}

@@ -34,9 +34,9 @@ public class ClansCreatePermissionTests
 	}
 
 	[Fact]
-	public void ThePermissionAloneConfersNoStaffSoEveryoneCanHoldIt()
+	public void ThePermissionAloneNeedsNoSecondFactorSoEveryoneCanHoldIt()
 	{
-		Assert.False(Permissions.AnyStaff([Permissions.ClansCreate]));
-		Assert.True(Permissions.AnyStaff([Permissions.ClansCreate, Permissions.ChatDeleteAny]));
+		Assert.False(Permissions.AnyNeedsTwoFactor([Permissions.ClansCreate]));
+		Assert.True(Permissions.AnyNeedsTwoFactor([Permissions.ClansCreate, Permissions.ChatDeleteAny]));
 	}
 }

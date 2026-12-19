@@ -168,4 +168,50 @@ public class PasswordTwoFactorTests
 		}
 	}
 
+	// the second factor follows the permissions of the roles: a role whose permissions need none leaves a password-only account alone,
+	// and the same role asks for one as soon as it holds a permission that needs it
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheSecondFactorFollowsThePermissionsOfTheRoles(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var browser = new AccountsBrowser(probe, PasswordPagesTests.Enabled());
+		Assert.Equal(302, (await PasswordPagesTests.SignUp(browser, "Vip", "vip@example.org", "the right password")).Status);
+		DateTime now = DateTime.UtcNow;
+		await using (AppDbContext db = probe.Open())
+		{
+			await Database.StoredRoles.EnsureSeedAsync(db, now);
+			db.StoredRoles.Add(new StoredRole { Name = "vip", DisplayName = "VIP", Position = 1900, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+			db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.ChatObserverEveryone });
+			await db.SaveChangesAsync();
+		}
+		await MakeStaff(probe, "vip@example.org", "vip");
+		User user = (await PasswordPagesTests.UserByEmail(probe, "vip@example.org"))!;
+
+		try
+		{
+			using Microsoft.Extensions.DependencyInjection.IServiceScope scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(browser.Services);
+			PasswordAccounts passwords = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<PasswordAccounts>(scope.ServiceProvider);
+			await using (AppDbContext db = probe.Open())
+			{
+				await StaffRoles.Reload(db);
+			}
+			Assert.False(await passwords.MustSetUpTwoFactor(user));
+
+			await using (AppDbContext db = probe.Open())
+			{
+				db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.FeedbackRead });
+				await db.SaveChangesAsync();
+				await StaffRoles.Reload(db);
+			}
+			Assert.True(await passwords.MustSetUpTwoFactor(user));
+		}
+		finally
+		{
+			await using AppDbContext db = probe.Open();
+			await db.StoredRoles.Where(r => r.Name == "vip").ExecuteDeleteAsync();
+			await StaffRoles.Reload(db);
+		}
+	}
 }

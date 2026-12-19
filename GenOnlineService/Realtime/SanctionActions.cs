@@ -349,8 +349,8 @@ namespace GenOnlineService.Realtime
 			}
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
-				// the roles in the database decide, so a role granted on another copy counts at once
-				if (StaffRoles.RankOf(await Database.Moderation.GetRoleNames(db, target)) > 0)
+				// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
+				if (await Database.Moderation.IsExemptFromAutomationAsync(db, target))
 				{
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}

@@ -112,7 +112,7 @@ namespace GenOnlineService.Rest
 			}
 
 			Database.ModerationActor actor = CallerActors.Of(User);
-			Failure? failure = RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), id, await RoleRules.StaffPositionAsync(db, id), []);
+			Failure? failure = RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), id, await RoleRules.RankAsync(db, id), []);
 			return failure != null ? RestResults.Fail(failure.Value) : null;
 		}
 	}

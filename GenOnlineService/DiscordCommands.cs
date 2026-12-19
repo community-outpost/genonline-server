@@ -143,7 +143,7 @@ public static class DiscordCommands
 		string? field = parameters?.GetType().GetProperty("Field")?.GetValue(parameters) as string;
 		return code switch
 		{
-			ErrorCodes.ModerationTargetOutranks => "You can only act on players below your own staff rank, and never on yourself.",
+			ErrorCodes.ModerationTargetOutranks => "You can only act on players whose highest role is below yours, and never on yourself.",
 			ErrorCodes.ModerationTargetOffline => "That player is not online.",
 			ErrorCodes.ModerationReasonTooLong => $"The reason can be {ModerationManager.MaximumReasonLength} characters at most.",
 			ErrorCodes.NotFound => "No such player, or nothing of that kind to undo.",
@@ -206,7 +206,7 @@ public static class DiscordCommands
 				var text = new StringBuilder($"{player.FullName} (user {player.Id}), {player.State}");
 				text.Append(player.Online ? (player.LobbyId is long lobby ? $", online in lobby {lobby}" : ", online") : ", offline");
 				text.Append($"\nCreated {When(player.CreatedAt)}, last sign-in {When(player.LastSignInAt)}");
-				text.Append(player.Roles.Count > 0 ? $"\nRoles: {String.Join(", ", player.Roles)}" : "\nNo staff role");
+				text.Append(player.Roles.Count > 0 ? $"\nRoles: {String.Join(", ", player.Roles)}" : "\nNo role");
 				foreach (PortalSanction sanction in player.Sanctions.Where(s => s.Active))
 				{
 					text.Append($"\nActive {sanction.Type} until {(sanction.ExpiresAt == null ? "lifted" : When(sanction.ExpiresAt))}");

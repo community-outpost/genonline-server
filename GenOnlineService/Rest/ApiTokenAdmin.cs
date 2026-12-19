@@ -144,7 +144,7 @@ namespace GenOnlineService.Rest
 				RequirePermission(scope, "scopes");
 			}
 
-			string? staffOnly = scopes.FirstOrDefault(Permissions.IsStaffOnly);
+			string? staffOnly = scopes.FirstOrDefault(Permissions.IsPortalOnly);
 			if (staffOnly != null)
 			{
 				throw Forbidden(staffOnly, $"{staffOnly} works through the staff pages only, so no token carries it.");
@@ -206,7 +206,7 @@ namespace GenOnlineService.Rest
 		// (MayManageGrants), then as CheckHttpGrant decides
 		public static List<ServiceAccountPermissionInfo> PermissionCatalog(IReadOnlyCollection<string> callerPermissions, bool bMayManage)
 		{
-			return Permissions.All.Where(p => !Permissions.IsStaffOnly(p)).OrderBy(p => p, StringComparer.Ordinal).Select(p => new ServiceAccountPermissionInfo
+			return Permissions.All.Where(p => !Permissions.IsPortalOnly(p)).OrderBy(p => p, StringComparer.Ordinal).Select(p => new ServiceAccountPermissionInfo
 			{
 				Name = p,
 				Kind = Permissions.IsMachine(p) ? ServiceAccountPermissionKinds.Machine : ServiceAccountPermissionKinds.Role,
@@ -455,7 +455,7 @@ namespace GenOnlineService.Rest
 		// A staff-only permission never goes to a service account, over HTTP or on the host
 		private static void RefuseStaffOnly(string permission)
 		{
-			if (Permissions.IsStaffOnly(permission))
+			if (Permissions.IsPortalOnly(permission))
 			{
 				throw Forbidden(permission, $"{permission} is for staff on the staff pages and is never granted to a service account.");
 			}

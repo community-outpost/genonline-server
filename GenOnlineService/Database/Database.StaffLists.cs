@@ -97,7 +97,7 @@ namespace Database
 			}
 			if (query.Staff)
 			{
-				string[] staffRoles = StaffRoles.All.Where(StaffRoles.IsStaff).ToArray();
+				string[] staffRoles = StaffRoles.All.Where(StaffRoles.NeedsTwoFactor).ToArray();
 				users = users.Where(u => db.UserRoles.Any(r => r.UserID == u.ID && staffRoles.Contains(r.Role)));
 			}
 			if (query.Flagged)

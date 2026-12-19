@@ -4347,12 +4347,6 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasColumnType("integer")
                         .HasColumnName("position");
 
-                    b.Property<bool>("Ranked")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("ranked");
-
                     b.Property<string>("Tag")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")

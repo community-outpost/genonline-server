@@ -114,11 +114,14 @@ public class RoleDefinitionRulesTests
 	}
 
 	[Fact]
-	public void ABuiltInRoleKeepsItsPositionButItsPermissionsCanChange()
+	public void AdminKeepsItsPositionWhileModeratorMovesBelowTheCaller()
 	{
+		RoleDefinition admin = RoleCatalog.Defaults.Roles[RoleCatalog.Admin];
 		RoleDefinition moderator = RoleCatalog.Defaults.Roles[RoleCatalog.Moderator];
 
-		Assert.Contains("position", FieldOf(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, s_all, moderator, Wanted("moderator", 1500, [.. moderator.Permissions]))));
+		Assert.Contains("position", FieldOf(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, s_all, admin, Wanted("admin", 1500, [.. admin.Permissions]))));
+		Assert.Null(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.AdminPosition, s_all, moderator, Wanted("moderator", 1500, [.. moderator.Permissions])));
+		Assert.Equal(RestCodes.RoleRank, CodeOf(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.AdminPosition, s_all, moderator, Wanted("moderator", 2500, [.. moderator.Permissions]))));
 		Assert.Null(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.AdminPosition, s_all, moderator, Wanted("moderator", moderator.Position, [.. moderator.Permissions, Permissions.AuditRead])));
 	}
 

@@ -11,30 +11,30 @@ namespace GenOnlineService.Tests;
 public class ObserverChatPermissionTests
 {
 	[Fact]
-	public void TheCasterHoldsThePermissionYetStaysNonStaffWithoutRank()
+	public void TheCasterHoldsThePermissionWithoutASecondFactorAndRanksByItsPlace()
 	{
 		RoleCatalog catalog = RoleCatalog.Defaults;
 
 		Assert.Contains(Permissions.ChatObserverEveryone, catalog.Roles[RoleCatalog.Caster].Permissions);
-		Assert.False(catalog.IsStaff(RoleCatalog.Caster));
-		Assert.Equal(0, catalog.RankOf([RoleCatalog.Caster]));
+		Assert.False(catalog.NeedsTwoFactor(RoleCatalog.Caster));
+		Assert.Equal(RoleCatalog.CasterPosition, catalog.PositionOf([RoleCatalog.Caster]));
 	}
 
 	[Fact]
-	public void TheModeratorKeepsItsRankAndStaffStatus()
+	public void TheModeratorRanksAboveTheCasterAndNeedsASecondFactor()
 	{
 		RoleCatalog catalog = RoleCatalog.Defaults;
 
 		Assert.Contains(Permissions.ChatObserverEveryone, catalog.Roles[RoleCatalog.Moderator].Permissions);
-		Assert.True(catalog.IsStaff(RoleCatalog.Moderator));
-		Assert.Equal(RoleCatalog.ModeratorPosition, catalog.RankOf([RoleCatalog.Moderator]));
+		Assert.True(catalog.NeedsTwoFactor(RoleCatalog.Moderator));
+		Assert.Equal(RoleCatalog.ModeratorPosition, catalog.PositionOf([RoleCatalog.Moderator, RoleCatalog.Caster]));
 	}
 
 	[Fact]
-	public void ThePermissionAloneConfersNoStaffButAnotherPermissionStillDoes()
+	public void ThePermissionAloneNeedsNoSecondFactorButAnotherPermissionStillDoes()
 	{
-		Assert.False(Permissions.AnyStaff([Permissions.ChatObserverEveryone, Permissions.LocalApiMatch]));
-		Assert.True(Permissions.AnyStaff([Permissions.ChatObserverEveryone, Permissions.ChatDeleteAny]));
+		Assert.False(Permissions.AnyNeedsTwoFactor([Permissions.ChatObserverEveryone, Permissions.LocalApiMatch]));
+		Assert.True(Permissions.AnyNeedsTwoFactor([Permissions.ChatObserverEveryone, Permissions.ChatDeleteAny]));
 	}
 
 	// the probe tests load the role cache from databases where low user ids hold staff roles

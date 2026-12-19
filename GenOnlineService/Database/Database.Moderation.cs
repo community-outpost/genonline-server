@@ -511,6 +511,9 @@ namespace Database
 			}
 		}
 
+		// The roles in the database decide, so a role granted on another copy counts at once
+		public static async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => StaffRoles.ExemptFromAutomation(await GetRoleNames(db, userID));
+
 		public static async Task<List<Int64>> GetPlayBannedUserIDs(AppDbContext db)
 		{
 			return await ActiveSanctions(db, SanctionTypes.Ban, DateTime.UtcNow).Select(s => s.UserID).Distinct().ToListAsync();

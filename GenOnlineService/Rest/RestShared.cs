@@ -57,7 +57,7 @@ namespace GenOnlineService.Rest
 		public const string RoleUpstream = "roles.upstream";
 
 		// Role definitions: a role with that name exists, two roles would share a position, a permission the caller does not hold,
-		// owner (never editable) and a built-in role (never deleted)
+		// owner (never editable) and a built-in role (never deleted, and owner and admin never moved)
 		public const string RoleExists = "roles.exists";
 		public const string RolePositionTaken = "roles.position_taken";
 		public const string RolePermissionNotHeld = "roles.permission_not_held";
@@ -65,8 +65,6 @@ namespace GenOnlineService.Rest
 
 		// A change to the owner role would drop a permission the owner role must keep
 		public const string RolePermissionProtected = "roles.permission_protected";
-		// an unranked role may not carry a permission that acts on a player
-		public const string RolePermissionNeedsRank = "roles.permission_needs_rank";
 		public const string RoleBuiltIn = "roles.builtin";
 	}
 

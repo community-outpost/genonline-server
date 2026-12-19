@@ -60,7 +60,6 @@ namespace GenOnlineService.Rest
 			Description = role.Description,
 			Position = role.Position,
 			BuiltIn = role.BuiltIn,
-			Ranked = role.Ranked,
 			Locked = role.Name == RoleCatalog.Owner,
 			ProtectedPermissions = role.Name == RoleCatalog.Owner ? RoleCatalog.OwnerProtected.Order(StringComparer.Ordinal).ToList() : [],
 			Manageable = RoleDefinitionRules.CanManage(callerPosition, role),
@@ -68,7 +67,7 @@ namespace GenOnlineService.Rest
 			MemberCount = role.Name == RoleCatalog.Everyone ? 0 : members.GetValueOrDefault(role.Name)
 		};
 
-		private async Task<(RoleWriteRequest? Body, Failure? Failure)> ReadBodyAsync()
+		private async Task<(T? Body, Failure? Failure)> ReadBodyAsync<T>() where T : class
 		{
 			if (Request.ContentLength == 0)
 			{
@@ -85,7 +84,7 @@ namespace GenOnlineService.Rest
 			{
 				using StreamReader reader = new StreamReader(Request.Body);
 				string text = await reader.ReadToEndAsync();
-				return String.IsNullOrWhiteSpace(text) ? (null, null) : (JsonSerializer.Deserialize<RoleWriteRequest>(text, ApiResults.Json), null);
+				return String.IsNullOrWhiteSpace(text) ? (null, null) : (JsonSerializer.Deserialize<T>(text, ApiResults.Json), null);
 			}
 			catch (JsonException ex)
 			{
@@ -142,7 +141,7 @@ namespace GenOnlineService.Rest
 		[ApiRequestBody(typeof(RoleWriteRequest))]
 		public async Task<IActionResult> Create()
 		{
-			(RoleWriteRequest? body, Failure? malformed) = await ReadBodyAsync();
+			(RoleWriteRequest? body, Failure? malformed) = await ReadBodyAsync<RoleWriteRequest>();
 			if (malformed != null)
 			{
 				return RestResults.Fail(malformed.Value);
@@ -166,7 +165,7 @@ namespace GenOnlineService.Rest
 				return body.Above != null ? RestResults.Fail(RestCodes.RolePositionTaken, new { Above = body.Above }) : RestResults.Invalid("position");
 			}
 
-			var wanted = new RoleChange(name, Clean(body.DisplayName) ?? name, Clean(body.Color), Clean(body.Description), position.Value, permissions, Clean(body.Tag), body.Ranked ?? true);
+			var wanted = new RoleChange(name, Clean(body.DisplayName) ?? name, Clean(body.Color), Clean(body.Description), position.Value, permissions, Clean(body.Tag));
 			Failure? failure = RoleDefinitionRules.CheckCreate(catalog, callerPosition, held, wanted);
 			if (failure != null)
 			{
@@ -190,7 +189,7 @@ namespace GenOnlineService.Rest
 		[ApiRequestBody(typeof(RoleWriteRequest))]
 		public async Task<IActionResult> Update(string name)
 		{
-			(RoleWriteRequest? body, Failure? malformed) = await ReadBodyAsync();
+			(RoleWriteRequest? body, Failure? malformed) = await ReadBodyAsync<RoleWriteRequest>();
 			if (malformed != null)
 			{
 				return RestResults.Fail(malformed.Value);
@@ -230,8 +229,7 @@ namespace GenOnlineService.Rest
 				body.Description == null ? existing.Description : Clean(body.Description),
 				position.Value,
 				permissions,
-				body.Tag == null ? existing.Tag : Clean(body.Tag),
-				body.Ranked ?? existing.Ranked);
+				body.Tag == null ? existing.Tag : Clean(body.Tag));
 			if (body.Name != null && !String.Equals(body.Name.Trim(), existing.Name, StringComparison.OrdinalIgnoreCase))
 			{
 				return RestResults.Invalid("name");
@@ -244,7 +242,7 @@ namespace GenOnlineService.Rest
 			}
 
 			if (wanted.DisplayName == existing.DisplayName && wanted.Color == existing.Color && wanted.Tag == existing.Tag && wanted.Description == existing.Description
-				&& wanted.Position == existing.Position && wanted.Ranked == existing.Ranked && wanted.Permissions.SetEquals(existing.Permissions))
+				&& wanted.Position == existing.Position && wanted.Permissions.SetEquals(existing.Permissions))
 			{
 				return RestResults.Ok(Describe(existing, callerPosition, await Database.StoredRoles.MemberCountsAsync(db)));
 			}

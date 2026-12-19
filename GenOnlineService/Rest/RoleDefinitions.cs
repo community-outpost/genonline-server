@@ -45,9 +45,6 @@ namespace GenOnlineService.Rest
 		public int Position { get; init; }
 		public bool BuiltIn { get; init; }
 
-		// When true the position is the holders' staff rank, otherwise the role gives permissions only
-		public bool Ranked { get; init; } = true;
-
 		// Owner: never deleted, renamed or moved
 		public bool Locked { get; init; }
 
@@ -77,9 +74,6 @@ namespace GenOnlineService.Rest
 		public string? Description { get; init; }
 		public int? Position { get; init; }
 		public string? Above { get; init; }
-
-		// Whether the position is its holders' staff rank: true unless set, kept on an update that leaves it out
-		public bool? Ranked { get; init; }
 		public IReadOnlyList<string?>? Permissions { get; init; }
 	}
 

@@ -531,7 +531,7 @@ namespace GenOnlineService.Identity
 			{
 				return LocalRedirect($"/profile/two_factor_auth?{ReturnUrlField}={Uri.EscapeDataString(target)}");
 			}
-			if (await m_passwords.IsStaff(user.ID))
+			if (await m_passwords.NeedsTwoFactor(user.ID))
 			{
 				return DeadEnd(403, "TwoFactor.Title", "TwoFactor.StaffKeeps", "shield-alert", AccountPath, "Account.Back");
 			}
@@ -986,7 +986,7 @@ namespace GenOnlineService.Identity
 			if (!client.FirstParty)
 			{
 				IActionResult? consent = await Consent(request, cookie.Principal!, await m_applications.GetDisplayNameAsync(application) ?? client.ClientID,
-					await IntegrationNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyStaff(StaffRoles.PermissionsOf(user.ID)));
+					await IntegrationNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(user.ID)));
 				if (consent != null)
 				{
 					return consent;

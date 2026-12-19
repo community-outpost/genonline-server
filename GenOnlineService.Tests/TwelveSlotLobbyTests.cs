@@ -78,13 +78,12 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void TheTwelveSlotPermissionIsGrantableToPlayersWithoutMakingThemStaff()
+		public void TheTwelveSlotPermissionIsGrantableToPlayersWithoutASecondFactor()
 		{
 			Assert.Contains(Permissions.LobbyTwelveSlots, Permissions.Human);
 			Assert.Contains(PermissionCatalog.Entries, e => e.Name == Permissions.LobbyTwelveSlots);
-			Assert.False(s_catalog.IsStaff("host"));
-			Assert.Equal(0, s_catalog.RankOf(["host"]));
-			Assert.True(Permissions.AnyStaff([Permissions.LobbyTwelveSlots, Permissions.ModerationKick]));
+			Assert.False(s_catalog.NeedsTwoFactor("host"));
+			Assert.True(Permissions.AnyNeedsTwoFactor([Permissions.LobbyTwelveSlots, Permissions.ModerationKick]));
 		}
 
 		[Fact]

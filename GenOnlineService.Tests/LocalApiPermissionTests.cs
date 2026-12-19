@@ -60,14 +60,14 @@ public class LocalApiPermissionTests
 	public void LightingControlIsOffForPlayersAndCastersAndSwitchesOnTheLocalApiAlone()
 	{
 		Assert.Equal("local_api.lighting.control", Permissions.LocalApiLightingControl);
-		Assert.True(Permissions.ConfersNoStaff(Permissions.LocalApiLightingControl));
+		Assert.DoesNotContain(Permissions.LocalApiLightingControl, Permissions.TwoFactorRequired);
 		Assert.Contains(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
 		Assert.Contains(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Owner].Permissions);
 		Assert.DoesNotContain(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.Roles[RoleCatalog.Caster].Permissions);
 		Assert.DoesNotContain(Permissions.LocalApiLightingControl, RoleCatalog.Defaults.EveryoneRole.Permissions);
 
 		Assert.Equal(new[] { ClientFeatures.LocalApi }, ClientFeatures.For(s_noConfig, With(Permissions.LocalApiLightingControl), ["helper"]));
-		Assert.False(With(Permissions.LocalApiLightingControl).IsStaff("helper"));
+		Assert.False(With(Permissions.LocalApiLightingControl).NeedsTwoFactor("helper"));
 	}
 
 	[Fact]
@@ -83,23 +83,22 @@ public class LocalApiPermissionTests
 	}
 
 	[Fact]
-	public void LocalApiPermissionsMakeNoRoleStaff()
+	public void LocalApiPermissionsNeedNoSecondFactorAndTheRoleRanksByItsPlace()
 	{
 		RoleCatalog catalog = With(s_localApi);
 
-		Assert.False(catalog.IsStaff("helper"));
-		Assert.Equal(0, catalog.RankOf(["helper"]));
+		Assert.False(catalog.NeedsTwoFactor("helper"));
 		Assert.Equal(1500, catalog.PositionOf(["helper"]));
-		Assert.True(catalog.IsStaff("owner"));
-		Assert.Equal(RoleCatalog.OwnerPosition, catalog.RankOf(["helper", "owner"]));
+		Assert.True(catalog.NeedsTwoFactor("owner"));
+		Assert.Equal(RoleCatalog.OwnerPosition, catalog.PositionOf(["helper", "owner"]));
 	}
 
 	[Fact]
-	public void OnlyAPermissionBeyondTheLocalApiCountsAsStaff()
+	public void OnlyAPermissionBeyondTheLocalApiNeedsASecondFactor()
 	{
-		Assert.False(Permissions.AnyStaff(s_localApi));
-		Assert.False(Permissions.AnyStaff([]));
-		Assert.True(Permissions.AnyStaff([.. s_localApi, Permissions.ModerationKick]));
+		Assert.False(Permissions.AnyNeedsTwoFactor(s_localApi));
+		Assert.False(Permissions.AnyNeedsTwoFactor([]));
+		Assert.True(Permissions.AnyNeedsTwoFactor([.. s_localApi, Permissions.ModerationKick]));
 	}
 
 	private static HashSet<string> Set(params string[] permissions) => new HashSet<string>(permissions, StringComparer.Ordinal);

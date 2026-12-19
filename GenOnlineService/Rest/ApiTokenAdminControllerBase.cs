@@ -49,7 +49,7 @@ namespace GenOnlineService.Rest
 			return ApiTokenAdmin.CallerOf(User) == ApiTokenCallers.WebSession ? null : RestResults.Fail(Result.Forbidden(Permissions.TokensManage));
 		}
 
-		// Personal tokens are only for users holding at least one staff permission
+		// Personal tokens are only for users holding at least one permission that needs a second factor
 		protected IActionResult? RequireStaffWebSession()
 		{
 			if (RequireWebSession() is IActionResult denied)
@@ -57,7 +57,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			return Permissions.AnyStaff(StaffRoles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
+			return Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
 		}
 
 		protected static async Task<IActionResult> Answer(Func<Task<IActionResult>> action)

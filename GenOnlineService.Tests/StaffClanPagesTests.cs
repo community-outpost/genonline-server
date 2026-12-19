@@ -72,11 +72,11 @@ public class StaffClanPagesTests
 	}
 
 	[Fact]
-	public void TheAgeBypassIsAFeaturePermissionLikeCreateAndStaysOutOfTheStaffAreaPages()
+	public void TheAgeBypassNeedsNoSecondFactorLikeCreateAndStaysOutOfTheStaffAreaPages()
 	{
 		Assert.Equal("clans.age_unrestricted", Permissions.ClansAgeUnrestricted);
 		Assert.Equal(Permissions.ClansAgeUnrestricted, PermissionNames.ClansAgeUnrestricted);
-		Assert.True(Permissions.ConfersNoStaff(Permissions.ClansAgeUnrestricted));
+		Assert.DoesNotContain(Permissions.ClansAgeUnrestricted, Permissions.TwoFactorRequired);
 		Assert.Contains(Permissions.ClansAgeUnrestricted, Permissions.Human);
 		Assert.DoesNotContain(Permissions.ClansAgeUnrestricted, RoleCatalog.Defaults.Roles[RoleCatalog.Everyone].Permissions);
 		Assert.DoesNotContain(Permissions.ClansAgeUnrestricted, RoleCatalog.Defaults.Roles[RoleCatalog.Moderator].Permissions);
