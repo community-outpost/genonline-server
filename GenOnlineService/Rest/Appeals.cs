@@ -127,12 +127,17 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/me/sanctions")]
 		public async Task<IActionResult> List()
 		{
-			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<Sanction> rows = (await Database.Moderation.GetSanctions(db, Me, activeOnly: false)).Where(s => s.Type is SanctionTypes.Mute or SanctionTypes.Ban).ToList();
-			Dictionary<long, Appeal> appeals = await Database.Appeals.ForSanctions(db, rows.Select(s => s.ID).ToArray(), HttpContext.RequestAborted);
+			return RestResults.Ok(await SanctionsOf(db, Me, DateTime.UtcNow, HttpContext.RequestAborted));
+		}
 
-			return RestResults.Ok(new MySanctionsResponse
+		// the account page lists the same sanctions as the game
+		public static async Task<MySanctionsResponse> SanctionsOf(AppDbContext db, Int64 userID, DateTime now, CancellationToken cancellationToken = default)
+		{
+			List<Sanction> rows = (await Database.Moderation.GetSanctions(db, userID, activeOnly: false)).Where(s => s.Type is SanctionTypes.Mute or SanctionTypes.Ban).ToList();
+			Dictionary<long, Appeal> appeals = await Database.Appeals.ForSanctions(db, rows.Select(s => s.ID).ToArray(), cancellationToken);
+
+			return new MySanctionsResponse
 			{
 				Sanctions = rows.Select(s =>
 				{
@@ -150,7 +155,7 @@ namespace GenOnlineService.Rest
 						Appeal = appeal == null ? null : AppealResponse.Of(appeal)
 					};
 				}).ToArray()
-			});
+			};
 		}
 
 		[AllowBannedSession]

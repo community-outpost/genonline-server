@@ -1043,6 +1043,93 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>Sonstiges</value>
   </data>
+  <data name="Appeals.Title" xml:space="preserve">
+    <value>Sanktionen und Einsprüche</value>
+  </data>
+  <data name="Appeals.Intro" xml:space="preserve">
+    <value>Deine Stummschaltungen und Sperren und deine Einsprüche dagegen. Gegen eine Sanktion kannst du einmal Einspruch einlegen, solange sie gilt und bis 30 Tage nach ihrem Ende. Ein Moderator liest den Einspruch, und die Entscheidung ist endgültig.</value>
+  </data>
+  <data name="Appeals.List.Title" xml:space="preserve">
+    <value>Sanktionen</value>
+  </data>
+  <data name="Appeals.List.Description" xml:space="preserve">
+    <value>Neueste zuerst.</value>
+  </data>
+  <data name="Appeals.EmptyTitle" xml:space="preserve">
+    <value>Keine Sanktionen</value>
+  </data>
+  <data name="Appeals.EmptyBody" xml:space="preserve">
+    <value>Dein Konto hat keine Stummschaltungen oder Sperren.</value>
+  </data>
+  <data name="Appeals.Done.Sent" xml:space="preserve">
+    <value>Dein Einspruch ist gesendet. Ein Moderator prüft ihn.</value>
+  </data>
+  <data name="Appeals.Error.Exists" xml:space="preserve">
+    <value>Gegen diese Sanktion hast du bereits Einspruch eingelegt.</value>
+  </data>
+  <data name="Appeals.Error.Closed" xml:space="preserve">
+    <value>Gegen diese Sanktion ist kein Einspruch möglich.</value>
+  </data>
+  <data name="Appeals.Error.Text" xml:space="preserve">
+    <value>Schreibe deinen Einspruch in bis zu {0} Zeichen.</value>
+  </data>
+  <data name="Appeals.Ended" xml:space="preserve">
+    <value>Beendet</value>
+  </data>
+  <data name="Appeals.Until" xml:space="preserve">
+    <value>Aktiv bis {0}</value>
+  </data>
+  <data name="Appeals.Permanent" xml:space="preserve">
+    <value>Aktiv, dauerhaft</value>
+  </data>
+  <data name="Appeals.Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Appeals.Reason" xml:space="preserve">
+    <value>Grund</value>
+  </data>
+  <data name="Appeals.Appeal" xml:space="preserve">
+    <value>Einspruch</value>
+  </data>
+  <data name="Appeals.Outcome.open" xml:space="preserve">
+    <value>Wartet auf einen Moderator</value>
+  </data>
+  <data name="Appeals.Outcome.upheld" xml:space="preserve">
+    <value>Bestätigt</value>
+  </data>
+  <data name="Appeals.Outcome.lifted" xml:space="preserve">
+    <value>Aufgehoben</value>
+  </data>
+  <data name="Appeals.Outcome.shortened" xml:space="preserve">
+    <value>Verkürzt</value>
+  </data>
+  <data name="Appeals.YourText" xml:space="preserve">
+    <value>Dein Einspruch</value>
+  </data>
+  <data name="Appeals.Answer" xml:space="preserve">
+    <value>Antwort</value>
+  </data>
+  <data name="Appeals.Field.Text" xml:space="preserve">
+    <value>Dein Einspruch</value>
+  </data>
+  <data name="Appeals.Field.Hint" xml:space="preserve">
+    <value>Erkläre in bis zu {0} Zeichen, warum die Sanktion aufgehoben oder verkürzt werden sollte.</value>
+  </data>
+  <data name="Appeals.Submit" xml:space="preserve">
+    <value>Einspruch senden</value>
+  </data>
+  <data name="Appeals.Type.ban" xml:space="preserve">
+    <value>Sperre</value>
+  </data>
+  <data name="Appeals.Type.mute" xml:space="preserve">
+    <value>Stummschaltung</value>
+  </data>
+  <data name="Appeals.Card.ban" xml:space="preserve">
+    <value>Eine Sperre hindert dich am Online-Spielen.</value>
+  </data>
+  <data name="Appeals.Card.mute" xml:space="preserve">
+    <value>Eine Stummschaltung hindert dich am Chatten.</value>
+  </data>
   <data name="Integrations.Title" xml:space="preserve">
     <value>Integrationen</value>
   </data>

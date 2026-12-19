@@ -87,7 +87,7 @@ namespace GenOnlineService.Identity
 
 		private PortalSite Site => new(m_settings.CoverImages, m_settings.Agreements.TermsDocument.Url, m_settings.Agreements.PrivacyUrl, m_settings.Agreements.RulesDocument.Url);
 
-		// There is no appeal or help page yet, so neither is linked.
+		// There is no help page yet, and a blocked account cannot sign in to the appeal page, so neither is linked.
 		private ContentResult DeadEnd(int status, string titleKey, string reasonKey, string icon = "circle-alert", string back = "/users/sign_in", string backKey = "BackToSignIn")
 			=> Page(status, T(titleKey), PortalLook.Way(back, T(backKey)), T(reasonKey), icon);
 

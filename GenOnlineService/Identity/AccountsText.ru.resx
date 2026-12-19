@@ -1043,6 +1043,93 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>Другое</value>
   </data>
+  <data name="Appeals.Title" xml:space="preserve">
+    <value>Санкции и апелляции</value>
+  </data>
+  <data name="Appeals.Intro" xml:space="preserve">
+    <value>Ваши блокировки чата и баны и ваши апелляции на них. Подать апелляцию на санкцию можно один раз, пока она действует и в течение 30 дней после её окончания. Модератор читает апелляцию, и решение окончательное.</value>
+  </data>
+  <data name="Appeals.List.Title" xml:space="preserve">
+    <value>Санкции</value>
+  </data>
+  <data name="Appeals.List.Description" xml:space="preserve">
+    <value>Сначала новые.</value>
+  </data>
+  <data name="Appeals.EmptyTitle" xml:space="preserve">
+    <value>Санкций нет</value>
+  </data>
+  <data name="Appeals.EmptyBody" xml:space="preserve">
+    <value>У вашего аккаунта нет блокировок чата или банов.</value>
+  </data>
+  <data name="Appeals.Done.Sent" xml:space="preserve">
+    <value>Ваша апелляция отправлена. Модератор её рассмотрит.</value>
+  </data>
+  <data name="Appeals.Error.Exists" xml:space="preserve">
+    <value>Вы уже подали апелляцию на эту санкцию.</value>
+  </data>
+  <data name="Appeals.Error.Closed" xml:space="preserve">
+    <value>На эту санкцию нельзя подать апелляцию.</value>
+  </data>
+  <data name="Appeals.Error.Text" xml:space="preserve">
+    <value>Напишите апелляцию длиной до {0} символов.</value>
+  </data>
+  <data name="Appeals.Ended" xml:space="preserve">
+    <value>Завершена</value>
+  </data>
+  <data name="Appeals.Until" xml:space="preserve">
+    <value>Действует до {0}</value>
+  </data>
+  <data name="Appeals.Permanent" xml:space="preserve">
+    <value>Действует, бессрочно</value>
+  </data>
+  <data name="Appeals.Status" xml:space="preserve">
+    <value>Статус</value>
+  </data>
+  <data name="Appeals.Reason" xml:space="preserve">
+    <value>Причина</value>
+  </data>
+  <data name="Appeals.Appeal" xml:space="preserve">
+    <value>Апелляция</value>
+  </data>
+  <data name="Appeals.Outcome.open" xml:space="preserve">
+    <value>Ожидает модератора</value>
+  </data>
+  <data name="Appeals.Outcome.upheld" xml:space="preserve">
+    <value>Оставлена в силе</value>
+  </data>
+  <data name="Appeals.Outcome.lifted" xml:space="preserve">
+    <value>Снята</value>
+  </data>
+  <data name="Appeals.Outcome.shortened" xml:space="preserve">
+    <value>Сокращена</value>
+  </data>
+  <data name="Appeals.YourText" xml:space="preserve">
+    <value>Ваша апелляция</value>
+  </data>
+  <data name="Appeals.Answer" xml:space="preserve">
+    <value>Ответ</value>
+  </data>
+  <data name="Appeals.Field.Text" xml:space="preserve">
+    <value>Ваша апелляция</value>
+  </data>
+  <data name="Appeals.Field.Hint" xml:space="preserve">
+    <value>Объясните, почему санкцию следует снять или сократить, не более {0} символов.</value>
+  </data>
+  <data name="Appeals.Submit" xml:space="preserve">
+    <value>Отправить апелляцию</value>
+  </data>
+  <data name="Appeals.Type.ban" xml:space="preserve">
+    <value>Бан</value>
+  </data>
+  <data name="Appeals.Type.mute" xml:space="preserve">
+    <value>Блокировка чата</value>
+  </data>
+  <data name="Appeals.Card.ban" xml:space="preserve">
+    <value>Бан не позволяет играть онлайн.</value>
+  </data>
+  <data name="Appeals.Card.mute" xml:space="preserve">
+    <value>Блокировка чата не позволяет писать в чат.</value>
+  </data>
   <data name="Integrations.Title" xml:space="preserve">
     <value>Интеграции</value>
   </data>

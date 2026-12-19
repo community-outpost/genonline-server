@@ -194,7 +194,8 @@ namespace GenOnlineService.Identity
 				(FriendsPath, T("Social.Friends.Title"), "users"),
 				(ClanPath, T("Clan.Title"), "shield"),
 				(BlockedPath, T("Social.Blocked.Title"), "ban"),
-				(ReportsPath, T("Reports.Title"), "flag")
+				(ReportsPath, T("Reports.Title"), "flag"),
+				(AppealsPath, T("Appeals.Title"), "gavel")
 			];
 			if (integration)
 			{

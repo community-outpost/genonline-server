@@ -942,6 +942,93 @@
   <data name="Reports.Category.other" xml:space="preserve">
     <value>Other</value>
   </data>
+  <data name="Appeals.Title" xml:space="preserve">
+    <value>Sanctions and appeals</value>
+  </data>
+  <data name="Appeals.Intro" xml:space="preserve">
+    <value>Your mutes and bans, and your appeals against them. You can appeal a sanction once, while it is active and for 30 days after it ends. A moderator reads the appeal, and the decision is final.</value>
+  </data>
+  <data name="Appeals.List.Title" xml:space="preserve">
+    <value>Sanctions</value>
+  </data>
+  <data name="Appeals.List.Description" xml:space="preserve">
+    <value>Newest first.</value>
+  </data>
+  <data name="Appeals.EmptyTitle" xml:space="preserve">
+    <value>No sanctions</value>
+  </data>
+  <data name="Appeals.EmptyBody" xml:space="preserve">
+    <value>Your account has no mutes or bans.</value>
+  </data>
+  <data name="Appeals.Done.Sent" xml:space="preserve">
+    <value>Your appeal is sent. A moderator reviews it.</value>
+  </data>
+  <data name="Appeals.Error.Exists" xml:space="preserve">
+    <value>You have already appealed this sanction.</value>
+  </data>
+  <data name="Appeals.Error.Closed" xml:space="preserve">
+    <value>This sanction cannot be appealed.</value>
+  </data>
+  <data name="Appeals.Error.Text" xml:space="preserve">
+    <value>Write your appeal in up to {0} characters.</value>
+  </data>
+  <data name="Appeals.Ended" xml:space="preserve">
+    <value>Ended</value>
+  </data>
+  <data name="Appeals.Until" xml:space="preserve">
+    <value>Active until {0}</value>
+  </data>
+  <data name="Appeals.Permanent" xml:space="preserve">
+    <value>Active, permanent</value>
+  </data>
+  <data name="Appeals.Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Appeals.Reason" xml:space="preserve">
+    <value>Reason</value>
+  </data>
+  <data name="Appeals.Appeal" xml:space="preserve">
+    <value>Appeal</value>
+  </data>
+  <data name="Appeals.Outcome.open" xml:space="preserve">
+    <value>Waiting for a moderator</value>
+  </data>
+  <data name="Appeals.Outcome.upheld" xml:space="preserve">
+    <value>Upheld</value>
+  </data>
+  <data name="Appeals.Outcome.lifted" xml:space="preserve">
+    <value>Lifted</value>
+  </data>
+  <data name="Appeals.Outcome.shortened" xml:space="preserve">
+    <value>Shortened</value>
+  </data>
+  <data name="Appeals.YourText" xml:space="preserve">
+    <value>Your appeal</value>
+  </data>
+  <data name="Appeals.Answer" xml:space="preserve">
+    <value>Answer</value>
+  </data>
+  <data name="Appeals.Field.Text" xml:space="preserve">
+    <value>Your appeal</value>
+  </data>
+  <data name="Appeals.Field.Hint" xml:space="preserve">
+    <value>Explain why the sanction should be lifted or shortened, in up to {0} characters.</value>
+  </data>
+  <data name="Appeals.Submit" xml:space="preserve">
+    <value>Send appeal</value>
+  </data>
+  <data name="Appeals.Type.ban" xml:space="preserve">
+    <value>Ban</value>
+  </data>
+  <data name="Appeals.Type.mute" xml:space="preserve">
+    <value>Mute</value>
+  </data>
+  <data name="Appeals.Card.ban" xml:space="preserve">
+    <value>A ban stops you from playing online.</value>
+  </data>
+  <data name="Appeals.Card.mute" xml:space="preserve">
+    <value>A mute stops you from chatting.</value>
+  </data>
   <data name="Integrations.Title" xml:space="preserve">
     <value>Integrations</value>
   </data>
