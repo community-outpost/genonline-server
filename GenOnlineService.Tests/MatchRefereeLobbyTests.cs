@@ -969,38 +969,79 @@ public class MatchRefereeLobbyTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Seats))]
-    public async Task AStarverThatAnswersOnlyTheRequestedFrameIsRemoved(int players)
+    public async Task AStarverThatAnswersOnlyTheRequestedFrameEndsInTheDraw(int players)
     {
         long accused = s_StallSeats[players - 1];
-        Dictionary<long, uint> frames = new();
-        Lobby lobby = await StallAsync(players, new Stall
+        await AssertDrawAsync(players, () =>
         {
-            AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
-            AccusedFrame = _ => 410,
-            Send = (_, ask) => AnswerAs(accused, players - 1, ask),
-            // The requested frame alone moves the accuser one frame, the starver withholds the rest.
-            Received = (user, frame) => { if (frame == frames.GetValueOrDefault(user, 400u)) frames[user] = frame + 1; }
+            Dictionary<long, uint> frames = new();
+            return new Stall
+            {
+                AccuserFrame = (_, user) => frames.GetValueOrDefault(user, 400u),
+                AccusedFrame = _ => 410,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                // The requested frame alone moves every accuser one frame, the starver withholds the rest.
+                Received = (_, frame) => { foreach (long user in s_StallSeats) frames[user] = frame + 1; }
+            };
         });
-        Assert.Equal(new long[] { accused }, Removed(lobby));
+    }
+
+    // A stalling accused that answers each request and an accuser that fakes a move after each answer look the same.
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task ASecondProofClearInOnePairEndsInTheDraw(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        await AssertDrawAsync(players, () =>
+        {
+            Dictionary<long, uint> frames = new();
+            HashSet<long> jump = new();
+            return new Stall
+            {
+                // One report past the clear span after each answer, then stuck there and accusing again.
+                AccuserFrame = (_, user) => frames[user] = frames.GetValueOrDefault(user, 400u) + (jump.Remove(user) ? (uint)MatchRefereeBoard.ConfirmFrames : 0),
+                AccusedFrame = second => 1000 + (uint)second,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, _) => jump.UnionWith(s_StallSeats)
+            };
+        }, seconds: 600);
+    }
+
+    // Over many seeds the first removal is the accused or its asked accuser and each side loses some matches.
+    private async Task AssertDrawAsync(int players, Func<Stall> script, int seconds = 120)
+    {
+        long accused = s_StallSeats[players - 1];
+        HashSet<long> outcomes = new();
+        for (int match = 0; match < 16; match++)
+        {
+            Lobby lobby = await StallAsync(players, script(), seconds);
+            long first = Removed(lobby).FirstOrDefault();
+            Assert.True(first == accused || first == s_StallSeats[0], $"removed {string.Join(",", Removed(lobby))}");
+            outcomes.Add(first);
+        }
+        Assert.Equal(2, outcomes.Count);
     }
 
     [Theory]
     [MemberData(nameof(Seats))]
-    public async Task AnAccuserThatFakesAMoveAfterEachAnswerIsRemovedAsTheLiar(int players)
+    public async Task AnAccuserThatParksShortOfTheClearSpanIsAskedAgainAndRemoved(int players)
     {
         long accused = s_StallSeats[players - 1];
-        Dictionary<long, uint> frames = new();
-        Dictionary<long, int> jump = new();
-        Lobby lobby = await StallAsync(players, new Stall
+        for (int match = 0; match < 8; match++)
         {
-            // One report past the clear span after each answer, then stuck there and accusing again.
-            AccuserFrame = (_, user) => frames[user] = frames.GetValueOrDefault(user, 400u) + (jump.Remove(user) ? (uint)MatchRefereeBoard.ConfirmFrames : 0),
-            AccusedFrame = second => 1000 + (uint)second,
-            Send = (_, ask) => AnswerAs(accused, players - 1, ask),
-            Received = (user, _) => jump[user] = 1
-        }, seconds: 600);
-        Assert.DoesNotContain(accused, Removed(lobby));
-        Assert.NotEmpty(Removed(lobby));
+            bool relayed = false;
+            Lobby lobby = await StallAsync(players, new Stall
+            {
+                // Frozen at the request, five frames on after the answer and parked there while still accusing.
+                AccuserFrame = (_, _) => relayed ? 405u : 400u,
+                AccusedFrame = _ => 420,
+                Send = (_, ask) => AnswerAs(accused, players - 1, ask),
+                Received = (_, _) => relayed = true
+            }, seconds: 200);
+            Assert.True(relayed);
+            Assert.DoesNotContain(accused, Removed(lobby));
+            Assert.Contains(s_StallSeats[0], Removed(lobby));
+        }
     }
 
     [Theory]
@@ -1046,7 +1087,7 @@ public class MatchRefereeLobbyTests : IDisposable
         {
             Lobby lobby = await StallAsync(players, new Stall
             {
-                AccuserFrame = (_, _) => 210,
+                AccuserFrame = (_, _) => 100,
                 AccusedFrame = _ => 410,
                 // The requested frame is gone from the accused, it holds a newer signed frame of the accuser.
                 Send = (_, ask) => ask == null ? null : (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), 400))
@@ -1054,6 +1095,30 @@ public class MatchRefereeLobbyTests : IDisposable
             Assert.Contains(liar, Removed(lobby));
             Assert.DoesNotContain(accused, Removed(lobby));
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Seats))]
+    public async Task AnHonestAccuserWhoseNextReportCatchesUpIsNotRemovedByAQueuedCounterProof(int players)
+    {
+        long accused = s_StallSeats[players - 1];
+        // The accuser moved a second of frames at 60 Hz plus the run ahead since its last report.
+        uint signedAhead = 400 + 73 + 128;
+        bool sent = false;
+        Lobby lobby = await StallAsync(players, new Stall
+        {
+            AccuserFrame = (_, _) => sent ? 473u : 400u,
+            AccusedFrame = _ => 410,
+            Send = (_, ask) =>
+            {
+                if (ask == null || sent) return null;
+                sent = true;
+                return (ask.Accuser, null, Proof(ask.Accuser, Array.IndexOf(s_StallSeats, ask.Accuser), signedAhead));
+            },
+            Accuses = _ => !sent
+        }, seconds: 90);
+        Assert.True(sent);
+        Assert.Empty(Removed(lobby));
     }
 
     [Theory]

@@ -402,18 +402,9 @@ public partial class Lobby
         if (m_bridgeRelays.TryGetValue(key, out MatchBridgeRelay? relay))
         {
             RealtimeConnection destination = target!;
-            // The accuser's own signed frame far past its claim proves the accuser lies.
+            // The accuser's own signed frame is judged against the next report of the accuser.
             MatchFrameProofRequest? counter = request.CounterProof is MatchFrameProofRequest held && VerifiedLocked(request.To, held) ? held : null;
-            if (counter != null && m_matchReferee is MatchRefereeBoard board && board.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow))
-            {
-                MarkLiveDirty();
-                s_log.LogInformation("Match {MatchId} referee removed {UserId} whose signed frame {Frame} ran ahead of its reports",
-                    m_refereeMatchId, request.To, counter.Frame);
-                CloseMatchBridgesForLocked(request.To);
-                foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
-                    RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
-                return Task.CompletedTask;
-            }
+            if (counter != null) m_matchReferee?.CounterProof(source.m_UserID, request.To, counter.Frame, RefereeNow);
             // The answer to a request travels with its proof, the accuser takes the accused's commands from the signed bytes.
             MatchFrameProofRequest? answer = request.FrameProof is MatchFrameProofRequest proof
                 && m_matchReferee?.IsRequested(source.m_UserID, request.To, proof.Frame) == true && VerifiedLocked(source.m_UserID, proof) ? proof : null;
