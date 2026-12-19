@@ -149,6 +149,11 @@ public class DeviceFlowTests
 		PageResponse refreshed = await browser.Post("/oauth/token", new() { ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["client_id"] = "genonline_zerohour" });
 		Assert.True(refreshed.Status == 200, refreshed.Body);
 
+		// signing out ends the device's sign-in, which only works when the sign-in names the player
+		string renewed = JsonDocument.Parse(refreshed.Body).RootElement.GetProperty("refresh_token").GetString()!;
+		Assert.Equal(204, (await browser.SendJson("DELETE", "/api/v1/auth/session", new { }, new Dictionary<string, string> { ["Authorization"] = "Bearer " + access, ["Cookie"] = "" })).Status);
+		Assert.Equal("invalid_grant", Error(await browser.Post("/oauth/token", new() { ["grant_type"] = "refresh_token", ["refresh_token"] = renewed, ["client_id"] = "genonline_zerohour" })));
+
 		// a device code is spent once
 		clock.Advance(TimeSpan.FromSeconds(10));
 		Assert.Equal("invalid_grant", Error(await Poll(browser, deviceCode)));

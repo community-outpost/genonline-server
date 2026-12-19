@@ -100,17 +100,24 @@ namespace GenOnlineService.Identity
 					return Forbid(new AuthenticationProperties { RedirectUri = DeviceDeniedPath }, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 				}
 
-				object application = await m_applications.FindByClientIdAsync(client.ClientID) ?? throw new InvalidOperationException("Unknown client.");
 				ClaimsIdentity identity = BuildIdentity(user, code.Principal!.GetScopes());
 
-				// one authorization per sign-in, as the browser flow makes, so revoking it ends exactly that device's refresh chain
-				object authorization = await m_authorizations.CreateAsync(
-					principal: new ClaimsPrincipal(identity),
-					subject: user.ID.ToString(CultureInfo.InvariantCulture),
-					client: (await m_applications.GetIdAsync(application))!,
-					type: AuthorizationTypes.Permanent,
-					scopes: identity.GetScopes());
-				identity.SetAuthorizationId(await m_authorizations.GetIdAsync(authorization));
+				// the tokens of a device code belong to the authorization made with the code, so that one names the player
+				// and revoking it ends exactly that device's refresh chain
+				string? authorizationID = code.Principal!.GetAuthorizationId();
+				object? authorization = authorizationID == null ? null : await m_authorizations.FindByIdAsync(authorizationID);
+				if (authorization == null)
+				{
+					return DeviceCodeForm(400, request.UserCode, T("Device.Expired"));
+				}
+				var descriptor = new OpenIddictAuthorizationDescriptor();
+				await m_authorizations.PopulateAsync(descriptor, authorization);
+				descriptor.Subject = user.ID.ToString(CultureInfo.InvariantCulture);
+				descriptor.Type = AuthorizationTypes.Permanent;
+				descriptor.Scopes.Clear();
+				descriptor.Scopes.UnionWith(identity.GetScopes());
+				await m_authorizations.UpdateAsync(authorization, descriptor);
+				identity.SetAuthorizationId(authorizationID);
 
 				RaiseSignIn(user.ID, "device");
 				return SignIn(new ClaimsPrincipal(identity), new AuthenticationProperties { RedirectUri = DeviceApprovedPath }, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
