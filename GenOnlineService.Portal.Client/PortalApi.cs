@@ -710,6 +710,9 @@ namespace GenOnlineService.Portal.Client
 
 		public Task<PortalRuleOutcome<PortalRoleDefinition>> UpdateRoleAsync(string name, PortalRoleWrite change) => SendRuleAsync<PortalRoleDefinition>(HttpMethod.Patch, $"{PortalRoutes.Roles}/{Uri.EscapeDataString(name)}", change);
 
+		// The whole order in one request, highest first and without everyone
+		public Task<PortalRuleOutcome<PortalRoleList>> ReorderRolesAsync(IReadOnlyList<string> roles) => SendRuleAsync<PortalRoleList>(HttpMethod.Put, $"{PortalRoutes.Roles}/order", new PortalRoleOrder { Roles = roles });
+
 		public Task<PortalOutcome> DeleteRoleAsync(string name) => SendAsync(HttpMethod.Delete, $"{PortalRoutes.Roles}/{Uri.EscapeDataString(name)}", new { });
 
 		// Up to 200 holders, with the total

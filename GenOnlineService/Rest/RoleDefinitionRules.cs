@@ -120,6 +120,123 @@ namespace GenOnlineService.Rest
 			return null;
 		}
 
+		// The new positions of the moved roles for a full order, top first and without everyone. Owner, admin and the roles at or
+		// above the caller keep their place and their order, the others go in the gaps between them and strictly below the caller.
+		// Only the roles that changed place get a new position.
+		public static (Dictionary<string, int> Positions, Failure? Failure) PlanOrder(RoleCatalog catalog, int callerPosition, IReadOnlyList<string> order)
+		{
+			var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+			List<RoleDefinition> current = catalog.Roles.Values.Where(r => r.Name != RoleCatalog.Everyone).OrderByDescending(r => r.Position).ToList();
+			if (order.Count != current.Count || order.Distinct(StringComparer.Ordinal).Count() != order.Count || order.Any(n => !catalog.IsKnown(n)))
+			{
+				return (positions, Result.Invalid("roles"));
+			}
+
+			bool Stays(RoleDefinition role) => RoleCatalog.HasFixedPosition(role.Name) || role.Position >= callerPosition;
+			List<string> staying = current.Where(Stays).Select(r => r.Name).ToList();
+			List<string> wanted = order.Where(n => Stays(catalog.Roles[n])).ToList();
+			string? swapped = staying.Zip(wanted).Where(p => p.First != p.Second).Select(p => p.Second).FirstOrDefault();
+			if (swapped != null)
+			{
+				return (positions, RoleCatalog.HasFixedPosition(swapped) ? Result.Fail(RestCodes.RoleBuiltIn, new { Role = swapped }) : Result.Fail(RestCodes.RoleRank, new { Role = swapped }));
+			}
+
+			var gap = new List<RoleDefinition>();
+			int? upper = null;
+			foreach (RoleDefinition role in order.Select(n => catalog.Roles[n]).Append(catalog.EveryoneRole))
+			{
+				if (!Stays(role))
+				{
+					gap.Add(role);
+					continue;
+				}
+
+				if (gap.Count > 0)
+				{
+					// owner always stays, so a role before it would sit above every role
+					if (upper is not int top) return (positions, Result.Fail(RestCodes.RoleRank, new { Role = gap[0].Name }));
+					int bottom = role.Position;
+					if (top - bottom <= gap.Count) return (positions, Result.Fail(RestCodes.RolePositionTaken, new { Position = bottom }));
+
+					int[] placed = Place(gap.Select(r => r.Position).ToList(), top, bottom);
+					for (int i = 0; i < gap.Count; i++)
+					{
+						int position = placed[i];
+						if (position >= callerPosition) return (positions, Result.Fail(RestCodes.RoleRank, new { Role = gap[i].Name }));
+						if (position != gap[i].Position) positions[gap[i].Name] = position;
+					}
+					gap.Clear();
+				}
+				upper = role.Position;
+			}
+			return (positions, null);
+		}
+
+		// Keeps the longest run of roles whose positions are already in order and spreads the others evenly between the kept ones, or
+		// spreads the whole gap evenly when a stretch between kept roles has no room. The caller checks that the gap has room.
+		private static int[] Place(IReadOnlyList<int> current, int top, int bottom)
+		{
+			int count = current.Count;
+			int[] length = new int[count];
+			int[] previous = new int[count];
+			int best = -1;
+			for (int i = 0; i < count; i++)
+			{
+				previous[i] = -1;
+				if (current[i] >= top || current[i] <= bottom)
+				{
+					continue;
+				}
+				length[i] = 1;
+				for (int j = 0; j < i; j++)
+				{
+					if (length[j] > 0 && current[j] > current[i] && length[j] + 1 > length[i])
+					{
+						length[i] = length[j] + 1;
+						previous[i] = j;
+					}
+				}
+				if (best < 0 || length[i] > length[best])
+				{
+					best = i;
+				}
+			}
+
+			var kept = new bool[count];
+			for (int i = best; i >= 0; i = previous[i])
+			{
+				kept[i] = true;
+			}
+
+			int[] placed = new int[count];
+			int start = 0;
+			int high = top;
+			for (int i = 0; i <= count; i++)
+			{
+				if (i < count && !kept[i])
+				{
+					continue;
+				}
+				int low = i < count ? current[i] : bottom;
+				int between = i - start;
+				if (high - low <= between)
+				{
+					return Enumerable.Range(0, count).Select(s => top - (int)((long)(s + 1) * (top - bottom) / (count + 1))).ToArray();
+				}
+				for (int s = 0; s < between; s++)
+				{
+					placed[start + s] = high - (int)((long)(s + 1) * (high - low) / (between + 1));
+				}
+				if (i < count)
+				{
+					placed[i] = current[i];
+					high = current[i];
+				}
+				start = i + 1;
+			}
+			return placed;
+		}
+
 		public static bool CanManage(int callerPosition, RoleDefinition role)
 		{
 			return role.Name == RoleCatalog.Everyone || role.Name == RoleCatalog.Owner ? callerPosition >= RoleCatalog.OwnerPosition : role.Position < callerPosition;

@@ -100,6 +100,7 @@ public static class ModerationActions
 	public const string RoleCreate = "role_create";
 	public const string RoleUpdate = "role_update";
 	public const string RoleDelete = "role_delete";
+	public const string RoleReorder = "role_reorder";
 	public const string MessageDelete = "message_delete";
 	public const string MessageLookup = "message_lookup";
 	public const string ChatLogView = "chat_log_view";

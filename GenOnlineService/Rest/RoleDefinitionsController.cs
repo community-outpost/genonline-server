@@ -257,6 +257,49 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(Describe(after.Roles[existing.Name], callerPosition, await Database.StoredRoles.MemberCountsAsync(db)));
 		}
 
+		[EndpointSummary("Puts the roles in a new order. Takes every role except everyone, highest first, and moves only the roles below the caller's own highest role.")]
+		[ProducesResponseType<RoleListResponse>(StatusCodes.Status200OK)]
+		[HttpPut("~/api/v1/roles/order")]
+		[AllowSignInCookie]
+		[ApiRequestBody(typeof(RoleOrderRequest))]
+		public async Task<IActionResult> Reorder()
+		{
+			(RoleOrderRequest? body, Failure? malformed) = await ReadBodyAsync<RoleOrderRequest>();
+			if (malformed != null)
+			{
+				return RestResults.Fail(malformed.Value);
+			}
+			if (body?.Roles == null || body.Roles.Any(String.IsNullOrWhiteSpace))
+			{
+				return RestResults.Invalid("roles");
+			}
+
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			RoleCatalog catalog = await Database.StoredRoles.LoadCatalogAsync(db);
+			Database.ModerationActor actor = CallerActors.Of(User);
+			(int callerPosition, _) = await CallerAsync(db, actor);
+
+			List<string> order = body.Roles.Select(r => r!.Trim().ToLowerInvariant()).ToList();
+			(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(catalog, callerPosition, order);
+			if (failure != null)
+			{
+				return RestResults.Fail(failure.Value);
+			}
+
+			if (positions.Count > 0)
+			{
+				if (!await Database.StoredRoles.ReorderAsync(db, catalog, order, positions, actor, DateTime.UtcNow))
+				{
+					return RestResults.Fail(RestCodes.Conflict);
+				}
+				await StaffRoles.Reload(db);
+				catalog = await Database.StoredRoles.LoadCatalogAsync(db);
+			}
+
+			Dictionary<string, int> members = await Database.StoredRoles.MemberCountsAsync(db);
+			return RestResults.Ok(new RoleListResponse { Roles = catalog.Roles.Values.OrderByDescending(r => r.Position).Select(r => Describe(r, callerPosition, members)).ToList() });
+		}
+
 		[EndpointSummary("Deletes a custom role and takes it from everyone who held it.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/roles/{name}")]

@@ -56,6 +56,33 @@ namespace GenOnlineService.Portal.Client
 		// Owner and admin stay at the top and everyone at the bottom, as the host keeps them
 		public static bool HasFixedPosition(string name) => name is "owner" or "admin" or Everyone;
 
+		// A role the caller may move: below their own highest role and not fixed
+		public static bool IsMovable(PortalRoleDefinition role) => role.Manageable && !HasFixedPosition(role.Name);
+
+		// A movable role trades places with its neighbour, which may be admin for a caller who manages admin but never owner or everyone
+		public static bool CanMove(IReadOnlyList<PortalRoleDefinition> roles, int index, int step)
+		{
+			int other = index + step;
+			if (index < 0 || index >= roles.Count || other < 0 || other >= roles.Count || !IsMovable(roles[index]))
+			{
+				return false;
+			}
+			return roles[other].Manageable && roles[other].Name is not "owner" and not Everyone;
+		}
+
+		public static List<PortalRoleDefinition> Moved(IReadOnlyList<PortalRoleDefinition> roles, int index, int step)
+		{
+			List<PortalRoleDefinition> moved = roles.ToList();
+			if (CanMove(roles, index, step))
+			{
+				(moved[index], moved[index + step]) = (moved[index + step], moved[index]);
+			}
+			return moved;
+		}
+
+		// The order the host takes: every role except everyone, highest first
+		public static List<string> OrderOf(IEnumerable<PortalRoleDefinition> roles) => roles.Where(r => r.Name != Everyone).Select(r => r.Name).ToList();
+
 		public static bool SameSet(IEnumerable<string> a, IEnumerable<string> b) => a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
 
 		// A typed member is a numeric id or a name part; the host refuses a name part of one character

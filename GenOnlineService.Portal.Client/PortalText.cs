@@ -176,7 +176,7 @@ namespace GenOnlineService.Portal.Client
 			"roles.permission_protected" => "The owner role always keeps the permission to manage roles.",
 			"roles.builtin" => "A built-in role cannot be deleted, and owner and admin stay at the top.",
 			"roles.exists" => "A role with this name exists already.",
-			"roles.position_taken" => "There is no free place there. Pick another place for the role.",
+			"roles.position_taken" => "There is no free place there. Pick another place for the role, or reload the page if someone changed the roles meanwhile.",
 			"roles.permission_not_held" => "You can only give or take away permissions you hold yourself.",
 			"conflict" => "That name is in use, or the token is already revoked, expired or rotated.",
 			"token.limit_reached" => "This owner already holds the most active tokens allowed.",
@@ -209,6 +209,7 @@ namespace GenOnlineService.Portal.Client
 			"description" => "The description is too long.",
 			"position" => "That place is not allowed for a role.",
 			"permissions" => "A permission is not known or cannot go on a role.",
+			"roles" => "The order must list every role once. Reload the page and try again.",
 			_ => "This is not valid: " + field + "."
 		};
 

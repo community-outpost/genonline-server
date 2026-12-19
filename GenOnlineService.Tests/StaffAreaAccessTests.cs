@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Xunit;
@@ -184,6 +186,118 @@ public class StaffAreaAccessTests
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 			await db.UserRoles.Where(r => r.Role == Role || r.UserID == moderator.ID).ExecuteDeleteAsync();
+			await StaffRoles.Reload(db);
+		}
+	}
+
+	// the order route moves the roles below the caller in one write with one audit row, and refuses an order that moves a role above the caller or leaves one out
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheRoleOrderMovesTheRolesBelowTheCallerInOneAuditedWrite(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await SoloAsync(probe);
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+
+		async Task<List<AuditLogEntry>> Reorders()
+		{
+			await using AppDbContext db = probe.Open();
+			return await db.AuditLog.AsNoTracking().Where(e => e.Action == ModerationActions.RoleReorder).ToListAsync();
+		}
+
+		async Task<Dictionary<string, int>> Positions()
+		{
+			await using AppDbContext db = probe.Open();
+			return await db.StoredRoles.AsNoTracking().ToDictionaryAsync(r => r.Name, r => r.Position);
+		}
+
+		try
+		{
+			Dictionary<string, string> csrf = await admin.Csrf();
+
+			PageResponse above = await admin.SendJson("PUT", "/api/v1/roles/order", new { roles = new[] { "owner", Role, "admin", "moderator", "caster" } }, csrf);
+			Assert.Equal(403, above.Status);
+			Assert.Equal("roles.rank", AdminArea.ErrorOf(above));
+
+			PageResponse missing = await admin.SendJson("PUT", "/api/v1/roles/order", new { roles = new[] { "owner", "admin", "moderator", Role } }, csrf);
+			Assert.Equal(400, missing.Status);
+			Assert.Equal("invalid_argument", AdminArea.ErrorOf(missing));
+			Assert.Empty(await Reorders());
+
+			PageResponse saved = await admin.SendJson("PUT", "/api/v1/roles/order", new { roles = new[] { "owner", "admin", "moderator", Role, "caster" } }, csrf);
+			Assert.True(saved.Status == 200, $"{saved.Status} {saved.Body}");
+			Assert.Equal(new[] { "owner", "admin", "moderator", Role, "caster", "everyone" },
+				JsonDocument.Parse(saved.Body).RootElement.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("name").GetString()).ToArray());
+
+			Dictionary<string, int> positions = await Positions();
+			Assert.Equal((3000, 2000, 1000, 750, 500), (positions["owner"], positions["admin"], positions["moderator"], positions[Role], positions["caster"]));
+			Assert.Equal(750, StaffRoles.RankOf([Role]));
+
+			AuditLogEntry audit = Assert.Single(await Reorders());
+			JsonElement moved = Assert.Single(JsonDocument.Parse(audit.Details!).RootElement.GetProperty("moved").EnumerateArray());
+			Assert.Equal((Role, 1500, 750), (moved.GetProperty("role").GetString(), moved.GetProperty("from").GetInt32(), moved.GetProperty("to").GetInt32()));
+
+			PageResponse again = await admin.SendJson("PUT", "/api/v1/roles/order", new { roles = new[] { "owner", "admin", "moderator", Role, "caster" } }, csrf);
+			Assert.Equal(200, again.Status);
+			Assert.Single(await Reorders());
+		}
+		finally
+		{
+			await using AppDbContext db = probe.Open();
+			await db.StoredRoles.Where(r => r.Name == Role).ExecuteDeleteAsync();
+			await StaffRoles.Reload(db);
+		}
+	}
+
+	// a role moved, created or deleted between the plan and the write gives a conflict and changes nothing
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ARoleChangedBetweenThePlanAndTheWriteGivesAConflictAndChangesNothing(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await SoloAsync(probe);
+		string[] order = ["owner", "admin", "moderator", Role, "caster"];
+		var actor = new Database.ModerationActor { Name = "test" };
+
+		async Task<bool> Write(RoleCatalog planned)
+		{
+			await using AppDbContext db = probe.Open();
+			(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(planned, 2000, order);
+			Assert.Null(failure);
+			Assert.Equal(750, positions[Role]);
+			return await Database.StoredRoles.ReorderAsync(db, planned, order, positions, actor, DateTime.UtcNow);
+		}
+
+		try
+		{
+			await using AppDbContext db = probe.Open();
+			RoleCatalog planned = await Database.StoredRoles.LoadCatalogAsync(db);
+
+			await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 1700));
+			Assert.False(await Write(planned));
+
+			await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 1500));
+			DateTime now = DateTime.UtcNow;
+			db.StoredRoles.Add(new StoredRole { Name = "newcomer", DisplayName = "Newcomer", Position = 100, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
+			await db.SaveChangesAsync();
+			Assert.False(await Write(planned));
+
+			await db.StoredRoles.Where(r => r.Name == "newcomer").ExecuteDeleteAsync();
+			Assert.True(await Write(planned));
+			Assert.Equal(750, (await db.StoredRoles.AsNoTracking().SingleAsync(r => r.Name == Role)).Position);
+		}
+		finally
+		{
+			await using AppDbContext db = probe.Open();
+			await db.StoredRoles.Where(r => r.Name == Role || r.Name == "newcomer").ExecuteDeleteAsync();
 			await StaffRoles.Reload(db);
 		}
 	}

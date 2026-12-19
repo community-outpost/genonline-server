@@ -77,6 +77,12 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<string?>? Permissions { get; init; }
 	}
 
+	// Every role except everyone, highest first
+	public sealed record RoleOrderRequest
+	{
+		public IReadOnlyList<string?>? Roles { get; init; }
+	}
+
 	public sealed record RoleMemberResponse
 	{
 		public long UserId { get; init; }

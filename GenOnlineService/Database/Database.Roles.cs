@@ -168,6 +168,46 @@ namespace Database
 			return await SaveOrConflictAsync(db, cancellationToken);
 		}
 
+		// Moves the roles to their new positions in one transaction with one audit row; false when the roles or their positions differ from the planned catalog
+		public static async Task<bool> ReorderAsync(AppDbContext db, RoleCatalog planned, IReadOnlyList<string> order, IReadOnlyDictionary<string, int> positions, Database.ModerationActor actor, DateTime now, CancellationToken cancellationToken = default)
+		{
+			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+			List<StoredRole> all = await db.StoredRoles.AsTracking().ToListAsync(cancellationToken);
+			if (all.Count != planned.Roles.Count || all.Any(r => !planned.Roles.TryGetValue(r.Name, out RoleDefinition? plan) || plan.Position != r.Position))
+			{
+				return false;
+			}
+			List<StoredRole> rows = all.Where(r => positions.ContainsKey(r.Name)).ToList();
+
+			var moved = rows.Select(r => new { role = r.Name, from = r.Position, to = positions[r.Name] }).OrderByDescending(m => m.to).ToArray();
+			try
+			{
+				// the unique position index checks each row on its own, so the moved roles step aside to free positions first
+				int parked = 0;
+				foreach (StoredRole row in rows)
+				{
+					row.Position = -++parked;
+				}
+				await db.SaveChangesAsync(cancellationToken);
+
+				foreach (StoredRole row in rows)
+				{
+					row.Position = positions[row.Name];
+					row.UpdatedAt = now;
+					row.UpdatedBy = actor.Name;
+				}
+				db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleReorder, AuditTargetKinds.Role, null, null, new { order, moved }, now));
+				await db.SaveChangesAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+				return true;
+			}
+			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
+			{
+				db.ChangeTracker.Clear();
+				return false;
+			}
+		}
+
 		// Takes the role away from everyone who held it, then removes the role with its permissions; returns how many people held it
 		public static async Task<int> DeleteAsync(AppDbContext db, RoleDefinition role, Database.ModerationActor actor, DateTime now, CancellationToken cancellationToken = default)
 		{

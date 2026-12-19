@@ -5,7 +5,7 @@
 
 <PageTitle>Roles · Generals Online</PageTitle>
 
-<PageHeader Description="What each role may do and who holds it. You can change the roles below your own highest role. Every change is in the audit log.">
+<PageHeader Description="What each role may do and who holds it. A player may act on another player only when their highest role is above the other player's highest role. You can change and move the roles below your own highest role. Every change is in the audit log.">
     <Title>Roles</Title>
     <Actions>
         @if (PortalPages.Roles.Allows(Session))
@@ -31,17 +31,17 @@ else
     <BbCard>
         <BbCardHeader>
             <BbCardTitle As="h2">All roles</BbCardTitle>
-            <BbCardDescription>The highest role is first. Everyone holds the Everyone role without being listed as a member.</BbCardDescription>
+            <BbCardDescription>The highest role is first. Use the arrows to move a role up or down, then save the new order. Owner and admin stay at the top. Everyone holds the Everyone role without being listed as a member.</BbCardDescription>
         </BbCardHeader>
         <BbCardContent>
-            @if (m_roles == null)
+            @if (m_order == null)
             {
                 <FeedSkeleton />
             }
             else
             {
                 <div class="go-table-frame">
-                <BbDataTable TData="PortalRoleDefinition" Data="@m_roles" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Roles">
+                <BbDataTable TData="PortalRoleDefinition" Data="@m_order" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Roles">
                     <Columns>
                         <BbDataTableColumn TData="PortalRoleDefinition" TValue="string" Property="@(r => r.DisplayName)" Header="Role">
                             <CellTemplate Context="row">
@@ -73,7 +73,19 @@ else
                         <BbDataTableColumn TData="PortalRoleDefinition" TValue="string" Property="@(r => r.MemberCount.ToString())" Header="Members" CellClass="go-nowrap" />
                         <BbDataTableColumn TData="PortalRoleDefinition" TValue="string" Property="@(r => r.Name)" Header="Actions" HeaderClass="go-sr-header">
                             <CellTemplate Context="row">
-                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.RolePage(row.Name)" aria-label="@($"Open the role {row.DisplayName}")">@(row.Manageable ? "Edit" : "View")</BbButton>
+                                <span class="bb:inline-flex bb:items-center bb:gap-1">
+                                    @if (PortalRoleText.IsMovable(row))
+                                    {
+                                        int at = m_order!.IndexOf(row);
+                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Icon" OnClick="@(() => Move(at, -1))" Disabled="@(m_reordering || !PortalRoleText.CanMove(m_order, at, -1))" AriaLabel="@($"Move {row.DisplayName} up")" data-testid="role-move-up">
+                                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+                                        </BbButton>
+                                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Icon" OnClick="@(() => Move(at, 1))" Disabled="@(m_reordering || !PortalRoleText.CanMove(m_order, at, 1))" AriaLabel="@($"Move {row.DisplayName} down")" data-testid="role-move-down">
+                                            <LucideIcon Name="arrow-down" Class="bb:h-4 bb:w-4" />
+                                        </BbButton>
+                                    }
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.RolePage(row.Name)" aria-label="@($"Open the role {row.DisplayName}")">@(row.Manageable ? "Edit" : "View")</BbButton>
+                                </span>
                             </CellTemplate>
                         </BbDataTableColumn>
                     </Columns>
@@ -88,6 +100,11 @@ else
                 </div>
             }
         </BbCardContent>
+        @if (m_order?.Any(PortalRoleText.IsMovable) == true)
+        {
+            <LeaveGuard Dirty="@(OrderChanges > 0)" />
+            <SaveBar Changes="@OrderChanges" CanSave="@(OrderChanges > 0)" Saving="@m_reordering" Save="SaveOrderAsync" Undo="@(() => m_order = m_roles?.ToList())" SaveText="Save order" UndoText="Undo moves" TestId="roles-order-save-bar" />
+        }
     </BbCard>
 
     <BbDialog @bind-Open="m_createOpen">
@@ -164,6 +181,10 @@ else
 
 @code {
     private List<PortalRoleDefinition>? m_roles;
+
+    // The order shown, which the arrows change until it is saved
+    private List<PortalRoleDefinition>? m_order;
+    private bool m_reordering;
     private IReadOnlyList<PortalPermissionEntry>? m_permissions;
     private IReadOnlyList<(string Value, string Label)> m_places = [];
     private string? m_error;
@@ -181,6 +202,8 @@ else
 
     private string PlaceChoice => m_above != null && m_places.Any(p => p.Value == m_above) ? m_above : m_places[0].Value;
 
+    private int OrderChanges => m_roles == null || m_order == null ? 0 : m_order.Where((role, at) => m_roles[at].Name != role.Name).Count();
+
     private bool CanCreate => PortalRoleText.IsValidName(m_name) && !String.IsNullOrWhiteSpace(m_displayName) && m_places.Count > 0
         && (String.IsNullOrWhiteSpace(m_color) || PortalRoleText.IsValidColor(m_color.Trim()))
         && PortalRoleText.IsValidTag(m_tag);
@@ -196,8 +219,28 @@ else
         PortalAnswer<PortalPermissionList> permissions = await Api.ListPermissionsAsync();
         m_error = roles.Error ?? permissions.Error;
         m_roles = roles.Value?.Roles.ToList();
+        m_order = m_roles?.ToList();
         m_permissions = permissions.Value?.Permissions;
         m_places = PortalRoleText.Placements(m_roles ?? []);
+    }
+
+    private void Move(int at, int step) => m_order = PortalRoleText.Moved(m_order!, at, step);
+
+    private async Task SaveOrderAsync()
+    {
+        m_reordering = true;
+        PortalRuleOutcome<PortalRoleList> saved = await Api.ReorderRolesAsync(PortalRoleText.OrderOf(m_order!));
+        m_reordering = false;
+        if (!saved.Ok)
+        {
+            Toasts.Error(PortalText.RoleError(saved.Error, saved.Failure?.Field), "Order not saved");
+            return;
+        }
+
+        m_roles = saved.Value!.Roles.ToList();
+        m_order = m_roles.ToList();
+        m_places = PortalRoleText.Placements(m_roles);
+        Toasts.Show("The new order of the roles is saved and in the audit log.", "Done", ToastVariant.Success, 4000);
     }
 
     private void OpenCreate()

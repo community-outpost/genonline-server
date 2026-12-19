@@ -125,6 +125,83 @@ public class RoleDefinitionRulesTests
 		Assert.Null(RoleDefinitionRules.CheckUpdate(RoleCatalog.Defaults, RoleCatalog.AdminPosition, s_all, moderator, Wanted("moderator", moderator.Position, [.. moderator.Permissions, Permissions.AuditRead])));
 	}
 
+	private static readonly string[] s_defaultOrder = [RoleCatalog.Owner, RoleCatalog.Admin, RoleCatalog.Moderator, RoleCatalog.Caster];
+
+	[Fact]
+	public void TheSameOrderMovesNothing()
+	{
+		(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(RoleCatalog.Defaults, RoleCatalog.AdminPosition, s_defaultOrder);
+
+		Assert.Null(failure);
+		Assert.Empty(positions);
+	}
+
+	[Fact]
+	public void ANewOrderMovesOnlyTheRolesThatChangedPlace()
+	{
+		RoleCatalog catalog = With(Custom("helper", 1500), Custom("aide", 1400));
+
+		(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(catalog, RoleCatalog.AdminPosition, [RoleCatalog.Owner, RoleCatalog.Admin, RoleCatalog.Moderator, RoleCatalog.Caster, "helper", "aide"]);
+		Assert.Null(failure);
+		Assert.Equal(new Dictionary<string, int> { ["helper"] = 334, ["aide"] = 167 }, positions);
+
+		(positions, failure) = RoleDefinitionRules.PlanOrder(catalog, RoleCatalog.AdminPosition, [RoleCatalog.Owner, RoleCatalog.Admin, "aide", "helper", RoleCatalog.Moderator, RoleCatalog.Caster]);
+		Assert.Null(failure);
+		Assert.Single(positions);
+	}
+
+	[Fact]
+	public void AFullGapSpreadsEveryRoleEvenly()
+	{
+		RoleCatalog catalog = With(Custom("a", 2), Custom("b", 1));
+
+		(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(catalog, RoleCatalog.AdminPosition, [RoleCatalog.Owner, RoleCatalog.Admin, RoleCatalog.Moderator, RoleCatalog.Caster, "b", "a"]);
+
+		Assert.Null(failure);
+		Assert.Equal(new Dictionary<string, int> { [RoleCatalog.Moderator] = 1600, [RoleCatalog.Caster] = 1200, ["b"] = 800, ["a"] = 400 }, positions);
+	}
+
+	[Fact]
+	public void AnOwnerMovesARoleAboveAdminButNeverAboveOwner()
+	{
+		(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, [RoleCatalog.Owner, RoleCatalog.Caster, RoleCatalog.Admin, RoleCatalog.Moderator]);
+		Assert.Null(failure);
+		Assert.Equal(new Dictionary<string, int> { [RoleCatalog.Caster] = 2500 }, positions);
+
+		Assert.Equal(RestCodes.RoleRank, CodeOf(RoleDefinitionRules.PlanOrder(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, [RoleCatalog.Caster, RoleCatalog.Owner, RoleCatalog.Admin, RoleCatalog.Moderator]).Failure));
+	}
+
+	[Fact]
+	public void MovingARoleToOrAboveTheCallerIsRefused()
+	{
+		RoleCatalog catalog = With(Custom("lead", 1200), Custom("helper", 800));
+
+		Assert.Equal(RestCodes.RoleRank, CodeOf(RoleDefinitionRules.PlanOrder(catalog, RoleCatalog.AdminPosition, [RoleCatalog.Owner, "helper", RoleCatalog.Admin, "lead", RoleCatalog.Moderator, RoleCatalog.Caster]).Failure));
+		// a caller at lead moves the roles below it only, and never lead itself
+		Assert.Equal(RestCodes.RoleRank, CodeOf(RoleDefinitionRules.PlanOrder(catalog, 1200, [RoleCatalog.Owner, RoleCatalog.Admin, RoleCatalog.Moderator, "lead", "helper", RoleCatalog.Caster]).Failure));
+		Assert.Equal(RestCodes.RoleRank, CodeOf(RoleDefinitionRules.PlanOrder(catalog, 1200, [RoleCatalog.Owner, RoleCatalog.Admin, "helper", "lead", RoleCatalog.Moderator, RoleCatalog.Caster]).Failure));
+		Assert.Null(RoleDefinitionRules.PlanOrder(catalog, 1200, [RoleCatalog.Owner, RoleCatalog.Admin, "lead", "helper", RoleCatalog.Moderator, RoleCatalog.Caster]).Failure);
+	}
+
+	[Fact]
+	public void OwnerAndAdminNeverMove()
+	{
+		Assert.Equal(RestCodes.RoleBuiltIn, CodeOf(RoleDefinitionRules.PlanOrder(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, [RoleCatalog.Admin, RoleCatalog.Owner, RoleCatalog.Moderator, RoleCatalog.Caster]).Failure));
+	}
+
+	[Theory]
+	[InlineData("owner,admin,moderator")]
+	[InlineData("owner,admin,moderator,caster,caster")]
+	[InlineData("owner,admin,moderator,caster,everyone")]
+	[InlineData("owner,admin,moderator,caster,nobody")]
+	public void AnOrderThatDoesNotListEveryRoleOnceIsRefused(string order)
+	{
+		Failure? failure = RoleDefinitionRules.PlanOrder(RoleCatalog.Defaults, RoleCatalog.OwnerPosition, order.Split(',')).Failure;
+
+		Assert.Equal("invalid_argument", CodeOf(failure));
+		Assert.Contains("roles", FieldOf(failure));
+	}
+
 	[Fact]
 	public void ACustomRoleMovesOnlyToAFreePositionBelowTheCaller()
 	{
