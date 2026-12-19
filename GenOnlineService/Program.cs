@@ -1082,6 +1082,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
+			builder.Services.AddSingleton<GenOnlineService.Rest.ReplayGenerations>();
 			// where staff uploads of case videos and screenshots go (CaseMedia:store), read once at start
 			builder.Services.AddSingleton(GenOnlineService.Rest.CaseMediaSettings.Read(builder.Configuration));
 			builder.Services.AddSingleton<GenOnlineService.Rest.ILinkedAccountProvider>(sp => new GenOnlineService.Rest.EosLinkedAccountProvider(sp.GetRequiredService<LobbyManager>(), sp.GetRequiredService<EpicSanctionsClient>()));
