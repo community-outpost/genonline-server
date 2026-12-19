@@ -36,6 +36,7 @@ namespace GenOnlineService.Rest
 	}
 
 	// An image is stored as uploaded in one application_settings row, motd.image.<id>, and shown by an [img=<id>] line of the message of the day
+	// An image line can name its place as [img=<id> left], [img=<id> center] or [img=<id> right]
 	// shortcut: images live in the settings table as base64, which fits a handful of small images, move them to object storage if the message grows past that
 	public static partial class MotdImages
 	{
@@ -48,7 +49,7 @@ namespace GenOnlineService.Rest
 
 		private static readonly byte[] s_pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
-		[GeneratedRegex("^\\[img=([0-9a-f]{32})\\]$")]
+		[GeneratedRegex("^\\[img=([0-9a-f]{32})( left| center| right)?\\]$")]
 		private static partial Regex ImageLine();
 
 		[GeneratedRegex("^[0-9a-f]{32}$")]

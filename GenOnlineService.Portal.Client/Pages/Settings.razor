@@ -56,12 +56,20 @@ else
                     A line that starts with # and a space is a heading. The welcome screen shows the players online itself. A line that
                     starts with a backslash and 8 hex digits, alpha, red, green and blue, takes that colour for the whole line.
                     Leave the message empty to show no message of the day.
+                    A click on a line in the game opens its first link with a web address: write [link=https://example.com]text[/link], or a link whose text is the https address.
+                    A text line sits at the left, or in the middle or at the right when it starts with [center] or [right]. An image line sits in the middle, or at a side as [img=id left] or [img=id right].
+                    The side buttons set either for every line of the selection. Image pixels are the game's 800x600 pixels, so an image keeps the size the preview shows at any resolution.
                 </p>
             </div>
             <div class="go-motd-bar" role="toolbar" aria-label="Formatting" data-testid="motd-toolbar">
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ToggleHeadingAsync" AriaLabel="Heading" title="Heading (Ctrl+H): toggles # at the start of the line" data-testid="tool-heading">H</BbButton>
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => WrapAsync("[b]", "[/b]"))" AriaLabel="Bold" title="Bold (Ctrl+B)" data-testid="tool-bold"><strong>B</strong></BbButton>
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => WrapAsync("[link]", "[/link]"))" AriaLabel="Link" title="Link colour (Ctrl+K)" data-testid="tool-link">Link</BbButton>
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenLinkAsync" AriaLabel="Link" title="Link to a web address (Ctrl+K)" data-testid="tool-link"><LucideIcon Name="link" Class="bb:h-4 bb:w-4" />Link</BbButton>
+                <span class="go-motd-swatches" role="group" aria-label="Line side">
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => AlignAsync(PortalMotdAlign.Left))" AriaLabel="Line at the left" title="Left: the lines of the selection sit at the left" data-testid="tool-align-left"><LucideIcon Name="align-left" Class="bb:h-4 bb:w-4" /></BbButton>
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => AlignAsync(PortalMotdAlign.Center))" AriaLabel="Line in the middle" title="Centre: the lines of the selection sit in the middle" data-testid="tool-align-center"><LucideIcon Name="align-center" Class="bb:h-4 bb:w-4" /></BbButton>
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => AlignAsync(PortalMotdAlign.Right))" AriaLabel="Line at the right" title="Right: the lines of the selection sit at the right" data-testid="tool-align-right"><LucideIcon Name="align-right" Class="bb:h-4 bb:w-4" /></BbButton>
+                </span>
                 <span class="go-motd-swatches" role="group" aria-label="Colours">
                     @foreach (string role in PortalMotd.Roles)
                     {
@@ -70,7 +78,7 @@ else
                     }
                     <input type="color" class="go-motd-picker" value="@m_pick" @onchange="PickAsync" aria-label="Custom colour" title="Custom colour" data-testid="tool-custom" />
                 </span>
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="PickImageAsync" Disabled="@m_uploading" title="Uploads a PNG or JPEG and inserts its line" data-testid="tool-image">Insert image</BbButton>
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenImageAsync" title="Inserts an image line, a new upload or an image the message already shows" data-testid="tool-image"><LucideIcon Name="image" Class="bb:h-4 bb:w-4" />Image</BbButton>
                 <InputFile @ref="m_file" OnChange="UploadImageAsync" accept="image/png,image/jpeg" class="go-motd-file" tabindex="-1" aria-hidden="true" data-testid="tool-image-file" />
             </div>
             <div class="go-motd-editor">
@@ -113,10 +121,10 @@ else
                         {
                             if (row.ImageId != null)
                             {
-                                <div class="go-motd-line go-motd-image"><img src="@PortalApi.MotdImageUrl(row.ImageId)" alt="" /></div>
+                                <div class="go-motd-line go-motd-image" data-align="@row.Align.ToString().ToLowerInvariant()"><img src="@PortalApi.MotdImageUrl(row.ImageId)" alt="" /></div>
                                 continue;
                             }
-                            <div class="go-motd-line" style="@($"color: {row.Color}")">@if (row.Runs.Count == 0){<text>&nbsp;</text>}@foreach (PortalMotdRun run in row.Runs){<span class="@(run.Bold ? "go-motd-bold" : null)" style="@(run.Color == null ? null : $"color: {run.Color}")">@run.Text</span>}</div>
+                            <div class="@(row.LinkUrl == null ? "go-motd-line" : "go-motd-line go-motd-link")" data-align="@row.Align.ToString().ToLowerInvariant()" style="@($"color: {row.Color}")" title="@(row.LinkUrl == null ? null : $"Opens {row.LinkUrl}")">@if (row.Runs.Count == 0){<text>&nbsp;</text>}@foreach (PortalMotdRun run in row.Runs){<span class="@(run.Bold ? "go-motd-bold" : null)" style="@(run.Color == null ? null : $"color: {run.Color}")">@run.Text</span>}</div>
                         }
                     }
                 </div>
@@ -135,6 +143,58 @@ else
             }
         </Start>
     </SaveBar>
+    <BbDialog Open="@m_linking" OpenChanged="@((bool open) => m_linking = open && m_linking)">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Link to a web address</BbDialogTitle>
+                <BbDialogDescription>A click on the line in the game opens the address in the player's browser. Only https addresses open.</BbDialogDescription>
+            </BbDialogHeader>
+            <form class="bb:space-y-2" @onsubmit="InsertLinkAsync" data-testid="motd-link-dialog">
+                <BbLabel For="motd-link-url">Address</BbLabel>
+                <BbInput Id="motd-link-url" @bind-Value="m_linkUrl" UpdateTiming="UpdateTiming.Immediate" Placeholder="https://generals.online" autocomplete="off" spellcheck="false" maxlength="512" aria-describedby="motd-link-error" data-testid="motd-link-url" />
+                @if (m_linkUrl.Length > 0 && !PortalMotd.IsLinkUrl(m_linkUrl))
+                {
+                    <p class="bb:text-sm go-media-error" id="motd-link-error" role="alert" data-testid="motd-link-error">The game opens only an https address with a host, no spaces, no quotes and no user name.</p>
+                }
+            </form>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_linking = false)">Cancel</BbButton>
+                <BbButton OnClick="InsertLinkAsync" Disabled="@(!PortalMotd.IsLinkUrl(m_linkUrl))" data-testid="motd-link-insert">Insert link</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+
+    <BbDialog Open="@m_picking" OpenChanged="@((bool open) => m_picking = open && m_picking)">
+        <BbDialogContent>
+            <BbDialogHeader>
+                <BbDialogTitle>Insert an image</BbDialogTitle>
+                <BbDialogDescription>A PNG or JPEG of at most @(MaximumImageBytes / 1024) KB on a line of its own. An image no message uses is deleted when the message is saved.</BbDialogDescription>
+            </BbDialogHeader>
+            <div class="bb:space-y-4" data-testid="motd-image-dialog">
+                <div class="go-motd-picks" role="radiogroup" aria-label="Image">
+                    @foreach (string id in KnownImages)
+                    {
+                        string pick = id;
+                        <button type="button" class="go-motd-pick" role="radio" aria-checked="@(m_image == pick ? "true" : "false")" aria-label="@($"Image {pick[..8]}")" @onclick="@(() => m_image = pick)" data-testid="@($"motd-image-{pick}")"><img src="@PortalApi.MotdImageUrl(pick)" alt="" /></button>
+                    }
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="PickImageAsync" Loading="@m_uploading" data-testid="motd-image-upload"><LucideIcon Name="image-plus" Class="bb:h-4 bb:w-4" />Upload</BbButton>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="motd-image-side">Side</BbLabel>
+                    <BbNativeSelect TValue="string" Id="motd-image-side" @bind-Value="m_imageSide" Class="bb:w-full" data-testid="motd-image-side">
+                        <option value="Center">Middle</option>
+                        <option value="Left">Left</option>
+                        <option value="Right">Right</option>
+                    </BbNativeSelect>
+                </div>
+            </div>
+            <BbDialogFooter>
+                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_picking = false)">Cancel</BbButton>
+                <BbButton OnClick="InsertImageAsync" Disabled="@(m_image == null)" data-testid="motd-image-insert">Insert image</BbButton>
+            </BbDialogFooter>
+        </BbDialogContent>
+    </BbDialog>
+
     <ConfirmDialog @bind-Open="m_publishing" Title="Publish the message of the day?" Description="@(String.IsNullOrEmpty(m_saved.MotdDraft) ? "Players will see no message of the day, at once." : "Every player online sees the draft at once and new players see it on the welcome screen.")" ConfirmText="Publish" Busy="@m_saving" Confirm="PublishAsync" TestId="confirm-motd-publish" />
     <ConfirmDialog @bind-Open="m_discarding" Title="Discard the draft?" Description="The draft is deleted. Players keep seeing the live message." ConfirmText="Discard draft" Destructive="true" Busy="@m_saving" Confirm="DiscardAsync" TestId="confirm-motd-discard" />
 }
@@ -165,6 +225,23 @@ else
     private InputFile? m_file;
     private bool m_uploading;
 
+    // The selection a dialog of the toolbar edits, read before the dialog takes the focus
+    private (int Start, int End) m_held;
+    private bool m_linking;
+    private string m_linkUrl = "";
+    private bool m_picking;
+    private string? m_image;
+    private string? m_imageSide = nameof(PortalMotdAlign.Center);
+    private readonly List<string> m_uploaded = [];
+
+    // The images of the editor text, the live and draft messages and this visit's uploads, which are all the images the host keeps
+    private IEnumerable<string> KnownImages => new[] { m_motd, m_saved?.Motd, m_saved?.MotdDraft }
+        .SelectMany(text => PortalMotd.Parse(text, 0))
+        .Select(row => row.ImageId)
+        .OfType<string>()
+        .Concat(m_uploaded)
+        .Distinct();
+
     private PortalSessionInfo Session => Api.Session!;
 
     // The editor starts from the draft when one waits, else from the live message
@@ -180,6 +257,7 @@ else
         PortalMotdProblem.InvalidCode => "starts with a backslash but no colour code, so the game shows the line as written. Start it with two backslashes to show one backslash.",
         PortalMotdProblem.CodeWithoutText => "has a colour code and no text, so the game shows the code as it is.",
         PortalMotdProblem.ExtraImage => $"is an image line after the {PortalMotd.MaximumImages}th, so the game shows it as written. A message shows at most {PortalMotd.MaximumImages} images.",
+        PortalMotdProblem.ExtraLink => "has more than one link with a web address. A click on the line in the game opens only the first one, so put each link on its own line.",
         PortalMotdProblem.UnknownTag =>"has a tag the game does not know or cannot use here, so it shows it as written. Write [[ to show one bracket.",
         _ => "has a colour, bold or link tag that is never closed, so it stays on to the end of the line."
     };
@@ -215,24 +293,35 @@ else
         await (tool switch
         {
             "bold" => WrapAsync("[b]", "[/b]"),
-            "link" => WrapAsync("[link]", "[/link]"),
+            "link" => OpenLinkAsync(),
             "heading" => ToggleHeadingAsync(),
             _ => Task.CompletedTask
         });
         StateHasChanged();
     }
 
+    private async Task<(int Start, int End)> SelectionAsync()
+    {
+        int[] selection = m_module == null ? [0, 0] : await m_module.InvokeAsync<int[]>("getSelection", m_text);
+        return (selection[0], selection[1]);
+    }
+
     // The edit runs on the text and the selection of the textarea, then the new text and selection go back to it
     private async Task EditAsync(Func<string, int, int, (string Text, int Start, int End)> edit)
+    {
+        (int start, int end) = await SelectionAsync();
+        await EditAtAsync(start, end, edit);
+    }
+
+    private async Task EditAtAsync(int heldStart, int heldEnd, Func<string, int, int, (string Text, int Start, int End)> edit)
     {
         if (m_module == null)
         {
             return;
         }
-        int[] selection = await m_module.InvokeAsync<int[]>("getSelection", m_text);
         string text = m_motd ?? "";
-        int start = Math.Clamp(selection[0], 0, text.Length);
-        int end = Math.Clamp(selection[1], start, text.Length);
+        int start = Math.Clamp(heldStart, 0, text.Length);
+        int end = Math.Clamp(heldEnd, start, text.Length);
         (string next, int nextStart, int nextEnd) = edit(text, start, end);
         if (next.Length > MaximumLength)
         {
@@ -243,6 +332,56 @@ else
     }
 
     private Task WrapAsync(string open, string close) => EditAsync((t, s, e) => PortalMotd.Wrap(t, s, e, open, close));
+
+    private Task AlignAsync(PortalMotdAlign side) => EditAsync((t, s, e) => PortalMotd.Align(t, s, e, side));
+
+    private async Task OpenLinkAsync()
+    {
+        m_held = await SelectionAsync();
+        string text = m_motd ?? "";
+        int start = Math.Clamp(m_held.Start, 0, text.Length);
+        int end = Math.Clamp(m_held.End, start, text.Length);
+        // A selected address fills the field, so marking an address as a link takes one click
+        string selected = text[start..end].Trim();
+        m_linkUrl = PortalMotd.IsLinkUrl(selected) ? selected : "";
+        m_linking = true;
+    }
+
+    private async Task InsertLinkAsync()
+    {
+        string url = m_linkUrl.Trim();
+        if (!PortalMotd.IsLinkUrl(url))
+        {
+            return;
+        }
+        m_linking = false;
+        await EditAtAsync(m_held.Start, m_held.End, (t, s, e) => PortalMotd.Link(t, s, e, url));
+    }
+
+    private async Task OpenImageAsync()
+    {
+        m_held = await SelectionAsync();
+        m_image = null;
+        m_imageSide = nameof(PortalMotdAlign.Center);
+        m_picking = true;
+    }
+
+    // The image line goes on a line of its own at the cursor
+    private async Task InsertImageAsync()
+    {
+        if (m_image == null)
+        {
+            return;
+        }
+        m_picking = false;
+        string line = PortalMotd.ImageLine(m_image, Enum.TryParse(m_imageSide, out PortalMotdAlign side) ? side : PortalMotdAlign.Center);
+        await EditAtAsync(m_held.Start, m_held.Start, (t, s, _) =>
+        {
+            string before = s > 0 && t[s - 1] != '\n' ? "\n" : "";
+            int caret = s + before.Length + line.Length + 1;
+            return (t[..s] + before + line + "\n" + t[s..], caret, caret);
+        });
+    }
 
     private Task ToggleHeadingAsync() => EditAsync((t, s, e) =>
     {
@@ -262,7 +401,7 @@ else
         }
     }
 
-    // The image line goes on a line of its own at the cursor
+    // A new upload joins the images of the dialog and is the one picked
     private async Task UploadImageAsync(InputFileChangeEventArgs e)
     {
         IBrowserFile file = e.File;
@@ -290,13 +429,11 @@ else
             Toasts.Error(answer.Error!.Contains(' ') ? answer.Error : PortalText.Error(answer.Error), "Not uploaded");
             return;
         }
-        string line = $"[img={answer.Value!.Id}]";
-        await EditAsync((t, s, _) =>
+        if (!m_uploaded.Contains(answer.Value!.Id))
         {
-            string before = s > 0 && t[s - 1] != '\n' ? "\n" : "";
-            int caret = s + before.Length + line.Length + 1;
-            return (t[..s] + before + line + "\n" + t[s..], caret, caret);
-        });
+            m_uploaded.Add(answer.Value.Id);
+        }
+        m_image = answer.Value.Id;
     }
 
     private Task PickAsync(ChangeEventArgs e)

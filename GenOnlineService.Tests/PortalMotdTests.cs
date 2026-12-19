@@ -261,6 +261,156 @@ namespace GenOnlineService.Tests
 			Assert.Contains("[img=", Flat(row));
 		}
 
+		[Theory]
+		[InlineData("", PortalMotdAlign.Center)]
+		[InlineData(" center", PortalMotdAlign.Center)]
+		[InlineData(" left", PortalMotdAlign.Left)]
+		[InlineData(" right", PortalMotdAlign.Right)]
+		public void AnImageLineCanNameItsPlace(string option, PortalMotdAlign align)
+		{
+			PortalMotdRow row = Row($" [img={s_ids[0]}{option}] ");
+			Assert.Equal(s_ids[0], row.ImageId);
+			Assert.Equal(align, row.Align);
+		}
+
+		[Theory]
+		[InlineData("  left")]
+		[InlineData(" Left")]
+		[InlineData(" top")]
+		[InlineData("left")]
+		public void AnyOtherPlaceIsNoImageRow(string option)
+		{
+			Assert.Null(Row($"[img={s_ids[0]}{option}]").ImageId);
+		}
+
+		[Theory]
+		[InlineData("https://generals.online", true)]
+		[InlineData("HTTPS://generals.online/news?id=4#top", true)]
+		[InlineData("https://generals.online/a@b", true)]
+		[InlineData("http://generals.online", false)]
+		[InlineData("https://", false)]
+		[InlineData("https:///path", false)]
+		[InlineData("https://user@evil.example", false)]
+		[InlineData("https://a b", false)]
+		[InlineData("https://a\"b", false)]
+		[InlineData("https://a|calc", false)]
+		[InlineData("file:///C:/Windows", false)]
+		[InlineData("javascript:alert(1)", false)]
+		[InlineData("https://caf\u00e9.example", false)]
+		public void OnlySafeWebAddressesAreLinks(string url, bool expected)
+		{
+			Assert.Equal(expected, PortalMotd.IsLinkUrl(url));
+			Assert.False(PortalMotd.IsLinkUrl("https://a.example/" + new string('x', 500)));
+		}
+
+		[Fact]
+		public void ALinkWithAnAddressOpensItAndShowsItsText()
+		{
+			PortalMotdRow row = Row("Read [link=https://generals.online/news]the news[/link]");
+			Assert.Equal("Read the news", Flat(row));
+			Assert.Equal("https://generals.online/news", row.LinkUrl);
+			Assert.Equal("#7D86FF", row.Runs[1].Color);
+			Assert.Empty(row.Problems);
+		}
+
+		[Fact]
+		public void ALinkThatShowsAnAddressOpensIt()
+		{
+			Assert.Equal("https://generals.online", Row("[link][b]https://generals.online[/b][/link]").LinkUrl);
+			Assert.Null(Row("See [link]playgenerals.online[/link]").LinkUrl);
+		}
+
+		[Fact]
+		public void OnlyTheFirstLinkOfALineOpensAndASecondWarns()
+		{
+			PortalMotdRow row = Row("[link=https://a.example]a[/link] [link]https://b.example[/link]");
+			Assert.Equal("https://a.example", row.LinkUrl);
+			Assert.Equal([PortalMotdProblem.ExtraLink], row.Problems);
+		}
+
+		[Fact]
+		public void ALinkWithAnUnsafeAddressShowsAsWritten()
+		{
+			PortalMotdRow row = Row("[link=file:///C:/x]a[/link]");
+			Assert.Equal("[link=file:///C:/x]a[/link]", Flat(row));
+			Assert.Null(row.LinkUrl);
+			Assert.Contains(PortalMotdProblem.UnknownTag, row.Problems);
+		}
+
+		[Fact]
+		public void TextSitsAtTheLeftUnlessTheLineNamesASide()
+		{
+			Assert.Equal(PortalMotdAlign.Left, Row("Plain").Align);
+			PortalMotdRow centre = Row("[center] Welcome [link=https://a.example]in[/link] [/center]");
+			Assert.Equal(PortalMotdAlign.Center, centre.Align);
+			Assert.Equal("Welcome in", Flat(centre));
+			Assert.Equal("https://a.example", centre.LinkUrl);
+			Assert.Empty(centre.Problems);
+			Assert.Equal(PortalMotdAlign.Right, Row("[RIGHT]x").Align);
+			Assert.Equal("x", Flat(Row("[left]x[/left]")));
+		}
+
+		[Fact]
+		public void AnAlignedHeadingAndColourCodeStillWork()
+		{
+			PortalMotdRow heading = Row("[center]# Rules");
+			Assert.True(heading.Heading);
+			Assert.Equal("Rules", Flat(heading));
+			Assert.Equal(PortalMotdAlign.Center, heading.Align);
+			PortalMotdRow coloured = Row("[right]\\ffff8800Notes");
+			Assert.Equal(PortalMotdAlign.Right, coloured.Align);
+			Assert.StartsWith("rgb(255 136 0", coloured.Color);
+		}
+
+		[Theory]
+		[InlineData("a [center]b[/center]", "a [center]b[/center]")]
+		[InlineData("[/center]a", "[/center]a")]
+		[InlineData("[center]a[/right]", "a[/right]")]
+		public void SideTagsElsewhereShowAsWrittenAndWarn(string line, string shown)
+		{
+			PortalMotdRow row = Row(line);
+			Assert.Equal(shown, Flat(row));
+			Assert.Contains(PortalMotdProblem.UnknownTag, row.Problems);
+		}
+
+		[Fact]
+		public void AlignSetsTheSideOfEveryLineOfTheSelection()
+		{
+			string id = s_ids[0];
+			string text = $"one\r\n[right]two[/right]\n\n[img={id}]\nfour";
+			(string centred, int start, int end) = PortalMotd.Align(text, 1, text.Length - 2, PortalMotdAlign.Center);
+			Assert.Equal($"[center]one\r\n[center]two\n\n[img={id}]\n[center]four", centred);
+			Assert.Equal((0, centred.Length), (start, end));
+			Assert.Equal($"one\r\ntwo\n\n[img={id} left]\nfour", PortalMotd.Align(centred, 0, centred.Length, PortalMotdAlign.Left).Text);
+			Assert.Equal("a\n[right]b", PortalMotd.Align("a\nb", 2, 2, PortalMotdAlign.Right).Text);
+			Assert.Equal("[right]a\nb", PortalMotd.Align("a\nb", 0, 2, PortalMotdAlign.Right).Text);
+		}
+
+		[Fact]
+		public void LinkWrapsTheSelectionOrInsertsTheAddress()
+		{
+			Assert.Equal(("go [link]https://a.example[/link]", 9, 26), PortalMotd.Link("go ", 3, 3, "https://a.example"));
+			Assert.Equal("[link=https://a.example]news[/link]", PortalMotd.Link("news", 0, 4, "https://a.example").Text);
+			Assert.Equal("https://a.example", Row(PortalMotd.Link("", 0, 0, "https://a.example").Text).LinkUrl);
+		}
+
+		[Fact]
+		public void WrapKeepsTheSideTagOutside()
+		{
+			Assert.Equal("[center]# [b]Rules[/b][/center]", PortalMotd.Wrap("[center]# Rules[/center]", 0, 24, "[b]", "[/b]").Text);
+			Assert.Equal("[right][b]x[/b]", PortalMotd.Wrap("[right]x", 0, 8, "[b]", "[/b]").Text);
+		}
+
+		[Theory]
+		[InlineData(PortalMotdAlign.Center, "[img=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]")]
+		[InlineData(PortalMotdAlign.Left, "[img=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa left]")]
+		[InlineData(PortalMotdAlign.Right, "[img=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa right]")]
+		public void ImageLineNamesOnlyASide(PortalMotdAlign align, string line)
+		{
+			Assert.Equal(line, PortalMotd.ImageLine(s_ids[0], align));
+			Assert.Equal(align, Row(line).Align);
+		}
+
 		[Fact]
 		public void OnlyTheFirstFourImageLinesAreImagesAndTheRestWarn()
 		{

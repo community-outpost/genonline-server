@@ -145,6 +145,14 @@ public class MotdImageHeaderTests
 		Assert.Empty(MotdImages.ReferencedIds(null));
 		Assert.Empty(MotdImages.ReferencedIds(""));
 	}
+
+	[Fact]
+	public void ImageLinesThatNameTheirPlaceCount()
+	{
+		string a = new string('a', 32), b = new string('b', 32), c = new string('c', 32), d = new string('d', 32);
+		string motd = $"[img={a} left]\n[img={b} center]\n[img={c} right]\n[img={d} top]\n[img={d}  left]";
+		Assert.Equal(new[] { a, b, c }, MotdImages.ReferencedIds(motd));
+	}
 }
 
 [Collection(AdminAreaCollection.Name)]

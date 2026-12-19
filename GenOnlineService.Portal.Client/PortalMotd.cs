@@ -38,21 +38,143 @@ namespace GenOnlineService.Portal.Client
 		// A colour, link or bold tag that is still open at the end of the line
 		UnclosedTag,
 		// An image line after the fourth: the game shows it as written
-		ExtraImage
+		ExtraImage,
+		// A second link with a web address on one line: a click in the game opens only the first
+		ExtraLink
+	}
+
+	public enum PortalMotdAlign
+	{
+		Left,
+		Center,
+		Right
 	}
 
 	// A null colour means the colour of the row
 	public sealed record PortalMotdRun(string Text, string? Color, bool Bold);
 
 	// ImageId is set on a row that is exactly [img=<32 lowercase hex>], within the first 4 of the message
-	public sealed record PortalMotdRow(string Color, bool Heading, IReadOnlyList<PortalMotdRun> Runs, IReadOnlyList<PortalMotdProblem> Problems, string? ImageId = null);
+	// Align is where the row sits: an image line names it with " left", " center" or " right" before its bracket and sits in the middle without one,
+	// a text line starts with [left], [center] or [right] and sits at the left without one. LinkUrl is the web address a click on the row opens in the game
+	public sealed record PortalMotdRow(string Color, bool Heading, IReadOnlyList<PortalMotdRun> Runs, IReadOnlyList<PortalMotdProblem> Problems, string? ImageId = null,
+		PortalMotdAlign Align = PortalMotdAlign.Left, string? LinkUrl = null);
 
 	// The markup as the game client reads it: {0} is the players online, lines are trimmed, an empty line is a blank row,
 	// a leading double backslash shows one, a backslash plus more than 8 characters takes 8 as the ARGB colour, "# " starts a heading,
 	// [c=role], [c=#RRGGBB], [b] and [link] nest on a stack of at most 8 and never span lines, "[[" shows one bracket
+	// [link=<web address>] and a [link] whose text is a web address open that address on a click, the first of a line only.
+	// A line that starts with [left], [center] or [right] sits there, a matching closing tag may end it, and it comes before "# " or a colour code.
 	public static class PortalMotd
 	{
 		private const int MaximumDepth = 8;
+
+		private const int MaximumUrlLength = 512;
+
+		private static readonly (string Open, string Close, PortalMotdAlign Align)[] s_sides =
+		[
+			("[left]", "[/left]", PortalMotdAlign.Left),
+			("[center]", "[/center]", PortalMotdAlign.Center),
+			("[right]", "[/right]", PortalMotdAlign.Right)
+		];
+
+		// The side tag a line starts with, case ignored as the game does, or null
+		private static (string Open, string Close, PortalMotdAlign Align)? SideOf(string line)
+		{
+			foreach ((string Open, string Close, PortalMotdAlign Align) side in s_sides)
+			{
+				if (line.StartsWith(side.Open, StringComparison.OrdinalIgnoreCase))
+				{
+					return side;
+				}
+			}
+			return null;
+		}
+
+		// The line without its side tags and the side it names, the left without one
+		private static (string Body, PortalMotdAlign Align) TakeSide(string line)
+		{
+			if (SideOf(line) is not { } side)
+			{
+				return (line, PortalMotdAlign.Left);
+			}
+			int end = line.Length;
+			if (end - side.Open.Length >= side.Close.Length && line.EndsWith(side.Close, StringComparison.OrdinalIgnoreCase))
+			{
+				end -= side.Close.Length;
+			}
+			return (line[side.Open.Length..end].Trim(), side.Align);
+		}
+
+		private static bool IsImageLine(string line, out string id, out PortalMotdAlign align)
+		{
+			id = "";
+			align = PortalMotdAlign.Center;
+			PortalMotdAlign? named = line.Length < 38 ? null : line[37..] switch
+			{
+				"]" or " center]" => PortalMotdAlign.Center,
+				" left]" => PortalMotdAlign.Left,
+				" right]" => PortalMotdAlign.Right,
+				_ => null
+			};
+			if (named == null || !line.StartsWith("[img=", StringComparison.Ordinal) || !line[5..37].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+			{
+				return false;
+			}
+			id = line[5..37];
+			align = named.Value;
+			return true;
+		}
+
+		// The image line the toolbar inserts, with no option for the middle
+		public static string ImageLine(string id, PortalMotdAlign align) => align switch
+		{
+			PortalMotdAlign.Left => $"[img={id} left]",
+			PortalMotdAlign.Right => $"[img={id} right]",
+			_ => $"[img={id}]"
+		};
+
+		// Wraps the selection in a link to the address, or inserts the address as a link at the cursor
+		public static (string Text, int Start, int End) Link(string text, int start, int end, string url)
+			=> start == end
+				? (text.Insert(start, $"[link]{url}[/link]"), start + 6, start + 6 + url.Length)
+				: Wrap(text, start, end, $"[link={url}]", "[/link]");
+
+		// Puts every line the selection touches at one side: a text line gets the side tag, the left none, and an image line its option.
+		// Blank lines stay as they are, and the selection grows to the whole lines.
+		public static (string Text, int Start, int End) Align(string text, int start, int end, PortalMotdAlign align)
+		{
+			int first = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
+			int last = text.IndexOf('\n', end > start && text[end - 1] == '\n' ? end - 1 : end);
+			if (last < 0)
+			{
+				last = text.Length;
+			}
+			string[] lines = text[first..last].Split('\n');
+			for (int i = 0; i < lines.Length; i++)
+			{
+				string bare = lines[i].TrimEnd('\r');
+				string ending = lines[i][bare.Length..];
+				string trimmed = bare.Trim();
+				if (trimmed.Length == 0)
+				{
+					continue;
+				}
+				if (IsImageLine(trimmed, out string id, out _))
+				{
+					lines[i] = ImageLine(id, align) + ending;
+					continue;
+				}
+				(string body, _) = TakeSide(trimmed);
+				lines[i] = align switch
+				{
+					PortalMotdAlign.Center => "[center]" + body,
+					PortalMotdAlign.Right => "[right]" + body,
+					_ => body
+				} + ending;
+			}
+			string joined = String.Join('\n', lines);
+			return (text[..first] + joined + text[last..], first, first + joined.Length);
+		}
 
 		// MotdImages.MaximumPerMotd on the host
 		public const int MaximumImages = 4;
@@ -78,6 +200,37 @@ namespace GenOnlineService.Portal.Client
 
 		public static string RoleColor(string role, PortalMotdTheme theme)
 			=> theme == PortalMotdTheme.Generals ? s_roles[role].Generals : s_roles[role].ZeroHour;
+
+		// GenOnlineMotdLinkUrl in the game: https, at most 512 printable ASCII characters, nothing that needs quoting, a host and no user name
+		public static bool IsLinkUrl(string url)
+		{
+			if (url.Length <= 8 || url.Length > MaximumUrlLength || !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+			bool inHost = true;
+			int hostLength = 0;
+			foreach (char c in url.AsSpan(8))
+			{
+				if (c < '!' || c > '~' || "\"<>\\^`{|}[]".Contains(c))
+				{
+					return false;
+				}
+				if (c is '/' or '?' or '#')
+				{
+					inHost = false;
+				}
+				else if (inHost && c == '@')
+				{
+					return false;
+				}
+				else if (inHost)
+				{
+					hostLength++;
+				}
+			}
+			return hostLength > 0;
+		}
 
 		// String.Format as ConfigSources.FormatMotd runs it, the template kept when it is no format string
 		public static string Fill(string template, int playersOnline)
@@ -117,23 +270,40 @@ namespace GenOnlineService.Portal.Client
 			for (int i = 0; i < lines.Length; i++)
 			{
 				string line = lines[i];
+				string ending;
 				bool atLineStart = i > 0 || start == 0 || text[start - 1] == '\n';
 				string bare = line.TrimEnd('\r');
-				int from = atLineStart && bare.StartsWith("# ", StringComparison.Ordinal) ? 2 : 0;
+				// A side tag stays at the start of the line and its closing tag at the end, the "# " of a heading after it
+				var side = atLineStart ? SideOf(bare) : null;
+				int from = side?.Open.Length ?? 0;
+				if (atLineStart && bare.AsSpan(from).StartsWith("# ", StringComparison.Ordinal))
+				{
+					from += 2;
+				}
+				if (side is { } named && bare.Length - from >= named.Close.Length && bare.EndsWith(named.Close, StringComparison.OrdinalIgnoreCase))
+				{
+					line = bare[..^named.Close.Length] + line[bare.Length..];
+					ending = bare[^named.Close.Length..];
+					bare = bare[..^named.Close.Length];
+				}
+				else
+				{
+					ending = "";
+				}
 				if (i > 0)
 				{
 					wrapped.Append('\n');
 				}
 				if (bare.Trim().Length == 0 || from == bare.Length || bare.Trim().StartsWith("[img=", StringComparison.Ordinal))
 				{
-					wrapped.Append(line);
+					wrapped.Append(line, 0, bare.Length).Append(ending).Append(line, bare.Length, line.Length - bare.Length);
 					continue;
 				}
 				wrapped.Append(line, 0, from).Append(open);
 				innerStart = start + wrapped.Length;
 				wrapped.Append(bare, from, bare.Length - from);
 				innerEnd = start + wrapped.Length;
-				wrapped.Append(close).Append(line, bare.Length, line.Length - bare.Length);
+				wrapped.Append(close).Append(ending).Append(line, bare.Length, line.Length - bare.Length);
 			}
 			// One line keeps the selection inside the new tags, so another colour lands inside and wins
 			return lines.Length == 1 && innerStart >= 0
@@ -161,15 +331,16 @@ namespace GenOnlineService.Portal.Client
 		private static PortalMotdRow ParseLine(string raw, PortalMotdTheme theme, ref int images)
 		{
 			string line = raw.TrimEnd('\r').Trim();
-			if (line.Length == 38 && line.StartsWith("[img=", StringComparison.Ordinal) && line[^1] == ']' && line[5..37].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+			if (IsImageLine(line, out string id, out PortalMotdAlign imageAlign))
 			{
 				if (++images <= MaximumImages)
 				{
-					return new PortalMotdRow(White, false, [], [], line[5..37]);
+					return new PortalMotdRow(White, false, [], [], id, imageAlign);
 				}
 				return new PortalMotdRow(White, false, [new PortalMotdRun(line, null, false)], [PortalMotdProblem.ExtraImage]);
 			}
 			var problems = new List<PortalMotdProblem>();
+			(line, PortalMotdAlign side) = TakeSide(line);
 			string color = White;
 			bool heading = false;
 			string body = line;
@@ -189,7 +360,8 @@ namespace GenOnlineService.Portal.Client
 					if (!code.All(Uri.IsHexDigit))
 					{
 						problems.Add(PortalMotdProblem.InvalidCode);
-						return new PortalMotdRow(color, heading, ParseRuns(line, heading, theme, problems), problems);
+						IReadOnlyList<PortalMotdRun> asWritten = ParseRuns(line, heading, theme, problems, out string? asWrittenUrl);
+						return new PortalMotdRow(color, heading, asWritten, problems, Align: side, LinkUrl: asWrittenUrl);
 					}
 					color = $"rgb({Byte(code, 2)} {Byte(code, 4)} {Byte(code, 6)} / {(Byte(code, 0) / 255.0).ToString("0.###", CultureInfo.InvariantCulture)})";
 					body = line[9..];
@@ -201,15 +373,31 @@ namespace GenOnlineService.Portal.Client
 				color = RoleColor("notice", theme);
 				body = line[2..];
 			}
-			return new PortalMotdRow(color, heading, ParseRuns(body, heading, theme, problems), problems);
+			IReadOnlyList<PortalMotdRun> runs = ParseRuns(body, heading, theme, problems, out string? url);
+			return new PortalMotdRow(color, heading, runs, problems, Align: side, LinkUrl: url);
 		}
 
-		private static List<PortalMotdRun> ParseRuns(string body, bool heading, PortalMotdTheme theme, List<PortalMotdProblem> problems)
+		private static List<PortalMotdRun> ParseRuns(string body, bool heading, PortalMotdTheme theme, List<PortalMotdProblem> problems, out string? url)
 		{
 			var runs = new List<PortalMotdRun>();
-			var colors = new List<(bool Link, string Color)>();
+			// LinkStart is where the shown text of a [link] without an address starts, -1 for any other tag
+			var colors = new List<(bool Link, string Color, int LinkStart)>();
 			var text = new StringBuilder();
+			var shown = new StringBuilder();
 			bool bold = false;
+			string? firstUrl = null;
+
+			void Offer(string address)
+			{
+				if (firstUrl == null)
+				{
+					firstUrl = address;
+				}
+				else if (!problems.Contains(PortalMotdProblem.ExtraLink))
+				{
+					problems.Add(PortalMotdProblem.ExtraLink);
+				}
+			}
 
 			void Flush()
 			{
@@ -230,14 +418,14 @@ namespace GenOnlineService.Portal.Client
 				text.Clear();
 			}
 
-			bool Push(bool link, string color)
+			bool Push(bool link, string color, bool opensText = false)
 			{
 				if (colors.Count >= MaximumDepth)
 				{
 					return false;
 				}
 				Flush();
-				colors.Add((link, color));
+				colors.Add((link, color, opensText ? shown.Length : -1));
 				return true;
 			}
 
@@ -248,12 +436,27 @@ namespace GenOnlineService.Portal.Client
 					return false;
 				}
 				Flush();
+				int start = colors[^1].LinkStart;
 				colors.RemoveAt(colors.Count - 1);
+				if (start >= 0 && IsLinkUrl(shown.ToString(start, shown.Length - start)))
+				{
+					Offer(shown.ToString(start, shown.Length - start));
+				}
 				return true;
 			}
 
 			bool Apply(string tag)
 			{
+				if (tag.Length > 5 && tag.StartsWith("link=", StringComparison.OrdinalIgnoreCase))
+				{
+					string address = tag[5..];
+					if (!IsLinkUrl(address) || !Push(true, RoleColor("link", theme)))
+					{
+						return false;
+					}
+					Offer(address);
+					return true;
+				}
 				string lower = tag.ToLowerInvariant();
 				switch (lower)
 				{
@@ -274,7 +477,7 @@ namespace GenOnlineService.Portal.Client
 						bold = false;
 						return true;
 					case "link":
-						return Push(true, RoleColor("link", theme));
+						return Push(true, RoleColor("link", theme), true);
 					case "/link":
 						return Pop(true);
 					case "/c":
@@ -296,11 +499,13 @@ namespace GenOnlineService.Portal.Client
 			{
 				if (body[i] != '[')
 				{
+					shown.Append(body[i]);
 					text.Append(body[i++]);
 					continue;
 				}
 				if (i + 1 < body.Length && body[i + 1] == '[')
 				{
+					shown.Append('[');
 					text.Append('[');
 					i += 2;
 					continue;
@@ -308,6 +513,7 @@ namespace GenOnlineService.Portal.Client
 				int end = body.IndexOf(']', i + 1);
 				if (end < 0 || !Apply(body[(i + 1)..end]))
 				{
+					shown.Append('[');
 					text.Append('[');
 					i++;
 					if (!problems.Contains(PortalMotdProblem.UnknownTag))
@@ -323,6 +529,7 @@ namespace GenOnlineService.Portal.Client
 			{
 				problems.Add(PortalMotdProblem.UnclosedTag);
 			}
+			url = firstUrl;
 			return runs;
 		}
 

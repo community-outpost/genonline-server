@@ -1919,7 +1919,7 @@ table a:hover {
   color: var(--go-color-status-danger);
 }
 
-/* the welcome screen's list box at 800x600, where the game lays it out: 324 by 413 pixels, Arial 10 point drawn 13 pixels high on 16 pixel rows */
+/* the welcome screen's list box at 800x600, where the game lays it out: 437 by 383 pixels in Zero Hour and 421 by 376 in Generals, Arial 10 point drawn 13 pixels high on 16 pixel rows */
 /* The preview paints as one layer under a dialog backdrop, since its zoomed scroll box otherwise paints above it */
 .go-motd-stage {
   container-type: inline-size;
@@ -1931,8 +1931,8 @@ table a:hover {
 .go-motd-game {
   --motd-frame: #2F37A8;
   box-sizing: border-box;
-  width: 324px;
-  height: 413px;
+  width: 437px;
+  height: 383px;
   padding: 2px 4px;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -1947,13 +1947,13 @@ table a:hover {
 }
 
 /* whole steps keep the 13 pixel text sharp, as the game scales the screen up */
-@container (min-width: 486px) {
+@container (min-width: 656px) {
   .go-motd-game {
     zoom: 1.5;
   }
 }
 
-@container (min-width: 648px) {
+@container (min-width: 874px) {
   .go-motd-game {
     zoom: 2;
   }
@@ -1961,6 +1961,8 @@ table a:hover {
 
 .go-motd-game[data-theme="generals"] {
   --motd-frame: #6B3A06;
+  width: 421px;
+  height: 376px;
 }
 
 /* the game wraps a long line at its spaces and breaks a word wider than the box */
@@ -1974,6 +1976,63 @@ table a:hover {
   display: block;
   max-width: 100%;
   height: auto;
+  margin-inline: auto;
+}
+
+/* the game centres an image narrower than the list unless its line names a side */
+.go-motd-image[data-align="left"] img {
+  margin-inline: 0 auto;
+}
+
+.go-motd-image[data-align="right"] img {
+  margin-inline: auto 0;
+}
+
+.go-motd-link {
+  cursor: pointer;
+}
+
+/* each wrapped line of a text line at a side sits there, as the game draws it */
+.go-motd-line[data-align="center"] {
+  text-align: center;
+}
+
+.go-motd-line[data-align="right"] {
+  text-align: right;
+}
+
+.go-motd-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--go-space-2);
+}
+
+.go-motd-pick {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 64px;
+  padding: var(--go-space-1);
+  border: 1px solid var(--go-color-border-control);
+  border-radius: var(--go-radius-sm);
+  background-color: #05060C;
+  cursor: pointer;
+}
+
+.go-motd-pick img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.go-motd-pick[aria-checked="true"] {
+  outline: 2px solid var(--go-color-accent-default);
+  outline-offset: 1px;
+}
+
+.go-motd-pick:focus-visible {
+  outline: 2px solid var(--go-color-border-focus);
+  outline-offset: 2px;
 }
 
 .go-motd-file {
