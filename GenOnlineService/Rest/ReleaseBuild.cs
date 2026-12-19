@@ -38,6 +38,7 @@ namespace GenOnlineService.Rest
 
 	// The executable of the Windows release of a game client, so a build for another platform presents the same checksum.
 	// A URL in ReleaseBuilds names the file by hand. Without one, the release the launcher installs from the release feed is used.
+	// A binary built for another platform is the client file of the live manifest of its platform folder in the feed, when that manifest is of the live Windows release.
 	public sealed class ReleaseBuilds
 	{
 		public const string SettingsSection = "ReleaseBuilds";
@@ -62,6 +63,8 @@ namespace GenOnlineService.Rest
 
 		private readonly SemaphoreSlim m_readLock = new SemaphoreSlim(1, 1);
 		private readonly ConcurrentDictionary<string, ReleaseBuildResponse> m_builds = new(StringComparer.Ordinal);
+		// The binaries of the release the pointer named last, under the SHA-256 of its executable
+		private readonly ConcurrentDictionary<string, IReadOnlySet<string>> m_binaries = new(StringComparer.Ordinal);
 		private DateTime m_pausedUntil = DateTime.MinValue;
 		private readonly ConcurrentDictionary<string, FeedState> m_feedStates = new(StringComparer.Ordinal);
 
@@ -84,7 +87,37 @@ namespace GenOnlineService.Rest
 			return Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed) && parsed.Scheme == Uri.UriSchemeHttps ? url : null;
 		}
 
-		public async Task<Result<ReleaseBuildResponse>> GetAsync(string? clientID, CancellationToken cancellationToken = default)
+		public static bool IsSha256(string? value)
+		{
+			return value != null && value.Length == 64 && value.All(Uri.IsHexDigit);
+		}
+
+		public bool IsRegistered(string releaseSha256, string binarySha256)
+		{
+			return m_binaries.TryGetValue(releaseSha256.ToLowerInvariant(), out IReadOnlySet<string>? binaries) && binaries.Contains(binarySha256.ToLowerInvariant());
+		}
+
+		// Only a binary registered for the release gets its checksum
+		public async Task<Result<ReleaseBuildResponse>> GetAsync(string? clientID, string? sha256, CancellationToken cancellationToken = default)
+		{
+			if (String.IsNullOrEmpty(clientID))
+			{
+				return Result.Invalid("client");
+			}
+			if (!IsSha256(sha256))
+			{
+				return Result.Invalid("sha256");
+			}
+
+			Result<ReleaseBuildResponse> result = await GetBuildAsync(clientID, cancellationToken);
+			if (result.Ok && !IsRegistered(result.Data!.Sha256, sha256!))
+			{
+				return Result.NotFound("release_build");
+			}
+			return result;
+		}
+
+		internal async Task<Result<ReleaseBuildResponse>> GetBuildAsync(string? clientID, CancellationToken cancellationToken = default)
 		{
 			if (String.IsNullOrEmpty(clientID))
 			{
@@ -203,6 +236,7 @@ namespace GenOnlineService.Rest
 					s_log.LogInformation("Release build of {ClientID} from release {Release} (sequence {Sequence}): {FileName}, {Size} bytes, CRC {Crc}, SHA-256 {Sha256}", client.ClientID, pointer.Release, pointer.Sequence, build.FileName, build.Size, build.Crc, build.Sha256);
 				}
 
+				m_binaries[build.Sha256] = await RefreshPlatformsAsync(state, client, settings, pointer.Release);
 				Commit(state, build, pointer.Sequence);
 			}
 			catch (Exception ex)
@@ -226,6 +260,70 @@ namespace GenOnlineService.Rest
 			}
 		}
 
+		// A platform that cannot be read keeps the binary read last, so it never holds back the Windows build
+		private async Task<IReadOnlySet<string>> RefreshPlatformsAsync(FeedState state, RegisteredClient client, ReleaseFeed.Settings settings, string release)
+		{
+			IReadOnlyList<string> platforms = settings.Platforms ?? [];
+			foreach (string platform in platforms)
+			{
+				PlatformState known = state.Platforms.GetValueOrDefault(platform) ?? new PlatformState();
+				try
+				{
+					state.Platforms[platform] = await ReadPlatformAsync(known, client, settings, platform);
+				}
+				catch (Exception ex)
+				{
+					s_log.LogWarning(ex, "Could not read the {Platform} client of {ClientID} from the release feed, so its binary read last stays", platform, client.ClientID);
+				}
+			}
+
+			return state.Platforms
+				.Where(entry => platforms.Contains(entry.Key) && entry.Value.Binary != null && entry.Value.Release == release)
+				.Select(entry => entry.Value.Binary!)
+				.ToHashSet(StringComparer.Ordinal);
+		}
+
+		private async Task<PlatformState> ReadPlatformAsync(PlatformState known, RegisteredClient client, ReleaseFeed.Settings settings, string platform)
+		{
+			ReleaseFeed.Pointer? pointer = await m_feed.ReadPointerAsync(settings, client.Game, platform);
+			if (pointer == null)
+			{
+				// Not signed, so it clears nothing that was verified before
+				if (known.Binary != null)
+				{
+					throw new InvalidDataException($"The {settings.Channel} channel of {platform}/{client.Game} has no pointer now");
+				}
+				return known;
+			}
+			if (pointer.Sequence < known.Sequence)
+			{
+				throw new InvalidDataException($"The pointer of {platform}/{client.Game} has sequence {pointer.Sequence} after {known.Sequence}");
+			}
+			if (pointer.Expires <= m_time.GetUtcNow())
+			{
+				throw new InvalidDataException($"The pointer of {platform}/{client.Game} expired at {pointer.Expires:u}");
+			}
+			if (pointer.Disabled)
+			{
+				return new PlatformState { Sequence = pointer.Sequence };
+			}
+			if (String.Equals(known.ManifestSha256, pointer.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+			{
+				return known with { Sequence = pointer.Sequence };
+			}
+
+			ReleaseFeed.Manifest manifest = await m_feed.ReadManifestAsync(settings, client.Game, pointer, platform);
+			List<ReleaseFeed.FileEntry> entries = manifest.Files.Where(file => String.Equals(file.Path, client.ClientID, StringComparison.OrdinalIgnoreCase)).ToList();
+			if (entries.Count != 1 || !IsSha256(entries[0].Sha256))
+			{
+				throw new InvalidDataException($"The manifest of {platform}/{client.Game} {pointer.Release} lists {entries.Count} valid files named {client.ClientID}");
+			}
+
+			string binary = entries[0].Sha256.ToLowerInvariant();
+			s_log.LogInformation("{Platform} binary of {ClientID} from release {Release} (sequence {Sequence}): SHA-256 {Sha256}", platform, client.ClientID, pointer.Release, pointer.Sequence, binary);
+			return new PlatformState { Sequence = pointer.Sequence, ManifestSha256 = pointer.ManifestSha256, Release = pointer.Release, Binary = binary };
+		}
+
 		private void Commit(FeedState state, ReleaseBuildResponse? build, ulong sequence)
 		{
 			lock (state)
@@ -247,6 +345,16 @@ namespace GenOnlineService.Rest
 			public DateTime NextRefresh = DateTime.MinValue;
 			public int Failures;
 			public Task? Refresh;
+			// Only the refresh running now reads and writes it
+			public readonly Dictionary<string, PlatformState> Platforms = new(StringComparer.Ordinal);
+		}
+
+		private sealed record PlatformState
+		{
+			public ulong Sequence { get; init; }
+			public string? ManifestSha256 { get; init; }
+			public string? Release { get; init; }
+			public string? Binary { get; init; }
 		}
 
 		// The download serves every waiting request, so the cancellation of one request never stops it
