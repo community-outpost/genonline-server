@@ -195,15 +195,24 @@ namespace GenOnlineService.Rest
 
 		// Translates one older public line on a staff request and keeps the translation. The line comes back without one when it is English.
 		// The audit row is written before the text leaves, like a read
-		public static async Task<(PortalChatLogLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, ChatTranslator? translator, Database.ModerationActor actor, long messageID, CancellationToken cancellationToken = default)
+		// A caller without the chat log permission translates only the lines a report holds as evidence, and only as a person
+		public static async Task<(PortalChatLogLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, ChatTranslator? translator, Database.ModerationActor actor, long messageID, CancellationToken cancellationToken = default, bool evidenceOnly = false)
 		{
 			if (translator == null)
 			{
 				return (null, Result.Fail(RestCodes.ServiceUnavailable, new { What = "translation" }));
 			}
+			if (evidenceOnly && (actor.Kind != AuditActorKinds.User || actor.UserID is not > 0))
+			{
+				return (null, Result.NotFound("message"));
+			}
+			if (!TranslateRateLimiter.TryConsume(actor.UserID ?? 0, out long retryAfterMs))
+			{
+				return (null, Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs }));
+			}
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			ChatMessage? row = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ID == messageID, cancellationToken);
-			if (row == null || row.Kind is not (ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match))
+			if (row == null || row.Kind is not (ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match) || (evidenceOnly && !await IsReportEvidenceAsync(db, messageID, cancellationToken)))
 			{
 				return (null, Result.NotFound("message"));
 			}
@@ -228,6 +237,18 @@ namespace GenOnlineService.Rest
 
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, [row.SenderID]);
 			return (LineOf(row, names), null);
+		}
+
+		// The evidence is a jsonb column, so the pattern only narrows the rows and the parsed ids decide
+		private static async Task<bool> IsReportEvidenceAsync(AppDbContext db, long messageID, CancellationToken cancellationToken)
+		{
+			string pattern = "\"id\": ?" + messageID.ToString(CultureInfo.InvariantCulture) + "[,}]";
+			List<PlayerReport> candidates = await db.PlayerReports.FromSql($"SELECT * FROM player_reports WHERE evidence::text ~ {pattern}").AsNoTracking().Take(50).ToListAsync(cancellationToken);
+			return candidates.Any(r =>
+			{
+				Database.Chat.ReportEvidence evidence = Database.Chat.ReadEvidence(r);
+				return (evidence.Message != null ? evidence.Before.Append(evidence.Message).Concat(evidence.After) : evidence.Messages.Concat(evidence.MatchMessages)).Any(m => m.ID == messageID);
+			});
 		}
 
 		public const int RecentScanned = 2000;
@@ -265,15 +286,49 @@ namespace GenOnlineService.Rest
 		}
 	}
 
+	// Each person translates at most 30 lines in any 60 s window, since every line costs a call to the translator
+	internal static class TranslateRateLimiter
+	{
+		public const int Lines = 30;
+		public static readonly TimeSpan Window = TimeSpan.FromSeconds(60);
+
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, Queue<DateTime>> s_recent = new();
+
+		public static bool TryConsume(long userID, out long retryAfterMs)
+		{
+			DateTime now = DateTime.UtcNow;
+			Queue<DateTime> recent = s_recent.GetOrAdd(userID, _ => new Queue<DateTime>());
+			lock (recent)
+			{
+				while (recent.Count > 0 && now - recent.Peek() >= Window)
+				{
+					recent.Dequeue();
+				}
+				if (recent.Count >= Lines)
+				{
+					retryAfterMs = Math.Max(1, (long)Math.Ceiling((recent.Peek() + Window - now).TotalMilliseconds));
+					return false;
+				}
+				recent.Enqueue(now);
+				retryAfterMs = 0;
+				return true;
+			}
+		}
+
+		internal static void Reset() => s_recent.Clear();
+	}
+
 	[ApiController]
 	[Authorize]
 	public sealed class StaffChatLogsController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly IAuthorizationService m_authorization;
 
-		public StaffChatLogsController(IDbContextFactory<AppDbContext> dbFactory)
+		public StaffChatLogsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
 		{
 			m_dbFactory = dbFactory;
+			m_authorization = authorization;
 		}
 
 		// ?conversation=channel:<id>|lobby:<id>|match:<id>&user_id=&from=&to=&before_id=&limit= (default 50, at most 200), newest first, keyset paged
@@ -302,14 +357,22 @@ namespace GenOnlineService.Rest
 			RestResults.Ok(await StaffChatLogs.ConversationsAsync(m_dbFactory, HttpContext.RequestServices.GetService<LobbyManager>(), HttpContext.RequestAborted));
 
 		// The line comes back with its English translation, or without one when it is English already. 503 while translation is off or the translator fails
+		// Case reviewers translate the chat lines of a report too
 		[AllowSignInCookie]
-		[RequirePermission(Permissions.ChatLogs)]
+		[RequirePermission(Permissions.ChatLogs, PermissionGroups.Cases)]
 		[EndpointSummary("Translates one public chat line to English and keeps the translation.")]
+		[EndpointDescription("Without the chat log permission only a line a report holds as evidence is translated, otherwise the answer is 404. Each person may translate 30 lines a minute.")]
 		[ProducesResponseType<PortalChatLogLine>(StatusCodes.Status200OK)]
 		[HttpPost("~/api/v1/admin/chat/{id:long}/translate")]
 		public async Task<IActionResult> Translate(long id)
 		{
-			(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(m_dbFactory, ChatTranslator.Current, CallerActors.Of(User), id, HttpContext.RequestAborted);
+			bool full = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.ChatLogs))).Succeeded;
+			// anticheat and rule hits hold no chat lines, so only the reports kind opens evidence
+			if (!full && !await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.Moderate))
+			{
+				return RestResults.Fail(Result.NotFound("message"));
+			}
+			(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(m_dbFactory, ChatTranslator.Current, CallerActors.Of(User), id, HttpContext.RequestAborted, !full);
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(line!);
 		}
 

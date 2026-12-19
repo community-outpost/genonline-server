@@ -170,7 +170,7 @@ namespace GenOnlineService.Portal.Client
 		{
 			if (context.Outcome != "sanctioned")
 			{
-				return "no action";
+				return context.Outcome == "elsewhere" ? "handled elsewhere" : "no action";
 			}
 			string what = context.SanctionType ?? "sanction";
 			return context.SanctionState switch

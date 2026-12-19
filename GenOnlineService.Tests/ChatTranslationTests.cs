@@ -154,6 +154,55 @@ public class ChatTranslationTests
 		Assert.Equal(2, await check.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView));
 	}
 
+	private static string Snapshot(long id) =>
+		"{\"id\":" + id + ",\"kind\":\"channel\",\"channel_id\":1,\"sender_id\":300,\"type\":\"chat\",\"content\":\"Bonjour\",\"created_at\":\"2026-12-01T10:00:00Z\"}";
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ACaseReviewerTranslatesOnlyReportEvidenceAsAPerson(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		long evidence, context, playerEvidence, other;
+		await using (AppDbContext db = probe.Open())
+		{
+			ChatMessage[] lines = Enumerable.Range(0, 4).Select(_ => new ChatMessage { Kind = ChatMessageKinds.Channel, ChannelID = 1, SenderID = 300, Type = ChatMessageTypes.Chat, Content = "Bien joué tout le monde", CreatedAt = DateTime.UtcNow }).ToArray();
+			db.ChatMessages.AddRange(lines);
+			await db.SaveChangesAsync();
+			(evidence, context, playerEvidence, other) = (lines[0].ID, lines[1].ID, lines[2].ID, lines[3].ID);
+			db.PlayerReports.Add(new PlayerReport { ReporterID = 7, ReportedUserID = 300, MessageID = evidence, Evidence = "{\"message\":" + Snapshot(evidence) + ",\"before\":[" + Snapshot(context) + "],\"after\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = DateTime.UtcNow });
+			db.PlayerReports.Add(new PlayerReport { ReporterID = 7, ReportedUserID = 300, Evidence = "{\"messages\":[" + Snapshot(playerEvidence) + "]}", Status = PlayerReportStatuses.Open, CreatedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+		}
+		ChatTranslator translator = Translator(new FakeLibreTranslate(French));
+		ProbeFactory factory = new(probe);
+		Database.ModerationActor reviewer = new() { Kind = AuditActorKinds.User, UserID = 21, Name = "user:21", Source = ModerationSources.Api };
+		Database.ModerationActor service = new() { Kind = AuditActorKinds.ServiceAccount, UserID = 21, Name = "service_account:21", Source = ModerationSources.Api };
+
+		foreach (long id in new[] { evidence, context, playerEvidence })
+		{
+			Assert.Null((await StaffChatLogs.TranslateAsync(factory, translator, reviewer, id, evidenceOnly: true)).Failure);
+		}
+		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, reviewer, other, evidenceOnly: true)).Failure?.Code);
+		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, service, evidence, evidenceOnly: true)).Failure?.Code);
+		Assert.Null((await StaffChatLogs.TranslateAsync(factory, translator, service, other)).Failure);
+	}
+
+	[Fact]
+	public async Task TranslatingIsLimitedPerPerson()
+	{
+		TranslateRateLimiter.Reset();
+		for (int i = 0; i < TranslateRateLimiter.Lines; i++)
+		{
+			Assert.True(TranslateRateLimiter.TryConsume(22, out _));
+		}
+		Assert.False(TranslateRateLimiter.TryConsume(22, out long retryAfterMs));
+		Assert.True(retryAfterMs > 0);
+		Assert.True(TranslateRateLimiter.TryConsume(23, out _));
+		Database.ModerationActor reviewer = new() { Kind = AuditActorKinds.User, UserID = 22, Name = "user:22", Source = ModerationSources.Api };
+		Assert.Equal(ErrorCodes.RateLimited, (await StaffChatLogs.TranslateAsync(null!, Translator(new FakeLibreTranslate(French)), reviewer, 9999)).Failure?.Code);
+	}
+
 	[Fact]
 	public void OnlyStaffInTheAudienceReceiveTheTranslation()
 	{

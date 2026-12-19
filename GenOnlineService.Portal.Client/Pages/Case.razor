@@ -168,14 +168,38 @@ else
         <AppealDecisionDialog Appeal="@appeal" @bind-Open="m_appealOpen" OnDone="LoadAppealAsync" />
     }
 
+    @if (found.SanctionsSinceSignal.Count > 0)
+    {
+        <BbAlert Variant="AlertVariant.Warning" Class="bb:mb-4" data-testid="sanctioned-since">
+            <Icon>
+                <LucideIcon Name="gavel" Class="bb:h-4 bb:w-4" />
+            </Icon>
+            <ChildContent>
+                <BbAlertTitle>@(Waiting ? "Sanctioned since the first signal" : "Sanctioned between the first signal and the decision")</BbAlertTitle>
+                <BbAlertDescription>
+                    <ul>
+                        @foreach (PortalCaseSanction since in found.SanctionsSinceSignal)
+                        {
+                            <li><BbLink Href="@PortalRoutes.PlayerTab(found.Player.Id, "sanctions")">@PortalWords.SanctionType(since.Type)</BbLink> <When Value="@since.CreatedAt" />@(String.IsNullOrEmpty(since.Reason) ? "" : ": " + since.Reason)</li>
+                        }
+                    </ul>
+                    @if (Waiting)
+                    {
+                        <p>Already handled elsewhere counts the reporters as upheld while one of these sanctions stands at the decision, and leaves them out of the score otherwise. No action counts them as dismissed.</p>
+                    }
+                </BbAlertDescription>
+            </ChildContent>
+        </BbAlert>
+    }
+
     @if (!Waiting && found.Case is PortalCaseSummary decided)
     {
-        <BbAlert Variant="@(decided.Outcome == "sanctioned" ? AlertVariant.Warning : AlertVariant.Default)" Class="bb:mb-4">
+        <BbAlert Variant="@(decided.Outcome == "sanctioned" ? AlertVariant.Warning : AlertVariant.Default)" Class="bb:mb-4" data-testid="case-decided">
             <Icon>
                 <LucideIcon Name="@(decided.Outcome == "sanctioned" ? "gavel" : "check")" Class="bb:h-4 bb:w-4" />
             </Icon>
             <ChildContent>
-                <BbAlertTitle>@(decided.Outcome == "sanctioned" ? "Decided with a sanction" : "Decided with no action")</BbAlertTitle>
+                <BbAlertTitle>@(decided.Outcome == "sanctioned" ? "Decided with a sanction" : decided.Outcome == "elsewhere" ? "Decided as handled elsewhere" : "Decided with no action")</BbAlertTitle>
                 <BbAlertDescription>
                     @if (decided.ClosedBy != null)
                     {
@@ -341,6 +365,7 @@ else
                                 <BbLabel For="case-outcome">Outcome</BbLabel>
                                 <BbNativeSelect TValue="string" Id="case-outcome" Value="@m_outcome" ValueChanged="@((string? v) => ChooseOutcome(v))" Class="bb:w-full" data-testid="case-outcome">
                                     <option value="no_action">No action</option>
+                                    <option value="elsewhere">Already handled elsewhere</option>
                                     @if (Session.Can(PermissionNames.ModerationKick))
                                     {
                                         <option value="kick">Kick</option>
@@ -358,8 +383,12 @@ else
                                         <option value="ban">Ban</option>
                                     }
                                 </BbNativeSelect>
+                                @if (m_outcome == "elsewhere")
+                                {
+                                    <p class="bb:text-sm bb:text-muted-foreground" data-testid="elsewhere-help">The reporters count as upheld while a sanction of the player given after the report still stands at the decision, and are left out of the score otherwise.</p>
+                                }
                             </div>
-                            @if (m_outcome != "no_action")
+                            @if (m_outcome is not ("no_action" or "elsewhere"))
                             {
                                 <SanctionDecision Type="@m_outcome" IdPrefix="case" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
                                                   Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Targets="@m_targets" PlayerId="@found.Player.Id" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
@@ -440,7 +469,7 @@ else
                             @foreach (PortalCaseSummary prior in found.Standing.PriorCases)
                             {
                                 <li>
-                                    <BbLink Href="@PortalRoutes.DecidedCasePage(prior.Id)">@(prior.Outcome == "sanctioned" ? "Sanctioned" : "No action")</BbLink>
+                                    <BbLink Href="@PortalRoutes.DecidedCasePage(prior.Id)">@(prior.Outcome == "sanctioned" ? "Sanctioned" : prior.Outcome == "elsewhere" ? "Handled elsewhere" : "No action")</BbLink>
                                     @if (prior.ClosedAt is DateTime closed)
                                     {
                                         <span class="bb:text-muted-foreground"> <When Value="@closed" /></span>
@@ -601,7 +630,7 @@ else
 
     private void ChooseOutcome(string? outcome)
     {
-        m_outcome = outcome is "kick" or "warn" or "mute" or "ban" ? outcome : "no_action";
+        m_outcome = outcome is "kick" or "warn" or "mute" or "ban" or "elsewhere" ? outcome : "no_action";
         m_duration = SanctionDecision.DefaultDuration(m_outcome);
         m_targets = new();
     }
@@ -657,7 +686,11 @@ else
             return;
         }
         m_case = m_case with { Case = answer.Value };
+        await RefreshCountsAsync();
     }
+
+    // the sidebar badge follows a claim, a release, an escalation and a decision at once instead of at the next poll
+    private Task RefreshCountsAsync() => Shell?.RefreshCountsAsync() ?? Task.CompletedTask;
 
     private async Task<(bool Ok, string? Done, string? Error)> TakeOverAsync(string note)
     {
@@ -666,6 +699,7 @@ else
         {
             m_case = m_case with { Case = answer.Value };
         }
+        await RefreshCountsAsync();
         return (answer.Value != null, "You hold the case now. The previous holder got a notice with your reason.", answer.Error);
     }
 
@@ -676,6 +710,7 @@ else
         {
             m_case = m_case with { Case = answer.Value };
         }
+        await RefreshCountsAsync();
         return (answer.Value != null, "The case waits for a senior now. Your claim ended.", answer.Error);
     }
 
@@ -686,6 +721,7 @@ else
         {
             m_case = m_case with { Case = answer.Value };
         }
+        await RefreshCountsAsync();
         return (answer.Value != null, "The case is back with the one who escalated it. They got a notice with your note.", answer.Error);
     }
 
@@ -701,6 +737,7 @@ else
         }
         // an escalated case stays open for the next senior
         m_case = m_case with { Case = m_case.Case?.Escalation != null ? m_case.Case with { ClaimedBy = null, ClaimedAt = null, LastActiveAt = null } : null };
+        await RefreshCountsAsync();
     }
 
     private async Task StartClose(bool openNext)
@@ -727,8 +764,8 @@ else
         PortalCloseCase request = new PortalCloseCase
         {
             Signals = found.Signals.Where(s => m_selected.Contains(KeyOf(s))).Select(s => new PortalCaseSignalRef { Kind = s.Kind, Id = s.Id }).ToArray(),
-            Outcome = m_outcome == "no_action" ? "no_action" : "sanctioned",
-            Sanction = m_outcome == "no_action" ? null : new PortalSanctionRequest
+            Outcome = m_outcome is "no_action" or "elsewhere" ? m_outcome : "sanctioned",
+            Sanction = m_outcome is "no_action" or "elsewhere" ? null : new PortalSanctionRequest
             {
                 Type = m_outcome,
                 DurationS = m_outcome is "mute" or "ban" && long.TryParse(m_duration, out long seconds) ? seconds : null,
@@ -752,6 +789,7 @@ else
             return;
         }
 
+        await RefreshCountsAsync();
         Toasts.Success($"The case of {found.Player.FullName} is closed, {PortalText.Count(answer.Value!.Decided)} {(answer.Value.Decided == 1 ? "signal" : "signals")} decided.", "Case closed");
         if (!openNext)
         {

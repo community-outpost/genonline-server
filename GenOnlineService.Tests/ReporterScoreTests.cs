@@ -162,6 +162,147 @@ public class ReporterScoreProbeTests
 		Assert.Equal(new Database.ReporterScore(2, 4), scores[reporter]);
 	}
 
+	// the report comes first, then the sanction elsewhere, then the case closes without one
+	private static async Task<ModerationCase> ReportThenSanctionThenClose(AppDbContext db, long reporter, long player, string outcome, bool liftOnAppeal, string? kind = null, bool liftByStaff = false, bool sanction = true)
+	{
+		await AddReport(db, reporter, player, PlayerReportStatuses.Open, null, 20);
+		Sanction elsewhere = sanction ? await AddSanction(db, player) : new Sanction();
+		if (sanction && (kind != null || liftByStaff))
+		{
+			if (kind != null)
+			{
+				elsewhere.Type = kind;
+			}
+			if (liftByStaff)
+			{
+				(elsewhere.LiftedAt, elsewhere.LiftReason) = (DateTime.UtcNow, "mistake");
+			}
+			await db.SaveChangesAsync();
+		}
+		if (liftOnAppeal)
+		{
+			db.Appeals.Add(new Appeal { SanctionID = elsewhere.ID, UserID = player, Text = "no", Status = AppealStatuses.Lifted, CreatedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+		}
+		ModerationCase decided = await AddCase(db, player, outcome, null);
+		await db.PlayerReports.Where(r => r.ReportedUserID == player).ExecuteUpdateAsync(u => u
+			.SetProperty(r => r.CaseID, decided.ID).SetProperty(r => r.Status, outcome == ModerationCaseOutcomes.NoAction ? PlayerReportStatuses.Dismissed : PlayerReportStatuses.Actioned));
+		return decided;
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ASanctionGivenElsewhereAfterTheReportUpholdsItEvenWhenTheCaseClosesWithNoAction(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long reporter, long player) = await Seed(db);
+		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.NoAction, false);
+
+		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+
+		Assert.Equal(new Database.ReporterScore(1, 1), scores[reporter]);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ASanctionGivenElsewhereThatAnAppealLiftedDoesNotUpholdTheReport(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long reporter, long player) = await Seed(db);
+		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.NoAction, true);
+
+		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+
+		Assert.Equal(new Database.ReporterScore(0, 1), scores[reporter]);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ASanctionBeforeTheReportOrAfterTheDecisionDoesNotUpholdIt(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long reporter, long player) = await Seed(db);
+		await AddSanction(db, player);
+		ModerationCase decided = await AddCase(db, player, ModerationCaseOutcomes.NoAction, null);
+		await AddReport(db, reporter, player, PlayerReportStatuses.Dismissed, decided.ID, 30);
+		await AddSanction(db, player);
+
+		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+
+		Assert.Equal(new Database.ReporterScore(0, 1), scores[reporter]);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ACaseHandledElsewhereUpholdsTheReportWhileASanctionStands(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long reporter, long player) = await Seed(db);
+		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.HandledElsewhere, false);
+
+		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+
+		Assert.Equal(new Database.ReporterScore(1, 1), scores[reporter]);
+	}
+
+	// none, a kick, one an appeal lifted and one staff lifted: nothing stands, so the case is no decision about the reporter
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ACaseHandledElsewhereIsNeutralWhenNoSanctionStands(string provider)
+	{
+		foreach ((bool sanction, string? kind, bool appeal, bool staff) in new[] { (false, (string?)null, false, false), (true, SanctionTypes.Kick, false, false), (true, null, true, false), (true, null, false, true) })
+		{
+			await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+			if (probe == null) return;
+			await using AppDbContext db = probe.Open();
+			(long reporter, long player) = await Seed(db);
+			await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.HandledElsewhere, appeal, kind, staff, sanction);
+
+			Assert.False((await Database.ReporterScores.For(db, [reporter])).ContainsKey(reporter), $"kind {kind} appeal {appeal} staff {staff} sanction {sanction}");
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheCaseShowsTheStandingSanctionsGivenSinceTheReportAndClosingAsHandledElsewhereUpholdsTheReporter(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long reporter, long player) = await Seed(db);
+		await AddReport(db, reporter, player, PlayerReportStatuses.Open, null, 40);
+		Sanction elsewhere = await AddSanction(db, player);
+		Sanction kick = await AddSanction(db, player);
+		kick.Type = SanctionTypes.Kick;
+		Sanction staffLifted = await AddSanction(db, player);
+		(staffLifted.LiftedAt, staffLifted.LiftReason) = (DateTime.UtcNow, "mistake");
+		Sanction appealLifted = await AddSanction(db, player);
+		db.Appeals.Add(new Appeal { SanctionID = appealLifted.ID, UserID = player, Text = "no", Status = AppealStatuses.Lifted, CreatedAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
+		long reportID = await db.PlayerReports.Where(r => r.ReportedUserID == player).Select(r => r.ID).SingleAsync();
+
+		CaseResponse waiting = await CaseActions.DetailAsync(db, player, null, [CaseSignalKinds.Report], default);
+		Assert.Equal([elsewhere.ID], waiting.SanctionsSinceSignal.Select(s => s.Id));
+
+		(Database.CaseCloseResult result, ModerationCase? closed, _) = await Database.Cases.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, reportID)], reporter,
+			AuditActorKinds.User, ModerationCaseOutcomes.HandledElsewhere, null, null, DateTime.UtcNow);
+		Assert.Equal(Database.CaseCloseResult.Closed, result);
+		Assert.Equal(ModerationCaseOutcomes.HandledElsewhere, closed!.Outcome);
+
+		Assert.Equal(new Database.ReporterScore(1, 1), (await Database.ReporterScores.For(db, [reporter]))[reporter]);
+		CaseResponse decided = await CaseActions.DetailAsync(db, player, closed, [CaseSignalKinds.Report], default);
+		Assert.Equal([elsewhere.ID], decided.SanctionsSinceSignal.Select(s => s.Id));
+		Assert.DoesNotContain(closed.ID, decided.Standing.PriorCases.Select(c => c.Id));
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task EacWitnessesCountThroughTheCaseOfTheirFindingAndSelfReportsDoNot(string provider)

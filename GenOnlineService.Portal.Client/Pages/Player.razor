@@ -621,7 +621,7 @@ else
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalCaseSummary" TValue="string" Property="@(c => c.Outcome!)" Header="Outcome">
                                     <CellTemplate Context="c">
-                                        @(c.Outcome == "sanctioned" ? "Sanctioned" : c.Outcome == "no_action" ? "No action" : "—")
+                                        @(c.Outcome == "sanctioned" ? "Sanctioned" : c.Outcome == "no_action" ? "No action" : c.Outcome == "elsewhere" ? "Handled elsewhere" : "—")
                                     </CellTemplate>
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalCaseSummary" TValue="string" Property="@(c => c.Note!)" Header="Note">

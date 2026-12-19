@@ -239,6 +239,7 @@
         "warn" => "Warn",
         "ban" when duration.Length == 0 => "Ban permanently",
         "mute" or "room_mute" or "ban" => PortalWords.SanctionType(type) + " " + DurationWords(type, duration),
+        "elsewhere" => "Handled elsewhere",
         _ => "No action"
     };
 }
