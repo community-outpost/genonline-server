@@ -120,7 +120,7 @@ else
             </Icon>
             <ChildContent>
                 <BbAlertTitle>The circuit breaker switched this rule to Review</BbAlertTitle>
-                <BbAlertDescription>At @PortalText.Date(tripped) UTC it acted more often in an hour than the limit allows. Its matches wait in the review queue until you set its mode again.</BbAlertDescription>
+                <BbAlertDescription>At @PortalText.Date(tripped) UTC it acted more often in an hour than the limit allows. Its matches wait in the inbox until you set its mode again.</BbAlertDescription>
             </ChildContent>
         </BbAlert>
     }
@@ -352,32 +352,28 @@ else
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog @bind-Open="m_detailsOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Edit details</BbDialogTitle>
-                <BbDialogDescription>The name and description change at once and do not make a new version.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-4">
-                <div class="bb:space-y-2">
-                    <BbLabel For="rule-edit-name">Name</BbLabel>
-                    <BbInput Id="rule-edit-name" @bind-Value="m_name" MaxLength="100" autocomplete="off" />
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="rule-edit-description">Description (optional)</BbLabel>
-                    <BbTextarea Id="rule-edit-description" @bind-Value="m_description" MaxLength="1000" />
-                </div>
-                @if (m_detailsError != null)
-                {
-                    <p class="go-rule-problem" role="alert">@m_detailsError</p>
-                }
+    <SideSheet @bind-Open="m_detailsOpen" Wide="true" Title="Edit details" Eyebrow="Automated rule" TestId="rule-details-sheet" Description="The name and description change at once and do not make a new version.">
+        <ChildContent>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="rule-edit-name">Name</BbLabel>
+                <BbInput Id="rule-edit-name" @bind-Value="m_name" MaxLength="100" autocomplete="off" />
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_detailsOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="SaveDetailsAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="confirm-details">Save</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+            <div class="bb:space-y-2">
+                <BbLabel For="rule-edit-description">Description (optional)</BbLabel>
+                <BbTextarea Id="rule-edit-description" @bind-Value="m_description" MaxLength="1000" />
+            </div>
+            @if (m_detailsError != null)
+            {
+                <p class="go-rule-problem" role="alert">@m_detailsError</p>
+            }
+        </div>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_detailsOpen = false)" Disabled="@m_busy">Cancel</BbButton>
+            <BbButton OnClick="SaveDetailsAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="confirm-details">Save</BbButton>
+        </Footer>
+    </SideSheet>
 
     <BbDialog @bind-Open="m_saveOpen">
         <BbDialogContent>
@@ -420,58 +416,52 @@ else
 
     <ConfirmDialog @bind-Open="m_sweepOpen" Title="@($"Sweep every player with version {rule.CurrentVersion}?")" Description="@SweepConsequence(rule)" ConfirmText="Start the sweep" Busy="@m_busy" Confirm="StartSweepAsync" TestId="confirm-sweep" />
 
-    <BbSheet @bind-Open="m_versionsOpen">
-        <BbSheetContent Class="go-panel go-panel-wide">
-            <BbSheetHeader>
-                <BbSheetTitle>Versions</BbSheetTitle>
-                <BbSheetDescription>Every saved version stays as it was. Compare two by their outlines.</BbSheetDescription>
-            </BbSheetHeader>
-            <div class="go-panel-body">
-                <ul class="go-list" data-testid="version-list">
-                    @foreach (PortalRuleVersion version in m_detail.Versions)
-                    {
-                        <li class="go-list-item">
-                            <div class="bb:min-w-0">
-                                <span class="go-num">v@(version.Number)</span>
-                                <span class="bb:text-sm">@(version.Comment ?? "No comment")</span>
-                                <div class="bb:text-xs bb:text-muted-foreground">@(version.CreatedByPlayer?.FullName ?? version.CreatedBy) · <When Value="@version.CreatedAt" Exact="true" /></div>
-                            </div>
-                            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ShowVersionAsync(version.Number))" aria-pressed="@(m_shownVersion == version.Number ? "true" : "false")">View</BbButton>
-                        </li>
-                    }
-                </ul>
-                @if (m_shownVersion is int shown && m_versionDocs.TryGetValue(shown, out PortalRuleDocument? shownDocument))
+    <SideSheet @bind-Open="m_versionsOpen" Wide="true" Title="Versions" Eyebrow="Automated rule" TestId="versions-sheet" Description="Every saved version stays as it was. Compare two by their outlines.">
+        <ChildContent>
+            <ul class="go-list" data-testid="version-list">
+                @foreach (PortalRuleVersion version in m_detail.Versions)
                 {
-                    <h3 class="go-rule-links-title">Version @shown</h3>
-                    <RuleOutlineView Document="shownDocument" Catalog="m_catalog" />
+                    <li class="go-list-item">
+                        <div class="bb:min-w-0">
+                            <span class="go-num">v@(version.Number)</span>
+                            <span class="bb:text-sm">@(version.Comment ?? "No comment")</span>
+                            <div class="bb:text-xs bb:text-muted-foreground">@(version.CreatedByPlayer?.FullName ?? version.CreatedBy) · <When Value="@version.CreatedAt" Exact="true" /></div>
+                        </div>
+                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ShowVersionAsync(version.Number))" aria-pressed="@(m_shownVersion == version.Number ? "true" : "false")">View</BbButton>
+                    </li>
                 }
-                @if (m_detail.Versions.Count > 1)
+            </ul>
+            @if (m_shownVersion is int shown && m_versionDocs.TryGetValue(shown, out PortalRuleDocument? shownDocument))
+            {
+                <h3 class="go-rule-links-title">Version @shown</h3>
+                <RuleOutlineView Document="shownDocument" Catalog="m_catalog" />
+            }
+            @if (m_detail.Versions.Count > 1)
+            {
+                <div class="go-rule-version-compare">
+                    <BbNativeSelect TValue="int" Value="@m_diffFrom" ValueChanged="@((int v) => DiffAsync(v, m_diffTo))" AriaLabel="Older version" Class="go-rule-operator">
+                        @foreach (PortalRuleVersion version in m_detail.Versions)
+                        {
+                            <option value="@version.Number">v@(version.Number)</option>
+                        }
+                    </BbNativeSelect>
+                    <span class="go-muted bb:text-sm">to</span>
+                    <BbNativeSelect TValue="int" Value="@m_diffTo" ValueChanged="@((int v) => DiffAsync(m_diffFrom, v))" AriaLabel="Newer version" Class="go-rule-operator">
+                        @foreach (PortalRuleVersion version in m_detail.Versions)
+                        {
+                            <option value="@version.Number">v@(version.Number)</option>
+                        }
+                    </BbNativeSelect>
+                </div>
+                @if (m_diff != null)
                 {
-                    <div class="go-rule-version-compare">
-                        <BbNativeSelect TValue="int" Value="@m_diffFrom" ValueChanged="@((int v) => DiffAsync(v, m_diffTo))" AriaLabel="Older version" Class="go-rule-operator">
-                            @foreach (PortalRuleVersion version in m_detail.Versions)
-                            {
-                                <option value="@version.Number">v@(version.Number)</option>
-                            }
-                        </BbNativeSelect>
-                        <span class="go-muted bb:text-sm">to</span>
-                        <BbNativeSelect TValue="int" Value="@m_diffTo" ValueChanged="@((int v) => DiffAsync(m_diffFrom, v))" AriaLabel="Newer version" Class="go-rule-operator">
-                            @foreach (PortalRuleVersion version in m_detail.Versions)
-                            {
-                                <option value="@version.Number">v@(version.Number)</option>
-                            }
-                        </BbNativeSelect>
-                    </div>
-                    @if (m_diff != null)
-                    {
-                        <pre class="go-rule-diff" aria-label="@($"Difference of version {m_diffFrom} to version {m_diffTo}")" data-testid="version-diff">@foreach (RuleOutlineChange change in m_diff)
-                        {<span class="@DiffClass(change.Kind)"><span aria-hidden="true">@(change.Kind == ' ' ? "  " : change.Kind + " ")@change.Line</span><span class="go-sr-only">@(change.Spoken ?? change.Line)@DiffWord(change.Kind)</span>
+                    <pre class="go-rule-diff" aria-label="@($"Difference of version {m_diffFrom} to version {m_diffTo}")" data-testid="version-diff">@foreach (RuleOutlineChange change in m_diff)
+                    {<span class="@DiffClass(change.Kind)"><span aria-hidden="true">@(change.Kind == ' ' ? "  " : change.Kind + " ")@change.Line</span><span class="go-sr-only">@(change.Spoken ?? change.Line)@DiffWord(change.Kind)</span>
 </span>}</pre>
-                    }
                 }
-            </div>
-        </BbSheetContent>
-    </BbSheet>
+            }
+        </ChildContent>
+    </SideSheet>
 }
 
 @code {
@@ -854,7 +844,7 @@ else
     private static string SweepConsequence(PortalRule rule) => rule.Mode switch
     {
         PortalRuleWords.Enforce => $"Every player version {rule.CurrentVersion} matches gets its actions now, as in Enforce mode. Staff are never acted on.",
-        PortalRuleWords.Review => $"Every player version {rule.CurrentVersion} matches goes to the review queue.",
+        PortalRuleWords.Review => $"Every player version {rule.CurrentVersion} matches goes to the inbox.",
         _ => $"Every player version {rule.CurrentVersion} matches is recorded, nothing else happens."
     };
 

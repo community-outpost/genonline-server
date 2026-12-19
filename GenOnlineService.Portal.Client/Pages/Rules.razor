@@ -13,7 +13,7 @@
 }
 else
 {
-    <PageHeader Description="Rules over player data that send players to the review queue, kick, mute or ban. A new rule starts in Watch mode and switched off; preview it before you turn it on.">
+    <PageHeader Description="Rules over player data that send players to the inbox, kick, mute or ban. A new rule starts in Watch mode and switched off; preview it before you turn it on.">
         <Title>Rules</Title>
         <Actions>
             @if (Api.Session!.Can(PermissionNames.AnticheatReview))
@@ -142,41 +142,37 @@ else
 
     <ConfirmDialog Open="@(m_archiving != null)" OpenChanged="@((bool open) => { if (!open) m_archiving = null; })" Title="@($"Archive {m_archiving?.Name}?")" Description="@($"The rule is on and in {PortalRuleWords.ModeLabel(m_archiving?.Mode)} mode. Archiving it stops it acting on players. Its versions and hits are kept, and you can restore it later.")" ConfirmText="Archive rule" Busy="@m_busy" Confirm="@(() => ArchiveAsync(m_archiving!))" TestId="confirm-archive-rule" />
 
-    <BbDialog @bind-Open="m_createOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>New rule</BbDialogTitle>
-                <BbDialogDescription>The rule starts in Watch mode and switched off, with one condition and a Send to review queue action to edit on the canvas.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-4">
-                <div class="bb:space-y-2">
-                    <BbLabel For="rule-name">Name</BbLabel>
-                    <BbInput Id="rule-name" @bind-Value="m_name" MaxLength="100" autocomplete="off" />
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="rule-description">Description (optional)</BbLabel>
-                    <BbTextarea Id="rule-description" @bind-Value="m_description" MaxLength="1000" />
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="rule-new-trigger">Checked on</BbLabel>
-                    <BbNativeSelect TValue="string" Id="rule-new-trigger" @bind-Value="m_trigger" Class="bb:w-full">
-                        @foreach (string trigger in PortalRuleWords.Triggers)
-                        {
-                            <option value="@trigger">@PortalRuleWords.TriggerLabel(trigger)</option>
-                        }
-                    </BbNativeSelect>
-                </div>
-                @if (m_createError != null)
-                {
-                    <p class="go-rule-problem" role="alert">@m_createError</p>
-                }
+    <SideSheet @bind-Open="m_createOpen" Wide="true" Title="New rule" Eyebrow="Automated rule" TestId="rule-sheet" Description="The rule starts in Watch mode and switched off, with one condition and a Send to inbox action to edit on the canvas.">
+        <ChildContent>
+        <div class="bb:space-y-4">
+            <div class="bb:space-y-2">
+                <BbLabel For="rule-name">Name</BbLabel>
+                <BbInput Id="rule-name" @bind-Value="m_name" MaxLength="100" autocomplete="off" />
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="CreateAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="create-rule">Create</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+            <div class="bb:space-y-2">
+                <BbLabel For="rule-description">Description (optional)</BbLabel>
+                <BbTextarea Id="rule-description" @bind-Value="m_description" MaxLength="1000" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="rule-new-trigger">Checked on</BbLabel>
+                <BbNativeSelect TValue="string" Id="rule-new-trigger" @bind-Value="m_trigger" Class="bb:w-full">
+                    @foreach (string trigger in PortalRuleWords.Triggers)
+                    {
+                        <option value="@trigger">@PortalRuleWords.TriggerLabel(trigger)</option>
+                    }
+                </BbNativeSelect>
+            </div>
+            @if (m_createError != null)
+            {
+                <p class="go-rule-problem" role="alert">@m_createError</p>
+            }
+        </div>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_busy">Cancel</BbButton>
+            <BbButton OnClick="CreateAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="create-rule">Create</BbButton>
+        </Footer>
+    </SideSheet>
 }
 
 @code {

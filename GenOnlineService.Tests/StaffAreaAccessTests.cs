@@ -90,7 +90,7 @@ public class StaffAreaAccessTests
 		}
 	}
 
-	// the overview shows feedback staff the counts, never the review queue or the latest sanctions
+	// the overview shows feedback staff the counts, never the inbox or the latest sanctions
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheOverviewShowsOnlyTheSectionsTheCallerWorks(string provider)

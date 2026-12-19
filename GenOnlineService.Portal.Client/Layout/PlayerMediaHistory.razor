@@ -104,7 +104,7 @@
         </div>
         @if (m_hasNext)
         {
-            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Disabled="@m_loading" OnClick="LoadMoreAsync" data-testid="@($"{testId}-more")">Show more</BbButton>
+            <LoadMore More="LoadMoreAsync" Loading="@m_loading" Text="Show more" TestId="@($"{testId}-more")" />
         }
     }
 </section>

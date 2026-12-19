@@ -18,25 +18,25 @@
 else
 {
     <CascadingValue Name="Embedded" Value="true" IsFixed="true">
-        <div class="bb:space-y-8">
+        <div class="go-hub">
             @if (PortalPages.Settings.Allows(Api.Session!))
             {
-                <section id="motd" aria-labelledby="motd-title">
-                    <h2 id="motd-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Message of the day</h2>
+                <section id="motd" class="go-hub-section" aria-labelledby="motd-title">
+                    <h2 id="motd-title" class="go-hub-section-title">Message of the day</h2>
                     <Settings />
                 </section>
             }
             @if (PortalPages.Announcements.Allows(Api.Session!))
             {
-                <section id="announcements" aria-labelledby="announcements-title">
-                    <h2 id="announcements-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Announcements</h2>
+                <section id="announcements" class="go-hub-section" aria-labelledby="announcements-title">
+                    <h2 id="announcements-title" class="go-hub-section-title">Announcements</h2>
                     <Announcements />
                 </section>
             }
             @if (PortalPages.Rooms.Allows(Api.Session!))
             {
-                <section id="rooms" aria-labelledby="rooms-title">
-                    <h2 id="rooms-title" class="bb:mb-2 bb:text-lg bb:font-semibold">Chat rooms</h2>
+                <section id="rooms" class="go-hub-section" aria-labelledby="rooms-title">
+                    <h2 id="rooms-title" class="go-hub-section-title">Chat rooms</h2>
                     <Rooms />
                 </section>
             }

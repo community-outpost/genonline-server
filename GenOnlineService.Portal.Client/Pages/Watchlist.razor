@@ -4,7 +4,7 @@
 
 <PageTitle>Watchlist · Generals Online</PageTitle>
 
-<PageHeader Description="One list for all staff. Watch a player from the player page. The feed shows reports against watched players and sanctions on them since each watch began. With players.inspect it also shows their sign-ins, with the country but never the address, and each player shown is in the audit log as inspected.">
+<PageHeader Description="One list for all staff. Watch a player from the player page. The feed shows reports against watched players and sanctions on them since each watch began. With the Inspect players permission it also shows their sign-ins, with the country but never the address, and each player shown is in the audit log as inspected.">
     <Title>Watchlist</Title>
     <Actions>
         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="LoadAsync">
@@ -43,15 +43,22 @@ else
                     }
                     else
                     {
-                        @foreach (PortalWatch watch in m_list.Players)
-                        {
-                            <div data-testid="watch-row">
-                                <BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink>
-                                <span class="go-muted"> · last sign-in @PortalText.Date(watch.LastSignInAt)</span>
-                                <div class="bb:text-sm go-wrap">@watch.Reason</div>
-                                <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
-                            </div>
-                        }
+                        <BbDataTable TData="PortalWatch" Data="@m_list.Players" ShowToolbar="false" ShowPagination="false" InitialPageSize="@PortalGrid.AllRows" AriaLabel="Watched players">
+                            <Columns>
+                                <BbDataTableColumn TData="PortalWatch" TValue="string" Property="@(w => w.Player.FullName)" Header="Player">
+                                    <CellTemplate Context="watch">
+                                        <span data-testid="watch-row"><BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink></span>
+                                        <div class="bb:text-xs go-muted">Last sign-in @PortalText.Date(watch.LastSignInAt)</div>
+                                    </CellTemplate>
+                                </BbDataTableColumn>
+                                <BbDataTableColumn TData="PortalWatch" TValue="string" Property="@(w => w.Reason)" Header="Reason">
+                                    <CellTemplate Context="watch">
+                                        <span class="go-wrap">@watch.Reason</span>
+                                        <div class="bb:text-xs bb:text-muted-foreground">@watch.AddedBy.FullName, <When Value="@watch.CreatedAt" /></div>
+                                    </CellTemplate>
+                                </BbDataTableColumn>
+                            </Columns>
+                        </BbDataTable>
                     }
                 </BbCardContent>
             </BbCard>

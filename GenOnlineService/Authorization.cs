@@ -134,7 +134,7 @@ namespace GenOnlineService
 			Staff(ModerationEscalations, "Moderation", "Review escalated cases", "See, claim and decide the cases other staff escalated for a second opinion, and hand them back."),
 			Staff(ModerationStats, "Moderation", "Read moderator stats", "See per staff member how many decisions they made and how many were overturned, edited or escalated later."),
 			Staff(AnticheatReview, "Moderation", "Review anti-cheat", "Read the anti-cheat review lists and mark rows reviewed."),
-			Staff(RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the review queue, kick, mute or ban them."),
+			Staff(RulesManage, "Moderation", "Manage automated rules", "Edit, preview and sweep the rules that send players to the inbox, kick, mute or ban them."),
 			Staff(RulesDelete, "Moderation", "Delete automated rules", "Remove an automated rule for good, with its versions and recorded matches."),
 			Staff(SanctionsDelete, "Moderation", "Delete sanctions", "Remove a sanction record for good, with its appeal and evidence. An active mute or ban ends first.") with { NeedsRank = true },
 			Staff(TextRulesManage, "Moderation", "Manage text rules", "Change the word lists, exceptions and rules of the name and chat checks."),

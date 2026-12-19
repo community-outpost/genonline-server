@@ -90,8 +90,11 @@ namespace GenOnlineService.Portal.Client
 		public const string SettingsPage = "/admin/settings";
 		public const string AnnouncementsPage = "/admin/announcements";
 		public const string LivePage = "/admin/live";
+		public const string LobbiesPage = "/admin/lobbies";
 		public const string TextRulesPage = "/admin/text-rules";
+		// The old address of the device search redirects to the Players search mode
 		public const string InvestigatePage = "/admin/investigate";
+		public const string PlayersByDevice = "/admin/players?by=device";
 		public const string ChatLogsPage = "/admin/chat";
 		public const string ConfigPage = "/admin/config";
 		public const string ConfigReviewPage = "/admin/config/review";
@@ -160,7 +163,7 @@ namespace GenOnlineService.Portal.Client
 
 		public static string ClanPage(long id) => ClansPage + "/" + id;
 
-		public static string LobbyPage(long id) => LivePage + "/" + id;
+		public static string LobbyPage(long id) => LobbiesPage + "/" + id;
 
 		public static string MatchesOf(long player) => MatchesPage + "?player=" + player.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -173,9 +176,9 @@ namespace GenOnlineService.Portal.Client
 
 		public static string PlayerToMute(long id) => PlayerPage(id) + "?action=mute";
 
-		public static string InvestigateOf(string kind, string value) => InvestigatePage + "?kind=" + Uri.EscapeDataString(kind) + "&value=" + Uri.EscapeDataString(value);
+		public static string InvestigateOf(string kind, string value) => PlayersByDevice + "&kind=" + Uri.EscapeDataString(kind) + "&value=" + Uri.EscapeDataString(value);
 
-		public static string InvestigateDevice(string kind, string key) => InvestigatePage + "?kind=" + Uri.EscapeDataString(kind) + "&key=" + Uri.EscapeDataString(key);
+		public static string InvestigateDevice(string kind, string key) => PlayersByDevice + "&kind=" + Uri.EscapeDataString(kind) + "&key=" + Uri.EscapeDataString(key);
 	}
 
 	public static class PortalIntegrationPermissions

@@ -1,16 +1,10 @@
-@page "/admin/investigate"
+@* The Players search mode by device or address, the old address of the page redirects to it *@
 @inject PortalApi Api
 @inject NavigationManager Navigation
 
-<PageTitle>Investigate · Generals Online</PageTitle>
-
-<PageHeader Description="Find every account that used a MAC address, machine id, volume serial, device fingerprint, IP address or range, or signed in from a country. Each search is in the audit log.">
-    <Title>Investigate</Title>
-</PageHeader>
-
 @if (!PortalPages.Investigate.Allows(Session))
 {
-    <Refusal Title="Investigate" Description="Searching accounts by device and network identifiers needs the players.inspect permission." Icon="lock" />
+    <Refusal Title="Search by device or address" Description="Searching accounts by device and network identifiers needs the players.inspect permission." Icon="lock" />
 }
 else
 {
@@ -194,16 +188,17 @@ else
     // the service caps the matches of an identifier at the same number
     private const int MatchCap = 50;
 
-    [SupplyParameterFromQuery(Name = "kind")]
+    // Players reads the query and passes it down, since a query parameter of a child created during a location change throws
+    [Parameter]
     public string? Kind { get; set; }
 
-    [SupplyParameterFromQuery(Name = "value")]
+    [Parameter]
     public string? Value { get; set; }
 
-    [SupplyParameterFromQuery(Name = "key")]
+    [Parameter]
     public string? Key { get; set; }
 
-    [SupplyParameterFromQuery(Name = "page")]
+    [Parameter]
     public int? PageNumber { get; set; }
 
     private string m_kind = DefaultKind;

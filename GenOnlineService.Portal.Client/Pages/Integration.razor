@@ -497,22 +497,18 @@ else
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog @bind-Open="m_descriptionOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Description of @integration.Name</BbDialogTitle>
-                <BbDialogDescription>Who runs the integration and what it does, at most 256 characters. An empty description clears it. The change is in the audit log.</BbDialogDescription>
-            </BbDialogHeader>
+    <SideSheet @bind-Open="m_descriptionOpen" Title="@("Description of " + integration.Name)" Eyebrow="Integration" TestId="description-sheet" Description="Who runs the integration and what it does, at most 256 characters. An empty description clears it. The change is in the audit log.">
+        <ChildContent>
             <div class="bb:space-y-2">
                 <BbLabel For="integration-description">Description</BbLabel>
                 <BbTextarea Id="integration-description" @bind-Value="m_description" autocomplete="off" />
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_descriptionOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveDescriptionAsync" Loading="@m_saving" data-testid="save-description">Save</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_descriptionOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveDescriptionAsync" Loading="@m_saving" data-testid="save-description">Save</BbButton>
+        </Footer>
+    </SideSheet>
 
     <BbDialog @bind-Open="m_tokenOpen">
         <BbDialogContent>

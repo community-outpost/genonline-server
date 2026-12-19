@@ -1,4 +1,3 @@
-@page "/admin/cases"
 @inject PortalApi Api
 @inject NavigationManager Navigation
 @inject ToastService Toasts
@@ -6,11 +5,11 @@
 
 @if (!Embedded)
 {
-    <PageTitle>Review queue · Generals Online</PageTitle>
+    <PageTitle>Reports and cases · Generals Online</PageTitle>
 }
 
 <PageHeader Description="One row per player with something waiting. Open a row to see the reports, anti-cheat findings and rule hits together, then decide them in one go. Anti-cheat signals come first, then the longest waiting.">
-    <Title>Review queue</Title>
+    <Title>Reports and cases</Title>
     <Actions>
         <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
             <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
@@ -29,13 +28,13 @@
 
 @if (!PortalPages.Cases.Allows(Session))
 {
-    <Refusal Title="Review queue" Description="The review queue needs a moderation permission or anticheat.review." Icon="lock" />
+    <Refusal Title="Reports and cases" Description="The inbox needs a moderation permission or anticheat.review." Icon="lock" />
 }
 else
 {
     @if (m_error != null)
     {
-        <LoadFailure Title="The queue could not load" Error="@m_error" Retry="@(() => Refresh())" />
+        <LoadFailure Title="The inbox could not load" Error="@m_error" Retry="@(() => Refresh())" />
     }
 
     <BbCard>
@@ -152,7 +151,7 @@ else
                         <FeedSkeleton />
                     </LoadingTemplate>
                 </BbDataGrid>
-                <PortalPager Paging="m_rows" Label="Queue pages" />
+                <PortalPager Paging="m_rows" Label="Inbox pages" />
         </BbCardContent>
     </BbCard>
 }
@@ -246,6 +245,6 @@ else
             Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, m_kind, m_claimed));
             return;
         }
-        Toasts.Show("No case waits in the queue with these filters.", "Queue is empty", ToastVariant.Default, 4000);
+        Toasts.Show("No case waits in the inbox with these filters.", "Inbox is empty", ToastVariant.Default, 4000);
     }
 }

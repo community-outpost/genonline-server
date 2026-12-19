@@ -104,7 +104,7 @@
                             }
                         </BbSidebarMenu>
                     </BbSidebarGroup>
-                    @if (PortalPages.Any(staff, PortalPages.Players, PortalPages.Matches, PortalPages.Leaderboards, PortalPages.Investigate, PortalPages.Watchlist, PortalPages.Feedback))
+                    @if (PortalPages.Any(staff, PortalPages.Players, PortalPages.Matches, PortalPages.Leaderboards, PortalPages.Watchlist, PortalPages.Feedback))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Players</BbSidebarGroupLabel>
@@ -133,15 +133,6 @@
                                         <BbSidebarMenuButton Href="@PortalPages.Leaderboards.Route" Tooltip="Leaderboards">
                                             <LucideIcon Name="trophy" Class="bb:h-4 bb:w-4" />
                                             <span>@PortalPages.Leaderboards.Label</span>
-                                        </BbSidebarMenuButton>
-                                    </BbSidebarMenuItem>
-                                }
-                                @if (PortalPages.Investigate.Allows(staff))
-                                {
-                                    <BbSidebarMenuItem>
-                                        <BbSidebarMenuButton Href="@PortalPages.Investigate.Route" Tooltip="Find accounts by device or address">
-                                            <LucideIcon Name="scan-search" Class="bb:h-4 bb:w-4" />
-                                            <span>@PortalPages.Investigate.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
@@ -358,7 +349,8 @@
 </BbSidebarProvider>
 
 <BbPortalHost />
-<BbToastProvider />
+@* Toasts sit at the top left since a side sheet opens on the right, so they never cover its fields or actions *@
+<BbToastProvider Position="ToastPosition.TopLeft" />
 
 @code {
     private bool m_failed;
@@ -458,7 +450,7 @@
                 yield return ("Overview", null);
                 break;
             case "cases":
-                yield return ("Review queue", item == null ? null : PortalRoutes.CasesPage);
+                yield return ("Inbox", item == null ? null : PortalRoutes.InboxOf("cases"));
                 if (item == "player")
                 {
                     yield return (Named("Case"), null);
@@ -467,9 +459,6 @@
                 {
                     yield return (Named("Case " + item), null);
                 }
-                break;
-            case "appeals":
-                yield return ("Appeals", null);
                 break;
             case "players":
                 yield return ("Players", item == null ? null : PortalRoutes.PlayersPage);
@@ -487,9 +476,6 @@
                 break;
             case "audit":
                 yield return ("Audit log", null);
-                break;
-            case "investigate":
-                yield return ("Investigate", null);
                 break;
             case "live":
             case "lobbies":
@@ -548,7 +534,7 @@
                     yield return ("Rule hits", null);
                     break;
                 }
-                yield return ("Rules", item == null ? null : PortalRoutes.RulesPage);
+                yield return ("Moderation rules", item == null ? null : PortalRoutes.RulesPage);
                 if (item != null)
                 {
                     yield return (Named("Rule " + item), null);

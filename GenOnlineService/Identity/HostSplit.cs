@@ -101,6 +101,11 @@ namespace GenOnlineService.Identity
 			{
 				return endpoint?.Metadata.GetMetadata<AllowSignInCookieAttribute>() != null ? SiteHosts.Api | SiteHosts.Portal : SiteHosts.Api;
 			}
+			// the portal links to the docs viewer and its OpenAPI documents, so both hosts serve them
+			if (path.StartsWithSegments(OpenApi.ApiDocs.ViewerPath) || path.StartsWithSegments("/api/openapi") || path == "/api" || path == "/api/")
+			{
+				return SiteHosts.Api | SiteHosts.Portal;
+			}
 			// both sign-in and the pages show these: the look, the language choice, two-factor setup and passkeys
 			if (path.StartsWithSegments("/portal") || path.StartsWithSegments("/_content")
 				|| path.StartsWithSegments(PortalLook.LanguagePath) || path.StartsWithSegments("/profile/two_factor_auth") || path.StartsWithSegments("/profile/passkeys"))

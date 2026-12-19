@@ -89,14 +89,14 @@ namespace GenOnlineService.Portal.Client
 		public static string ModeDescription(string? mode) => mode switch
 		{
 			Watch => "Records each match only.",
-			Review => "Records each match in the review queue.",
+			Review => "Records each match in the inbox.",
 			Enforce => "Takes the actions and records what it did.",
 			_ => ""
 		};
 
 		public static string ActionLabel(string? action) => action switch
 		{
-			Flag => "Send to review queue",
+			Flag => "Send to inbox",
 			Kick => "Kick",
 			Mute => "Mute",
 			Ban => "Ban",

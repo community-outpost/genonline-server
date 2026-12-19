@@ -1,6 +1,5 @@
 @* Both reads are audited *@
 @page "/admin/cases/player/{Id:long}"
-@page "/admin/players/{Id:long}/case"
 @page "/admin/cases/{CaseId:long}"
 @inject PortalApi Api
 @inject ToastService Toasts
@@ -376,7 +375,7 @@ else
                             </BbButton>
                             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => StartClose(false))" Loading="@m_saving"
                                       Disabled="@CloseBlocked" Class="bb:w-full" data-testid="case-close">
-                                @(SanctionDecision.DurationText(m_outcome, m_duration)) and back to queue
+                                @(SanctionDecision.DurationText(m_outcome, m_duration)) and back to the inbox
                             </BbButton>
                         </div>
                     </BbCardContent>
@@ -771,7 +770,7 @@ else
             Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, Kind, Claimed));
             return;
         }
-        Toasts.Show("No case waits in the queue with these filters.", "Queue is empty", ToastVariant.Default, 4000);
+        Toasts.Show("No case waits in the inbox with these filters.", "Inbox is empty", ToastVariant.Default, 4000);
         Navigation.NavigateTo(PortalRoutes.CasesQueue(Kind, Claimed));
     }
 }
