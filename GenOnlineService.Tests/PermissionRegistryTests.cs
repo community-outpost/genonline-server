@@ -59,7 +59,7 @@ public class PermissionRegistryTests
 		Assert.Equal(new[] { Permissions.AccountsSupport }, Permissions.StaffOnly);
 		Assert.Empty(Permissions.Human.Intersect(Permissions.Machine));
 
-		string[] features = [Permissions.ChatObserverEveryone, Permissions.ClansCreate, Permissions.BotsRun, Permissions.LobbyTwelveSlots];
+		string[] features = [Permissions.ChatObserverEveryone, Permissions.ClansCreate, Permissions.ClansAgeUnrestricted, Permissions.BotsRun, Permissions.LobbyTwelveSlots];
 		Assert.All(features, p => Assert.True(Permissions.ConfersNoStaff(p), p));
 		Assert.All(Permissions.All.Where(Permissions.IsLocalApi), p => Assert.True(Permissions.ConfersNoStaff(p), p));
 		Assert.Equal(features.Length + Permissions.All.Count(Permissions.IsLocalApi), Permissions.All.Count(Permissions.ConfersNoStaff));

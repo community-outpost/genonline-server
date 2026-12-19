@@ -62,6 +62,8 @@ namespace GenOnlineService
 		// Picking a clan tag the reserved list refuses
 		public const string ClansTagsUnrestricted = PermissionNames.ClansTagsUnrestricted;
 		public const string ClansCreate = PermissionNames.ClansCreate;
+		// Creating a clan before the account is old enough, or as staff for an owner who is not old enough yet
+		public const string ClansAgeUnrestricted = PermissionNames.ClansAgeUnrestricted;
 
 		public const string AnticheatReview = PermissionNames.AnticheatReview;
 
@@ -148,6 +150,7 @@ namespace GenOnlineService
 			Staff(BroadcastsManage, "Chat", "Manage broadcasts", "Create and change service broadcasts.", pages: false),
 			Staff(GroupsManage, "Chat", "Manage groups", "Create staff groups and link roles to them, change member limits, and rename, retag or disband any clan. A group never grants a permission.") with { NeedsRank = true },
 			Feature(ClansCreate, "Chat", "Create clans", "Create a clan. Never makes the role staff, so it can go to the everyone role to open clans to all players."),
+			Feature(ClansAgeUnrestricted, "Chat", "Clans for new accounts", "Create a clan before the account is old enough, or as staff pick an owner who is not old enough yet. Never makes the role staff."),
 			Staff(ClansTagsUnrestricted, "Chat", "Any clan tag", "Pick a clan tag the reserved list refuses, such as the tag of an official team.", pages: false),
 			Staff(AnnouncementsSend, "Chat", "Send announcements", "Send an announcement to every connected player."),
 			Staff(NamesProtected, "Players", "Reserved words in own name", "The name of this account may contain words the reserved word list refuses. The length and character rules still apply.", pages: false),

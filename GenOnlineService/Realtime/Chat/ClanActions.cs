@@ -26,11 +26,30 @@ namespace GenOnlineService.Realtime
 	{
 		public static async Task<Result<CreateGroupResponse>> CreateAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, CreateGroupRequest request)
 		{
-			Int64 me = caller.Me;
-			if (!StaffRoles.HasPermission(me, Permissions.ClansCreate))
+			if (!StaffRoles.HasPermission(caller.Me, Permissions.ClansCreate))
 			{
 				return Result.Forbidden(Permissions.ClansCreate);
 			}
+			return await CreateCoreAsync(dbFactory, caller, caller.Me, request);
+		}
+
+		// Staff with groups.manage found a clan for another player, who must meet every rule a player founding a clan meets
+		public static async Task<Result<CreateGroupResponse>> CreateForAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 owner, CreateGroupRequest request)
+		{
+			if (!caller.Manage)
+			{
+				return Result.Forbidden(Permissions.GroupsManage);
+			}
+			if (owner <= 0)
+			{
+				return Result.Invalid("owner_id");
+			}
+			return await CreateCoreAsync(dbFactory, caller, owner, request);
+		}
+
+		// The reserved tag and account age bypasses follow the caller, the mute, ban and clan slot follow the owner
+		private static async Task<Result<CreateGroupResponse>> CreateCoreAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 me, CreateGroupRequest request)
+		{
 			if (request.Name == null || !GroupActions.IsValidGroupName(request.Name))
 			{
 				return Result.Invalid("name");
@@ -43,7 +62,7 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Invalid("description");
 			}
-			if (GroupRules.CheckTag(request.Tag, ReservedTagKeys(), StaffRoles.HasPermission(me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
+			if (GroupRules.CheckTag(request.Tag, ReservedTagKeys(), StaffRoles.HasPermission(caller.Me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
 			{
 				return tagRefused;
 			}
@@ -57,7 +76,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.NotFound("user");
 				}
-				if (GroupRules.CheckAccountAge(createdAt.Value, DateTime.UtcNow, GroupRules.ClanMinAccountAgeDays) is Failure tooNew)
+				if (!StaffRoles.HasPermission(caller.Me, Permissions.ClansAgeUnrestricted) && GroupRules.CheckAccountAge(createdAt.Value, DateTime.UtcNow, GroupRules.ClanMinAccountAgeDays) is Failure tooNew)
 				{
 					return tooNew;
 				}
@@ -76,7 +95,7 @@ namespace GenOnlineService.Realtime
 					return Result.Fail(created.Error!);
 				}
 				names = await RealtimeHub.NamesAsync(db, created.Group.MemberIDs);
-				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, created.Group.Group.ID, new { kind = "clan", name = request.Name, tag = request.Tag });
+				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, created.Group.Group.ID, me == caller.Me ? new { kind = "clan", name = request.Name, tag = request.Tag } : new { kind = "clan", name = request.Name, tag = request.Tag, owner = me });
 			}
 
 			Database.GroupInfo group = created.Group;

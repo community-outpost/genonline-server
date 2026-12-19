@@ -81,7 +81,17 @@ namespace GenOnlineService.Rest
 		public bool TagsUnrestricted { get; init; }
 	}
 
-	// Reads only, the staff pages change clans through /api/v1/groups with groups.manage as players do
+	public sealed record StaffCreateClanRequest
+	{
+		public string? Name { get; init; }
+		public string? Tag { get; init; }
+		public string? Description { get; init; }
+		// the player who becomes the owner, who must be in no clan
+		[JsonPropertyName("owner_id")]
+		public long OwnerId { get; init; }
+	}
+
+	// Reads, and the staff pages change clans through /api/v1/groups with groups.manage as players do
 	public static class StaffClanReads
 	{
 		public const int MaximumQueryLength = 64;
@@ -191,6 +201,21 @@ namespace GenOnlineService.Rest
 			(StaffClanList list, int total) = await StaffClanReads.ListAsync(db, query, page, HttpContext.RequestAborted);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(list);
+		}
+
+		[EndpointSummary("Creates a clan owned by another player.")]
+		[EndpointDescription("The same name, tag, description, account age and one clan per player rules as a player founding a clan in the game. A tag kept for staff and official teams needs clans.tags_unrestricted of the caller, and an owner whose account is too new needs clans.age_unrestricted of the caller. The audit row names the caller and the owner.")]
+		[ProducesResponseType<CreateGroupResponse>(StatusCodes.Status200OK)]
+		[HttpPost("~/api/v1/admin/clans")]
+		public async Task<IActionResult> Create([FromBody] StaffCreateClanRequest? body)
+		{
+			if (body == null)
+			{
+				return RestResults.Invalid("owner_id");
+			}
+			var caller = new GroupCaller(RealtimeClaims.UserID(User), CallerActors.Of(User), Manage: true);
+			var request = new CreateGroupRequest { Kind = GroupKind.Clan, Name = body.Name, Tag = body.Tag, Description = String.IsNullOrEmpty(body.Description) ? null : body.Description };
+			return ApiResults.Answer(await ClanActions.CreateForAsync(m_dbFactory, caller, body.OwnerId, request));
 		}
 
 		[EndpointSummary("Shows a clan with its members and its open invites.")]

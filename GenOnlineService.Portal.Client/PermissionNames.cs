@@ -51,6 +51,7 @@ namespace GenOnlineService
 		public const string GroupsManage = "groups.manage";
 		public const string ClansTagsUnrestricted = "clans.tags_unrestricted";
 		public const string ClansCreate = "clans.create";
+		public const string ClansAgeUnrestricted = "clans.age_unrestricted";
 		public const string AnticheatReview = "anticheat.review";
 		public const string PlayersInspect = "players.inspect";
 		public const string AccountsSupport = "accounts.support";

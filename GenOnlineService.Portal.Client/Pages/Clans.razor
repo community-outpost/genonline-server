@@ -1,15 +1,20 @@
 @page "/admin/clans"
 @inject PortalApi Api
 @inject NavigationManager Navigation
+@inject ToastService Toasts
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
 <PageTitle>Clans · Generals Online</PageTitle>
 
-<PageHeader Description="Every clan by name. Search by a part of the name or tag, a tag that looks the same, a clan id or the player id of a member. Open a clan to rename, retag or disband it, change its member limit or remove members. Every change is in the audit log.">
+<PageHeader Description="Every clan by name. Search by a part of the name or tag, a tag that looks the same, a clan id or the player id of a member. Open a clan to rename, retag or disband it, change its member limit or remove members. Create a clan for any player who is in none. Every change is in the audit log.">
     <Title>Clans</Title>
     <Actions>
         @if (PortalPages.Clans.Allows(Session))
         {
+            <BbButton Size="ButtonSize.Small" OnClick="OpenCreate" data-testid="new-clan">
+                <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
+                New clan
+            </BbButton>
             <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
                 <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
                 Refresh
@@ -88,6 +93,35 @@ else
             <PortalPager Paging="m_rows" Label="Clan pages" />
         </BbCardContent>
     </BbCard>
+
+    <SideSheet @bind-Open="m_createOpen" Title="New clan" Eyebrow="Clan" TestId="clan-sheet" Description="Creates a clan owned by the player you pick, under the rules a player founding a clan meets: the account must be in no clan and old enough, unless you hold clans.age_unrestricted. The change is in the audit log with your name and the owner.">
+        <ChildContent>
+            <div class="bb:space-y-4">
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-new-owner">Owner</BbLabel>
+                    <BbInput Id="clan-new-owner" @bind-Value="m_owner" UpdateTiming="UpdateTiming.Immediate" Placeholder="Name, Name#tag or player id…" autocomplete="off" spellcheck="false" />
+                    <p class="bb:text-xs bb:text-muted-foreground">A whole name must match one player, so use Name#tag or the account id when several share a name.</p>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-new-name">Name</BbLabel>
+                    <BbInput Id="clan-new-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.NameMaxLength" autocomplete="off" />
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-new-tag">Tag</BbLabel>
+                    <BbInput Id="clan-new-tag" @bind-Value="m_tag" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.TagMaxLength" autocomplete="off" spellcheck="false" dir="ltr" />
+                    <p class="bb:text-xs bb:text-muted-foreground">@PortalClanRules.TagMinLength to @PortalClanRules.TagMaxLength letters or digits, unique by its look. A tag kept for staff and official teams needs the clans.tags_unrestricted permission.</p>
+                </div>
+                <div class="bb:space-y-2">
+                    <BbLabel For="clan-new-description">Description (optional)</BbLabel>
+                    <BbTextarea Id="clan-new-description" @bind-Value="m_description" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalClanRules.DescriptionMaxLength" ShowCharacterCount="true" autocomplete="off" />
+                </div>
+            </div>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="CreateAsync" Loading="@m_saving" Disabled="@(!CreateValid)" data-testid="create-clan">Create clan</BbButton>
+        </Footer>
+    </SideSheet>
 }
 
 @code {
@@ -100,6 +134,16 @@ else
     private string? m_typed;
     private string m_viewKey = "";
     private string? m_applied;
+
+    private bool m_createOpen;
+    private bool m_saving;
+    private string? m_owner;
+    private string? m_name;
+    private string? m_tag;
+    private string? m_description;
+
+    private bool CreateValid => !String.IsNullOrWhiteSpace(m_owner) && !String.IsNullOrWhiteSpace(m_name) && m_name.Length <= PortalClanRules.NameMaxLength
+        && PortalClanRules.IsTagShape(m_tag) && (m_description ?? "").Length <= PortalClanRules.DescriptionMaxLength;
 
     protected override void OnInitialized()
     {
@@ -116,6 +160,59 @@ else
             m_typed = Query;
             m_viewKey = query;
         }
+    }
+
+    private void OpenCreate()
+    {
+        m_owner = null;
+        m_name = null;
+        m_tag = null;
+        m_description = null;
+        m_createOpen = true;
+    }
+
+    // A number is the account id, a name or Name#tag must find exactly one player
+    private async Task<long?> ResolveOwnerAsync()
+    {
+        string typed = m_owner!.Trim();
+        if (long.TryParse(typed, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) && id > 0)
+        {
+            return id;
+        }
+        PortalAnswer<PortalPlayerPage> found = await Api.SearchPlayersAsync(typed, 0, 10, CancellationToken.None);
+        if (!found.Ok)
+        {
+            Toasts.Error(PortalText.Error(found.Error), "Not created");
+            return null;
+        }
+        PortalPlayerRow[] matches = found.Value!.Players.Where(p => String.Equals(p.Name, typed, StringComparison.OrdinalIgnoreCase) || String.Equals(p.Name + "#" + p.Tag, typed, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length != 1)
+        {
+            Toasts.Error(matches.Length == 0 ? "No player has that name. Use a whole name, Name#tag or an id." : "Several players have that name. Use Name#tag or an id.", "Not created");
+            return null;
+        }
+        return matches[0].Id;
+    }
+
+    private async Task CreateAsync()
+    {
+        m_saving = true;
+        long? owner = await ResolveOwnerAsync();
+        if (owner == null)
+        {
+            m_saving = false;
+            return;
+        }
+        PortalAnswer<PortalClanCreated> created = await Api.CreateClanAsync(m_name!.Trim(), m_tag!, String.IsNullOrWhiteSpace(m_description) ? null : m_description.Trim(), owner.Value);
+        m_saving = false;
+        if (!created.Ok)
+        {
+            Toasts.Error(created.Error == "invalid_argument" ? "The owner, name, tag or description is not valid." : PortalText.Error(created.Error), "Not created");
+            return;
+        }
+        m_createOpen = false;
+        Toasts.Success($"{m_name!.Trim()} is created and in the audit log.", "Done");
+        Navigation.NavigateTo(PortalRoutes.ClanPage(created.Value!.GroupId));
     }
 
     private void Refresh() => m_viewKey = (Query ?? "") + "#" + DateTime.UtcNow.Ticks;

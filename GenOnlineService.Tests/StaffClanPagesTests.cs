@@ -68,6 +68,20 @@ public class StaffClanPagesTests
 		// the routes the clan page calls, and no other group route, admit the cookie
 		string[] cookie = typeof(GroupsController).GetMethods().Where(m => m.GetCustomAttribute<AllowSignInCookieAttribute>() != null).Select(m => m.Name).Order(StringComparer.Ordinal).ToArray();
 		Assert.Equal(["Disband", "RemoveMember", "SetMemberLimit", "UpdateClan"], cookie);
+		Assert.NotNull(typeof(StaffClansController).GetMethod(nameof(StaffClansController.Create)));
+	}
+
+	[Fact]
+	public void TheAgeBypassIsAFeaturePermissionLikeCreateAndStaysOutOfTheStaffAreaPages()
+	{
+		Assert.Equal("clans.age_unrestricted", Permissions.ClansAgeUnrestricted);
+		Assert.Equal(Permissions.ClansAgeUnrestricted, PermissionNames.ClansAgeUnrestricted);
+		Assert.True(Permissions.ConfersNoStaff(Permissions.ClansAgeUnrestricted));
+		Assert.Contains(Permissions.ClansAgeUnrestricted, Permissions.Human);
+		Assert.DoesNotContain(Permissions.ClansAgeUnrestricted, RoleCatalog.Defaults.Roles[RoleCatalog.Everyone].Permissions);
+		Assert.DoesNotContain(Permissions.ClansAgeUnrestricted, RoleCatalog.Defaults.Roles[RoleCatalog.Moderator].Permissions);
+		Assert.Contains(Permissions.ClansAgeUnrestricted, RoleCatalog.Defaults.Roles[RoleCatalog.Admin].Permissions);
+		Assert.Equal(PermissionNames.GroupsManage, PortalPages.Clans.Permission);
 	}
 }
 
@@ -75,6 +89,73 @@ public class StaffClanPagesTests
 [Collection(AdminAreaCollection.Name)]
 public class StaffClanPagesProbeTests
 {
+	private static GroupCaller Caller(long id, bool manage) => new(id, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = id, Name = $"user:{id}", Source = ModerationSources.Api }, manage);
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StaffCreateAClanForAnotherOwnerUnderTheRulesOfAPlayerAndTheAgeAndTagBypassesFollowTheActingStaff(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		var admin = new AdminBrowser(probe);
+		await admin.SignUp("Chief", "chief@example.org");
+		User chief = await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
+		var moderator = new AdminBrowser(probe);
+		await moderator.SignUp("Warden", "warden@example.org");
+		User warden = await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Moderator);
+		await new AdminBrowser(probe).SignUp("Newcomer", "newcomer@example.org");
+		User newcomer = (await PasswordPagesTests.UserByEmail(probe, "newcomer@example.org"))!;
+		await new AdminBrowser(probe).SignUp("Veteran", "veteran@example.org");
+		User veteran = (await PasswordPagesTests.UserByEmail(probe, "veteran@example.org"))!;
+		await new AdminBrowser(probe).SignUp("Settled", "settled@example.org");
+		User settled = (await PasswordPagesTests.UserByEmail(probe, "settled@example.org"))!;
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.Users.Where(u => u.ID == veteran.ID || u.ID == settled.ID).ExecuteUpdateAsync(set => set.SetProperty(u => u.CreatedAt, DateTime.UtcNow.AddDays(-60)));
+			await StaffRoles.Reload(db);
+		}
+		await Clan(probe, settled.ID, "Settlers", "SET");
+		var factory = new ProbeFactory(probe);
+		string route = "/" + PortalRoutes.Clans;
+
+		// without groups.manage the route is closed and nothing is stored
+		Dictionary<string, string> moderatorCsrf = await moderator.Csrf();
+		Assert.Equal(403, (await moderator.SendJson("POST", route, new { name = "Vets", tag = "VET", owner_id = veteran.ID }, moderatorCsrf)).Status);
+		Assert.Equal(ErrorCodes.Forbidden, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: false), veteran.ID, new CreateGroupRequest { Name = "Vets", Tag = "VET" })).Code);
+
+		// the page's CSRF header is needed with the cookie
+		Assert.Equal(400, (await admin.SendJson("POST", route, new { name = "Vets", tag = "VET", owner_id = veteran.ID })).Status);
+		Dictionary<string, string> csrf = await admin.Csrf();
+
+		// an owner who is in a clan already is refused, and so is a missing owner
+		Assert.Equal(ErrorCodes.ClanAlreadyMember, AdminArea.ErrorOf(await admin.SendJson("POST", route, new { name = "Twice", tag = "TWO", owner_id = settled.ID }, csrf)));
+		Assert.Equal(ErrorCodes.NotFound, AdminArea.ErrorOf(await admin.SendJson("POST", route, new { name = "Ghosts", tag = "GH", owner_id = 987654321 }, csrf)));
+		Assert.Equal(ErrorCodes.InvalidArgument, AdminArea.ErrorOf(await admin.SendJson("POST", route, new { name = "Ghosts", tag = "GH" }, csrf)));
+		Assert.Equal(ErrorCodes.ClanTagTaken, AdminArea.ErrorOf(await admin.SendJson("POST", route, new { name = "Vets", tag = "set", owner_id = veteran.ID }, csrf)));
+
+		// staff holding the age bypass found a clan for an account that is too new, which a manager without it cannot
+		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: true), newcomer.ID, new CreateGroupRequest { Name = "Fresh", Tag = "NEW" })).Code);
+		// and the reserved tag bypass follows the acting staff member too
+		Assert.Equal(ErrorCodes.ClanTagReserved, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: true), veteran.ID, new CreateGroupRequest { Name = "Fake", Tag = "ADMIN" })).Code);
+
+		PageResponse made = await admin.SendJson("POST", route, new { name = "Fresh Faces", tag = "NEW", description = "New here", owner_id = newcomer.ID }, csrf);
+		Assert.Equal(200, made.Status);
+		long clanID = JsonDocument.Parse(made.Body).RootElement.GetProperty("group_id").GetInt64();
+		PortalClanDetail detail = JsonSerializer.Deserialize<PortalClanDetail>((await admin.Get($"/{PortalRoutes.Clans}/{clanID}")).Body, PortalJson.Options)!;
+		Assert.Equal([(newcomer.ID, "owner")], detail.Members.Select(m => (m.Player.Id, m.Rank)).ToArray());
+		Assert.Equal(("Fresh Faces", "NEW", "New here"), (detail.Clan.Name, detail.Clan.Tag, detail.Clan.Description));
+		await using (AppDbContext db = probe.Open())
+		{
+			AuditLogEntry row = await db.AuditLog.AsNoTracking().SingleAsync(a => a.TargetKind == AuditTargetKinds.Group && a.TargetID == clanID);
+			Assert.Equal((ModerationActions.GroupCreate, chief.ID), (row.Action, row.ActorID));
+			Assert.Equal(newcomer.ID, JsonDocument.Parse(row.Details!).RootElement.GetProperty("owner").GetInt64());
+		}
+
+		// a player founding a clan for themselves follows the same rule: a new account is refused without the bypass and allowed with it
+		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await ClanActions.CreateAsync(factory, Caller(warden.ID, manage: false), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Wardens", Tag = "WRD" })).Code);
+		Assert.True((await ClanActions.CreateAsync(factory, Caller(chief.ID, manage: true), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Chiefs", Tag = "CHF" })).Ok);
+	}
+
 	private static async Task<long> Clan(ProbeDatabase probe, long owner, string name, string tag, params long[] members)
 	{
 		await using AppDbContext db = probe.Open();

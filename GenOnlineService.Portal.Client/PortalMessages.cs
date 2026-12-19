@@ -2499,6 +2499,11 @@ namespace GenOnlineService.Portal.Client
 		public DateTime CreatedAt { get; init; }
 	}
 
+	public sealed record PortalClanCreated
+	{
+		public long GroupId { get; init; }
+	}
+
 	public sealed record PortalClanList
 	{
 		public IReadOnlyList<PortalClanSummary> Clans { get; init; } = [];

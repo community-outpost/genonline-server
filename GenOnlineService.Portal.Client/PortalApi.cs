@@ -526,6 +526,9 @@ namespace GenOnlineService.Portal.Client
 		public Task<PortalAnswer<PortalPage<PortalClanSummary>>> ListClansAsync(string? query, int start, int count, CancellationToken cancellationToken = default) =>
 			GetListAsync<PortalClanList, PortalClanSummary>(PortalRoutes.Clans + (String.IsNullOrWhiteSpace(query) ? "" : "?query=" + Uri.EscapeDataString(query.Trim())), start, count, list => list.Clans, cancellationToken);
 
+		public Task<PortalAnswer<PortalClanCreated>> CreateClanAsync(string name, string tag, string? description, long ownerID) =>
+			SendForAsync<PortalClanCreated>(HttpMethod.Post, PortalRoutes.Clans, new { name, tag, description, owner_id = ownerID });
+
 		public Task<PortalAnswer<PortalClanDetail>> GetClanAsync(long clanID, CancellationToken cancellationToken = default) => GetAsync<PortalClanDetail>($"{PortalRoutes.Clans}/{clanID}", cancellationToken);
 
 		// A field left null keeps its value
