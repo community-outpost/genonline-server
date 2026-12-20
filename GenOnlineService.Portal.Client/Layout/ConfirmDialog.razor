@@ -7,6 +7,7 @@
         @ChildContent
         <BbDialogFooter>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@Busy" data-testid="@(TestId + "-cancel")">Cancel</BbButton>
+            @ExtraActions
             <BbButton Variant="@(Destructive ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="@(() => Confirm.InvokeAsync())" Loading="@Busy" Disabled="@(!CanConfirm)" data-testid="@TestId">@ConfirmText</BbButton>
         </BbDialogFooter>
     </BbDialogContent>
@@ -48,4 +49,8 @@
     // Holds the fields the action needs, such as a note
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    // A milder way out next to the confirm button, such as "Archive instead"
+    [Parameter]
+    public RenderFragment? ExtraActions { get; set; }
 }

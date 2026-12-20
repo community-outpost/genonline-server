@@ -335,22 +335,14 @@ else
         </BbCardContent>
     </BbCard>
 
-    <BbDialog @bind-Open="m_deleteOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Delete @rule.Name?</BbDialogTitle>
-                <BbDialogDescription>The rule, every version of it and every hit it recorded are removed for good. Archive it instead to keep them. The audit log keeps one row with the counts.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleteOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                @if (!rule.Archived)
-                {
-                    <BbButton Variant="ButtonVariant.Outline" OnClick="ArchiveAsync" Disabled="@m_busy" data-testid="archive-instead">Archive instead</BbButton>
-                }
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="confirm-delete-rule">Delete rule</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_deleteOpen" Title="@($"Delete {rule.Name}?")" Description="The rule, every version of it and every hit it recorded are removed for good. Archive it instead to keep them. The audit log keeps one row with the counts." ConfirmText="Delete rule" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-rule">
+        <ExtraActions>
+            @if (!rule.Archived)
+            {
+                <BbButton Variant="ButtonVariant.Outline" OnClick="ArchiveAsync" Disabled="@m_busy" data-testid="archive-instead">Archive instead</BbButton>
+            }
+        </ExtraActions>
+    </ConfirmDialog>
 
     <SideSheet @bind-Open="m_detailsOpen" Wide="true" Title="Edit details" Eyebrow="Automated rule" TestId="rule-details-sheet" Description="The name and description change at once and do not make a new version.">
         <ChildContent>

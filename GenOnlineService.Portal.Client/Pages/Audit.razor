@@ -18,6 +18,7 @@ else
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
             <FilterBar OnSubmit="Apply" data-testid="audit-filters">
+                <ChildContent>
                 <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="audit-actor">Done by</BbLabel>
                     <BbInput Id="audit-actor" @bind-Value="m_actor" Placeholder="Name, Name#tag or id…" autocomplete="off" spellcheck="false" />
@@ -54,11 +55,18 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="Clear">Clear</BbButton>
                     }
                 </div>
+                </ChildContent>
+                <End>
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
 
             @if (m_error != null)
             {
-                <LoadFailure Title="The audit log could not load" Error="@m_error" />
+                <LoadFailure Title="The audit log could not load" Error="@m_error" Retry="Retry" />
             }
             else
             {
@@ -224,6 +232,17 @@ else
         }
         return m_rows.Take(request, answer.Value);
     }
+
+    private async Task Refresh()
+    {
+        if (m_rows.Grid != null)
+        {
+            await m_rows.Grid.RefreshDataAsync();
+        }
+    }
+
+    // The grid is not shown after a failure, so clearing the error mounts it again and it loads
+    private void Retry() => m_error = null;
 
     private void Apply()
     {

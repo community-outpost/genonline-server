@@ -472,30 +472,20 @@ else
         </BbCardContent>
     </BbCard>
 
-    <BbDialog @bind-Open="m_confirmOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>@ConfirmTitle(integration)?</BbDialogTitle>
-                <BbDialogDescription>@ConfirmDescription()</BbDialogDescription>
-            </BbDialogHeader>
-            @if (m_action == "rotate")
-            {
-                <div class="bb:space-y-2">
-                    <BbLabel For="rotate-overlap">The old token stops</BbLabel>
-                    <BbNativeSelect TValue="string" Id="rotate-overlap" @bind-Value="m_overlap" Class="bb:w-full">
-                        @foreach ((string minutes, string text) in s_overlaps)
-                        {
-                            <option value="@minutes">@text</option>
-                        }
-                    </BbNativeSelect>
-                </div>
-            }
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="@(m_action is "revoke" or "remove" or "rotate_client" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="ConfirmAsync" Loading="@m_saving" data-testid="confirm">@ConfirmLabel()</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmOpen" Title="@(ConfirmTitle(integration) + "?")" Description="@ConfirmDescription()" ConfirmText="@ConfirmLabel()" Destructive="@(m_action is "revoke" or "remove" or "rotate_client")" Busy="@m_saving" Confirm="ConfirmAsync">
+        @if (m_action == "rotate")
+        {
+            <div class="bb:space-y-2">
+                <BbLabel For="rotate-overlap">The old token stops</BbLabel>
+                <BbNativeSelect TValue="string" Id="rotate-overlap" @bind-Value="m_overlap" Class="bb:w-full">
+                    @foreach ((string minutes, string text) in s_overlaps)
+                    {
+                        <option value="@minutes">@text</option>
+                    }
+                </BbNativeSelect>
+            </div>
+        }
+    </ConfirmDialog>
 
     <SideSheet @bind-Open="m_descriptionOpen" Title="@("Description of " + integration.Name)" Eyebrow="Integration" TestId="description-sheet" Description="Who runs the integration and what it does, at most 256 characters. An empty description clears it. The change is in the audit log.">
         <ChildContent>
