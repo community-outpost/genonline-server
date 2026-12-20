@@ -147,6 +147,38 @@ public class CaseClaimTests
 		Assert.False(byHolder.TryGetProperty("claim_expired", out _));
 	}
 
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyTheHolderClosesACaseWhileItsClaimIsLive(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		Staff staff = await SetUpAsync(probe);
+		Dictionary<string, string> adminCsrf = await staff.Admin.Csrf();
+		Dictionary<string, string> moderatorCsrf = await staff.Moderator.Csrf();
+		long report;
+		await using (AppDbContext db = probe.Open())
+		{
+			report = await db.PlayerReports.Where(r => r.ReportedUserID == staff.Player).Select(r => r.ID).SingleAsync();
+		}
+		string close = $"/api/v1/admin/players/{staff.Player}/case/close";
+		var signals = new[] { new { kind = "report", id = report } };
+		Assert.Equal(200, (await staff.Admin.SendJson("PUT", $"/api/v1/admin/players/{staff.Player}/case/claim", new { }, adminCsrf)).Status);
+
+		PageResponse refused = await staff.Moderator.SendJson("POST", close, new { signals, outcome = "no_action" }, moderatorCsrf);
+		Assert.Equal(409, refused.Status);
+		Assert.Equal("claim", Json(refused).GetProperty("params").GetProperty("what").GetString());
+		Assert.Equal(409, (await staff.Moderator.SendJson("POST", close, new { signals, outcome = "sanctioned", sanction = new { type = "mute", duration_s = 600, reason = "abuse" } }, moderatorCsrf)).Status);
+		await using (AppDbContext db = probe.Open())
+		{
+			Assert.False(await db.Sanctions.AnyAsync(s => s.UserID == staff.Player));
+			Assert.Equal(PlayerReportStatuses.Open, (await db.PlayerReports.SingleAsync(r => r.ID == report)).Status);
+		}
+
+		await IdleAsync(probe, staff.Player);
+		Assert.Equal(200, (await staff.Moderator.SendJson("POST", close, new { signals, outcome = "no_action" }, moderatorCsrf)).Status);
+	}
+
 	[Fact]
 	public void AClaimIsLiveUntilTheIdleTimePasses()
 	{

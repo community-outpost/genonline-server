@@ -47,7 +47,7 @@ else
             {
                 <BbSkeleton Class="go-skeleton-panel" />
             }
-            else if (m_rules.Count == 0)
+            else if (m_rules.Count == 0 && m_error == null)
             {
                 <EmptyState Title="@(m_archived ? "No archived rules" : "No rules yet")" Description="@(m_archived ? "Archived rules show here." : "Create a rule to start matching players.")">
                     <Icon>
@@ -221,7 +221,7 @@ else
     // Archiving a rule that is on and acts on players stops it, so it asks first
     private async Task AskArchiveAsync(PortalRule rule)
     {
-        if (rule.Enabled && !rule.Archived && rule.Mode != PortalRuleWords.Watch)
+        if (PortalRuleWords.ArchiveAsks(rule))
         {
             m_archiving = rule;
             return;

@@ -77,7 +77,7 @@ namespace GenOnlineService.Tests
 			string layout = ClientFile("Layout", "PortalLayout.razor");
 			foreach (PortalPage page in PortalPages.All)
 			{
-				// the inbox, appeals and rule hits are listed by the inbox
+				// the inbox lists the cases and the appeals
 				if (page.InSidebar)
 				{
 					Assert.Contains($"PortalPages.{page.Name}.Route", layout);
@@ -122,7 +122,7 @@ namespace GenOnlineService.Tests
 		public void TheInboxListsOnlyTheKindsOfItsPageDefinitions()
 		{
 			string inbox = ClientFile("Pages", "Inbox.razor");
-			foreach (string name in new[] { nameof(PortalPages.Cases), nameof(PortalPages.Appeals), nameof(PortalPages.RuleMatches) })
+			foreach (string name in new[] { nameof(PortalPages.Cases), nameof(PortalPages.Appeals) })
 			{
 				Assert.Contains($"PortalPages.{name}.Allows(", inbox);
 			}

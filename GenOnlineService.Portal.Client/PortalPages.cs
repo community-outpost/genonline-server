@@ -27,7 +27,7 @@ namespace GenOnlineService.Portal.Client
 	public static class PortalPages
 	{
 		public static readonly PortalPage Overview = new(nameof(Overview), PortalRoutes.OverviewPage, "Overview", "");
-		// The inbox lists the reports and cases, appeals and rule hits, which stay reachable by their own routes
+		// The inbox lists the reports and cases and the appeals, which stay reachable by their own routes
 		public static readonly PortalPage Inbox = new(nameof(Inbox), PortalRoutes.InboxPage, "Inbox", PermissionGroups.Cases + "|" + PermissionNames.AppealsReview);
 		// The community and moderation rules hubs hold the pages that stay reachable by their own routes, which redirect to the hub
 		public static readonly PortalPage Community = new(nameof(Community), PortalRoutes.CommunityPage, "Community", PermissionNames.AnnouncementsSend + "|" + PermissionNames.SettingsManage + "|" + PermissionNames.ChannelsManage);
@@ -46,7 +46,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly PortalPage Leaderboards = new(nameof(Leaderboards), PortalRoutes.LeaderboardsPage, "Leaderboards", "");
 		public static readonly PortalPage Investigate = new(nameof(Investigate), PortalRoutes.InvestigatePage, "By device or address", PermissionNames.PlayersInspect, false);
 		public static readonly PortalPage Rules = new(nameof(Rules), PortalRoutes.RulesPage, "Rules", PermissionNames.RulesManage, false);
-		public static readonly PortalPage RuleMatches = new(nameof(RuleMatches), PortalRoutes.RuleMatchesPage, "Rule hits", PermissionNames.AnticheatReview, false);
+		public static readonly PortalPage RuleMatches = new(nameof(RuleMatches), PortalRoutes.RuleMatchesPage, "Rule hits", PermissionNames.AnticheatReview);
 		public static readonly PortalPage Announcements = new(nameof(Announcements), PortalRoutes.AnnouncementsPage, "Announcements", PermissionNames.AnnouncementsSend, false);
 		public static readonly PortalPage Settings = new(nameof(Settings), PortalRoutes.SettingsPage, "Message of the day", PermissionNames.SettingsManage, false);
 		public static readonly PortalPage Rooms = new(nameof(Rooms), PortalRoutes.RoomsPage, "Chat rooms", PermissionNames.ChannelsManage, false);

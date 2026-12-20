@@ -1,10 +1,11 @@
 @page "/admin/inbox"
 @inject PortalApi Api
+@implements IDisposable
 @inject NavigationManager Navigation
 
 <PageTitle>Inbox · Generals Online</PageTitle>
 
-<PageHeader Description="What waits for a decision, one kind at a time: reports and cases, escalated cases, appeals and rule hits. You see the kinds you may act on.">
+<PageHeader>
     <Title>Inbox</Title>
 </PageHeader>
 
@@ -14,38 +15,35 @@
 }
 else
 {
-    <CascadingValue Name="Embedded" Value="true" IsFixed="true">
-    <CascadingValue Name="Inbox" Value="true" IsFixed="true">
-    <CascadingValue Name="InboxFilter" Value="@TypeSelect">
-        @switch (m_type)
-        {
-            case "escalated":
-                <Cases @key="m_type" EscalatedOnly="true" />
-                break;
-            case "appeals":
-                <Appeals @key="m_type" />
-                break;
-            case "hits":
-                <RuleMatches @key="m_type" />
-                break;
-            default:
-                <Cases @key="m_type" />
-                break;
-        }
-    </CascadingValue>
-    </CascadingValue>
-    </CascadingValue>
+    <BbTabs Value="@m_type" ValueChanged="@((string tab) => ShowTab(tab))">
+        <BbTabsList>
+            @if (PortalPages.Cases.Allows(Session))
+            {
+                <BbTabsTrigger Value="cases" data-testid="tab-cases">Cases @Count(Shell?.PlayersToReview)</BbTabsTrigger>
+            }
+            @if (PortalPages.Appeals.Allows(Session))
+            {
+                <BbTabsTrigger Value="appeals" data-testid="tab-appeals">Appeals @Count(Shell?.OpenAppeals)</BbTabsTrigger>
+            }
+        </BbTabsList>
+        <CascadingValue Name="Embedded" Value="true" IsFixed="true">
+        <CascadingValue Name="Inbox" Value="true" IsFixed="true">
+            @if (m_type == "appeals")
+            {
+                <BbTabsContent Value="appeals" Class="bb:mt-4"><Appeals /></BbTabsContent>
+            }
+            else
+            {
+                <BbTabsContent Value="cases" Class="bb:mt-4"><Cases /></BbTabsContent>
+            }
+        </CascadingValue>
+        </CascadingValue>
+    </BbTabs>
 }
 
 @code {
-    private RenderFragment TypeSelect => @<text>
-        <BbNativeSelect TValue="string" Value="@m_type" ValueChanged="@((string? v) => Show(v))" AriaLabel="Type" Class="go-select" data-testid="inbox-type">
-            @foreach ((string key, string label) in Types)
-            {
-                <option value="@key">@label</option>
-            }
-        </BbNativeSelect>
-    </text>;
+    [CascadingParameter]
+    public PortalLayout? Shell { get; set; }
 
     [SupplyParameterFromQuery(Name = "type")]
     public string? Type { get; set; }
@@ -54,39 +52,59 @@ else
 
     private PortalSessionInfo Session => Api.Session!;
 
+    // A tab counts what waits in it, and a count of zero stays quiet
+    private RenderFragment Count(int? waiting) => @<text>@if (waiting is > 0) { <BbBadge Variant="BadgeVariant.Secondary" Class="bb:ml-2">@PortalText.Count(waiting.Value)</BbBadge> }</text>;
+
     // Each staff member lists only the kinds they may act on, the same checks as the pages behind them
-    private IEnumerable<(string Key, string Label)> Types
+    private IEnumerable<string> Types
     {
         get
         {
             if (PortalPages.Cases.Allows(Session))
             {
-                yield return ("cases", "Reports and cases");
-            }
-            if (PortalPages.Cases.Allows(Session) && Session.Can(PermissionNames.ModerationEscalations))
-            {
-                yield return ("escalated", "Escalated cases");
+                yield return "cases";
             }
             if (PortalPages.Appeals.Allows(Session))
             {
-                yield return ("appeals", "Appeals");
+                yield return "appeals";
             }
-            if (PortalPages.RuleMatches.Allows(Session))
-            {
-                yield return ("hits", "Rule hits");
-            }
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        if (Shell != null)
+        {
+            Shell.CountsChanged += OnCounts;
+        }
+    }
+
+    private void OnCounts() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (Shell != null)
+        {
+            Shell.CountsChanged -= OnCounts;
         }
     }
 
     protected override void OnParametersSet()
     {
-        List<string> allowed = Types.Select(t => t.Key).ToList();
+        // An old link to the escalated type opens the cases with the escalated chip on
+        if (Type == "escalated")
+        {
+            Navigation.NavigateTo(PortalRoutes.InboxOf("cases") + "&escalated=only", replace: true);
+            return;
+        }
+        List<string> allowed = Types.ToList();
         m_type = Type != null && allowed.Contains(Type) ? Type : allowed.FirstOrDefault() ?? "cases";
     }
 
-    // The filters of the other kinds do not carry over
-    private void Show(string? type)
+    // The filters of the other kind do not carry over
+    private void ShowTab(string type)
     {
+        m_type = type;
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             ["type"] = type,
@@ -94,12 +112,7 @@ else
             ["claimed"] = null,
             ["escalated"] = null,
             ["status"] = null,
-            ["review"] = null,
-            ["rule"] = null,
-            ["trigger"] = null,
-            ["outcome"] = null,
-            ["player"] = null,
             ["page"] = null
-        }));
+        }), replace: true);
     }
 }

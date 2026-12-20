@@ -1,0 +1,158 @@
+@* The side of a case: the claim, the decision the page passes in, the matches and the earlier cases *@
+@inject PortalApi Api
+@{
+    PortalCase found = Found;
+}
+
+<aside class="bb:space-y-4 go-case-side">
+    @if (Waiting)
+    {
+        <div class="go-claim-strip" data-testid="claim-strip">
+            @if (found.Case?.ClaimedBy is PortalMember claimer)
+            {
+                <span class="bb:text-sm bb:text-muted-foreground" data-testid="claimed-by">Claimed by @(claimer.Id == Session.UserId ? "you" : claimer.FullName)@if (found.Case.ClaimExpired)
+                    {
+                        <text>, idle since <When Value="@found.Case.LastActiveAt" /></text>
+                    }</span>
+                @if (claimer.Id == Session.UserId)
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OnRelease" Loading="@Claiming">Release</BbButton>
+                    @if (found.Case.Escalation == null)
+                    {
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OnEscalate" data-testid="escalate">
+                            <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
+                            Escalate
+                        </BbButton>
+                    }
+                }
+                else if (found.Case.ClaimExpired)
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OnClaim" Loading="@Claiming" data-testid="take-over">Take over</BbButton>
+                }
+                else
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OnTakeOver" Loading="@Claiming" data-testid="take-over">Take over</BbButton>
+                }
+            }
+            else if (found.Case?.Escalation != null && !Session.Can(PermissionNames.ModerationEscalations))
+            {
+                <span class="bb:text-sm bb:text-muted-foreground" data-testid="escalated-wait">Waiting for a senior</span>
+            }
+            else
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OnClaim" Loading="@Claiming" data-testid="claim">
+                    <LucideIcon Name="hand" Class="bb:h-4 bb:w-4" />
+                    Claim
+                </BbButton>
+            }
+        </div>
+    }
+
+    @if (Waiting && found.Signals.Count > 0)
+    {
+        @Decision
+    }
+
+    @foreach (PortalMatch match in found.Matches)
+    {
+        <BbCard data-testid="case-match">
+            <BbCardHeader>
+                <BbCardTitle As="h2"><BbLink Href="@PortalRoutes.MatchPage(match.Id)">Match @match.Id</BbLink></BbCardTitle>
+                <BbCardDescription>@match.Map.Name · <When Value="@match.StartedAt" /></BbCardDescription>
+            </BbCardHeader>
+            <BbCardContent>
+                <ul class="bb:space-y-2 bb:text-sm">
+                    @foreach (PortalMatchSlot slot in match.Slots.Where(s => s.UserId != null))
+                    {
+                        <li>
+                            <div class="bb:flex bb:items-center bb:gap-2">
+                                <BbLink Href="@PortalRoutes.PlayerPage(slot.UserId!.Value)">@slot.FullName</BbLink>
+                                @if (slot.UserId == found.Player.Id)
+                                {
+                                    <BbBadge Variant="BadgeVariant.Secondary">this player</BbBadge>
+                                }
+                                @if (slot.Won)
+                                {
+                                    <BbBadge Variant="BadgeVariant.Outline">won</BbBadge>
+                                }
+                            </div>
+                            @{
+                                List<PortalMatchFile> uploaded = slot.Files.Where(f => f.Url != null).ToList();
+                                int shots = uploaded.Count(f => f.Type == "screenshot");
+                            }
+                            @if (uploaded.Count > 0)
+                            {
+                                <div class="go-case-match-files">
+                                    @foreach (PortalMatchFile file in uploaded.Where(f => f.Type != "screenshot"))
+                                    {
+                                        <a href="@file.Url" target="_blank" rel="noopener noreferrer">@PortalWords.FileType(file.Type)</a>
+                                    }
+                                    @if (shots > 0)
+                                    {
+                                        <BbLink Href="@PortalRoutes.MatchPage(match.Id)">@PortalText.Count(shots) @(shots == 1 ? "screenshot" : "screenshots")</BbLink>
+                                    }
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            </BbCardContent>
+        </BbCard>
+    }
+
+    @if (found.Standing.PriorCases.Count > 0)
+    {
+        <BbCard>
+            <BbCardHeader>
+                <BbCardTitle As="h2">Earlier cases</BbCardTitle>
+            </BbCardHeader>
+            <BbCardContent>
+                <ul class="bb:space-y-2 bb:text-sm">
+                    @foreach (PortalCaseSummary prior in found.Standing.PriorCases)
+                    {
+                        <li>
+                            <BbLink Href="@PortalRoutes.DecidedCasePage(prior.Id)">@(prior.Outcome == "sanctioned" ? "Sanctioned" : prior.Outcome == "elsewhere" ? "Handled elsewhere" : "No action")</BbLink>
+                            @if (prior.ClosedAt is DateTime closed)
+                            {
+                                <span class="bb:text-muted-foreground"> <When Value="@closed" /></span>
+                            }
+                            @if (!String.IsNullOrEmpty(prior.Note))
+                            {
+                                <div class="bb:text-xs bb:text-muted-foreground go-wrap">@prior.Note</div>
+                            }
+                        </li>
+                    }
+                </ul>
+            </BbCardContent>
+        </BbCard>
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalCase Found { get; set; } = default!;
+
+    [Parameter]
+    public bool Waiting { get; set; }
+
+    [Parameter]
+    public bool Claiming { get; set; }
+
+    [Parameter]
+    public EventCallback OnClaim { get; set; }
+
+    [Parameter]
+    public EventCallback OnRelease { get; set; }
+
+    [Parameter]
+    public EventCallback OnEscalate { get; set; }
+
+    [Parameter]
+    public EventCallback OnTakeOver { get; set; }
+
+    // The decision card sits between the claim and the matches
+    [Parameter]
+    public RenderFragment? Decision { get; set; }
+
+    private PortalSessionInfo Session => Api.Session!;
+}

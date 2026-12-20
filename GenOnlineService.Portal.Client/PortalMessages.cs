@@ -117,18 +117,18 @@ namespace GenOnlineService.Portal.Client
 
 		public static string PlayerCasePage(long userID) => CasesPage + "/player/" + userID;
 
-		// The queue filters travel in the query string so that the case page can open the next row of the same queue
-		public static string PlayerCasePage(long userID, string? kind, string? claimed) => PlayerCasePage(userID) + FilterQuery(kind, claimed);
+		// The list query travels in the query string so that the case page can open the next row of the same queue and Back lands on the same view
+		public static string PlayerCasePage(long userID, string? kind, string? claimed, string? escalated = null, int page = 1, int size = 0) => PlayerCasePage(userID) + FilterQuery(kind, claimed, escalated, page, size);
 
 		// The inbox lists one kind of work at a time: cases, escalated, appeals or hits
 		public static string InboxOf(string type) => InboxPage + "?type=" + type;
 
-		public static string CasesQueue(string? kind, string? claimed) => InboxOf("cases") + FilterQuery(kind, claimed).Replace('?', '&');
+		public static string CasesQueue(string? kind, string? claimed, string? escalated = null, int page = 1, int size = 0) => InboxOf("cases") + FilterQuery(kind, claimed, escalated, page, size).Replace('?', '&');
 
 		// The next case is one nobody holds, except when the queue lists the cases the caller holds
 		public static string NextClaimed(string? claimed) => claimed == "mine" ? "mine" : "unclaimed";
 
-		private static string FilterQuery(string? kind, string? claimed)
+		private static string FilterQuery(string? kind, string? claimed, string? escalated, int page, int size)
 		{
 			List<string> parts = [];
 			if (!String.IsNullOrEmpty(kind))
@@ -138,6 +138,18 @@ namespace GenOnlineService.Portal.Client
 			if (claimed is "mine" or "unclaimed")
 			{
 				parts.Add("claimed=" + claimed);
+			}
+			if (escalated == "only")
+			{
+				parts.Add("escalated=only");
+			}
+			if (page > 1)
+			{
+				parts.Add("page=" + page.ToString(System.Globalization.CultureInfo.InvariantCulture));
+			}
+			if (size > 0 && size != PortalGrid.PageSize)
+			{
+				parts.Add("size=" + size.ToString(System.Globalization.CultureInfo.InvariantCulture));
 			}
 			return parts.Count == 0 ? "" : "?" + String.Join("&", parts);
 		}

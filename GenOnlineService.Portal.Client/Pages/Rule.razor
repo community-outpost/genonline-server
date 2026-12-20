@@ -57,7 +57,7 @@ else
                 <LucideIcon Name="pencil" Class="bb:h-4 bb:w-4" />
                 Edit details
             </BbButton>
-            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="ArchiveAsync" Disabled="@m_busy" data-testid="archive-rule">
+            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="AskArchiveAsync" Disabled="@m_busy" data-testid="archive-rule">
                 <LucideIcon Name="@(rule.Archived ? "archive-restore" : "archive")" Class="bb:h-4 bb:w-4" />
                 @(rule.Archived ? "Restore" : "Archive")
             </BbButton>
@@ -414,6 +414,8 @@ else
         </BbDialogContent>
     </BbDialog>
 
+    <ConfirmDialog @bind-Open="m_archiveOpen" Title="@($"Archive {rule.Name}?")" Description="@($"The rule is on and in {PortalRuleWords.ModeLabel(rule.Mode)} mode. Archiving it stops it acting on players. Its versions and hits are kept, and you can restore it later.")" ConfirmText="Archive rule" Busy="@m_busy" Confirm="ArchiveAsync" TestId="confirm-archive-rule" />
+
     <ConfirmDialog @bind-Open="m_sweepOpen" Title="@($"Sweep every player with version {rule.CurrentVersion}?")" Description="@SweepConsequence(rule)" ConfirmText="Start the sweep" Busy="@m_busy" Confirm="StartSweepAsync" TestId="confirm-sweep" />
 
     <SideSheet @bind-Open="m_versionsOpen" Wide="true" Title="Versions" Eyebrow="Automated rule" TestId="versions-sheet" Description="Every saved version stays as it was. Compare two by their outlines.">
@@ -507,6 +509,7 @@ else
     private string? m_sweepError;
     private bool m_sweepOpen;
     private bool m_deleteOpen;
+    private bool m_archiveOpen;
     private CancellationTokenSource? m_polling;
 
     private bool m_detailsOpen;
@@ -816,6 +819,16 @@ else
         Toasts.Success("The details are saved.", "Changed");
     }
 
+    private async Task AskArchiveAsync()
+    {
+        if (PortalRuleWords.ArchiveAsks(m_detail!.Rule))
+        {
+            m_archiveOpen = true;
+            return;
+        }
+        await ArchiveAsync();
+    }
+
     private async Task ArchiveAsync()
     {
         bool archive = !m_detail!.Rule.Archived;
@@ -823,6 +836,7 @@ else
         PortalRuleOutcome<PortalRule> changed = await Api.ArchiveRuleAsync(Id, archive);
         m_busy = false;
         m_deleteOpen = false;
+        m_archiveOpen = false;
         if (!changed.Ok)
         {
             Toasts.Error(PortalText.Error(changed.Error), "Not changed");

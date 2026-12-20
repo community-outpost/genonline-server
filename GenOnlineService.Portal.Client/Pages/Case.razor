@@ -13,7 +13,7 @@
 }
 else if (m_error != null)
 {
-    <LoadFailure Title="The case could not load" Error="@m_error" NotFound="No such case" Retry="LoadAsync" Back="@PortalRoutes.InboxOf("cases")" BackText="Back to the inbox" />
+    <LoadFailure Title="The case could not load" Error="@m_error" NotFound="No such case" Retry="LoadAsync" Back="@BackToList" BackText="Back to the inbox" />
 }
 else if (m_case == null)
 {
@@ -27,89 +27,42 @@ else
             <BbLink Href="@PortalRoutes.PlayerPage(found.Player.Id)">@found.Player.FullName</BbLink>
         </Title>
         <Actions>
-            @if (Waiting)
+            @if (Session.Can(PermissionNames.ChatLogs) || Session.Can(PermissionNames.PlayersInspect))
             {
-                @if (found.Case?.ClaimedBy is PortalMember claimer)
-                {
-                    <span class="bb:text-sm bb:text-muted-foreground" data-testid="claimed-by">Claimed by @(claimer.Id == Session.UserId ? "you" : claimer.FullName)@if (found.Case.ClaimExpired)
+                <BbDropdownMenu>
+                    <BbDropdownMenuTrigger>
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" data-testid="case-tools">
+                            <LucideIcon Name="wrench" Class="bb:h-4 bb:w-4" />
+                            Tools
+                            <LucideIcon Name="chevron-down" Class="bb:h-4 bb:w-4" />
+                        </BbButton>
+                    </BbDropdownMenuTrigger>
+                    <BbDropdownMenuContent Side="PopoverSide.Bottom" Align="PopoverAlign.End">
+                        @if (Session.Can(PermissionNames.ChatLogs))
                         {
-                            <text>, idle since <When Value="@found.Case.LastActiveAt" /></text>
-                        }</span>
-                    @if (claimer.Id == Session.UserId)
-                    {
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ReleaseAsync" Loading="@m_claiming">Release</BbButton>
-                        @if (found.Case.Escalation == null)
-                        {
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_escalating = true)" data-testid="escalate">
-                                <LucideIcon Name="arrow-up" Class="bb:h-4 bb:w-4" />
-                                Escalate
-                            </BbButton>
+                            <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.ChatLogsOfPlayer(found.Player.Id, found.Signals.Min(s => s.At))))" data-testid="case-chat">
+                                <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4 bb:me-2" />
+                                Chat of this player
+                            </BbDropdownMenuItem>
                         }
-                    }
-                    else if (found.Case.ClaimExpired)
-                    {
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ClaimAsync" Loading="@m_claiming" data-testid="take-over">Take over</BbButton>
-                    }
-                    else
-                    {
-                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_takingOver = true)" Loading="@m_claiming" data-testid="take-over">Take over</BbButton>
-                    }
-                }
-                else if (found.Case?.Escalation != null && !Session.Can(PermissionNames.ModerationEscalations))
-                {
-                    <span class="bb:text-sm bb:text-muted-foreground" data-testid="escalated-wait">Waiting for a senior</span>
-                }
-                else
-                {
-                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ClaimAsync" Loading="@m_claiming" data-testid="claim">
-                        <LucideIcon Name="hand" Class="bb:h-4 bb:w-4" />
-                        Claim
-                    </BbButton>
-                }
+                        @if (Session.Can(PermissionNames.PlayersInspect))
+                        {
+                            <BbDropdownMenuItem OnClick="@(_ => Navigation.NavigateTo(PortalRoutes.PlayerTab(found.Player.Id, "signins")))" data-testid="check-duplicates">
+                                <LucideIcon Name="users" Class="bb:h-4 bb:w-4 bb:me-2" />
+                                Check duplicates
+                            </BbDropdownMenuItem>
+                        }
+                    </BbDropdownMenuContent>
+                </BbDropdownMenu>
             }
-            @if (Session.Can(PermissionNames.ChatLogs))
-            {
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.ChatLogsOfPlayer(found.Player.Id, found.Signals.Min(s => s.At))" data-testid="case-chat">
-                    <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
-                    Chat of this player
-                </BbButton>
-            }
-            @if (Session.Can(PermissionNames.PlayersInspect))
-            {
-                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerTab(found.Player.Id, "signins")" data-testid="check-duplicates">
-                    <LucideIcon Name="users" Class="bb:h-4 bb:w-4" />
-                    Check duplicates
-                </BbButton>
-            }
-            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="LoadAsync">
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="RefreshAsync">
                 <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
                 Refresh
             </BbButton>
         </Actions>
     </PageHeader>
 
-    <div class="bb:mb-4 bb:flex bb:flex-wrap bb:items-center bb:gap-2" data-testid="standing">
-        <BbBadge Variant="BadgeVariant.Outline">joined <When Value="@found.Standing.AccountCreatedAt" /></BbBadge>
-        @if (found.Standing.LastSignInAt is DateTime seen)
-        {
-            <BbBadge Variant="BadgeVariant.Outline">last seen <When Value="@seen" /></BbBadge>
-        }
-        @foreach (PortalCaseSanction active in found.Standing.ActiveSanctions)
-        {
-            <span class="bb:inline-flex bb:items-center bb:gap-2 bb:min-w-0">
-                <BbBadge Variant="BadgeVariant.SoftDestructive">@PortalWords.SanctionType(active.Type) @(active.ExpiresAt is DateTime until ? "until " + PortalText.Date(until) : "without end")</BbBadge>
-                @if (!String.IsNullOrEmpty(active.Reason))
-                {
-                    <span class="bb:text-sm bb:text-muted-foreground bb:truncate bb:max-w-md" title="@active.Reason">@active.Reason</span>
-                }
-            </span>
-        }
-        <BbBadge Variant="BadgeVariant.Outline">@PortalText.Count(found.Standing.Sanctions) @(found.Standing.Sanctions == 1 ? "sanction" : "sanctions") on record</BbBadge>
-        @if (found.Standing.OpenAppeals > 0)
-        {
-            <BbLink Href="@PortalRoutes.PlayerTab(found.Player.Id, "sanctions")" Underline="LinkUnderline.None" Class="bb:inline-flex" title="Open the sanctions of this player"><BbBadge Variant="BadgeVariant.Secondary">@PortalText.Count(found.Standing.OpenAppeals) open @(found.Standing.OpenAppeals == 1 ? "appeal" : "appeals")</BbBadge></BbLink>
-        }
-    </div>
+    <CaseStanding Found="@found" />
 
     <div class="bb:mb-4">
         <PlayerNotes UserId="@found.Player.Id" />
@@ -165,7 +118,7 @@ else
                 }
             </BbCardContent>
         </BbCard>
-        <AppealDecisionDialog Appeal="@appeal" @bind-Open="m_appealOpen" OnDone="LoadAppealAsync" />
+        <AppealDecisionDialog Appeal="@appeal" @bind-Open="m_appealOpen" OnDone="AppealDecidedAsync" />
     }
 
     @if (found.SanctionsSinceSignal.Count > 0)
@@ -220,271 +173,17 @@ else
 
     <div class="go-case">
         <div class="bb:space-y-4 go-case-main">
-        <section class="bb:space-y-2">
-            <div class="bb:flex bb:items-center bb:gap-3">
-                @if (Waiting && found.Signals.Count > 0)
-                {
-                    <input type="checkbox" class="go-check" checked="@(m_selected.Count == found.Signals.Count)" @onchange="@((ChangeEventArgs e) => Toggle(found.Signals, e.Value is true))" aria-label="Decide every signal" data-testid="case-select-all" />
-                }
-                <h2 class="bb:text-lg bb:font-semibold">@(Waiting ? "Waiting" : "What this case covered") (@found.Signals.Count)</h2>
-            </div>
-            @if (found.Signals.Count == 0)
-            {
-                <EmptyState Title="Nothing waits" Description="Every signal about this player is decided. New ones open the next case.">
-                    <Icon>
-                        <LucideIcon Name="inbox" />
-                    </Icon>
-                </EmptyState>
-            }
-            else
-            {
-                <ul class="go-case-signals">
-                    @foreach (PortalCaseGroup group in PortalCaseGroups.Of(found.Signals))
-                    {
-                        PortalCaseSignal first = group.First;
-                        int count = group.Signals.Count;
-                        bool modules = first.Kind == "modules";
-                        string? summary = modules && count > 1 ? $"{PortalText.Count(count)} modules" : SummaryOf(first);
-                        <li class="go-case-signal" data-testid="case-signal">
-                            <div class="go-case-signal-row">
-                                @if (Waiting)
-                                {
-                                    <input type="checkbox" class="go-check" checked="@group.Signals.All(s => m_selected.Contains(KeyOf(s)))" @onchange="@((ChangeEventArgs e) => Toggle(group.Signals, e.Value is true))"
-                                           aria-label="@($"Decide {TitleOf(first)}{(count > 1 ? $" ({count})" : "")}")" />
-                                }
-                                <LucideIcon Name="@PortalCaseKinds.Icon(first.Kind)" Class="bb:h-4 bb:w-4 bb:shrink-0" />
-                                <span class="go-case-signal-text">
-                                    <span class="bb:font-medium">@TitleOf(first)</span>
-                                    @if (!String.IsNullOrEmpty(summary))
-                                    {
-                                        <span class="bb:text-muted-foreground" title="@summary"> · @summary</span>
-                                    }
-                                </span>
-                                @if (count > 1 && !modules)
-                                {
-                                    <BbBadge Variant="BadgeVariant.Secondary" data-testid="case-signal-count">×@count</BbBadge>
-                                }
-                                <span class="go-case-signal-when">
-                                    @if (count > 1 && group.FirstAt is DateTime from && group.LastAt is DateTime to && from != to)
-                                    {
-                                        <When Value="@from" /><text> – </text><When Value="@to" />
-                                    }
-                                    else if (first.At is DateTime at)
-                                    {
-                                        <When Value="@at" />
-                                    }
-                                    @if (count == 1 || modules)
-                                    {
-                                        @Links(first)
-                                    }
-                                </span>
-                            </div>
-                            @if (modules)
-                            {
-                                <div class="go-case-signal-body">
-                                    <table class="go-case-modules" data-testid="case-modules">
-                                        <thead><tr><th>Module</th><th>Folder</th><th>Size</th></tr></thead>
-                                        <tbody>
-                                            @foreach (PortalCaseSignal module in group.Signals)
-                                            {
-                                                <tr>
-                                                    <td class="bb:font-mono">@module.ModuleName</td>
-                                                    <td class="bb:font-mono go-case-modules-path">@module.ModulePath</td>
-                                                    <td class="go-case-modules-size">@PortalText.Bytes(module.ModuleSize)</td>
-                                                </tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                            }
-                            else if (count == 1)
-                            {
-                                @if (CaseSignalFacts.HasFacts(first.Kind))
-                                {
-                                    <div class="go-case-signal-body">
-                                        <CaseSignalFacts Signal="@first" Catalog="@m_catalog" />
-                                    </div>
-                                }
-                            }
-                            else
-                            {
-                                <div class="go-case-signal-body">
-                                    @if (CaseSignalFacts.HasFacts(first.Kind) && !CaseSignalFacts.FactsPerSignal(first.Kind))
-                                    {
-                                        <CaseSignalFacts Signal="@first" Catalog="@m_catalog" />
-                                    }
-                                    <details data-testid="case-signal-occurrences">
-                                        <summary class="bb:text-sm bb:text-muted-foreground">@PortalText.Count(count) occurrences</summary>
-                                        <ol class="go-case-occurrences">
-                                            @foreach (PortalCaseSignal signal in group.Signals)
-                                            {
-                                                <li>
-                                                    <div class="bb:text-sm">
-                                                        @if (signal.At is DateTime when)
-                                                        {
-                                                            <When Value="@when" />
-                                                        }
-                                                        @Links(signal)
-                                                    </div>
-                                                    @if (CaseSignalFacts.FactsPerSignal(signal.Kind))
-                                                    {
-                                                        <CaseSignalFacts Signal="@signal" Catalog="@m_catalog" />
-                                                    }
-                                                </li>
-                                            }
-                                        </ol>
-                                    </details>
-                                </div>
-                            }
-                        </li>
-                    }
-                </ul>
-            }
-        </section>
-
-        @if (found.Signals.Count > 0)
-        {
-            bool canMedia = Session.Staff;
-            <CaseMediaSection Kind="@PortalCaseMediaKinds.Video" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="ReloadKeepingSelectionAsync" />
-            <CaseMediaSection Kind="@PortalCaseMediaKinds.Screenshot" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="ReloadKeepingSelectionAsync" />
-        }
+            <CaseSignalList Found="@found" Waiting="@Waiting" Selected="@m_selected" Catalog="@m_catalog" OnToggle="Toggle" OnMediaChanged="ReloadKeepingSelectionAsync" />
         </div>
 
-        <aside class="bb:space-y-4 go-case-side">
-            @if (Waiting && found.Signals.Count > 0)
-            {
-                <BbCard>
-                    <BbCardHeader>
-                        <BbCardTitle As="h2">Decision</BbCardTitle>
-                        <BbCardDescription>Decides the @PortalText.Count(m_selected.Count) ticked @(m_selected.Count == 1 ? "signal" : "signals"). Reports resolve as actioned with a sanction and dismissed without one.</BbCardDescription>
-                    </BbCardHeader>
-                    <BbCardContent>
-                        <div class="bb:space-y-4">
-                            <OffencePicker PlayerId="@found.Player.Id" OffenceId="@m_offenceId" OnPicked="Picked" IdPrefix="case" />
-                            <div class="bb:space-y-2">
-                                <BbLabel For="case-outcome">Outcome</BbLabel>
-                                <BbNativeSelect TValue="string" Id="case-outcome" Value="@m_outcome" ValueChanged="@((string? v) => ChooseOutcome(v))" Class="bb:w-full" data-testid="case-outcome">
-                                    <option value="no_action">No action</option>
-                                    <option value="elsewhere">Already handled elsewhere</option>
-                                    @if (Session.Can(PermissionNames.ModerationKick))
-                                    {
-                                        <option value="kick">Kick</option>
-                                    }
-                                    @if (Session.Can(PermissionNames.ModerationWarn))
-                                    {
-                                        <option value="warn">Warn</option>
-                                    }
-                                    @if (Session.Can(PermissionNames.ModerationMute))
-                                    {
-                                        <option value="mute">Mute</option>
-                                    }
-                                    @if (Session.Can(PermissionNames.ModerationBan))
-                                    {
-                                        <option value="ban">Ban</option>
-                                    }
-                                </BbNativeSelect>
-                                @if (m_outcome == "elsewhere")
-                                {
-                                    <p class="bb:text-sm bb:text-muted-foreground" data-testid="elsewhere-help">The reporters count as upheld while a sanction of the player given after the report still stands at the decision, and are left out of the score otherwise.</p>
-                                }
-                            </div>
-                            @if (m_outcome is not ("no_action" or "elsewhere"))
-                            {
-                                <SanctionDecision Type="@m_outcome" IdPrefix="case" Duration="@m_duration" DurationChanged="@((string? v) => m_duration = v ?? "")"
-                                                  Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Targets="@m_targets" PlayerId="@found.Player.Id" Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)"
-                                                  OnConfirm="@(() => CloseAsync(m_openNext))" Saving="@m_saving" PlayerName="@found.Player.FullName" />
-                            }
-                            <div class="bb:space-y-2">
-                                <BbLabel For="case-note">Note for staff</BbLabel>
-                                <BbTextarea Id="case-note" @bind-Value="m_note" UpdateTiming="UpdateTiming.Immediate" Placeholder="Why, for the case history…" autocomplete="off" data-testid="case-note" />
-                            </div>
-                            <BbButton Variant="@(m_outcome == "ban" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="@(() => StartClose(true))" Loading="@m_saving"
-                                      Disabled="@CloseBlocked" Class="bb:w-full" data-testid="case-close-next">
-                                @(SanctionDecision.DurationText(m_outcome, m_duration)) and open next
-                            </BbButton>
-                            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => StartClose(false))" Loading="@m_saving"
-                                      Disabled="@CloseBlocked" Class="bb:w-full" data-testid="case-close">
-                                @(SanctionDecision.DurationText(m_outcome, m_duration)) and back to the inbox
-                            </BbButton>
-                        </div>
-                    </BbCardContent>
-                </BbCard>
-            }
-
-            @foreach (PortalMatch match in found.Matches)
-            {
-                <BbCard data-testid="case-match">
-                    <BbCardHeader>
-                        <BbCardTitle As="h2"><BbLink Href="@PortalRoutes.MatchPage(match.Id)">Match @match.Id</BbLink></BbCardTitle>
-                        <BbCardDescription>@match.Map.Name · <When Value="@match.StartedAt" /></BbCardDescription>
-                    </BbCardHeader>
-                    <BbCardContent>
-                        <ul class="bb:space-y-2 bb:text-sm">
-                            @foreach (PortalMatchSlot slot in match.Slots.Where(s => s.UserId != null))
-                            {
-                                <li>
-                                    <div class="bb:flex bb:items-center bb:gap-2">
-                                        <BbLink Href="@PortalRoutes.PlayerPage(slot.UserId!.Value)">@slot.FullName</BbLink>
-                                        @if (slot.UserId == found.Player.Id)
-                                        {
-                                            <BbBadge Variant="BadgeVariant.Secondary">this player</BbBadge>
-                                        }
-                                        @if (slot.Won)
-                                        {
-                                            <BbBadge Variant="BadgeVariant.Outline">won</BbBadge>
-                                        }
-                                    </div>
-                                    @{
-                                        List<PortalMatchFile> uploaded = slot.Files.Where(f => f.Url != null).ToList();
-                                        int shots = uploaded.Count(f => f.Type == "screenshot");
-                                    }
-                                    @if (uploaded.Count > 0)
-                                    {
-                                        <div class="go-case-match-files">
-                                            @foreach (PortalMatchFile file in uploaded.Where(f => f.Type != "screenshot"))
-                                            {
-                                                <a href="@file.Url" target="_blank" rel="noopener noreferrer">@PortalWords.FileType(file.Type)</a>
-                                            }
-                                            @if (shots > 0)
-                                            {
-                                                <BbLink Href="@PortalRoutes.MatchPage(match.Id)">@PortalText.Count(shots) @(shots == 1 ? "screenshot" : "screenshots")</BbLink>
-                                            }
-                                        </div>
-                                    }
-                                </li>
-                            }
-                        </ul>
-                    </BbCardContent>
-                </BbCard>
-            }
-
-            @if (found.Standing.PriorCases.Count > 0)
-            {
-                <BbCard>
-                    <BbCardHeader>
-                        <BbCardTitle As="h2">Earlier cases</BbCardTitle>
-                    </BbCardHeader>
-                    <BbCardContent>
-                        <ul class="bb:space-y-2 bb:text-sm">
-                            @foreach (PortalCaseSummary prior in found.Standing.PriorCases)
-                            {
-                                <li>
-                                    <BbLink Href="@PortalRoutes.DecidedCasePage(prior.Id)">@(prior.Outcome == "sanctioned" ? "Sanctioned" : prior.Outcome == "elsewhere" ? "Handled elsewhere" : "No action")</BbLink>
-                                    @if (prior.ClosedAt is DateTime closed)
-                                    {
-                                        <span class="bb:text-muted-foreground"> <When Value="@closed" /></span>
-                                    }
-                                    @if (!String.IsNullOrEmpty(prior.Note))
-                                    {
-                                        <div class="bb:text-xs bb:text-muted-foreground go-wrap">@prior.Note</div>
-                                    }
-                                </li>
-                            }
-                        </ul>
-                    </BbCardContent>
-                </BbCard>
-            }
-        </aside>
+        <CaseSidebar Found="@found" Waiting="@Waiting" Claiming="@m_claiming" OnClaim="ClaimAsync" OnRelease="ReleaseAsync" OnEscalate="@(() => m_escalating = true)" OnTakeOver="@(() => m_takingOver = true)">
+            <Decision>
+                <CaseDecisionCard Found="@found" HoldsClaim="@HoldsClaim" SelectedCount="@m_selected.Count" CloseBlocked="@CloseBlocked" Saving="@m_saving"
+                                  OffenceId="@m_offenceId" OnPicked="Picked" Outcome="@m_outcome" OnChooseOutcome="ChooseOutcome" Duration="@m_duration" DurationChanged="@((string v) => m_duration = v)"
+                                  Reason="@m_reason" ReasonChanged="@((string? v) => m_reason = v)" Targets="@m_targets" Confirming="@m_confirming" ConfirmingChanged="@((bool open) => m_confirming = open)"
+                                  OnConfirm="@(() => CloseAsync(m_openNext))" Note="@m_note" NoteChanged="@((string? v) => m_note = v)" OnStartClose="StartClose" />
+            </Decision>
+        </CaseSidebar>
     </div>
 }
 
@@ -510,6 +209,15 @@ else
     [SupplyParameterFromQuery(Name = "claimed")]
     public string? Claimed { get; set; }
 
+    [SupplyParameterFromQuery(Name = "escalated")]
+    public string? Escalated { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    public int? PageNumber { get; set; }
+
+    [SupplyParameterFromQuery(Name = "size")]
+    public int? PageSize { get; set; }
+
     // The appeal page sends a reviewer here, so the decision sits next to the evidence of the case
     [SupplyParameterFromQuery(Name = "appeal")]
     public long? AppealId { get; set; }
@@ -534,6 +242,7 @@ else
     private bool m_returning;
     private bool m_confirming;
     private bool m_openNext;
+    private (long?, long?)? m_loadedFor;
     private PortalRuleCatalog? m_catalog;
 
     [CascadingParameter]
@@ -543,16 +252,43 @@ else
 
     private bool Waiting => CaseId == null;
 
-    private bool CloseBlocked => m_selected.Count == 0 || SanctionDecision.Blocked(m_outcome, m_reason);
+    private string BackToList => PortalRoutes.CasesQueue(Kind, Claimed, Escalated, PageNumber ?? 1, PageSize ?? 0);
 
-    private static string KeyOf(PortalCaseSignal signal) => signal.Kind + ":" + signal.Id;
+    // Only the holder of the claim decides, and the service refuses a close by anyone else while the claim is live
+    private bool HoldsClaim => m_case?.Case?.ClaimedBy?.Id == Session.UserId;
+
+    private bool CloseBlocked => m_selected.Count == 0 || SanctionDecision.Blocked(m_outcome, m_reason);
 
     protected override async Task OnParametersSetAsync()
     {
         if (PortalPages.Cases.Allows(Session))
         {
+            // another case starts with an empty decision, so nothing typed for the last player carries over
+            if (m_loadedFor != (Id, CaseId))
+            {
+                m_loadedFor = (Id, CaseId);
+                ResetDecision();
+            }
             await LoadAsync();
         }
+    }
+
+    private void ResetDecision()
+    {
+        m_outcome = "no_action";
+        m_duration = "";
+        m_reason = null;
+        m_note = null;
+        m_targets = new();
+        m_confirming = false;
+    }
+
+    // a refresh keeps the signals the reviewer unticked and ticks the new ones
+    private async Task RefreshAsync()
+    {
+        HashSet<string> unticked = (m_case?.Signals ?? []).Select(CaseSignalList.KeyOf).Where(key => !m_selected.Contains(key)).ToHashSet(StringComparer.Ordinal);
+        await LoadAsync();
+        m_selected.ExceptWith(unticked);
     }
 
     private async Task LoadAsync()
@@ -575,7 +311,7 @@ else
         m_selected.Clear();
         foreach (PortalCaseSignal signal in m_case?.Signals ?? [])
         {
-            m_selected.Add(KeyOf(signal));
+            m_selected.Add(CaseSignalList.KeyOf(signal));
         }
         await LoadAppealAsync();
     }
@@ -597,17 +333,28 @@ else
         m_appeal = !Waiting && AppealId is long appealID && Session.Can(PermissionNames.AppealsReview) ? (await Api.GetAppealAsync(appealID)).Value : null;
     }
 
-    private void Toggle(IEnumerable<PortalCaseSignal> signals, bool on)
+    // A decided appeal leaves the case for the appeals it came from
+    private async Task AppealDecidedAsync()
     {
+        await LoadAppealAsync();
+        if (m_appeal != null && m_appeal.Status != "open")
+        {
+            Navigation.NavigateTo(PortalRoutes.InboxOf("appeals"));
+        }
+    }
+
+    private void Toggle((IEnumerable<PortalCaseSignal> Signals, bool On) change)
+    {
+        (IEnumerable<PortalCaseSignal> signals, bool on) = change;
         foreach (PortalCaseSignal signal in signals)
         {
             if (on)
             {
-                m_selected.Add(KeyOf(signal));
+                m_selected.Add(CaseSignalList.KeyOf(signal));
             }
             else
             {
-                m_selected.Remove(KeyOf(signal));
+                m_selected.Remove(CaseSignalList.KeyOf(signal));
             }
         }
     }
@@ -644,36 +391,6 @@ else
         int kinds = found.Signals.Select(s => s.Kind).Distinct().Count();
         return found.Signals.Count == 0 ? "Nothing waits about this player." : $"{PortalText.Count(found.Signals.Count)} waiting {(found.Signals.Count == 1 ? "signal" : "signals")} of {kinds} {(kinds == 1 ? "kind" : "kinds")}, newest first.";
     }
-
-    private static string TitleOf(PortalCaseSignal signal) => signal.Kind switch
-    {
-        PortalCaseKinds.Report => $"{PortalReportCategories.Title(signal.Category)} report{(signal.MessageId != null ? " of a message" : "")}",
-        PortalCaseKinds.RuleMatch => "Rule hit",
-        _ => PortalCaseKinds.Title(signal.Kind)
-    };
-
-    // The row says what the signal is in a line, the facts below it say the rest
-    private static string? SummaryOf(PortalCaseSignal signal) => signal.Kind switch
-    {
-        PortalCaseKinds.Report => signal.Reporter?.FullName is string by ? "by " + by : null,
-        PortalCaseKinds.RuleMatch => signal.RuleName ?? (signal.RuleId is long ruleID ? "Rule " + ruleID : null),
-        "modules" => signal.ModuleName,
-        "illegal_requests" => PortalWords.CaseMethod(signal.Request),
-        "eac" => PortalWords.EacKind(signal.EacKind),
-        "epic" => signal.EpicAction,
-        _ => signal.Reason
-    };
-
-    private static RenderFragment Links(PortalCaseSignal signal) => @<span>
-        @if (signal.MatchId is long matchID)
-        {
-            <span> · <BbLink Href="@PortalRoutes.MatchPage(matchID)">match @matchID</BbLink></span>
-        }
-        @if (signal.LobbyId is long lobbyID)
-        {
-            <span> · <BbLink Href="@PortalRoutes.LobbyPage(lobbyID)">lobby @lobbyID</BbLink></span>
-        }
-    </span>;
 
     private async Task ClaimAsync()
     {
@@ -742,6 +459,10 @@ else
 
     private async Task StartClose(bool openNext)
     {
+        if (!HoldsClaim)
+        {
+            return;
+        }
         m_openNext = openNext;
         if (SanctionDecision.NeedsConfirm(m_outcome))
         {
@@ -763,7 +484,7 @@ else
         string? reason = String.IsNullOrWhiteSpace(m_reason) ? null : m_reason.Trim();
         PortalCloseCase request = new PortalCloseCase
         {
-            Signals = found.Signals.Where(s => m_selected.Contains(KeyOf(s))).Select(s => new PortalCaseSignalRef { Kind = s.Kind, Id = s.Id }).ToArray(),
+            Signals = found.Signals.Where(s => m_selected.Contains(CaseSignalList.KeyOf(s))).Select(s => new PortalCaseSignalRef { Kind = s.Kind, Id = s.Id }).ToArray(),
             Outcome = m_outcome is "no_action" or "elsewhere" ? m_outcome : "sanctioned",
             Sanction = m_outcome is "no_action" or "elsewhere" ? null : new PortalSanctionRequest
             {
@@ -784,7 +505,7 @@ else
         m_saving = false;
         if (answer.Error != null)
         {
-            Toasts.Error(answer.Error == "conflict" ? "Someone else decided these signals meanwhile." : PortalText.Error(answer.Error), "Case not closed");
+            Toasts.Error(answer.Error == "conflict" ? "Someone else holds this case or decided these signals meanwhile." : PortalText.Error(answer.Error), "Case not closed");
             await LoadAsync();
             return;
         }
@@ -793,22 +514,22 @@ else
         Toasts.Success($"The case of {found.Player.FullName} is closed, {PortalText.Count(answer.Value!.Decided)} {(answer.Value.Decided == 1 ? "signal" : "signals")} decided.", "Case closed");
         if (!openNext)
         {
-            Navigation.NavigateTo(PortalRoutes.CasesQueue(Kind, Claimed));
+            Navigation.NavigateTo(BackToList);
             return;
         }
         PortalAnswer<PortalClaimedCase> next = await Api.ClaimNextCaseAsync(Kind, PortalRoutes.NextClaimed(Claimed));
         if (next.Error != null)
         {
             Toasts.Error(PortalText.Error(next.Error), "Next case not opened");
-            Navigation.NavigateTo(PortalRoutes.CasesQueue(Kind, Claimed));
+            Navigation.NavigateTo(BackToList);
             return;
         }
         if (next.Value is PortalClaimedCase claimed)
         {
-            Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, Kind, Claimed));
+            Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, Kind, Claimed, Escalated, PageNumber ?? 1, PageSize ?? 0));
             return;
         }
         Toasts.Show("No case waits in the inbox with these filters.", "Inbox is empty", ToastVariant.Default, 4000);
-        Navigation.NavigateTo(PortalRoutes.CasesQueue(Kind, Claimed));
+        Navigation.NavigateTo(BackToList);
     }
 }

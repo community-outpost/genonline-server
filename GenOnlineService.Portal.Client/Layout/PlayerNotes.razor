@@ -30,7 +30,7 @@
                     </div>
                     @if (note.CanRemove)
                     {
-                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => RemoveAsync(note))" Disabled="@m_saving" aria-label="Remove note" title="Remove note">
+                        <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => m_removing = note)" Disabled="@m_saving" aria-label="Remove note" title="Remove note">
                             <LucideIcon Name="trash-2" Class="bb:h-4 bb:w-4" />
                         </BbButton>
                     }
@@ -49,8 +49,11 @@
     </BbCardContent>
 </BbCard>
 
+<ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="Remove this note?" Description="The note is gone for every staff member." ConfirmText="Remove note" Destructive="true" Busy="@m_saving" Confirm="@(() => RemoveAsync(m_removing!))" TestId="confirm-remove-note" />
+
 @code {
     private const int Shown = 5;
+    private PortalPlayerNote? m_removing;
 
     [Parameter]
     public long UserId { get; set; }
@@ -97,6 +100,7 @@
         m_saving = true;
         PortalOutcome outcome = await Api.RemovePlayerNoteAsync(UserId, note.Id);
         m_saving = false;
+        m_removing = null;
         if (outcome.Ok)
         {
             m_notes = m_notes! with { Notes = m_notes.Notes.Where(n => n.Id != note.Id).ToArray() };

@@ -30,6 +30,9 @@ namespace GenOnlineService.Tests
 			Assert.Equal("/admin/cases/player/7?kind=report&claimed=unclaimed", PortalRoutes.PlayerCasePage(7, "report", "unclaimed"));
 			Assert.Equal("/admin/cases/player/7", PortalRoutes.PlayerCasePage(7, "", "all"));
 			Assert.Equal("/admin/inbox?type=cases&claimed=mine", PortalRoutes.CasesQueue(null, "mine"));
+			Assert.Equal("/admin/cases/player/7?kind=report%2Ceac&claimed=mine&escalated=only&page=3&size=50", PortalRoutes.PlayerCasePage(7, "report,eac", "mine", "only", 3, 50));
+			Assert.Equal("/admin/inbox?type=cases&escalated=only&page=2", PortalRoutes.CasesQueue(null, "all", "only", 2, 25));
+			Assert.Equal("/admin/inbox?type=cases", PortalRoutes.CasesQueue(null, "all", "all", 1, 25));
 		}
 
 		[Theory]

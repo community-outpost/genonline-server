@@ -804,7 +804,7 @@ else
                                 <span class="bb:font-mono">@player.DiscordBotUserId</span>
                                 @if (player.CanLinkDiscordBot)
                                 {
-                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Loading="@m_linkingDiscord" OnClick="UnlinkDiscordAsync" data-testid="discord-bot-unlink">Remove</BbButton>
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Loading="@m_linkingDiscord" OnClick="@(() => m_unlinkDiscordOpen = true)" data-testid="discord-bot-unlink">Remove</BbButton>
                                 }
                             </div>
                         }
@@ -1403,6 +1403,8 @@ else
     </BbDialog>
 }
 
+<ConfirmDialog @bind-Open="m_unlinkDiscordOpen" Title="Remove the Discord account for the bot?" Description="The bot no longer knows this player by that Discord account until someone links it again." ConfirmText="Remove Discord account" Destructive="true" Busy="@m_linkingDiscord" Confirm="UnlinkDiscordAsync" TestId="confirm-discord-unlink" />
+
 @code {
     [Parameter]
     public long Id { get; set; }
@@ -1494,6 +1496,7 @@ else
     private string? m_grantRole;
     private string m_discordID = "";
     private bool m_linkingDiscord;
+    private bool m_unlinkDiscordOpen;
     private bool m_granting;
 
     private string? m_password;
@@ -2083,6 +2086,7 @@ else
         m_linkingDiscord = true;
         PortalOutcome outcome = await Api.UnlinkDiscordBotAsync(Id);
         m_linkingDiscord = false;
+        m_unlinkDiscordOpen = false;
 
         if (outcome.Ok)
         {

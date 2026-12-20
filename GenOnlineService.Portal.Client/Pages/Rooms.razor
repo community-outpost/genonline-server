@@ -37,7 +37,7 @@ else if (m_rooms.Count == 0)
 }
 else
 {
-    <LeaveGuard Dirty="@(Changes > 0)" />
+    <LeaveGuard Dirty="@(Changes > 0)" GuardTabs="true" />
     <div role="list" aria-label="Chat rooms" data-testid="rooms">
         @foreach (PortalRoom room in m_rooms)
         {

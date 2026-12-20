@@ -11,12 +11,8 @@
 <PageHeader Description="One row per player with something waiting. Open a row to see the reports, anti-cheat findings and rule hits together, then decide them in one go. Anti-cheat signals come first, then the longest waiting.">
     <Title>Reports and cases</Title>
     <Actions>
-        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-            Refresh
-        </BbButton>
         @* Claiming the next case has no escalated filter *@
-        @if (!EscalatedOnly)
+        @if (m_escalated != "only")
         {
             <BbButton Size="ButtonSize.Small" OnClick="OpenNextAsync" Loading="@m_opening" data-testid="case-open-next">
                 <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
@@ -37,51 +33,62 @@ else
         <LoadFailure Title="The inbox could not load" Error="@m_error" Retry="@(() => Refresh())" />
     }
 
-    <BbCard>
-        @if (!Embedded)
-        {
-            <BbCardHeader>
-                <BbCardTitle As="h2">Players to review</BbCardTitle>
-                @if (!CanReviewAntiCheat)
-                {
-                    <BbCardDescription>Anti-cheat findings and rule hits need the anticheat.review permission, so you see player reports only.</BbCardDescription>
-                }
-            </BbCardHeader>
-        }
-        <BbCardContent>
+    <BbCard Class="go-filtered">
+        <BbCardContent Class="bb:pt-6">
+            @if (!CanReviewAntiCheat)
+            {
+                <p class="bb:mb-4 bb:text-sm bb:text-muted-foreground">Anti-cheat findings and rule hits need the anticheat.review permission, so you see player reports only.</p>
+            }
             <FilterBar>
-                @InboxFilter
-                <BbNativeSelect TValue="string" Value="@m_kind" ValueChanged="@(async (string? v) => await ShowAsync(v, m_claimed))" AriaLabel="Signal kind" Class="go-select" data-testid="case-kind">
-                    <option value="">Every kind</option>
+    <ChildContent>
+                <div class="go-chips" role="group" aria-label="Signal kinds">
                     @foreach (string kind in Kinds)
                     {
-                        <option value="@kind">@PortalCaseKinds.Title(kind)</option>
+                        bool on = m_kinds.Contains(kind);
+                        <BbButton Variant="@(on ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => ToggleKind(kind))" aria-pressed="@(on ? "true" : "false")" title="@PortalCaseKinds.Title(kind)" data-testid="@("case-kind-" + kind)">
+                            <LucideIcon Name="@(on ? "check" : PortalCaseKinds.Icon(kind))" Class="bb:h-4 bb:w-4" />
+                            @PortalCaseKinds.ShortTitle(kind)
+                        </BbButton>
                     }
-                </BbNativeSelect>
+                </div>
+                <div class="go-chips" role="group" aria-label="Show only">
+                    <BbButton Variant="@(m_escalated == "only" ? ButtonVariant.Secondary : ButtonVariant.Outline)" Size="ButtonSize.Small" OnClick="@(() => ShowAsync(m_kind, m_claimed, m_escalated == "only" ? "all" : "only"))" aria-pressed="@(m_escalated == "only" ? "true" : "false")" data-testid="case-escalated">
+                        <LucideIcon Name="@(m_escalated == "only" ? "check" : "triangle-alert")" Class="bb:h-4 bb:w-4" />
+                        Escalated
+                    </BbButton>
+                </div>
                 <BbNativeSelect TValue="string" Value="@m_claimed" ValueChanged="@(async (string? v) => await ShowAsync(m_kind, v))" AriaLabel="Claimed" Class="go-select" data-testid="case-claimed">
                     <option value="all">Claimed or not</option>
                     <option value="unclaimed">Not claimed</option>
                     <option value="mine">Claimed by me</option>
                 </BbNativeSelect>
-                @if (!EscalatedOnly)
+                @if (m_kind.Length > 0 || m_claimed != "all" || m_escalated != "all")
                 {
-                    <BbNativeSelect TValue="string" Value="@m_escalated" ValueChanged="@(async (string? v) => await ShowAsync(m_kind, m_claimed, v))" AriaLabel="Escalated" Class="go-select" data-testid="case-escalated">
-                        <option value="all">Escalated or not</option>
-                        <option value="only">Escalated</option>
-                        <option value="exclude">Not escalated</option>
-                    </BbNativeSelect>
+                    <BbButton Type="ButtonType.Button" Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ShowAsync(null, "all", "all"))" data-testid="case-clear">
+                        <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
+                        Clear
+                    </BbButton>
                 }
-                <PortalGridCount Paging="m_rows" One="player" Many="players" />
+</ChildContent>
+                <End>
+                    <PortalGridCount Paging="m_rows" One="player" Many="players" />
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
 
+                <div class="go-split @(Selected != null ? "go-split-open" : null)" tabindex="0" role="group" aria-label="Players to review. J and K move, Enter opens the case, C claims it." @onkeydown="OnKeyAsync" data-testid="case-split">
+                <div class="go-split-list">
                 <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalCaseRow" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(r => r.Player.Id)"
-                            OnRowClick="@((PortalCaseRow row) => Navigation.NavigateTo(PortalRoutes.PlayerCasePage(row.Player.Id, m_kind, m_claimed)))" RowClass="@(_ => "bb:cursor-pointer")" AriaLabel="Players to review">
+                            OnRowClick="@((PortalCaseRow row) => m_selectedId = row.Player.Id)" RowClass="@(row => row.Player.Id == m_selectedId ? "bb:cursor-pointer go-row-selected" : "bb:cursor-pointer")" AriaLabel="Players to review">
                     <Columns>
                         <BbDataGridTemplateColumn TData="PortalCaseRow" Title="Player">
                             <ChildContent Context="row">
                                 <div class="bb:flex bb:items-center bb:gap-2 go-nowrap">
                                     <span @onclick:stopPropagation="true">
-                                        <BbLink Href="@PortalRoutes.PlayerCasePage(row.Player.Id, m_kind, m_claimed)" title="@("Joined " + PortalText.Date(row.AccountCreatedAt))" data-testid="case-open">@row.Player.FullName</BbLink>
+                                        <BbLink Href="@CaseUrl(row)" title="@("Joined " + PortalText.Date(row.AccountCreatedAt))" data-testid="case-open">@row.Player.FullName</BbLink>
                                     </span>
                                     @if (row.Banned)
                                     {
@@ -141,16 +148,89 @@ else
                         </BbDataGridTemplateColumn>
                     </Columns>
                     <EmptyTemplate>
-                        <EmptyState Title="Nothing to review" Description="No report, anti-cheat finding or rule hit waits for a decision.">
+                        <EmptyState Title="Nothing to review" Description="@(Filtered ? "No case fits " + FilterWords + "." : "No report, anti-cheat finding or rule hit waits for a decision.")">
                             <Icon>
                                 <LucideIcon Name="inbox" />
                             </Icon>
+                            <ChildContent>
+                                @if (Filtered)
+                                {
+                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => ShowAsync(null, "all", "all"))">Clear filters</BbButton>
+                                }
+                            </ChildContent>
                         </EmptyState>
                     </EmptyTemplate>
                     <LoadingTemplate>
                         <FeedSkeleton />
                     </LoadingTemplate>
                 </BbDataGrid>
+                </div>
+                @if (Selected is PortalCaseRow chosen)
+                {
+                    <aside class="go-split-panel" aria-label="@("Selected player " + chosen.Player.FullName)" data-testid="case-panel">
+                        <div class="bb:flex bb:flex-wrap bb:items-center bb:gap-2">
+                            <h3 class="bb:text-base bb:font-semibold bb:min-w-0">@chosen.Player.FullName</h3>
+                            @if (chosen.Banned)
+                            {
+                                <BbBadge Variant="BadgeVariant.SoftDestructive">banned</BbBadge>
+                            }
+                            @if (chosen.Muted)
+                            {
+                                <BbBadge Variant="BadgeVariant.SoftDestructive">muted</BbBadge>
+                            }
+                            @if (chosen.Escalation != null)
+                            {
+                                <BbBadge Variant="BadgeVariant.Warning">escalated</BbBadge>
+                            }
+                        </div>
+                        <dl class="go-facts bb:mt-3">
+                            <dt>Joined</dt>
+                            <dd>@PortalText.Date(chosen.AccountCreatedAt)</dd>
+                            @if (chosen.PriorCases > 0)
+                            {
+                                <dt>Earlier</dt>
+                                <dd>@PortalText.Count(chosen.PriorCases) @(chosen.PriorCases == 1 ? "case" : "cases")</dd>
+                            }
+                            @if (chosen.FirstAt is DateTime waitingSince)
+                            {
+                                <dt>Waiting since</dt>
+                                <dd><When Value="@waitingSince" /></dd>
+                            }
+                            @if (chosen.LastAt is DateTime latest && latest != chosen.FirstAt)
+                            {
+                                <dt>Latest</dt>
+                                <dd><When Value="@latest" /></dd>
+                            }
+                            <dt>Claimed</dt>
+                            <dd>@(chosen.ClaimedBy == null ? "Not claimed" : (chosen.ClaimedBy.Id == Session.UserId ? "You" : chosen.ClaimedBy.FullName) + (chosen.ClaimExpired ? " (expired)" : ""))</dd>
+                        </dl>
+                        <ul class="bb:mt-3 bb:space-y-1 bb:text-sm">
+                            @foreach (string kind in PortalCaseKinds.All.Where(chosen.Waiting.ContainsKey))
+                            {
+                                <li class="bb:flex bb:items-center bb:gap-2">
+                                    <LucideIcon Name="@PortalCaseKinds.Icon(kind)" Class="bb:h-4 bb:w-4 bb:shrink-0" />
+                                    <span>@PortalCaseKinds.Title(kind)</span>
+                                    <BbBadge Variant="BadgeVariant.Secondary">@chosen.Waiting[kind]</BbBadge>
+                                </li>
+                            }
+                        </ul>
+                        @if (chosen.Escalation is PortalCaseEscalation escalation)
+                        {
+                            <p class="bb:mt-3 bb:text-sm go-prose"><span class="bb:text-muted-foreground">@(escalation.By?.FullName ?? "Staff"):</span> @escalation.Note</p>
+                        }
+                        <div class="bb:mt-4 bb:flex bb:flex-wrap bb:gap-2">
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@CaseUrl(chosen)" data-testid="case-panel-open">
+                                <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
+                                Open case
+                            </BbButton>
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="ClaimSelectedAsync" Loading="@m_claiming" data-testid="case-panel-claim">
+                                <LucideIcon Name="hand" Class="bb:h-4 bb:w-4" />
+                                Claim
+                            </BbButton>
+                        </div>
+                    </aside>
+                }
+                </div>
                 <PortalPager Paging="m_rows" Label="Inbox pages" />
         </BbCardContent>
     </BbCard>
@@ -160,24 +240,26 @@ else
     [CascadingParameter(Name = "Embedded")]
     public bool Embedded { get; set; }
 
-    [CascadingParameter(Name = "InboxFilter")]
-    public RenderFragment? InboxFilter { get; set; }
-
     [SupplyParameterFromQuery(Name = "kind")]
     public string? Kind { get; set; }
 
     [SupplyParameterFromQuery(Name = "claimed")]
     public string? Claimed { get; set; }
 
-    // The inbox sets it for its escalated type
-    [Parameter]
-    public bool EscalatedOnly { get; set; }
-
     [SupplyParameterFromQuery(Name = "escalated")]
     public string? Escalated { get; set; }
 
+    [CascadingParameter]
+    public PortalLayout? Shell { get; set; }
+
     private PortalPaging<PortalCaseRow> m_rows = default!;
+    // The rows of the shown page, the side panel reads them and never the case itself, which writes an audit row and touches the claim
+    private IReadOnlyList<PortalCaseRow> m_items = [];
+    private long? m_selectedId;
+    private bool m_claiming;
     private string? m_error;
+    // The chosen kinds in their fixed order, m_kind is the same list as the comma separated text the service and the address use
+    private List<string> m_kinds = [];
     private string m_kind = "";
     private string m_claimed = "all";
     private string m_escalated = "all";
@@ -185,6 +267,15 @@ else
     private bool m_opening;
 
     private PortalSessionInfo Session => Api.Session!;
+
+    private bool Filtered => m_kind.Length > 0 || m_claimed != "all" || m_escalated != "all";
+
+    private string FilterWords => String.Join(", ", new[]
+    {
+        m_kinds.Count > 0 ? String.Join(" or ", m_kinds.Select(PortalCaseKinds.Title)) : null,
+        m_claimed == "mine" ? "claimed by you" : m_claimed == "unclaimed" ? "not claimed" : null,
+        m_escalated == "only" ? "escalated" : null
+    }.Where(w => w != null));
 
     private bool CanReviewAntiCheat => Session.Can(PermissionNames.AnticheatReview);
 
@@ -197,11 +288,79 @@ else
 
     protected override void OnParametersSet()
     {
-        m_kind = Kind != null && Kinds.Contains(Kind) ? Kind : "";
+        string[] asked = (Kind ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        m_kinds = Kinds.Where(asked.Contains).ToList();
+        m_kind = String.Join(",", m_kinds);
         m_claimed = Claimed is "mine" or "unclaimed" ? Claimed : "all";
-        m_escalated = EscalatedOnly ? "only" : Escalated is "only" or "exclude" ? Escalated : "all";
+        m_escalated = Escalated == "only" ? "only" : "all";
         m_viewKey = m_kind + "|" + m_claimed + "|" + m_escalated;
     }
+
+    private PortalCaseRow? Selected => m_selectedId is long id ? m_items.FirstOrDefault(r => r.Player.Id == id) : null;
+
+    private string CaseUrl(PortalCaseRow row) => PortalRoutes.PlayerCasePage(row.Player.Id, m_kind, m_claimed, m_escalated, m_rows.Page, m_rows.Size);
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey || e.AltKey || e.MetaKey)
+        {
+            return;
+        }
+        switch (e.Key)
+        {
+            case "j":
+                Move(1);
+                break;
+            case "k":
+                Move(-1);
+                break;
+            case "Enter" when Selected is PortalCaseRow row:
+                Navigation.NavigateTo(CaseUrl(row));
+                break;
+            case "c":
+                await ClaimSelectedAsync();
+                break;
+        }
+    }
+
+    private void Move(int step)
+    {
+        if (m_items.Count == 0)
+        {
+            return;
+        }
+        int at = m_items.ToList().FindIndex(r => r.Player.Id == m_selectedId);
+        m_selectedId = m_items[Math.Clamp(at < 0 ? 0 : at + step, 0, m_items.Count - 1)].Player.Id;
+    }
+
+    private async Task ClaimSelectedAsync()
+    {
+        if (Selected is not PortalCaseRow row || m_claiming)
+        {
+            return;
+        }
+        if (row.ClaimedBy != null && !row.ClaimExpired)
+        {
+            Toasts.Show(row.ClaimedBy.Id == Session.UserId ? "You hold this case already." : $"{row.ClaimedBy.FullName} holds this case.", "Not claimed", ToastVariant.Default, 4000);
+            return;
+        }
+        m_claiming = true;
+        PortalAnswer<PortalCaseSummary> answer = await Api.ClaimCaseAsync(row.Player.Id);
+        m_claiming = false;
+        if (answer.Error != null)
+        {
+            Toasts.Error(PortalText.Error(answer.Error), "Not claimed");
+            return;
+        }
+        Toasts.Success($"You hold the case of {row.Player.FullName} now.", "Claimed");
+        Refresh();
+        if (Shell != null)
+        {
+            await Shell.RefreshCountsAsync();
+        }
+    }
+
+    private Task ToggleKind(string kind) => ShowAsync(String.Join(",", Kinds.Where(k => k == kind ? !m_kinds.Contains(k) : m_kinds.Contains(k))), m_claimed);
 
     private Task ShowAsync(string? kind, string? claimed, string? escalated = null)
     {
@@ -210,7 +369,7 @@ else
         {
             ["kind"] = String.IsNullOrEmpty(kind) ? null : kind,
             ["claimed"] = claimed is "mine" or "unclaimed" ? claimed : null,
-            ["escalated"] = (escalated ?? m_escalated) is "only" or "exclude" ? escalated ?? m_escalated : null,
+            ["escalated"] = (escalated ?? m_escalated) == "only" ? "only" : null,
             ["page"] = null
         };
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(query));
@@ -221,12 +380,13 @@ else
 
     private async ValueTask<BlazorBlueprint.Primitives.DataGrid.DataGridResult<PortalCaseRow>> LoadAsync(DataGridRequest request)
     {
-        PortalAnswer<PortalCaseList> answer = await Api.ListCasesAsync(m_kind.Length == 0 ? null : [m_kind], m_claimed, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken, m_escalated);
+        PortalAnswer<PortalCaseList> answer = await Api.ListCasesAsync(m_kinds.Count == 0 ? null : m_kinds, m_claimed, request.StartIndex, PortalGrid.CountOf(request), request.CancellationToken, m_escalated);
         if (answer.Error != m_error)
         {
             m_error = answer.Error;
             StateHasChanged();
         }
+        m_items = answer.Value?.Cases ?? [];
         return m_rows.Take(request, answer.Value == null ? null : new PortalPage<PortalCaseRow>(answer.Value.Cases, answer.Value.Total, false));
     }
 
@@ -242,7 +402,7 @@ else
         }
         if (next.Value is PortalClaimedCase claimed)
         {
-            Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, m_kind, m_claimed));
+            Navigation.NavigateTo(PortalRoutes.PlayerCasePage(claimed.Player.Id, m_kind, m_claimed, m_escalated, m_rows.Page, m_rows.Size));
             return;
         }
         Toasts.Show("No case waits in the inbox with these filters.", "Inbox is empty", ToastVariant.Default, 4000);

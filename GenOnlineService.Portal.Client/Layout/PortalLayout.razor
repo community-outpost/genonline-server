@@ -72,7 +72,7 @@
                             <BbSidebarGroupLabel>Inbox</BbSidebarGroupLabel>
                             <BbSidebarMenu>
                                 <BbSidebarMenuItem>
-                                    <BbSidebarMenuButton Href="@PortalPages.Inbox.Route" Tooltip="Reports, cases, appeals and rule hits waiting for a decision">
+                                    <BbSidebarMenuButton Href="@PortalPages.Inbox.Route" Tooltip="Reports, cases and appeals waiting for a decision">
                                         <LucideIcon Name="inbox" Class="bb:h-4 bb:w-4" />
                                         <span>@PortalPages.Inbox.Label</span>
                                     </BbSidebarMenuButton>
@@ -157,7 +157,7 @@
                             </BbSidebarMenu>
                         </BbSidebarGroup>
                     }
-                    @if (PortalPages.Any(staff, PortalPages.ChatLogs, PortalPages.ModeratorStats))
+                    @if (PortalPages.Any(staff, PortalPages.ChatLogs, PortalPages.RuleMatches, PortalPages.ModeratorStats))
                     {
                         <BbSidebarGroup>
                             <BbSidebarGroupLabel>Moderation tools</BbSidebarGroupLabel>
@@ -168,6 +168,15 @@
                                         <BbSidebarMenuButton Href="@PortalPages.ChatLogs.Route" Tooltip="Chat logs">
                                             <LucideIcon Name="messages-square" Class="bb:h-4 bb:w-4" />
                                             <span>@PortalPages.ChatLogs.Label</span>
+                                        </BbSidebarMenuButton>
+                                    </BbSidebarMenuItem>
+                                }
+                                @if (PortalPages.RuleMatches.Allows(staff))
+                                {
+                                    <BbSidebarMenuItem>
+                                        <BbSidebarMenuButton Href="@PortalPages.RuleMatches.Route" Tooltip="Rule hits">
+                                            <LucideIcon Name="shield-check" Class="bb:h-4 bb:w-4" />
+                                            <span>@PortalPages.RuleMatches.Label</span>
                                         </BbSidebarMenuButton>
                                     </BbSidebarMenuItem>
                                 }
@@ -407,6 +416,13 @@
     }
 
     // a failed read keeps the last numbers; pages show their own errors
+    public int PlayersToReview => m_playersToReview;
+
+    public int OpenAppeals => m_openAppeals;
+
+    // The inbox tabs show the same counts as the sidebar badge
+    public event Action? CountsChanged;
+
     public async Task RefreshCountsAsync(PortalOverview? known = null)
     {
         m_countsAt = DateTime.UtcNow;
@@ -415,6 +431,7 @@
         {
             m_playersToReview = overview.PlayersToReview;
             m_openAppeals = overview.OpenAppeals;
+            CountsChanged?.Invoke();
             StateHasChanged();
         }
         if (m_bell != null)
@@ -608,6 +625,7 @@
             m_playersToReview = counts.PlayersToReview;
             m_openAppeals = counts.OpenAppeals;
             m_escalated = counts.Escalated;
+            CountsChanged?.Invoke();
             bool more = m_unseenNotices is int known && counts.UnseenNotices > known;
             bool changed = m_unseenNotices != counts.UnseenNotices;
             m_unseenNotices = counts.UnseenNotices;

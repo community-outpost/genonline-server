@@ -1,0 +1,32 @@
+@* The standing of the player at the top of a case: the account, the sanctions that stand and the record *@
+@{
+    PortalCase found = Found;
+}
+
+<div class="bb:mb-4 bb:flex bb:flex-wrap bb:items-center bb:gap-2" data-testid="standing">
+    <BbBadge Variant="BadgeVariant.Outline">joined <When Value="@found.Standing.AccountCreatedAt" /></BbBadge>
+    @if (found.Standing.LastSignInAt is DateTime seen)
+    {
+        <BbBadge Variant="BadgeVariant.Outline">last seen <When Value="@seen" /></BbBadge>
+    }
+    @foreach (PortalCaseSanction active in found.Standing.ActiveSanctions)
+    {
+        <span class="bb:inline-flex bb:items-center bb:gap-2 bb:min-w-0">
+            <BbBadge Variant="BadgeVariant.SoftDestructive">@PortalWords.SanctionType(active.Type) @(active.ExpiresAt is DateTime until ? "until " + PortalText.Date(until) : "without end")</BbBadge>
+            @if (!String.IsNullOrEmpty(active.Reason))
+            {
+                <span class="bb:text-sm bb:text-muted-foreground bb:truncate bb:max-w-md" title="@active.Reason">@active.Reason</span>
+            }
+        </span>
+    }
+    <BbBadge Variant="BadgeVariant.Outline">@PortalText.Count(found.Standing.Sanctions) @(found.Standing.Sanctions == 1 ? "sanction" : "sanctions") on record</BbBadge>
+    @if (found.Standing.OpenAppeals > 0)
+    {
+        <BbLink Href="@PortalRoutes.PlayerTab(found.Player.Id, "sanctions")" Underline="LinkUnderline.None" Class="bb:inline-flex" title="Open the sanctions of this player"><BbBadge Variant="BadgeVariant.Secondary">@PortalText.Count(found.Standing.OpenAppeals) open @(found.Standing.OpenAppeals == 1 ? "appeal" : "appeals")</BbBadge></BbLink>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalCase Found { get; set; } = default!;
+}

@@ -1210,6 +1210,18 @@ table a:hover {
   flex-basis: 100%;
 }
 
+.go-filterbar-end {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin-inline-start: auto;
+}
+
+.go-filterbar-end > .go-grid-count {
+  white-space: nowrap;
+}
+
 .go-field-grid {
   display: grid;
   align-items: end;
@@ -2057,7 +2069,7 @@ table a:hover {
   gap: 0.25rem;
 }
 
-.go-check {
+.go-check-label {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
@@ -2065,7 +2077,7 @@ table a:hover {
   cursor: pointer;
 }
 
-.go-check input {
+.go-check-label input {
   margin-top: 0.15rem;
   width: 1rem;
   height: 1rem;
@@ -3114,6 +3126,9 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
 .gp-menu-sub[open] .gp-menu-langs { padding-top: 2px; }
 
 /* Case videos and screenshots, and the lightbox */
+.go-claim-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--go-space-2); padding: var(--go-space-2) var(--go-space-3); border: 1px solid var(--go-color-border-default); border-radius: var(--go-radius-md); background: var(--go-color-bg-surface); }
+.go-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.go-fieldset:disabled { opacity: 0.6; }
 .go-case-evidence { padding-top: var(--go-space-2); border-top: 1px solid var(--go-color-border-default); }
 .go-case-media-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--go-space-2) var(--go-space-4); }
 .go-proof { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--go-space-3); margin-top: var(--go-space-2); }
@@ -3817,42 +3832,6 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
   justify-content: flex-start;
 }
 
-/* A hub section is one bordered column with its own save bar at its foot, so nothing floats between sections */
-.go-hub {
-  display: flex;
-  flex-direction: column;
-  gap: var(--go-space-6);
-  max-width: 80rem;
-}
-
-.go-hub-section {
-  border: 1px solid var(--go-color-border-default);
-  border-radius: var(--go-radius-md);
-  background: var(--go-color-bg-panel);
-  padding-top: var(--go-space-4);
-  min-width: 0;
-}
-
-.go-hub-section-title {
-  margin: 0 var(--go-space-6) var(--go-space-2);
-  font-size: var(--go-font-size-lg);
-  font-weight: var(--go-font-weight-semibold);
-  color: var(--go-color-text-primary);
-}
-
-.go-hub-section > :not(.go-hub-section-title) {
-  margin-inline: var(--go-space-6);
-}
-
-.go-hub-section .go-setting {
-  margin-inline: calc(var(--go-space-6) * -1);
-}
-
-.go-hub-section .go-save-bar {
-  position: static;
-  margin-inline: 0;
-}
-
 /* A wide setting row gives its control the whole column instead of the width of its content */
 .go-setting-wide .go-setting-side {
   align-items: stretch;
@@ -3874,4 +3853,14 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
   .go-two-column {
     grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
   }
+}
+
+/* The inbox list with the selected player beside it on a wide window and under it on a narrow one */
+.go-split:focus-visible { outline: 2px solid var(--go-color-border-focus, currentColor); outline-offset: 2px; }
+.go-split-list { min-width: 0; }
+.go-split-panel { margin-top: var(--go-space-4); padding: var(--go-space-4); border: 1px solid var(--go-color-border-default); border-radius: var(--go-radius-md); background: var(--go-color-bg-surface); }
+.go-row-selected { background: var(--go-color-bg-hover, rgba(127, 127, 127, 0.12)); }
+@media (min-width: 1100px) {
+  .go-split-open { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--go-space-4); align-items: start; }
+  .go-split-open .go-split-panel { margin-top: 0; position: sticky; top: calc(var(--go-space-12) + var(--go-space-4)); }
 }

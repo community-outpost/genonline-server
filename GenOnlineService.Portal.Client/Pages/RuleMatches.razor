@@ -30,22 +30,18 @@ else
                     Rules
                 </BbButton>
             }
-            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-                <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-                Refresh
-            </BbButton>
         </Actions>
     </PageHeader>
 
     @if (m_error != null)
     {
-        <LoadFailure Title="The rule hits could not load" Error="@m_error" />
+        <LoadFailure Title="The rule hits could not load" Error="@m_error" Retry="@(() => Refresh())" />
     }
 
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6">
             <FilterBar role="search" aria-label="Filter rule hits">
-                @InboxFilter
+<ChildContent>
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_query.Review" ValueChanged="@((string v) => Show(m_query with { Review = v }))" AriaLabel="Review state" Class="go-select" data-testid="match-review">
                         @foreach (string state in PortalRuleMatchQuery.ReviewStates)
@@ -96,8 +92,15 @@ else
                         <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => Show(new PortalRuleMatchQuery()))" data-testid="match-clear">Clear</BbButton>
                     }
                 </div>
+</ChildContent>
+                <End>
+                    <PortalGridCount Paging="m_rows" One="hit" Many="hits" />
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
-            <PortalGridCount Paging="m_rows" One="hit" Many="hits" />
             <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalRuleMatch" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(m => m.Id)" AriaLabel="Rule hits" data-testid="rule-matches">
                 <Columns>
                     <BbDataGridTemplateColumn TData="PortalRuleMatch" Title="When" Width="130px">
@@ -172,7 +175,7 @@ else
                     </EmptyState>
                 </EmptyTemplate>
                 <LoadingTemplate>
-                    <p class="bb:p-4 bb:text-sm bb:text-muted-foreground" role="status">Loading…</p>
+                    <FeedSkeleton />
                 </LoadingTemplate>
             </BbDataGrid>
             <PortalPager Paging="m_rows" Label="Rule hit pages" />
@@ -183,9 +186,6 @@ else
 @code {
     [CascadingParameter(Name = "Embedded")]
     public bool Embedded { get; set; }
-
-    [CascadingParameter(Name = "InboxFilter")]
-    public RenderFragment? InboxFilter { get; set; }
 
     [SupplyParameterFromQuery(Name = "review")]
     public string? Review { get; set; }
@@ -268,6 +268,7 @@ else
 
     private void Show(PortalRuleMatchQuery query)
     {
+        m_rows.Reset();
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             ["review"] = query.Review == "all" ? null : query.Review,
@@ -276,8 +277,7 @@ else
             ["outcome"] = query.Outcome,
             ["player"] = ForPlayer == null ? query.PlayerId : null,
             [ForPlayer == null ? "page" : "hitspage"] = null
-        }), replace: true);
-        m_rows.Reset();
+        }));
     }
 
     private void Refresh() => m_viewKey = m_query + "#" + DateTime.UtcNow.Ticks;

@@ -50,7 +50,7 @@
                         <BbLabel For="rule-length">Length</BbLabel>
                         @if (rule.Action == PortalRuleWords.Ban)
                         {
-                            <label class="go-check go-rule-permanent">
+                            <label class="go-check-label go-rule-permanent">
                                 <input type="checkbox" checked="@(rule.DurationS == null)" @onchange="@(e => SetPermanentAsync(rule, e.Value is true))" />
                                 Permanent
                             </label>

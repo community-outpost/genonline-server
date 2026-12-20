@@ -1,4 +1,4 @@
-@* Asks before a page with unsaved changes is left, as <LeaveGuard Dirty="@m_dirty" /> anywhere on the page *@
+@* Asks before a page with unsaved changes is left, as <LeaveGuard Dirty="@m_dirty" /> anywhere on the page, and with GuardTabs also before another tab of a hub replaces the page *@
 @inject NavigationManager Navigation
 
 <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="OnBeforeNavigation" />
@@ -21,6 +21,9 @@
     public bool Dirty { get; set; }
 
     [Parameter]
+    public bool GuardTabs { get; set; }
+
+    [Parameter]
     public string Description { get; set; } = "The changes on this page are not saved and are lost when you leave.";
 
     private string? m_target;
@@ -29,13 +32,18 @@
     // A change of the query alone keeps the page and its edits, as a tab or a pager does
     private void OnBeforeNavigation(LocationChangingContext context)
     {
-        if (!Dirty || m_leaving || Navigation.ToAbsoluteUri(context.TargetLocation).AbsolutePath == new Uri(Navigation.Uri).AbsolutePath)
+        Uri target = Navigation.ToAbsoluteUri(context.TargetLocation);
+        Uri current = new(Navigation.Uri);
+        if (!Dirty || m_leaving || (target.AbsolutePath == current.AbsolutePath && (!GuardTabs || TabOf(target) == TabOf(current))))
         {
             return;
         }
         context.PreventNavigation();
         m_target = context.TargetLocation;
     }
+
+    private static string? TabOf(Uri uri) =>
+        uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(p => p.StartsWith("tab=", StringComparison.Ordinal));
 
     private void Leave()
     {

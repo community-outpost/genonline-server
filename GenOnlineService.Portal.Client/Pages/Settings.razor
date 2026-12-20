@@ -29,7 +29,7 @@ else
 {
     string[] lines = (m_motd ?? "").Split('\n');
     IReadOnlyList<PortalMotdRow> shown = PortalMotd.Parse(m_motd, SamplePlayers, m_theme);
-    <LeaveGuard Dirty="@Changed" />
+    <LeaveGuard Dirty="@Changed" GuardTabs="true" />
     <div role="list">
     @if (m_saved.HasMotdDraft)
     {

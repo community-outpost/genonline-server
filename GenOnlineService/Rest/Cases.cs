@@ -988,9 +988,15 @@ namespace GenOnlineService.Rest
 				{
 					return RestResults.NotFound("user");
 				}
-				if ((await Database.Cases.GetOpen(check, userID, HttpContext.RequestAborted))?.EscalatedAt != null && !await SeniorAsync())
+				ModerationCase? open = await Database.Cases.GetOpen(check, userID, HttpContext.RequestAborted);
+				if (open?.EscalatedAt != null && !await SeniorAsync())
 				{
 					return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
+				}
+				// checked before the sanction, so a refused close applies nothing
+				if (open != null && Database.Cases.HeldByOther(open, Me, DateTime.UtcNow))
+				{
+					return RestResults.Fail(RestCodes.Conflict, new { What = "claim" });
 				}
 			}
 

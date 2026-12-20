@@ -1,11 +1,11 @@
-@* The one filter row of every list page: a search landmark, or a form when OnSubmit is set. Fields are children, see go-filterbar-field in generals.css *@
+@* The one filter row of every list page: a search landmark, or a form when OnSubmit is set. Fields are children, see go-filterbar-field in generals.css, and End holds the count and Refresh at the right *@
 @if (OnSubmit.HasDelegate)
 {
-    <form class="go-filterbar" @onsubmit="OnSubmit" @attributes="Attributes">@ChildContent</form>
+    <form class="go-filterbar" @onsubmit="OnSubmit" @attributes="Attributes">@ChildContent@EndSlot</form>
 }
 else
 {
-    <div class="go-filterbar" @attributes="Attributes">@ChildContent</div>
+    <div class="go-filterbar" @attributes="Attributes">@ChildContent@EndSlot</div>
 }
 
 @code {
@@ -14,6 +14,11 @@ else
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public RenderFragment? End { get; set; }
+
+    private RenderFragment? EndSlot => End == null ? null : @<div class="go-filterbar-end">@End</div>;
 
     [Parameter(CaptureUnmatchedValues = true)]
     public Dictionary<string, object>? Attributes { get; set; }

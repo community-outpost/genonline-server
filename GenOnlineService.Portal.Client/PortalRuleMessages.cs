@@ -78,6 +78,9 @@ namespace GenOnlineService.Portal.Client
 			_ => "an unknown event happens"
 		};
 
+		// Archiving a rule that acts on players stops it, so the portal asks first
+		public static bool ArchiveAsks(PortalRule rule) => rule.Enabled && !rule.Archived && rule.Mode != Watch;
+
 		public static string ModeLabel(string? mode) => mode switch
 		{
 			Watch => "Watch",

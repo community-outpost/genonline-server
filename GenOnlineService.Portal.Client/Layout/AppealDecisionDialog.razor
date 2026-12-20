@@ -216,10 +216,11 @@
         DateTime? expiresAt = m_decision == "shorten" && int.TryParse(m_days, out int days) ? DateTime.UtcNow.AddDays(days) : null;
         PortalOutcome outcome = await Api.DecideAppealAsync(Appeal.Id, m_decision, m_reason.Trim(), expiresAt, OffersHardwareLift && m_liftHardware);
         m_saving = false;
-        await OpenChanged.InvokeAsync(false);
 
+        // a failed decision keeps the dialog open with the reason typed
         if (outcome.Ok)
         {
+            await OpenChanged.InvokeAsync(false);
             Toasts.Success($"The appeal of {Appeal.Player.FullName} is decided.", "Appeal decided");
             // the sidebar count of open appeals drops at once
             if (Shell != null)

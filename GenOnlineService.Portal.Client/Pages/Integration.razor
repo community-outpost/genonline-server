@@ -390,7 +390,7 @@ else
                     </BbDataTableColumn>
                     <BbDataTableColumn TData="PortalIntegrationMember" TValue="string" Property="@(m => m.Name)" Header="Actions" HeaderClass="go-sr-header">
                         <CellTemplate Context="member">
-                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => RemoveMemberAsync(member))" Disabled="@m_linking" data-testid="remove-member">Remove</BbButton>
+                            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => m_removingMember = member)" Disabled="@m_linking" data-testid="remove-member">Remove</BbButton>
                         </CellTemplate>
                     </BbDataTableColumn>
                 </Columns>
@@ -720,6 +720,8 @@ else
     </BbDialog>
 }
 
+<ConfirmDialog Open="@(m_removingMember != null)" OpenChanged="@((bool open) => { if (!open) m_removingMember = null; })" Title="@($"Remove {m_removingMember?.Name} from this integration?")" Description="They no longer manage its tokens and sign-in clients." ConfirmText="Remove member" Destructive="true" Busy="@m_linking" Confirm="@(() => RemoveMemberAsync(m_removingMember!))" TestId="confirm-remove-member" />
+
 @code {
     private static readonly (string Minutes, string Text)[] s_overlaps =
     {
@@ -742,6 +744,7 @@ else
     private string? m_membersError;
     private string? m_memberPlayer;
     private bool m_linking;
+    private PortalIntegrationMember? m_removingMember;
     private string? m_auditError;
     private long m_auditKey;
 
@@ -1227,6 +1230,7 @@ else
         m_linking = true;
         PortalOutcome outcome = await Api.RemoveIntegrationMemberAsync(Id, member.UserId);
         m_linking = false;
+        m_removingMember = null;
         Report(outcome.Ok, outcome.Error, $"{member.Name} is no longer linked.");
         await LoadAsync();
     }

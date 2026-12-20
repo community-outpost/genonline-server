@@ -45,7 +45,7 @@ else if (m_report is PortalFeedbackReport report)
                 <BbCardFooter Class="bb:flex bb:flex-wrap bb:items-center bb:gap-2" data-testid="feedback-review">
                     @if (report.Status != "spam")
                     {
-                        <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => SetStatusAsync("spam"))" Disabled="@m_busy" data-testid="feedback-mark-spam">
+                        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => SetStatusAsync("spam"))" Disabled="@m_busy" data-testid="feedback-mark-spam">
                             <LucideIcon Name="ban" Class="bb:h-4 bb:w-4" />
                             Mark as spam
                         </BbButton>

@@ -133,7 +133,7 @@ else
 <SanctionDialog PlayerId="@(m_removing?.Id ?? 0)" PlayerName="@(m_removing?.FullName ?? "")" Action="lobby_remove" LobbyId="@Id" Open="@(m_removing != null)"
                 OpenChanged="@((bool open) => { if (!open) m_removing = null; })" OnDone="LoadAsync" />
 
-<ReasonDialog Title="Close the lobby?" Description="Every member leaves the lobby and it is gone. The members see that it closed."
+<ReasonDialog Destructive="true" Title="Close the lobby?" Description="Every member leaves the lobby and it is gone. The members see that it closed."
               ConfirmText="Close lobby" IdPrefix="lobby-close" @bind-Open="m_closeOpen"
               Act="@(async reason => Done(await Api.CloseLobbyAsync(Id, reason)))" OnDone="LoadAsync" />
 

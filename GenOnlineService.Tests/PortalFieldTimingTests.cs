@@ -50,7 +50,7 @@ namespace GenOnlineService.Tests
 		[Theory]
 		[InlineData("Pages/Player.razor", "Id=\"reason\"")]
 		[InlineData("Layout/SanctionDecision.razor", "Id=\"@(IdPrefix + \"-reason\")\"")]
-		[InlineData("Pages/Case.razor", "Id=\"case-note\"")]
+		[InlineData("Layout/CaseDecisionCard.razor", "Id=\"case-note\"")]
 		public void AReasonThatGatesConfirmUpdatesWhileTyping(string page, string field)
 		{
 			string line = File.ReadLines(Path.Combine(PortalPages(), page)).Single(l => l.Contains(field));

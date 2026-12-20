@@ -1,0 +1,132 @@
+@* The decision of a waiting case: the outcome, the sanction and the note, locked unless the caller holds the claim. The case page owns the values *@
+@inject PortalApi Api
+@{
+    PortalCase found = Found;
+}
+
+<BbCard>
+    <BbCardHeader>
+        <BbCardTitle As="h2">Decision</BbCardTitle>
+        <BbCardDescription>Decides the @PortalText.Count(SelectedCount) ticked @(SelectedCount == 1 ? "signal" : "signals"). Reports resolve as actioned with a sanction and dismissed without one.</BbCardDescription>
+    </BbCardHeader>
+    <BbCardContent>
+        @if (!HoldsClaim)
+        {
+            <p class="bb:mb-4 bb:text-sm bb:text-muted-foreground" data-testid="decision-locked">Claim the case to decide it.</p>
+        }
+        <fieldset disabled="@(!HoldsClaim)" class="go-fieldset">
+        <div class="bb:space-y-4">
+            <OffencePicker PlayerId="@found.Player.Id" OffenceId="@OffenceId" OnPicked="OnPicked" IdPrefix="case" />
+            <div class="bb:space-y-2">
+                <BbLabel For="case-outcome">Outcome</BbLabel>
+                <BbNativeSelect TValue="string" Id="case-outcome" Value="@Outcome" ValueChanged="@((string? v) => OnChooseOutcome.InvokeAsync(v))" Class="bb:w-full" data-testid="case-outcome">
+                    <option value="no_action">No action</option>
+                    <option value="elsewhere">Already handled elsewhere</option>
+                    @if (Session.Can(PermissionNames.ModerationKick))
+                    {
+                        <option value="kick">Kick</option>
+                    }
+                    @if (Session.Can(PermissionNames.ModerationWarn))
+                    {
+                        <option value="warn">Warn</option>
+                    }
+                    @if (Session.Can(PermissionNames.ModerationMute))
+                    {
+                        <option value="mute">Mute</option>
+                    }
+                    @if (Session.Can(PermissionNames.ModerationBan))
+                    {
+                        <option value="ban">Ban</option>
+                    }
+                </BbNativeSelect>
+                @if (Outcome == "elsewhere")
+                {
+                    <p class="bb:text-sm bb:text-muted-foreground" data-testid="elsewhere-help">The reporters count as upheld while a sanction of the player given after the report still stands at the decision, and are left out of the score otherwise.</p>
+                }
+            </div>
+            @if (Outcome is not ("no_action" or "elsewhere"))
+            {
+                <SanctionDecision Type="@Outcome" IdPrefix="case" Duration="@Duration" DurationChanged="@((string? v) => DurationChanged.InvokeAsync(v ?? ""))"
+                                  Reason="@Reason" ReasonChanged="ReasonChanged" Targets="@Targets" PlayerId="@found.Player.Id" Open="@Confirming" OpenChanged="ConfirmingChanged"
+                                  OnConfirm="OnConfirm" Saving="@Saving" PlayerName="@found.Player.FullName" />
+            }
+            <div class="bb:space-y-2">
+                <BbLabel For="case-note">Note for staff</BbLabel>
+                <BbTextarea Id="case-note" Value="@Note" ValueChanged="NoteChanged" UpdateTiming="UpdateTiming.Immediate" Placeholder="Why, for the case history…" autocomplete="off" data-testid="case-note" />
+            </div>
+            <BbButton Variant="@(Outcome == "ban" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="@(() => OnStartClose.InvokeAsync(true))" Loading="@Saving"
+                      Disabled="@(CloseBlocked || !HoldsClaim)" Class="bb:w-full" data-testid="case-close-next">
+                @(SanctionDecision.DurationText(Outcome, Duration)) and open next
+            </BbButton>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OnStartClose.InvokeAsync(false))" Loading="@Saving"
+                      Disabled="@(CloseBlocked || !HoldsClaim)" Class="bb:w-full" data-testid="case-close">
+                @(SanctionDecision.DurationText(Outcome, Duration)) and back to the inbox
+            </BbButton>
+        </div>
+        </fieldset>
+    </BbCardContent>
+</BbCard>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalCase Found { get; set; } = default!;
+
+    [Parameter]
+    public bool HoldsClaim { get; set; }
+
+    [Parameter]
+    public int SelectedCount { get; set; }
+
+    [Parameter]
+    public bool CloseBlocked { get; set; }
+
+    [Parameter]
+    public bool Saving { get; set; }
+
+    [Parameter]
+    public long? OffenceId { get; set; }
+
+    [Parameter]
+    public EventCallback<OffencePicker.Pick> OnPicked { get; set; }
+
+    [Parameter]
+    public string Outcome { get; set; } = "no_action";
+
+    [Parameter]
+    public EventCallback<string?> OnChooseOutcome { get; set; }
+
+    [Parameter]
+    public string Duration { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> DurationChanged { get; set; }
+
+    [Parameter]
+    public string? Reason { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ReasonChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public SanctionDecision.BanTargets Targets { get; set; } = default!;
+
+    [Parameter]
+    public bool Confirming { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> ConfirmingChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnConfirm { get; set; }
+
+    [Parameter]
+    public string? Note { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> NoteChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnStartClose { get; set; }
+
+    private PortalSessionInfo Session => Api.Session!;
+}

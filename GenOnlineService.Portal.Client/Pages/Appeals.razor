@@ -8,14 +8,8 @@
     <PageTitle>Appeals · Generals Online</PageTitle>
 }
 
-<PageHeader Description="Players appeal their mutes and bans. A decision is final, and the reason you write is the answer the player reads. Every decision is in the audit log.">
+<PageHeader Description="Players appeal their mutes and bans. A decision is final, and the reason you write is the answer the player reads. Every decision is in the audit log. The list is oldest first and each sanction shows as it stands now.">
     <Title>Appeals</Title>
-    <Actions>
-        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-            Refresh
-        </BbButton>
-    </Actions>
 </PageHeader>
 
 @if (!PortalPages.Appeals.Allows(Session))
@@ -26,20 +20,13 @@ else
 {
     @if (m_error != null)
     {
-        <LoadFailure Title="The appeals could not load" Error="@m_error" />
+        <LoadFailure Title="The appeals could not load" Error="@m_error" Retry="@(() => Refresh())" />
     }
 
-    <BbCard>
-        @if (!Embedded)
-        {
-            <BbCardHeader>
-                <BbCardTitle As="h2">@StatusTitle appeals</BbCardTitle>
-                <BbCardDescription>Oldest first. The sanction shows as it stands now.</BbCardDescription>
-            </BbCardHeader>
-        }
-        <BbCardContent>
+    <BbCard Class="go-filtered">
+        <BbCardContent Class="bb:pt-6">
             <FilterBar>
-                @InboxFilter
+<ChildContent>
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_status" ValueChanged="@((string? v) => Show(v))" AriaLabel="Status" Class="go-select" data-testid="appeal-status">
                         <option value="open">Open</option>
@@ -55,8 +42,15 @@ else
                         </BbButton>
                     }
                 </div>
+</ChildContent>
+                <End>
+                    <PortalGridCount Paging="m_rows" One="appeal" Many="appeals" />
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
-                <PortalGridCount Paging="m_rows" One="appeal" Many="appeals" />
                 <BbDataGrid @key="m_viewKey" @ref="m_rows.Grid" TData="PortalAppeal" State="@m_rows.State" ShowPagination="false" ItemsProvider="@LoadAsync" ItemKey="@(a => a.Id)" AriaLabel="Appeals">
                     <Columns>
                         <BbDataGridTemplateColumn TData="PortalAppeal" Title="Appealed" CellClass="go-nowrap">
@@ -155,9 +149,6 @@ else
 @code {
     [CascadingParameter(Name = "Embedded")]
     public bool Embedded { get; set; }
-
-    [CascadingParameter(Name = "InboxFilter")]
-    public RenderFragment? InboxFilter { get; set; }
 
     [SupplyParameterFromQuery(Name = "status")]
     public string? Status { get; set; }

@@ -1,0 +1,187 @@
+@* The signals of a case, ticked for the decision while it waits, with the video and screenshot evidence under them *@
+@inject PortalApi Api
+@{
+    PortalCase found = Found;
+}
+
+<section class="bb:space-y-2">
+    <div class="bb:flex bb:items-center bb:gap-3">
+        @if (Waiting && found.Signals.Count > 0)
+        {
+            <input type="checkbox" class="go-check" checked="@(Selected.Count == found.Signals.Count)" @onchange="@((ChangeEventArgs e) => OnToggle.InvokeAsync((found.Signals, e.Value is true)))" aria-label="Decide every signal" data-testid="case-select-all" />
+        }
+        <h2 class="bb:text-lg bb:font-semibold">@(Waiting ? "Waiting" : "What this case covered") (@found.Signals.Count)</h2>
+    </div>
+    @if (found.Signals.Count == 0)
+    {
+        <EmptyState Title="Nothing waits" Description="Every signal about this player is decided. New ones open the next case.">
+            <Icon>
+                <LucideIcon Name="inbox" />
+            </Icon>
+        </EmptyState>
+    }
+    else
+    {
+        <ul class="go-case-signals">
+            @foreach (PortalCaseGroup group in PortalCaseGroups.Of(found.Signals))
+            {
+                PortalCaseSignal first = group.First;
+                int count = group.Signals.Count;
+                bool modules = first.Kind == "modules";
+                string? summary = modules && count > 1 ? $"{PortalText.Count(count)} modules" : SummaryOf(first);
+                <li class="go-case-signal" data-testid="case-signal">
+                    <div class="go-case-signal-row">
+                        @if (Waiting)
+                        {
+                            <input type="checkbox" class="go-check" checked="@group.Signals.All(s => Selected.Contains(KeyOf(s)))" @onchange="@((ChangeEventArgs e) => OnToggle.InvokeAsync((group.Signals, e.Value is true)))"
+                                   aria-label="@($"Decide {TitleOf(first)}{(count > 1 ? $" ({count})" : "")}")" />
+                        }
+                        <LucideIcon Name="@PortalCaseKinds.Icon(first.Kind)" Class="bb:h-4 bb:w-4 bb:shrink-0" />
+                        <span class="go-case-signal-text">
+                            <span class="bb:font-medium">@TitleOf(first)</span>
+                            @if (!String.IsNullOrEmpty(summary))
+                            {
+                                <span class="bb:text-muted-foreground" title="@summary"> · @summary</span>
+                            }
+                        </span>
+                        @if (count > 1 && !modules)
+                        {
+                            <BbBadge Variant="BadgeVariant.Secondary" data-testid="case-signal-count">×@count</BbBadge>
+                        }
+                        <span class="go-case-signal-when">
+                            @if (count > 1 && group.FirstAt is DateTime from && group.LastAt is DateTime to && from != to)
+                            {
+                                <When Value="@from" /><text> – </text><When Value="@to" />
+                            }
+                            else if (first.At is DateTime at)
+                            {
+                                <When Value="@at" />
+                            }
+                            @if (count == 1 || modules)
+                            {
+                                @Links(first)
+                            }
+                        </span>
+                    </div>
+                    @if (modules)
+                    {
+                        <div class="go-case-signal-body">
+                            <table class="go-case-modules" data-testid="case-modules">
+                                <thead><tr><th>Module</th><th>Folder</th><th>Size</th></tr></thead>
+                                <tbody>
+                                    @foreach (PortalCaseSignal module in group.Signals)
+                                    {
+                                        <tr>
+                                            <td class="bb:font-mono">@module.ModuleName</td>
+                                            <td class="bb:font-mono go-case-modules-path">@module.ModulePath</td>
+                                            <td class="go-case-modules-size">@PortalText.Bytes(module.ModuleSize)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (count == 1)
+                    {
+                        @if (CaseSignalFacts.HasFacts(first.Kind))
+                        {
+                            <div class="go-case-signal-body">
+                                <CaseSignalFacts Signal="@first" Catalog="@Catalog" />
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="go-case-signal-body">
+                            @if (CaseSignalFacts.HasFacts(first.Kind) && !CaseSignalFacts.FactsPerSignal(first.Kind))
+                            {
+                                <CaseSignalFacts Signal="@first" Catalog="@Catalog" />
+                            }
+                            <details data-testid="case-signal-occurrences">
+                                <summary class="bb:text-sm bb:text-muted-foreground">@PortalText.Count(count) occurrences</summary>
+                                <ol class="go-case-occurrences">
+                                    @foreach (PortalCaseSignal signal in group.Signals)
+                                    {
+                                        <li>
+                                            <div class="bb:text-sm">
+                                                @if (signal.At is DateTime when)
+                                                {
+                                                    <When Value="@when" />
+                                                }
+                                                @Links(signal)
+                                            </div>
+                                            @if (CaseSignalFacts.FactsPerSignal(signal.Kind))
+                                            {
+                                                <CaseSignalFacts Signal="@signal" Catalog="@Catalog" />
+                                            }
+                                        </li>
+                                    }
+                                </ol>
+                            </details>
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@if (found.Signals.Count > 0)
+{
+    bool canMedia = Api.Session!.Staff;
+    <CaseMediaSection Kind="@PortalCaseMediaKinds.Video" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="OnMediaChanged" />
+    <CaseMediaSection Kind="@PortalCaseMediaKinds.Screenshot" PlayerId="@found.Player.Id" Signals="@found.Signals" CanEdit="@canMedia" SignalTitle="@TitleOf" OnChanged="OnMediaChanged" />
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalCase Found { get; set; } = default!;
+
+    [Parameter]
+    public bool Waiting { get; set; }
+
+    // The keys of the ticked signals, the case page owns the set
+    [Parameter, EditorRequired]
+    public HashSet<string> Selected { get; set; } = default!;
+
+    [Parameter]
+    public PortalRuleCatalog? Catalog { get; set; }
+
+    [Parameter]
+    public EventCallback<(IEnumerable<PortalCaseSignal> Signals, bool On)> OnToggle { get; set; }
+
+    [Parameter]
+    public EventCallback OnMediaChanged { get; set; }
+
+    public static string KeyOf(PortalCaseSignal signal) => signal.Kind + ":" + signal.Id;
+
+    private static string TitleOf(PortalCaseSignal signal) => signal.Kind switch
+    {
+        PortalCaseKinds.Report => $"{PortalReportCategories.Title(signal.Category)} report{(signal.MessageId != null ? " of a message" : "")}",
+        PortalCaseKinds.RuleMatch => "Rule hit",
+        _ => PortalCaseKinds.Title(signal.Kind)
+    };
+
+    // The row says what the signal is in a line, the facts below it say the rest
+    private static string? SummaryOf(PortalCaseSignal signal) => signal.Kind switch
+    {
+        PortalCaseKinds.Report => signal.Reporter?.FullName is string by ? "by " + by : null,
+        PortalCaseKinds.RuleMatch => signal.RuleName ?? (signal.RuleId is long ruleID ? "Rule " + ruleID : null),
+        "modules" => signal.ModuleName,
+        "illegal_requests" => PortalWords.CaseMethod(signal.Request),
+        "eac" => PortalWords.EacKind(signal.EacKind),
+        "epic" => signal.EpicAction,
+        _ => signal.Reason
+    };
+
+    private static RenderFragment Links(PortalCaseSignal signal) => @<span>
+        @if (signal.MatchId is long matchID)
+        {
+            <span> · <BbLink Href="@PortalRoutes.MatchPage(matchID)">match @matchID</BbLink></span>
+        }
+        @if (signal.LobbyId is long lobbyID)
+        {
+            <span> · <BbLink Href="@PortalRoutes.LobbyPage(lobbyID)">lobby @lobbyID</BbLink></span>
+        }
+    </span>;
+}

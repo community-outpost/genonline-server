@@ -17,42 +17,80 @@
 }
 else
 {
-    <CascadingValue Name="Embedded" Value="true" IsFixed="true">
-        <div class="go-hub">
+    <BbTabs Value="@m_tab" ValueChanged="@((string tab) => ShowTab(tab))">
+        <BbTabsList>
             @if (PortalPages.Settings.Allows(Api.Session!))
             {
-                <section id="motd" class="go-hub-section" aria-labelledby="motd-title">
-                    <h2 id="motd-title" class="go-hub-section-title">Message of the day</h2>
-                    <Settings />
-                </section>
+                <BbTabsTrigger Value="motd" data-testid="tab-motd">Message of the day</BbTabsTrigger>
             }
             @if (PortalPages.Announcements.Allows(Api.Session!))
             {
-                <section id="announcements" class="go-hub-section" aria-labelledby="announcements-title">
-                    <h2 id="announcements-title" class="go-hub-section-title">Announcements</h2>
-                    <Announcements />
-                </section>
+                <BbTabsTrigger Value="announcements" data-testid="tab-announcements">Announcements</BbTabsTrigger>
             }
             @if (PortalPages.Rooms.Allows(Api.Session!))
             {
-                <section id="rooms" class="go-hub-section" aria-labelledby="rooms-title">
-                    <h2 id="rooms-title" class="go-hub-section-title">Chat rooms</h2>
-                    <Rooms />
-                </section>
+                <BbTabsTrigger Value="rooms" data-testid="tab-rooms">Chat rooms</BbTabsTrigger>
             }
-        </div>
-    </CascadingValue>
+        </BbTabsList>
+        <CascadingValue Name="Embedded" Value="true" IsFixed="true">
+            @if (m_tab == "motd")
+            {
+                <BbTabsContent Value="motd" Class="bb:mt-4"><Settings /></BbTabsContent>
+            }
+            else if (m_tab == "announcements")
+            {
+                <BbTabsContent Value="announcements" Class="bb:mt-4"><Announcements /></BbTabsContent>
+            }
+            else if (m_tab == "rooms")
+            {
+                <BbTabsContent Value="rooms" Class="bb:mt-4"><Rooms /></BbTabsContent>
+            }
+        </CascadingValue>
+    </BbTabs>
 }
 
 @code {
-    protected override void OnInitialized()
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    private string m_tab = "motd";
+
+    private IEnumerable<string> Allowed
     {
-        // The old page routes land on the section they showed
-        string path = new Uri(Navigation.Uri).AbsolutePath;
-        string? section = path.EndsWith("/admin/settings", StringComparison.Ordinal) ? "motd" : path.EndsWith("/admin/rooms", StringComparison.Ordinal) ? "rooms" : path.EndsWith("/admin/announcements", StringComparison.Ordinal) ? "announcements" : null;
-        if (section != null)
+        get
         {
-            Navigation.NavigateTo(PortalRoutes.CommunityPage + "#" + section, replace: true);
+            if (PortalPages.Settings.Allows(Api.Session!))
+            {
+                yield return "motd";
+            }
+            if (PortalPages.Announcements.Allows(Api.Session!))
+            {
+                yield return "announcements";
+            }
+            if (PortalPages.Rooms.Allows(Api.Session!))
+            {
+                yield return "rooms";
+            }
         }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The old page routes open the tab they showed
+        string path = new Uri(Navigation.Uri).AbsolutePath;
+        string? old = path.EndsWith("/admin/settings", StringComparison.Ordinal) ? "motd" : path.EndsWith("/admin/rooms", StringComparison.Ordinal) ? "rooms" : path.EndsWith("/admin/announcements", StringComparison.Ordinal) ? "announcements" : null;
+        if (old != null)
+        {
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", old).Replace(path, PortalRoutes.CommunityPage, StringComparison.Ordinal), replace: true);
+            return;
+        }
+        List<string> allowed = Allowed.ToList();
+        m_tab = Tab != null && allowed.Contains(Tab) ? Tab : allowed.FirstOrDefault() ?? "motd";
+    }
+
+    // The tab follows the address, so a tab that a LeaveGuard holds back never replaces the edits
+    private void ShowTab(string tab)
+    {
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", tab), replace: true);
     }
 }

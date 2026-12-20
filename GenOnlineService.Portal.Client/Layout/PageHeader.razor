@@ -1,13 +1,16 @@
 @if (Embedded)
 {
     @* A hub shows the page under its own heading, so only the description and the actions stay *@
-    @if ((Description != null && !InInbox) || Actions != null)
+    @if (Description != null || Actions != null)
     {
         <div class="bb:mb-4 bb:flex bb:items-center bb:justify-between bb:gap-2 bb:flex-wrap">
-            <p class="bb:text-sm bb:text-muted-foreground bb:min-w-0">@(InInbox ? null : Description)</p>
+            @if (Description != null)
+            {
+                <p class="bb:text-sm bb:text-muted-foreground bb:min-w-0">@Description</p>
+            }
             @if (Actions != null)
             {
-                <div class="bb:flex bb:items-center bb:gap-2 bb:flex-wrap">
+                <div class="bb:flex bb:items-center bb:gap-2 bb:flex-wrap @(InInbox ? "bb:ml-auto" : null)">
                     @Actions
                 </div>
             }
@@ -38,7 +41,7 @@ else
     [CascadingParameter(Name = "Embedded")]
     public bool Embedded { get; set; }
 
-    // The inbox has one description of its own, so the list under it adds none
+    // The inbox has the heading and the one description, so a tab under it keeps only its actions
     [CascadingParameter(Name = "Inbox")]
     public bool InInbox { get; set; }
 

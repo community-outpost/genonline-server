@@ -15,7 +15,7 @@
         </div>
         <BbDialogFooter>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => OpenChanged.InvokeAsync(false))" Disabled="@m_saving">Cancel</BbButton>
-            <BbButton Variant="ButtonVariant.Destructive" OnClick="ConfirmAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_reason)" data-testid="@(IdPrefix + "-confirm")">@ConfirmText</BbButton>
+            <BbButton Variant="@(Destructive ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="ConfirmAsync" Loading="@m_saving" Disabled="@String.IsNullOrWhiteSpace(m_reason)" data-testid="@(IdPrefix + "-confirm")">@ConfirmText</BbButton>
         </BbDialogFooter>
     </BbDialogContent>
 </BbDialog>
@@ -26,6 +26,9 @@
 
     [Parameter]
     public string Description { get; set; } = "";
+
+    [Parameter]
+    public bool Destructive { get; set; }
 
     [Parameter]
     public string ConfirmText { get; set; } = "Confirm";
@@ -67,9 +70,9 @@
         m_saving = true;
         (bool ok, string? done, string? error) = await Act(m_reason!.Trim());
         m_saving = false;
-        await OpenChanged.InvokeAsync(false);
         if (ok)
         {
+            await OpenChanged.InvokeAsync(false);
             Toasts.Success(done ?? "The change is saved and in the audit log.", "Done");
         }
         else

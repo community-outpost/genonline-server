@@ -293,6 +293,9 @@ namespace Database
 
 		public static bool IsLive(ModerationCase c, DateTime now) => c.ClaimedByID != null && (c.LastActiveAt ?? c.ClaimedAt ?? DateTime.MinValue) > now - ClaimIdle;
 
+		// Another staff member holds a live claim, so the case is theirs to decide
+		public static bool HeldByOther(ModerationCase c, long staffID, DateTime now) => c.ClaimedByID is long holder && holder != staffID && IsLive(c, now);
+
 		// The row lock on the player keeps one open case per player. A live claim of another staff member is taken only
 		// with takeOver, and every claim that replaces another holder is audited and tells that holder.
 		public static async Task<CaseClaim> Claim(AppDbContext db, long userID, long staffID, DateTime now, bool takeOver = false, string? note = null, bool senior = false, CancellationToken cancellationToken = default)
@@ -306,7 +309,7 @@ namespace Database
 				db.ChangeTracker.Clear();
 				return new CaseClaim(CaseClaimResult.Escalated, open, null);
 			}
-			if (open != null && open.ClaimedByID is long holder && holder != staffID && IsLive(open, now) && !takeOver)
+			if (open != null && HeldByOther(open, staffID, now) && !takeOver)
 			{
 				await transaction.RollbackAsync(cancellationToken);
 				db.ChangeTracker.Clear();
@@ -334,7 +337,7 @@ namespace Database
 				ModerationCase? open = await db.ModerationCases.AsTracking().Where(c => c.UserID == userID && c.Status == ModerationCaseStatuses.Open).OrderBy(c => c.ID).FirstOrDefaultAsync(cancellationToken);
 				// a player decided meanwhile has nothing left to claim
 				bool skip = open != null
-					? (open.EscalatedAt != null && !senior) || (open.ClaimedByID is long holder && holder != staffID && IsLive(open, now))
+					? (open.EscalatedAt != null && !senior) || HeldByOther(open, staffID, now)
 					: (await Signals(db, userID, null, kinds, cancellationToken)).Count == 0;
 				if (skip)
 				{
