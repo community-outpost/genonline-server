@@ -56,11 +56,7 @@
                         break;
 
                     case "targeting":
-                        @if (PortalConfig.IsGameplayFixes(flag.Group) && m_rules.Count == 0)
-                        {
-                            <p class="go-panel-text" data-testid="no-targeting">@PortalConfig.GroupNote(flag.Group)</p>
-                        }
-                        else if (flag.Custom != null)
+                        @if (flag.Custom != null)
                         {
                             <p class="go-panel-text">This setting carries custom flagd targeting written by hand. Change it in an exported file and import that.</p>
                         }
