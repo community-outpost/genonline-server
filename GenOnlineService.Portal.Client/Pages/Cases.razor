@@ -10,16 +10,6 @@
 
 <PageHeader Description="One row per player with something waiting. Open a row to see the reports, anti-cheat findings and rule hits together, then decide them in one go. Anti-cheat signals come first, then the longest waiting.">
     <Title>Reports and cases</Title>
-    <Actions>
-        @* Claiming the next case has no escalated filter *@
-        @if (m_escalated != "only")
-        {
-            <BbButton Size="ButtonSize.Small" OnClick="OpenNextAsync" Loading="@m_opening" data-testid="case-open-next">
-                <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
-                Open next
-            </BbButton>
-        }
-    </Actions>
 </PageHeader>
 
 @if (!PortalPages.Cases.Allows(Session))
@@ -72,6 +62,14 @@ else
 </ChildContent>
                 <End>
                     <PortalGridCount Paging="m_rows" One="player" Many="players" />
+                    @* Claiming the next case has no escalated filter *@
+                    @if (m_escalated != "only")
+                    {
+                        <BbButton Size="ButtonSize.Small" OnClick="OpenNextAsync" Loading="@m_opening" data-testid="case-open-next">
+                            <LucideIcon Name="arrow-right" Class="bb:h-4 bb:w-4" />
+                            Open next
+                        </BbButton>
+                    }
                     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
                         <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
                         Refresh

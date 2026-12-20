@@ -29,10 +29,10 @@ else
 <ChildContent>
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_status" ValueChanged="@((string? v) => Show(v))" AriaLabel="Status" Class="go-select" data-testid="appeal-status">
-                        <option value="open">Open</option>
-                        <option value="upheld">Upheld</option>
-                        <option value="lifted">Lifted</option>
-                        <option value="shortened">Shortened</option>
+                        <option value="open">Open appeals</option>
+                        <option value="upheld">Upheld appeals</option>
+                        <option value="lifted">Lifted appeals</option>
+                        <option value="shortened">Shortened appeals</option>
                     </BbNativeSelect>
                     @if (m_status != "open")
                     {

@@ -38,7 +38,15 @@ namespace GenOnlineService.Portal.Client
 				: Date(value);
 		}
 
-		public static string Recent(DateTime value, DateTime utcNow) => (utcNow - value.ToUniversalTime()).TotalDays < 7 ? Ago(value, utcNow) : Day(value);
+		// One relative form at every age keeps a column of dates comparable; the exact date is in the tooltip of When
+		public static string Recent(DateTime value, DateTime utcNow)
+		{
+			TimeSpan age = utcNow - value.ToUniversalTime();
+			return age.TotalDays < 1 ? Ago(value, utcNow)
+				: age.TotalDays < 60 ? $"{(int)age.TotalDays}d ago"
+				: age.TotalDays < 730 ? $"{(int)(age.TotalDays / 30.44)}mo ago"
+				: $"{(int)(age.TotalDays / 365.25)}y ago";
+		}
 
 		public static string Count(int value) => value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 

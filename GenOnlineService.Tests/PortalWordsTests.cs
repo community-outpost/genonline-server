@@ -138,6 +138,17 @@ namespace GenOnlineService.Tests
 			Assert.Contains("brand_new_code", text);
 		}
 
+		[Fact]
+		public void RecentDatesKeepOneRelativeFormAtEveryAge()
+		{
+			DateTime now = new(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+			Assert.Equal("3h ago", PortalText.Recent(now.AddHours(-3), now));
+			Assert.Equal("3d ago", PortalText.Recent(now.AddDays(-3), now));
+			Assert.Equal("14d ago", PortalText.Recent(now.AddDays(-14), now));
+			Assert.Equal("3mo ago", PortalText.Recent(now.AddDays(-100), now));
+			Assert.Equal("2y ago", PortalText.Recent(now.AddDays(-800), now));
+		}
+
 		private static string Call(string method, string code) => (string)typeof(PortalWords).GetMethod(method)!.Invoke(null, [code])!;
 	}
 }

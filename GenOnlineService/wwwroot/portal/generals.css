@@ -38,6 +38,7 @@
 /* no double-tap zoom delay; anchors land below the sticky top bar of the staff pages */
 html.dark {
   touch-action: manipulation;
+  scrollbar-gutter: stable;
   scroll-padding-top: 4rem;
 }
 
@@ -763,8 +764,6 @@ html.dark {
   font-weight: var(--go-font-weight-bold);
   font-size: var(--go-font-size-xs);
   line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
