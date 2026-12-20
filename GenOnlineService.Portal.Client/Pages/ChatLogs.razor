@@ -263,19 +263,9 @@ else
         </BbCardContent>
     </BbCard>
 
-    <BbDialog Open="@(m_deleting != null)" OpenChanged="@(open => { if (!open) m_deleting = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Delete this line?</BbDialogTitle>
-                <BbDialogDescription>Players see a removed message. The text stays here for staff and the change is audited.</BbDialogDescription>
-            </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@m_deleting?.Text</p>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_deleting = null)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DeleteAsync" Loading="@m_busy" data-testid="chat-delete-confirm">Delete line</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_deleting != null)" OpenChanged="@((bool open) => { if (!open) m_deleting = null; })" Title="Delete this line?" Description="Players see a removed message. The text stays here for staff and the change is audited." ConfirmText="Delete line" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="chat-delete-confirm">
+        <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@m_deleting?.Text</p>
+    </ConfirmDialog>
 
     @if (m_sanctioning is PortalChatLogLine target)
     {
@@ -690,7 +680,7 @@ else
         {
             m_lines = m_lines?.Select(l => l.Id == line.Id ? l with { Deleted = true } : l).ToList();
             m_feed.Replace(line with { Deleted = true });
-            Toasts.Success("The line is deleted and in the audit log.", "Done");
+            Toasts.Success("The line is deleted and in the audit log.", "Deleted");
         }
         else
         {

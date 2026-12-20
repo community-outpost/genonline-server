@@ -140,7 +140,7 @@ else
                                 }
                                 else
                                 {
-                                    <span class="bb:text-muted-foreground">—</span>
+                                    <Missing />
                                 }
                             </ChildContent>
                         </BbDataGridTemplateColumn>
@@ -183,7 +183,7 @@ else
                         </div>
                         <dl class="go-facts bb:mt-3">
                             <dt>Joined</dt>
-                            <dd>@PortalText.Date(chosen.AccountCreatedAt)</dd>
+                            <dd><When Value="@chosen.AccountCreatedAt" Exact="true" /></dd>
                             @if (chosen.PriorCases > 0)
                             {
                                 <dt>Earlier</dt>

@@ -91,6 +91,7 @@ else
     private void ShowTab(string tab)
     {
         m_tab = tab;
-        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", tab), replace: true);
+        // Filters of the other tabs do not apply to the new one
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["tab"] = tab, ["archived"] = null, ["view"] = null }), replace: true);
     }
 }

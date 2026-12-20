@@ -22,7 +22,14 @@
     <Below>
         <p class="bb:flex bb:items-center bb:gap-2 bb:text-xs bb:text-muted-foreground" role="status">
             <span class="go-live-dot @(m_error == null && !m_paused ? "go-live-dot-on" : "")" aria-hidden="true"></span>
-            @(m_loadedAt == null ? "Loading…" : $"{(m_paused ? "Paused. " : "")}Updated {PortalText.Date(m_loadedAt)} UTC")
+            @if (m_loadedAt == null)
+            {
+                <text>Loading…</text>
+            }
+            else
+            {
+                <text>@(m_paused ? "Paused. " : "")Updated <When Value="@m_loadedAt" Exact="true" /></text>
+            }
         </p>
     </Below>
 </PageHeader>
@@ -290,7 +297,7 @@ else
     }
 
     <ReasonDialog Destructive="true" Title="@($"Clear {m_clearing?.Name}?")" Description="Deletes the messages of the room for every player. Messages of players whose highest role is at or above yours stay."
-                  ConfirmText="Clear" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
+                  ConfirmText="Clear room" IdPrefix="room-clear" Open="@(m_clearing != null)" OpenChanged="@((bool open) => { if (!open) m_clearing = null; })"
                   Act="ClearAsync" OnDone="LoadAsync">
         <div class="bb:space-y-2">
             <BbLabel For="room-clear-since">Messages of the last</BbLabel>
@@ -324,11 +331,11 @@ else
         m_busy = false;
         if (outcome.Ok)
         {
-            Toasts.Success("The change is saved and in the audit log.", "Done");
+            Toasts.Success("The change is saved and in the audit log.", "Saved");
         }
         else
         {
-            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+            Toasts.Error(PortalText.Error(outcome.Error), "Not saved");
         }
         await LoadAsync();
     }

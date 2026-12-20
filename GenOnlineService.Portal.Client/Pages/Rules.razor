@@ -99,7 +99,7 @@ else
                             }
                             else
                             {
-                                <span class="go-muted">never</span>
+                                <Missing />
                             }
                         </CellTemplate>
                     </BbDataTableColumn>
@@ -170,7 +170,7 @@ else
         </ChildContent>
         <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton OnClick="CreateAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="create-rule">Create</BbButton>
+            <BbButton OnClick="CreateAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="create-rule">Create rule</BbButton>
         </Footer>
     </SideSheet>
 }

@@ -51,7 +51,7 @@ else
                             <BbBadge Variant="BadgeVariant.Outline" title="Code">@shown.Code</BbBadge>
                             @if (!shown.Enabled)
                             {
-                                <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                                <BbBadge Variant="BadgeVariant.SoftDestructive">disabled</BbBadge>
                             }
                         </Badges>
                         <Actions>
@@ -139,7 +139,7 @@ else
 </ChildContent>
         <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save" : "Create")</BbButton>
+            <BbButton OnClick="SaveAsync" Loading="@m_busy" Disabled="@(Draft() == null)" data-testid="save-offence">@(m_editing != null ? "Save offence" : "Create offence")</BbButton>
         </Footer>
 </SideSheet>
 

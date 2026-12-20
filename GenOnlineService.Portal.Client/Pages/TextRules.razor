@@ -28,7 +28,7 @@
 }
 else
 {
-    <BbTabs Value="@m_tab" ValueChanged="@((string tab) => m_tab = tab)">
+    <BbTabs Value="@m_tab" ValueChanged="@ShowTab">
         <BbTabsList>
             <BbTabsTrigger Value="words">Words</BbTabsTrigger>
             <BbTabsTrigger Value="exceptions">Exceptions</BbTabsTrigger>
@@ -213,7 +213,7 @@ else
                     }
                     else
                     {
-                        <p class="bb:text-xs bb:text-muted-foreground" data-testid="decisions-changed">@(m_decisions.UpdatedAt == null ? "The default table." : $"Changed {PortalText.Date(m_decisions.UpdatedAt)} by {m_decisions.UpdatedBy}")</p>
+                        <p class="bb:text-xs bb:text-muted-foreground" data-testid="decisions-changed">@if (m_decisions.UpdatedAt == null) { <text>The default table.</text> } else { <text>Changed <When Value="@m_decisions.UpdatedAt" Exact="true" /> by @m_decisions.UpdatedBy</text> }</p>
                         <div class="bb:overflow-x-auto">
                             <table class="bb:w-full bb:text-sm" aria-label="Decisions by word class and text kind">
                                 <thead>
@@ -259,7 +259,7 @@ else
                         {
                             <p class="bb:text-sm bb:text-destructive" role="alert" data-testid="decisions-reason">@m_decisionReason</p>
                         }
-                        <BbButton OnClick="SaveDecisionsAsync" Loading="@m_savingDecisions" data-testid="save-decisions">Save</BbButton>
+                        <BbButton OnClick="SaveDecisionsAsync" Loading="@m_savingDecisions" data-testid="save-decisions">Save decisions</BbButton>
                     }
                 </BbCardContent>
             </BbCard>
@@ -397,7 +397,7 @@ else
         </ChildContent>
         <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-            <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">@(m_editing == null ? "Create" : "Save")</BbButton>
+            <BbButton OnClick="SaveTermAsync" Loading="@m_saving" data-testid="save-word">@(m_editing == null ? "Create word" : "Save word")</BbButton>
         </Footer>
     </SideSheet>
 
@@ -419,7 +419,24 @@ else
     }
 
 
+    // The tab is in the URL as view, because the embedding page keeps tab for itself
+    [SupplyParameterFromQuery(Name = "view")]
+    public string? View { get; set; }
+
     private string m_tab = "words";
+
+    private static readonly string[] s_tabs = ["words", "exceptions", "rules", "test"];
+
+    protected override void OnParametersSet()
+    {
+        m_tab = View != null && s_tabs.Contains(View) ? View : "words";
+    }
+
+    private void ShowTab(string tab)
+    {
+        m_tab = tab;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", tab == "words" ? null : tab), replace: true);
+    }
     private string m_termsKey = "";
     private PortalPaging<PortalTextTerm> m_terms = default!;
     private string? m_termsError;

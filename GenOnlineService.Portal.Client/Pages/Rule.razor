@@ -120,7 +120,7 @@ else
             </Icon>
             <ChildContent>
                 <BbAlertTitle>The circuit breaker switched this rule to Review</BbAlertTitle>
-                <BbAlertDescription>At @PortalText.Date(tripped) UTC it acted more often in an hour than the limit allows. Its matches wait in the inbox until you set its mode again.</BbAlertDescription>
+                <BbAlertDescription>At <When Value="@tripped" Exact="true" /> it acted more often in an hour than the limit allows. Its matches wait in the inbox until you set its mode again.</BbAlertDescription>
             </ChildContent>
         </BbAlert>
     }
@@ -371,7 +371,7 @@ else
         </ChildContent>
         <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_detailsOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton OnClick="SaveDetailsAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="confirm-details">Save</BbButton>
+            <BbButton OnClick="SaveDetailsAsync" Loading="@m_busy" Disabled="@String.IsNullOrWhiteSpace(m_name)" data-testid="confirm-details">Save details</BbButton>
         </Footer>
     </SideSheet>
 
@@ -387,7 +387,7 @@ else
             </div>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_saveOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="SaveAsync" Loading="@m_busy" data-testid="confirm-save">Save</BbButton>
+                <BbButton OnClick="SaveAsync" Loading="@m_busy" data-testid="confirm-save">Save rule</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
@@ -409,7 +409,7 @@ else
             </ul>
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_enforceOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-                <BbButton OnClick="ConfirmEnforceAsync" Loading="@m_busy" data-testid="confirm-enforce">@(m_enforceEnables ? "Switch on" : "Enforce")</BbButton>
+                <BbButton OnClick="ConfirmEnforceAsync" Loading="@m_busy" data-testid="confirm-enforce">@(m_enforceEnables ? "Switch on rule" : "Enforce rule")</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>

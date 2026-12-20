@@ -50,11 +50,11 @@ else
                 <Badges>
                     @if (shown.IsDefault)
                     {
-                        <BbBadge Variant="BadgeVariant.Secondary">Default</BbBadge>
+                        <BbBadge Variant="BadgeVariant.Secondary">default</BbBadge>
                     }
                     @if (!draft.Enabled)
                     {
-                        <BbBadge Variant="BadgeVariant.SoftDestructive">Disabled</BbBadge>
+                        <BbBadge Variant="BadgeVariant.SoftDestructive">disabled</BbBadge>
                     }
                 </Badges>
                 <Actions>
@@ -107,11 +107,11 @@ else
 </ChildContent>
         <Footer>
             <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_dialogOpen = false)" Disabled="@m_busy">Cancel</BbButton>
-            <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename" : "Create")</BbButton>
+            <BbButton OnClick="SaveNameAsync" Loading="@m_busy" Disabled="@(!NameValid)" data-testid="save-room">@(m_renaming != null ? "Rename room" : "Create room")</BbButton>
         </Footer>
     </SideSheet>
 
-    <ConfirmDialog Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)" Title="Disable rooms players are in?" Description="@DisableText()" ConfirmText="Save and disable" Destructive="true" Busy="@m_saving" Confirm="ConfirmedAsync" TestId="confirm-disable-room" />
+    <ConfirmDialog Open="@m_confirming" OpenChanged="@((bool open) => m_confirming = open)" Title="Disable rooms players are in?" Description="@DisableText()" ConfirmText="Save and disable" Busy="@m_saving" Confirm="ConfirmedAsync" TestId="confirm-disable-room" />
 }
 
 @code {

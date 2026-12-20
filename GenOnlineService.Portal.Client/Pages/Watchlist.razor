@@ -48,7 +48,7 @@ else
                                 <BbDataTableColumn TData="PortalWatch" TValue="string" Property="@(w => w.Player.FullName)" Header="Player">
                                     <CellTemplate Context="watch">
                                         <span data-testid="watch-row"><BbLink Href="@PortalRoutes.PlayerPage(watch.Player.Id)">@watch.Player.FullName</BbLink></span>
-                                        <div class="bb:text-xs go-muted">Last sign-in @PortalText.Date(watch.LastSignInAt)</div>
+                                        <div class="bb:text-xs go-muted">Last sign-in <When Value="@watch.LastSignInAt" /></div>
                                     </CellTemplate>
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalWatch" TValue="string" Property="@(w => w.Reason)" Header="Reason">
@@ -85,7 +85,7 @@ else
                                 <LucideIcon Name="@Icon(item.Kind)" Class="bb:mt-1 bb:h-4 bb:w-4 bb:shrink-0" />
                                 <div class="bb:min-w-0">
                                     <BbLink Href="@PortalRoutes.PlayerPage(item.Player.Id)">@item.Player.FullName</BbLink>
-                                    <span> @Describe(item)</span>
+                                    <span> @Describe(item)@if (item.Kind == "sanction" && item.ExpiresAt is DateTime end) { <text> until <When Value="@end" Exact="true" /></text> }</span>
                                     @if (!String.IsNullOrEmpty(item.Reason))
                                     {
                                         <div class="bb:text-sm bb:text-muted-foreground go-wrap">@item.Reason</div>
@@ -152,7 +152,7 @@ else
     private static string Describe(PortalWatchFeedItem item) => item.Kind switch
     {
         "report" => $"was reported ({item.Category})",
-        "sanction" => item.ExpiresAt is DateTime end ? $"got a {item.Type} until {PortalText.Date(end)} UTC" : $"got a {item.Type}",
+        "sanction" => $"got a {item.Type}",
         _ => (item.Result == "denied" ? "was refused sign-in" : "signed in") + (item.Country == null ? "" : $" from {item.Country}") + (String.IsNullOrEmpty(item.Client) ? "" : $" with {item.Client}")
     };
 }

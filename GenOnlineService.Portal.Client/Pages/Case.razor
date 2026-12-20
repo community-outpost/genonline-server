@@ -188,13 +188,13 @@ else
 }
 
 <ReasonDialog Title="@($"Take over the claim of {m_case?.Case?.ClaimedBy?.FullName}?")" Description="They worked on this case in the last 30 minutes. They get a notice with your reason, and the takeover is in the audit log."
-              ConfirmText="Take over" IdPrefix="case-takeover" @bind-Open="m_takingOver" Act="TakeOverAsync" />
+              ConfirmText="Take over claim" IdPrefix="case-takeover" @bind-Open="m_takingOver" Act="TakeOverAsync" />
 
 <ReasonDialog Title="Escalate to a senior?" Description="Your claim ends and the case waits for staff who review escalated cases. Say what you need a second opinion on."
-              ConfirmText="Escalate" IdPrefix="case-escalate" @bind-Open="m_escalating" Act="EscalateAsync" />
+              ConfirmText="Escalate case" IdPrefix="case-escalate" @bind-Open="m_escalating" Act="EscalateAsync" />
 
 <ReasonDialog Title="Hand the case back?" Description="The one who escalated it holds the case again and gets a notice with your note."
-              ConfirmText="Hand back" IdPrefix="case-return" @bind-Open="m_returning" Act="ReturnAsync" />
+              ConfirmText="Hand back case" IdPrefix="case-return" @bind-Open="m_returning" Act="ReturnAsync" />
 
 @code {
     [Parameter]

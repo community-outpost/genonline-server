@@ -170,7 +170,7 @@ else
             Toasts.Error(PortalText.Error(outcome.Error), "Not changed");
             return;
         }
-        Toasts.Success(status switch { "spam" => "Marked as spam.", "kept" => "Kept.", _ => "Open again." }, "Done");
+        Toasts.Success(status switch { "spam" => "Marked as spam.", "kept" => "Kept.", _ => "Open again." }, "Updated");
         await LoadAsync();
     }
 }
