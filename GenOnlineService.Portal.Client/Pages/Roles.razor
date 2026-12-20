@@ -107,13 +107,9 @@ else
         }
     </BbCard>
 
-    <BbDialog @bind-Open="m_createOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>New role</BbDialogTitle>
-                <BbDialogDescription>A role sits below your own highest role. You can only give permissions you hold yourself.</BbDialogDescription>
-            </BbDialogHeader>
-            <div class="bb:space-y-4" style="max-height: 60vh; overflow-y: auto">
+    <SideSheet @bind-Open="m_createOpen" Wide="true" Title="New role" Eyebrow="Role" TestId="role-sheet" Description="A role sits below your own highest role. You can only give permissions you hold yourself.">
+        <ChildContent>
+            <div class="bb:space-y-4">
                 <div class="bb:space-y-2">
                     <BbLabel For="role-name">Name</BbLabel>
                     <BbInput Id="role-name" @bind-Value="m_name" UpdateTiming="UpdateTiming.Immediate" Placeholder="support_lead" autocomplete="off" spellcheck="false" />
@@ -171,12 +167,12 @@ else
                     <RolePermissions Permissions="@(m_permissions ?? [])" Chosen="@m_chosen" IdPrefix="new-role" />
                 </div>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="CreateAsync" Loading="@m_saving" Disabled="@(!CanCreate)" data-testid="create-role">Create</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_createOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="CreateAsync" Loading="@m_saving" Disabled="@(!CanCreate)" data-testid="create-role">Create role</BbButton>
+        </Footer>
+    </SideSheet>
 }
 
 @code {
@@ -240,7 +236,7 @@ else
         m_roles = saved.Value!.Roles.ToList();
         m_order = m_roles.ToList();
         m_places = PortalRoleText.Placements(m_roles);
-        Toasts.Show("The new order of the roles is saved and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show("The new order of the roles is saved and in the audit log.", "Saved", ToastVariant.Success, 4000);
     }
 
     private void OpenCreate()
@@ -277,7 +273,7 @@ else
         }
 
         m_createOpen = false;
-        Toasts.Show($"{created.Value!.DisplayName} is created and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show($"{created.Value!.DisplayName} is created and in the audit log.", "Created", ToastVariant.Success, 4000);
         Navigation.NavigateTo(PortalRoutes.RolePage(created.Value.Name));
     }
 }

@@ -111,7 +111,7 @@ else
                     {
                         <div data-testid="clan-invite">
                             <BbLink Href="@PortalRoutes.PlayerPage(invite.Player.Id)"><bdi>@invite.Player.FullName</bdi></BbLink>
-                            <div class="bb:text-xs bb:text-muted-foreground">by <bdi>@invite.InvitedBy.FullName</bdi>, open until @PortalText.Date(invite.ExpiresAt)</div>
+                            <div class="bb:text-xs bb:text-muted-foreground">by <bdi>@invite.InvitedBy.FullName</bdi>, open until <When Value="@invite.ExpiresAt" Exact="true" /></div>
                         </div>
                     }
                 }
@@ -119,22 +119,8 @@ else
         </BbCard>
     </div>
 
-    <BbDialog @bind-Open="m_editOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Rename or retag @clan.Name</BbDialogTitle>
-                <BbDialogDescription>
-                    The members see the new name and tag at once. A tag has @PortalClanRules.TagMinLength to @PortalClanRules.TagMaxLength letters or digits and is unique by its look.
-                    @if (m_clan.TagsUnrestricted)
-                    {
-                        <text> You may give a tag kept for staff and official teams.</text>
-                    }
-                    else
-                    {
-                        <text> A tag kept for staff and official teams needs the clans.tags_unrestricted permission.</text>
-                    }
-                </BbDialogDescription>
-            </BbDialogHeader>
+    <SideSheet @bind-Open="m_editOpen" Title="@("Rename or retag " + clan.Name)" Eyebrow="Clan" TestId="clan-edit-sheet" Description="@($"The members see the new name and tag at once. A tag has {PortalClanRules.TagMinLength} to {PortalClanRules.TagMaxLength} letters or digits and is unique by its look." + (m_clan.TagsUnrestricted ? " You may give a tag kept for staff and official teams." : " A tag kept for staff and official teams needs the clans.tags_unrestricted permission."))">
+        <ChildContent>
             <div class="bb:space-y-4">
                 <div class="bb:space-y-2">
                     <BbLabel For="clan-edit-name">Name</BbLabel>
@@ -150,65 +136,29 @@ else
                     <p class="bb:text-xs bb:text-muted-foreground">An empty description clears it.</p>
                 </div>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveEditAsync" Loading="@m_saving" Disabled="@(!EditValid)" data-testid="save-clan">Save</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_editOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveEditAsync" Loading="@m_saving" Disabled="@(!EditValid)" data-testid="save-clan">Save clan</BbButton>
+        </Footer>
+    </SideSheet>
 
-    <BbDialog @bind-Open="m_limitOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Member limit of @clan.Name</BbDialogTitle>
-                <BbDialogDescription>From @PortalClanRules.MemberLimitMin to @PortalClanRules.MemberLimitMax, and never below the @clan.MemberCount members the clan has. A new clan gets @m_clan.DefaultMemberLimit.</BbDialogDescription>
-            </BbDialogHeader>
+    <SideSheet @bind-Open="m_limitOpen" Title="@("Member limit of " + clan.Name)" Eyebrow="Clan" TestId="clan-limit-sheet" Description="@($"From {PortalClanRules.MemberLimitMin} to {PortalClanRules.MemberLimitMax}, and never below the {clan.MemberCount} members the clan has. A new clan gets {m_clan.DefaultMemberLimit}.")">
+        <ChildContent>
             <div class="bb:space-y-2">
                 <BbLabel For="clan-limit">Members at most</BbLabel>
                 <BbInput Id="clan-limit" Type="InputType.Number" @bind-Value="m_limit" UpdateTiming="UpdateTiming.Immediate" autocomplete="off" />
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_limitOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveLimitAsync" Loading="@m_saving" Disabled="@(LimitValue == null)" data-testid="save-limit">Save</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_limitOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveLimitAsync" Loading="@m_saving" Disabled="@(LimitValue == null)" data-testid="save-limit">Save limit</BbButton>
+        </Footer>
+    </SideSheet>
 
-    <BbDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Remove @(m_removing?.Player.FullName) from @clan.Name?</BbDialogTitle>
-                <BbDialogDescription>
-                    @if (m_removing?.Rank == "owner")
-                    {
-                        <text>The oldest officer, else the oldest member, becomes the owner. </text>
-                    }
-                    @if (m_clan.Members.Count == 1)
-                    {
-                        <text>This is the last member, so the clan ends. </text>
-                    }
-                    The player leaves the clan chat and loses the tag at once.
-                </BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_removing = null)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="RemoveAsync" Loading="@m_saving" data-testid="confirm-remove">Remove</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="@($"Remove {m_removing?.Player.FullName} from {clan.Name}?")" Description="@((m_removing?.Rank == "owner" ? "The oldest officer, else the oldest member, becomes the owner. " : "") + (m_clan.Members.Count == 1 ? "This is the last member, so the clan ends. " : "") + "The player leaves the clan chat and loses the tag at once.")" ConfirmText="Remove member" Destructive="true" Busy="@m_saving" Confirm="RemoveAsync" TestId="confirm-remove" />
 
-    <BbDialog @bind-Open="m_disbandOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Disband @clan.Name?</BbDialogTitle>
-                <BbDialogDescription>All @clan.MemberCount members leave, the open invites end and the clan chat closes. The tag is free again. This cannot be undone.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_disbandOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="DisbandAsync" Loading="@m_saving" data-testid="confirm-disband">Disband clan</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_disbandOpen" Title="@($"Disband {clan.Name}?")" Description="@($"All {clan.MemberCount} members leave, the open invites end and the clan chat closes. The tag is free again. This cannot be undone.")" ConfirmText="Disband clan" Destructive="true" Busy="@m_saving" Confirm="DisbandAsync" TestId="confirm-disband" />
 }
 
 @code {

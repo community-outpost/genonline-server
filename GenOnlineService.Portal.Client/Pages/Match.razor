@@ -64,7 +64,7 @@ else
 
     <div class="go-stats">
         <StatCard Label="Started (UTC)" Value="@PortalText.Date(match.StartedAt)" Icon="clock" Hint="@PortalText.Ago(match.StartedAt, DateTime.UtcNow)" />
-        <StatCard Label="Length" Value="@(match.FinishedAt is DateTime finished ? PortalText.Duration((long)(finished - match.StartedAt).TotalSeconds) : "running")" Icon="timer" Hint="@(match.FinishedAt is DateTime end ? "finished " + PortalText.Date(end) + " UTC" : "not finished yet")" />
+        <StatCard Label="Length" Value="@(match.FinishedAt is DateTime finished ? PortalText.Duration((long)(finished - match.StartedAt).TotalSeconds) : "running")" Icon="timer" Hint="@(match.FinishedAt is DateTime end ? "finished " + PortalText.Recent(end, DateTime.UtcNow) : "not finished yet")" />
         <StatCard Label="Map" Value="@match.Map.Name" Icon="map" Hint="@(match.Map.Official ? "Official map" : "Unofficial map")" />
         <StatCard Label="Players" Value="@Played(match).Count().ToString()" Icon="users" Hint="@(match.Slots.Any(s => s.Desynced) ? "A player desynced" : "Occupied slots")" />
     </div>
@@ -265,7 +265,7 @@ else
                                         <span class="go-muted"> · @PortalText.Bytes(module.Size)</span>
                                         @if (module.ReportedAt is DateTime reported)
                                         {
-                                            <span class="go-muted"> · @PortalText.Date(reported)</span>
+                                            <span class="go-muted"> · <When Value="@reported" /></span>
                                         }
                                         @if (module.CaseId is long caseID)
                                         {

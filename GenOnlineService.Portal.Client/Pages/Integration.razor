@@ -44,9 +44,9 @@ else
                 }
                 else
                 {
-                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="ban" />disabled since @PortalText.Date(integration.DisabledAt)</BbBadge>
+                    <BbBadge Variant="BadgeVariant.SoftDestructive"><BbBadgeIcon Name="ban" />disabled since <When Value="@integration.DisabledAt" Exact="true" /></BbBadge>
                 }
-                <BbBadge Variant="BadgeVariant.Outline">created @PortalText.Date(integration.CreatedAt)</BbBadge>
+                <BbBadge Variant="BadgeVariant.Outline">created <When Value="@integration.CreatedAt" Exact="true" /></BbBadge>
             </div>
         </Below>
         <Actions>
@@ -56,7 +56,7 @@ else
             </BbButton>
             @if (integration.DisabledAt == null)
             {
-                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => Open("disable"))" data-testid="disable-integration">
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => Open("disable"))" data-testid="disable-integration">
                     <LucideIcon Name="ban" Class="bb:h-4 bb:w-4" />
                     Disable
                 </BbButton>
@@ -81,7 +81,7 @@ else
     <div class="go-stats">
         <StatCard Label="Permissions" Value="@integration.Permissions.Count.ToString()" Icon="shield" Hint="Granted to the account" />
         <StatCard Label="Active tokens" Value="@integration.ActiveTokens.ToString()" Icon="key-round" Hint="@($"{m_tokens.Count} on record")" />
-        <StatCard Label="Last token use" Value="@(integration.LastTokenUsedAt is DateTime used ? PortalText.Recent(used, now) : "never")" Icon="activity" Hint="Any of its tokens" />
+        <StatCard Label="Last token use" Value="@(integration.LastTokenUsedAt is DateTime used ? PortalText.Recent(used, now) : "—")" Icon="activity" Hint="Any of its tokens" />
         <StatCard Label="Next expiry" Value="@(m_tokens.Where(t => t.IsActive(now)).Select(t => (DateTime?)t.ExpiresAt).Min() is DateTime next ? PortalText.Day(next) : "No active tokens")" Icon="calendar" Hint="Of the active tokens" Attention="@m_tokens.Any(t => t.IsActive(now) && t.ExpiresAt < now.AddDays(14))" />
     </div>
 
@@ -475,7 +475,7 @@ else
     <BbDialog @bind-Open="m_confirmOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@ConfirmTitle(integration)</BbDialogTitle>
+                <BbDialogTitle>@ConfirmTitle(integration)?</BbDialogTitle>
                 <BbDialogDescription>@ConfirmDescription()</BbDialogDescription>
             </BbDialogHeader>
             @if (m_action == "rotate")
@@ -492,7 +492,7 @@ else
             }
             <BbDialogFooter>
                 <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton Variant="@(m_action is "disable" or "revoke" or "remove" or "rotate_client" or "disable_client" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="ConfirmAsync" Loading="@m_saving" data-testid="confirm">@ConfirmLabel()</BbButton>
+                <BbButton Variant="@(m_action is "revoke" or "remove" or "rotate_client" ? ButtonVariant.Destructive : ButtonVariant.Default)" OnClick="ConfirmAsync" Loading="@m_saving" data-testid="confirm">@ConfirmLabel()</BbButton>
             </BbDialogFooter>
         </BbDialogContent>
     </BbDialog>
@@ -510,12 +510,8 @@ else
         </Footer>
     </SideSheet>
 
-    <BbDialog @bind-Open="m_tokenOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>New token for @integration.Name</BbDialogTitle>
-                <BbDialogDescription>The token carries the scopes chosen here, never more than the integration holds. It is shown once.</BbDialogDescription>
-            </BbDialogHeader>
+    <SideSheet @bind-Open="m_tokenOpen" Title="@("New token for " + integration.Name)" Eyebrow="Integration" TestId="token-sheet" Description="The token carries the scopes chosen here, never more than the integration holds. It is shown once.">
+        <ChildContent>
             <div class="bb:space-y-4">
                 <div class="bb:space-y-2">
                     <BbLabel For="token-name">Name</BbLabel>
@@ -550,18 +546,18 @@ else
                     <p class="bb:text-xs bb:text-muted-foreground">IP addresses or CIDR ranges, separated by commas or lines. Empty allows any address.</p>
                 </div>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_tokenOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="CreateTokenAsync" Loading="@m_saving" Disabled="@(m_scopes.Count == 0)" data-testid="create-token">Create token</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_tokenOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="CreateTokenAsync" Loading="@m_saving" Disabled="@(m_scopes.Count == 0)" data-testid="create-token">Create token</BbButton>
+        </Footer>
+    </SideSheet>
 
     <BbDialog Open="@(m_secret != null)" OpenChanged="@((bool open) => { if (!open) m_secret = null; })">
         <BbDialogContent>
             <BbDialogHeader>
                 <BbDialogTitle>Copy the token now</BbDialogTitle>
-                <BbDialogDescription>@m_secret?.Name, valid until @PortalText.Date(m_secret?.ExpiresAt)</BbDialogDescription>
+                <BbDialogDescription>@m_secret?.Name, valid until <When Value="@m_secret?.ExpiresAt" Exact="true" /></BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
                 <BbAlert Variant="AlertVariant.Warning">
@@ -587,12 +583,8 @@ else
         </BbDialogContent>
     </BbDialog>
 
-    <BbDialog @bind-Open="m_clientOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>@(m_client == null ? $"New client for {integration.Name}" : $"Edit {m_client.Name}")</BbDialogTitle>
-                <BbDialogDescription>The same checks as the clients command on the host apply. The change is in the audit log.</BbDialogDescription>
-            </BbDialogHeader>
+    <SideSheet @bind-Open="m_clientOpen" Title="@(m_client == null ? $"New client for {integration.Name}" : $"Edit {m_client.Name}")" Eyebrow="Integration" TestId="client-sheet" Description="The same checks as the clients command on the host apply. The change is in the audit log.">
+        <ChildContent>
             <div class="bb:space-y-4">
                 @if (m_clientError != null)
                 {
@@ -658,12 +650,12 @@ else
                     <p class="bb:text-xs bb:text-muted-foreground">One per line. Each is https, or http on a loopback address, without a fragment.</p>
                 </div>
             </div>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_clientOpen = false)" Disabled="@m_saving">Cancel</BbButton>
-                <BbButton OnClick="SaveClientAsync" Loading="@m_saving" Disabled="@(!ClientFormReady)" data-testid="save-client">@(m_client == null ? "Create client" : "Save")</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_clientOpen = false)" Disabled="@m_saving">Cancel</BbButton>
+            <BbButton OnClick="SaveClientAsync" Loading="@m_saving" Disabled="@(!ClientFormReady)" data-testid="save-client">@(m_client == null ? "Create client" : "Save client")</BbButton>
+        </Footer>
+    </SideSheet>
 
     <BbDialog Open="@(m_clientSecret != null)" OpenChanged="@((bool open) => { if (!open) m_clientSecret = null; })">
         <BbDialogContent>
@@ -720,7 +712,7 @@ else
     </BbDialog>
 }
 
-<ConfirmDialog Open="@(m_removingMember != null)" OpenChanged="@((bool open) => { if (!open) m_removingMember = null; })" Title="@($"Remove {m_removingMember?.Name} from this integration?")" Description="They no longer manage its tokens and sign-in clients." ConfirmText="Remove member" Destructive="true" Busy="@m_linking" Confirm="@(() => RemoveMemberAsync(m_removingMember!))" TestId="confirm-remove-member" />
+<ConfirmDialog Open="@(m_removingMember != null)" OpenChanged="@((bool open) => { if (!open) m_removingMember = null; })" Title="@($"Remove {m_removingMember?.Name} from this integration?")" Description="They no longer manage its tokens and sign-in clients." ConfirmText="Remove member" Busy="@m_linking" Confirm="@(() => RemoveMemberAsync(m_removingMember!))" TestId="confirm-remove-member" />
 
 @code {
     private static readonly (string Minutes, string Text)[] s_overlaps =
@@ -1051,7 +1043,7 @@ else
 
         m_clientOpen = false;
         ShowClientSecret(outcome.Value!);
-        Toasts.Success("The client is saved and in the audit log.", "Done");
+        Toasts.Success("The client is saved and in the audit log.", "Saved");
         await LoadAsync();
     }
 
@@ -1117,7 +1109,7 @@ else
         if (outcome.Ok)
         {
             m_deleteOpen = false;
-            Toasts.Success("The integration is deleted and in the audit log.", "Done");
+            Toasts.Success("The integration is deleted and in the audit log.", "Deleted");
             Navigation.NavigateTo(PortalRoutes.IntegrationsPage);
             return;
         }
@@ -1239,11 +1231,11 @@ else
     {
         if (ok)
         {
-            Toasts.Success(done, "Done");
+            Toasts.Success(done, "Saved");
         }
         else
         {
-            Toasts.Error(PortalText.Error(error), "Not done");
+            Toasts.Error(PortalText.Error(error), "Not saved");
         }
     }
 }

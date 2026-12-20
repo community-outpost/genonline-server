@@ -190,7 +190,7 @@ else
         @if (active.Count > 0)
         {
             PortalSanction newest = active[0];
-            <BbLink Href="@Navigation.GetUriWithQueryParameter("tab", "sanctions")" data-testid="fact-sanction">@PortalWords.SanctionType(newest.Type) @(newest.ExpiresAt == null ? "with no end" : "until " + PortalText.Date(newest.ExpiresAt) + " UTC")@(active.Count > 1 ? $", {active.Count - 1} more active" : "")</BbLink>
+            <BbLink Href="@Navigation.GetUriWithQueryParameter("tab", "sanctions")" data-testid="fact-sanction">@PortalWords.SanctionType(newest.Type)@if (newest.ExpiresAt == null) { <text> with no end</text> } else { <text> until <When Value="@newest.ExpiresAt" Exact="true" /></text> }@(active.Count > 1 ? $", {active.Count - 1} more active" : "")</BbLink>
         }
         else
         {
@@ -223,7 +223,7 @@ else
         {
             <BbLink Href="@PortalRoutes.ClanPage(clan.Id)" data-testid="fact-clan"><span class="go-muted">Clan</span> <bdi>@clan.Name</bdi> <bdi dir="ltr">[@clan.Tag]</bdi></BbLink>
         }
-        <span class="go-muted">Player id @player.Id · created @PortalText.Day(player.CreatedAt) · last sign-in @(player.LastSignInAt == null ? "never" : PortalText.Date(player.LastSignInAt) + " UTC")</span>
+        <span class="go-muted">Player id @player.Id · created <When Value="@player.CreatedAt" Exact="true" /> · last sign-in <When Value="@player.LastSignInAt" /></span>
     </div>
 
     <BbTabs Value="@shownTab" ValueChanged="@((string tab) => ShowTab(tab))" Class="bb:mt-4">
@@ -318,7 +318,7 @@ else
                                         <text>Last address <span class="bb:font-mono">@seen.LastIp</span>@if (seen.LastCountry != null)
                                         {
                                             <text> (<CountryFlag Country="@seen.LastCountry" />@seen.LastCountry)</text>
-                                        }@(seen.LastSeenAt != null ? ", seen " + PortalText.Date(seen.LastSeenAt) : "")</text>
+                                        }@if (seen.LastSeenAt != null) { <text>, seen <When Value="@seen.LastSeenAt" /></text> }</text>
                                     </p>
                                 }
                             }
@@ -344,7 +344,7 @@ else
                                     <div class="go-list-item">
                                         <LucideIcon Name="@(agreement.Current ? "circle-check" : "circle-alert")" Class="bb:h-4 bb:w-4 bb:text-muted-foreground" />
                                         <span class="bb:flex-1 bb:text-sm">@(agreement.Document == "rules" ? "Rules" : "Terms of Service") <span class="bb:font-mono bb:text-xs bb:text-muted-foreground">current @agreement.Version</span></span>
-                                        <span class="bb:text-xs bb:text-muted-foreground">@(agreement.AgreedVersion == null ? "not agreed" : $"agreed {agreement.AgreedVersion} on {PortalText.Date(agreement.AgreedAt)} UTC")</span>
+                                        <span class="bb:text-xs bb:text-muted-foreground">@if (agreement.AgreedVersion == null) { <text>not agreed</text> } else { <text>agreed @agreement.AgreedVersion on <When Value="@agreement.AgreedAt" Exact="true" /></text> }</span>
                                     </div>
                                 }
                             </div>
@@ -473,7 +473,7 @@ else
                                     }
                                     else
                                     {
-                                        <When Value="@sanction.ExpiresAt" Exact="true" Empty="never" />
+                                        <When Value="@sanction.ExpiresAt" Exact="true" Empty="no end" />
                                     }
                                     @if (player.Sanctions.FirstOrDefault(s => s.ReplacesId == sanction.Id) is PortalSanction replacedBy)
                                     {
@@ -616,12 +616,12 @@ else
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalCaseSummary" TValue="string" Property="@(c => c.ClosedBy!.FullName)" Header="Closed by">
                                     <CellTemplate Context="c">
-                                        @(c.ClosedBy?.FullName ?? "—")
+                                        @if (c.ClosedBy == null) { <Missing /> } else { @c.ClosedBy.FullName }
                                     </CellTemplate>
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalCaseSummary" TValue="string" Property="@(c => c.Outcome!)" Header="Outcome">
                                     <CellTemplate Context="c">
-                                        @(c.Outcome == "sanctioned" ? "Sanctioned" : c.Outcome == "no_action" ? "No action" : c.Outcome == "elsewhere" ? "Handled elsewhere" : "—")
+                                        @if (c.Outcome == "sanctioned") { <text>Sanctioned</text> } else if (c.Outcome == "no_action") { <text>No action</text> } else if (c.Outcome == "elsewhere") { <text>Handled elsewhere</text> } else { <Missing /> }
                                     </CellTemplate>
                                 </BbDataTableColumn>
                                 <BbDataTableColumn TData="PortalCaseSummary" TValue="string" Property="@(c => c.Note!)" Header="Note">
@@ -971,7 +971,7 @@ else
                                     </BbDataTableColumn>
                                     <BbDataTableColumn TData="PortalIdentity" TValue="DateTime?" Property="@(i => i.LastUsedAt)" Header="Last used">
                                         <CellTemplate Context="identity">
-                                            <When Value="@identity.LastUsedAt" Empty="never" />
+                                            <When Value="@identity.LastUsedAt" />
                                         </CellTemplate>
                                     </BbDataTableColumn>
                                 </Columns>
@@ -1196,7 +1196,7 @@ else
                                                     {
                                                         <BbBadge Variant="@PortalBadges.OfSanction(true)" data-testid="duplicate-sanction">
                                                             <LucideIcon Name="@PortalBadges.IconOfSanction(sanction.Type)" Class="bb:h-3 bb:w-3" />
-                                                            @PortalWords.SanctionType(sanction.Type) @(sanction.ExpiresAt == null ? "with no end" : "until " + PortalText.Date(sanction.ExpiresAt) + " UTC")
+                                                            @PortalWords.SanctionType(sanction.Type)@if (sanction.ExpiresAt == null) { <text> with no end</text> } else { <text> until <When Value="@sanction.ExpiresAt" Exact="true" /></text> }
                                                         </BbBadge>
                                                     }
                                                 </div>
@@ -1211,7 +1211,7 @@ else
                                     </BbDataTableColumn>
                                     <BbDataTableColumn TData="PortalDuplicate" TValue="DateTime?" Property="@(d => d.LastSeenAt)" Header="Last seen">
                                         <CellTemplate Context="duplicate">
-                                            <When Value="@duplicate.LastSeenAt" Empty="never" />
+                                            <When Value="@duplicate.LastSeenAt" />
                                         </CellTemplate>
                                     </BbDataTableColumn>
                                 </Columns>
@@ -1269,7 +1269,7 @@ else
     <BbDialog @bind-Open="m_dialogOpen">
         <BbDialogContent>
             <BbDialogHeader>
-                <BbDialogTitle>@TitleOf(player)</BbDialogTitle>
+                <BbDialogTitle>@TitleOf(player)?</BbDialogTitle>
                 <BbDialogDescription>@DescriptionOf()</BbDialogDescription>
             </BbDialogHeader>
             <div class="bb:space-y-4">
@@ -1359,11 +1359,11 @@ else
                         <div class="bb:text-xs bb:text-muted-foreground"><When Value="@edit.At" Exact="true" /> by @(edit.By?.FullName ?? "a tool")</div>
                         @if (edit.FromExpiresAt != edit.ToExpiresAt)
                         {
-                            <div>End: @(edit.FromExpiresAt == null ? "never" : PortalText.Date(edit.FromExpiresAt) + " UTC") → @(edit.ToExpiresAt == null ? "never" : PortalText.Date(edit.ToExpiresAt) + " UTC")</div>
+                            <div>End: <When Value="@edit.FromExpiresAt" Exact="true" Empty="no end" /> → <When Value="@edit.ToExpiresAt" Exact="true" Empty="no end" /></div>
                         }
                         @if (edit.FromReason != edit.ToReason)
                         {
-                            <div class="go-wrap">Reason: @(edit.FromReason ?? "none") → @(edit.ToReason ?? "none")</div>
+                            <div class="go-wrap">Reason: <Missing Text="@edit.FromReason" /> → <Missing Text="@edit.ToReason" /></div>
                         }
                         <div class="bb:text-muted-foreground go-wrap">Why: @edit.Why</div>
                     </li>
@@ -1890,7 +1890,7 @@ else
             }
             else
             {
-                Toasts.Error(PortalText.Error(reset.Error), "Not done");
+                Toasts.Error(PortalText.Error(reset.Error), "Not reset");
             }
             return;
         }
@@ -1912,11 +1912,11 @@ else
 
         if (outcome.Ok)
         {
-            Toasts.Success("The change is saved and in the audit log.", "Done");
+            Toasts.Success("The change is saved and in the audit log.", "Saved");
         }
         else
         {
-            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+            Toasts.Error(PortalText.Error(outcome.Error), "Not saved");
         }
         if (m_action is "remove_target" or "free_device" || (m_action == "lift" && m_liftHardware))
         {
@@ -2048,11 +2048,11 @@ else
 
         if (outcome.Ok)
         {
-            Toasts.Success($"{role} is granted and in the audit log.", "Done");
+            Toasts.Success($"{role} is granted and in the audit log.", "Role granted");
         }
         else
         {
-            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+            Toasts.Error(PortalText.Error(outcome.Error), "Not granted");
         }
         await LoadAsync();
     }
@@ -2072,11 +2072,11 @@ else
         if (outcome.Ok)
         {
             m_discordID = "";
-            Toasts.Success("The Discord account is linked for the bot and in the audit log.", "Done");
+            Toasts.Success("The Discord account is linked for the bot and in the audit log.", "Discord linked");
         }
         else
         {
-            Toasts.Error(outcome.Error == "invalid_argument" ? "That isn't a Discord user id: 15 to 20 digits." : PortalText.Error(outcome.Error), "Not done");
+            Toasts.Error(outcome.Error == "invalid_argument" ? "That isn't a Discord user id: 15 to 20 digits." : PortalText.Error(outcome.Error), "Not linked");
         }
         await LoadAsync();
     }
@@ -2090,11 +2090,11 @@ else
 
         if (outcome.Ok)
         {
-            Toasts.Success("The Discord account is no longer linked for the bot.", "Done");
+            Toasts.Success("The Discord account is no longer linked for the bot.", "Discord unlinked");
         }
         else
         {
-            Toasts.Error(PortalText.Error(outcome.Error), "Not done");
+            Toasts.Error(PortalText.Error(outcome.Error), "Not unlinked");
         }
         await LoadAsync();
     }

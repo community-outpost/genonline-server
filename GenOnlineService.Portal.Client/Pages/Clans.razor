@@ -15,10 +15,6 @@
                 <LucideIcon Name="plus" Class="bb:h-4 bb:w-4" />
                 New clan
             </BbButton>
-            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-                <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-                Refresh
-            </BbButton>
         }
     </Actions>
 </PageHeader>
@@ -32,6 +28,7 @@ else
     <BbCard>
         <BbCardContent Class="bb:pt-6 bb:space-y-4">
             <FilterBar role="search" aria-label="Search clans" OnSubmit="SearchAsync" data-testid="clan-search">
+                <ChildContent>
                 <div class="go-filterbar-field bb:space-y-2">
                     <BbLabel For="clan-query">Search</BbLabel>
                     <BbInput Id="clan-query" @bind-Value="m_typed" Placeholder="Name, tag, clan id or player id…" MaxLength="64" autocomplete="off" spellcheck="false" />
@@ -47,7 +44,14 @@ else
                         Clear
                     </BbButton>
                 }
-                <PortalGridCount Paging="m_rows" One="clan" Many="clans" />
+                </ChildContent>
+                <End>
+                    <PortalGridCount Paging="m_rows" One="clan" Many="clans" />
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
 
             @if (m_error != null)
@@ -211,7 +215,7 @@ else
             return;
         }
         m_createOpen = false;
-        Toasts.Success($"{m_name!.Trim()} is created and in the audit log.", "Done");
+        Toasts.Success($"{m_name!.Trim()} is created and in the audit log.", "Created");
         Navigation.NavigateTo(PortalRoutes.ClanPage(created.Value!.GroupId));
     }
 

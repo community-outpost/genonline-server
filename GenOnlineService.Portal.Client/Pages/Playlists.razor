@@ -102,7 +102,7 @@ else
                             }
                             else
                             {
-                                <span>Changed by @Selected!.UpdatedBy on @PortalText.Date(Selected.UpdatedAt) UTC. @(Selected.Enabled && !Selected.Offered ? "It is enabled but not offered, because it breaks a rule." : "")</span>
+                                <span>Changed by @Selected!.UpdatedBy on <When Value="@Selected.UpdatedAt" Exact="true" />. @(Selected.Enabled && !Selected.Offered ? "It is enabled but not offered, because it breaks a rule." : "")</span>
                             }
                         </BbCardDescription>
                     </BbCardHeader>
@@ -210,14 +210,14 @@ else
                                                 @ondrop="@(() => Drop(at))" @ondragend="EndDrag">
                                                 <td style="cursor: grab" title="Drag to move"><LucideIcon Name="grip-vertical" Class="bb:h-4 bb:w-4" /></td>
                                                 <td data-testid="map-index">
-                                                    <span class="go-num">@(now?.ToString(CultureInfo.InvariantCulture) ?? "-")</span>
+                                                    <span class="go-num">@if (now == null) { <Missing /> } else { @now.Value.ToString(CultureInfo.InvariantCulture) }</span>
                                                     @if (row.Id == null)
                                                     {
                                                         <span class="go-muted"> new</span>
                                                     }
                                                     else if (row.SavedIndex != now)
                                                     {
-                                                        <span class="go-muted"> was @(row.SavedIndex?.ToString(CultureInfo.InvariantCulture) ?? "-")</span>
+                                                        <span class="go-muted"> was<text> </text>@if (row.SavedIndex == null) { <Missing /> } else { @row.SavedIndex.Value.ToString(CultureInfo.InvariantCulture) }</span>
                                                     }
                                                 </td>
                                                 @if (row.Editing)
@@ -317,18 +317,7 @@ else
 
     <ConfirmDialog @bind-Open="m_confirmDelete" Title="@($"Delete {Selected?.Name}?")" Description="The playlist and its maps are deleted and players queued in it are sent back to the start. Disable it instead to keep its maps." ConfirmText="Delete playlist" Destructive="true" Busy="@m_busy" Confirm="DeleteAsync" TestId="confirm-delete-playlist" />
 
-    <BbDialog Open="@(m_pendingSwitch != null)" OpenChanged="@((bool open) => { if (!open) m_pendingSwitch = null; })">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Switch without saving?</BbDialogTitle>
-                <BbDialogDescription>@(m_creating ? "The new playlist" : Selected?.Name) has changes that are not saved and they are lost when you switch.</BbDialogDescription>
-            </BbDialogHeader>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_pendingSwitch = null)" data-testid="switch-stay">Stay</BbButton>
-                <BbButton Variant="ButtonVariant.Destructive" OnClick="SwitchAnyway" data-testid="switch-confirm">Switch</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog Open="@(m_pendingSwitch != null)" OpenChanged="@((bool open) => { if (!open) m_pendingSwitch = null; })" Title="Switch without saving?" Description="@($"{(m_creating ? "The new playlist" : Selected?.Name)} has changes that are not saved and they are lost when you switch.")" ConfirmText="Discard changes" Destructive="true" Confirm="SwitchAnyway" TestId="switch-confirm" />
 }
 
 @code {
@@ -627,7 +616,7 @@ else
             return;
         }
 
-        Toasts.Show($"{saved.Value!.Name} is saved and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show($"{saved.Value!.Name} is saved and in the audit log.", "Saved", ToastVariant.Success, 4000);
         m_creating = false;
         m_selectedId = saved.Value.Id;
         await LoadAsync();
@@ -646,7 +635,7 @@ else
             return;
         }
 
-        Toasts.Show($"{playlist.Name} is deleted and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show($"{playlist.Name} is deleted and in the audit log.", "Deleted", ToastVariant.Success, 4000);
         m_selectedId = null;
         await LoadAsync();
         if (m_list?.Playlists.Count > 0)

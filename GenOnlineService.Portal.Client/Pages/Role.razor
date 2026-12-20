@@ -3,6 +3,7 @@
 @inject PortalApi Api
 @inject ToastService Toasts
 @inject NavigationManager Navigation
+@inject IJSRuntime Js
 @using DataGridRequest = BlazorBlueprint.Primitives.DataGrid.DataGridRequest
 
 <PageTitle>@(m_role?.DisplayName ?? "Role") · Generals Online</PageTitle>
@@ -250,12 +251,15 @@ else
 
     <ConfirmDialog @bind-Open="m_deleteOpen" Title="@($"Delete {role.DisplayName}?")" Description="The role is taken from everyone who holds it, and its permissions go with it. This cannot be undone." ConfirmText="Delete role" Destructive="true" Busy="@m_saving" Confirm="DeleteAsync" TestId="confirm-delete-role" />
 
-    <ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="@($"Remove {m_removing?.Name} from {role.DisplayName}?")" Description="They lose the permissions of the role at once. The change is in the audit log." ConfirmText="Remove from role" Destructive="true" Busy="@m_busy" Confirm="@(() => RemoveAsync(m_removing!))" TestId="confirm-remove-member" />
+    <ConfirmDialog Open="@(m_removing != null)" OpenChanged="@((bool open) => { if (!open) m_removing = null; })" Title="@($"Remove {m_removing?.Name} from {role.DisplayName}?")" Description="They lose the permissions of the role at once. The change is in the audit log." ConfirmText="Remove from role" Busy="@m_busy" Confirm="@(() => RemoveAsync(m_removing!))" TestId="confirm-remove-member" />
 }
 
 @code {
     [Parameter]
     public string Name { get; set; } = "";
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
 
     [CascadingParameter]
     public PortalLayout? Shell { get; set; }
@@ -320,7 +324,7 @@ else
         m_role = null;
         m_membersTotal = null;
         m_error = null;
-        m_tab = "settings";
+        m_tab = Tab == "members" ? "members" : "settings";
         if (PortalPages.Roles.Allows(Session))
         {
             await LoadAsync();
@@ -370,6 +374,8 @@ else
     private async Task ShowTab(string tab)
     {
         m_tab = tab;
+        // The address is rewritten in place so the tab can be linked without scrolling to the top
+        await Js.InvokeVoidAsync("history.replaceState", null, "", Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["tab"] = tab == "settings" ? null : tab, ["page"] = null, ["size"] = null }));
         if (tab == "members" && m_membersTotal == null)
         {
             await LoadMembersAsync();
@@ -417,7 +423,7 @@ else
             return;
         }
 
-        Toasts.Show($"{saved.Value!.DisplayName} is saved and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show($"{saved.Value!.DisplayName} is saved and in the audit log.", "Saved", ToastVariant.Success, 4000);
         await LoadAsync();
     }
 
@@ -433,7 +439,7 @@ else
             return;
         }
 
-        Toasts.Show($"{m_role.DisplayName} is deleted and in the audit log.", "Done", ToastVariant.Success, 4000);
+        Toasts.Show($"{m_role.DisplayName} is deleted and in the audit log.", "Deleted", ToastVariant.Success, 4000);
         Navigation.NavigateTo(PortalRoutes.RolesPage);
     }
 
@@ -465,7 +471,7 @@ else
         m_busy = false;
         if (outcome.Ok)
         {
-            Toasts.Show($"{label} now holds {m_role.DisplayName}.", "Done", ToastVariant.Success, 4000);
+            Toasts.Show($"{label} now holds {m_role.DisplayName}.", "Member added", ToastVariant.Success, 4000);
             m_playerId = null;
             await LoadAsync();
             await LoadMembersAsync();
@@ -484,7 +490,7 @@ else
         m_removing = null;
         if (outcome.Ok)
         {
-            Toasts.Show($"{member.Name} no longer holds {m_role.DisplayName}.", "Done", ToastVariant.Success, 4000);
+            Toasts.Show($"{member.Name} no longer holds {m_role.DisplayName}.", "Member removed", ToastVariant.Success, 4000);
             await LoadAsync();
             await LoadMembersAsync();
         }

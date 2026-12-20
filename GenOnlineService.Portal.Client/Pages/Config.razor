@@ -199,139 +199,121 @@ else
 
     <NewFlagForm @bind-Open="m_newOpen" Groups="@GroupNames()" Group="@m_group" Added="AddedAsync" />
 
-    <BbSheet @bind-Open="m_historyOpen">
-        <BbSheetContent Class="go-panel go-panel-wide">
-            <BbSheetHeader>
-                <BbSheetTitle>History</BbSheetTitle>
-                <BbSheetDescription>Every publish and rollback, newest first. A rollback publishes the chosen revision again as a new one.</BbSheetDescription>
-            </BbSheetHeader>
-            <div class="go-panel-body">
-                @if (m_revisions == null)
-                {
-                    <FeedSkeleton />
-                }
-                else if (m_revisions.Count == 0)
-                {
-                    <EmptyState Title="No revision yet" Description="The first publish makes revision 1." />
-                }
-                else
-                {
-                    <div class="go-table-frame">
-                        <table aria-label="Revisions">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Revision</th>
-                                    <th scope="col">Published</th>
-                                    <th scope="col">Note</th>
-                                    <th scope="col"><span class="go-sr-only">Actions</span></th>
+    <SideSheet @bind-Open="m_historyOpen" Wide="true" Title="History" Eyebrow="Configuration" TestId="history-sheet" Description="Every publish and rollback, newest first. A rollback publishes the chosen revision again as a new one.">
+        <ChildContent>
+            @if (m_revisions == null)
+            {
+                <FeedSkeleton />
+            }
+            else if (m_revisions.Count == 0)
+            {
+                <EmptyState Title="No revision yet" Description="The first publish makes revision 1." />
+            }
+            else
+            {
+                <div class="go-table-frame">
+                    <table aria-label="Revisions">
+                        <thead>
+                            <tr>
+                                <th scope="col">Revision</th>
+                                <th scope="col">Published</th>
+                                <th scope="col">Note</th>
+                                <th scope="col"><span class="go-sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (PortalFlagRevision revision in m_revisions)
+                            {
+                                <tr data-testid="revision-@revision.Number">
+                                    <td>
+                                        <div class="go-cell-badges">
+                                            <span class="go-num">#@revision.Number</span>
+                                            @if (revision.Live)
+                                            {
+                                                <BbBadge Variant="BadgeVariant.Secondary"><BbBadgeIcon Name="circle-check" />Live</BbBadge>
+                                            }
+                                            @if (revision.RollbackOf is int of)
+                                            {
+                                                <BbBadge Variant="BadgeVariant.Outline">Rollback to @of</BbBadge>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td><When Value="@revision.CreatedAt" Exact="true" /><br /><span class="go-muted">@revision.CreatedBy</span></td>
+                                    <td><span class="go-clamp" title="@revision.Comment">@revision.Comment</span></td>
+                                    <td>
+                                        <div class="go-row-actions">
+                                            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ToggleAsync(revision.Number))" aria-expanded="@(m_open.Contains(revision.Number) ? "true" : "false")">@(m_open.Contains(revision.Number) ? "Hide changes" : "Changes")</BbButton>
+                                            <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ExportAsync(revision.Number))">Export</BbButton>
+                                            @if (!revision.Live)
+                                            {
+                                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => AskRollback(revision.Number))" data-testid="@($"rollback-{revision.Number}")">Roll back</BbButton>
+                                            }
+                                        </div>
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (PortalFlagRevision revision in m_revisions)
+                                @if (m_open.Contains(revision.Number))
                                 {
-                                    <tr data-testid="revision-@revision.Number">
-                                        <td>
-                                            <div class="go-cell-badges">
-                                                <span class="go-num">#@revision.Number</span>
-                                                @if (revision.Live)
-                                                {
-                                                    <BbBadge Variant="BadgeVariant.Secondary"><BbBadgeIcon Name="circle-check" />Live</BbBadge>
-                                                }
-                                                @if (revision.RollbackOf is int of)
-                                                {
-                                                    <BbBadge Variant="BadgeVariant.Outline">Rollback to @of</BbBadge>
-                                                }
-                                            </div>
-                                        </td>
-                                        <td><When Value="@revision.CreatedAt" /><br /><span class="go-muted">@revision.CreatedBy</span></td>
-                                        <td><span class="go-clamp" title="@revision.Comment">@revision.Comment</span></td>
-                                        <td>
-                                            <div class="go-row-actions">
-                                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ToggleAsync(revision.Number))" aria-expanded="@(m_open.Contains(revision.Number) ? "true" : "false")">@(m_open.Contains(revision.Number) ? "Hide changes" : "Changes")</BbButton>
-                                                <BbButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" OnClick="@(() => ExportAsync(revision.Number))">Export</BbButton>
-                                                @if (!revision.Live)
-                                                {
-                                                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => AskRollback(revision.Number))" data-testid="@($"rollback-{revision.Number}")">Roll back</BbButton>
-                                                }
-                                            </div>
+                                    <tr>
+                                        <td colspan="4">
+                                            @if (!m_revisionChanges.TryGetValue(revision.Number, out PortalFlagChanges? changes))
+                                            {
+                                                <FeedSkeleton />
+                                            }
+                                            else if (changes.Changes.Count == 0)
+                                            {
+                                                <p class="bb:text-sm bb:text-muted-foreground">No setting changed against revision @changes.From.</p>
+                                            }
+                                            else
+                                            {
+                                                <FlagChangeList Changes="@changes.Changes" />
+                                            }
                                         </td>
                                     </tr>
-                                    @if (m_open.Contains(revision.Number))
-                                    {
-                                        <tr>
-                                            <td colspan="4">
-                                                @if (!m_revisionChanges.TryGetValue(revision.Number, out PortalFlagChanges? changes))
-                                                {
-                                                    <FeedSkeleton />
-                                                }
-                                                else if (changes.Changes.Count == 0)
-                                                {
-                                                    <p class="bb:text-sm bb:text-muted-foreground">No setting changed against revision @changes.From.</p>
-                                                }
-                                                else
-                                                {
-                                                    <FlagChangeList Changes="@changes.Changes" />
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
                                 }
-                            </tbody>
-                        </table>
-                    </div>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </ChildContent>
+    </SideSheet>
+
+    <SideSheet @bind-Open="m_exportOpen" Wide="true" Title="@($"Export revision {m_exportNumber}")" Eyebrow="Configuration" TestId="export-sheet" Description="The revision as a flagd file (flagd.dev), with the names, limits and rules staff see.">
+        <ChildContent>
+            <BbTextarea Value="@m_export" readonly Class="bb:font-mono bb:text-xs go-panel-code" aria-label="The exported flagd file" />
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="CopyExportAsync">Copy</BbButton>
+            <a href="@ExportUrl()" download="@($"genonline-flags-{m_exportNumber}.json")" class="go-panel-link" data-testid="download">Download the file</a>
+        </Footer>
+    </SideSheet>
+
+    <SideSheet @bind-Open="m_importOpen" Wide="true" Title="Import a file" Eyebrow="Configuration" TestId="import-sheet" Description="A flagd file replaces the whole draft: settings it leaves out are archived. Nothing goes live until the draft is published.">
+        <ChildContent>
+            <div class="bb:space-y-2">
+                <BbLabel For="import-file">File</BbLabel>
+                <InputFile id="import-file" accept=".json,application/json" OnChange="ReadFileAsync" />
+            </div>
+            <div class="bb:space-y-2">
+                <BbLabel For="import-text">Or paste it</BbLabel>
+                <BbTextarea Id="import-text" @bind-Value="m_import" UpdateTiming="UpdateTiming.Immediate" Placeholder="{&quot;flags&quot;: {…}}" Class="bb:font-mono bb:text-xs go-panel-code" AriaInvalid="@(m_importError != null ? true : null)" autocomplete="off" spellcheck="false" />
+                @if (m_importError != null)
+                {
+                    <p class="go-setting-error" role="alert">@m_importError</p>
                 }
             </div>
-        </BbSheetContent>
-    </BbSheet>
-
-    <BbSheet @bind-Open="m_exportOpen">
-        <BbSheetContent Class="go-panel go-panel-wide">
-            <BbSheetHeader>
-                <BbSheetTitle>Export revision @m_exportNumber</BbSheetTitle>
-                <BbSheetDescription>The revision as a flagd file (flagd.dev), with the names, limits and rules staff see.</BbSheetDescription>
-            </BbSheetHeader>
-            <div class="go-panel-body">
-                <BbTextarea Value="@m_export" readonly Class="bb:font-mono bb:text-xs go-panel-code" aria-label="The exported flagd file" />
-            </div>
-            <BbSheetFooter Class="go-panel-footer">
-                <BbButton Variant="ButtonVariant.Outline" OnClick="CopyExportAsync">Copy</BbButton>
-                <a href="@ExportUrl()" download="@($"genonline-flags-{m_exportNumber}.json")" class="go-panel-link" data-testid="download">Download the file</a>
-            </BbSheetFooter>
-        </BbSheetContent>
-    </BbSheet>
-
-    <BbSheet @bind-Open="m_importOpen">
-        <BbSheetContent Class="go-panel go-panel-wide">
-            <BbSheetHeader>
-                <BbSheetTitle>Import a file</BbSheetTitle>
-                <BbSheetDescription>A flagd file replaces the whole draft: settings it leaves out are archived. Nothing goes live until the draft is published.</BbSheetDescription>
-            </BbSheetHeader>
-            <div class="go-panel-body">
-                <div class="bb:space-y-2">
-                    <BbLabel For="import-file">File</BbLabel>
-                    <InputFile id="import-file" accept=".json,application/json" OnChange="ReadFileAsync" />
-                </div>
-                <div class="bb:space-y-2">
-                    <BbLabel For="import-text">Or paste it</BbLabel>
-                    <BbTextarea Id="import-text" @bind-Value="m_import" UpdateTiming="UpdateTiming.Immediate" Placeholder="{&quot;flags&quot;: {…}}" Class="bb:font-mono bb:text-xs go-panel-code" AriaInvalid="@(m_importError != null ? true : null)" autocomplete="off" spellcheck="false" />
-                    @if (m_importError != null)
-                    {
-                        <p class="go-setting-error" role="alert">@m_importError</p>
-                    }
-                </div>
-            </div>
-            <BbSheetFooter Class="go-panel-footer">
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_importOpen = false)">Cancel</BbButton>
-                <BbButton OnClick="AskImport" Disabled="@String.IsNullOrWhiteSpace(m_import)" data-testid="import">Import as the draft</BbButton>
-            </BbSheetFooter>
-        </BbSheetContent>
-    </BbSheet>
+        </ChildContent>
+        <Footer>
+            <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_importOpen = false)">Cancel</BbButton>
+            <BbButton OnClick="AskImport" Disabled="@String.IsNullOrWhiteSpace(m_import)" data-testid="import">Import as the draft</BbButton>
+        </Footer>
+    </SideSheet>
 
     <ConfirmDialog @bind-Open="m_confirmReset" Title="Discard all changes?" Description="@($"Every setting goes back to revision {m_draft.Revision}. The changes in the draft cannot be brought back.")" ConfirmText="Discard all changes" Destructive="true" Busy="@m_busy" Confirm="ResetAsync" TestId="confirm-reset" />
 
     <ConfirmDialog @bind-Open="m_confirmImport" Title="Replace the draft?" Description="The file becomes the draft and settings it leaves out are archived. Changes in the draft that are not published are lost." ConfirmText="Replace the draft" Destructive="true" Busy="@m_busy" Confirm="ImportAsync" TestId="confirm-import" />
 
-    <ConfirmDialog @bind-Open="m_confirmRollback" Title="@($"Roll back to revision {m_rollback}?")" Description="@($"Revision {m_rollback} goes live again as revision {(m_revisions?.FirstOrDefault()?.Number ?? 0) + 1}, for every game client and the service. The draft is not changed.")" ConfirmText="Roll back" Busy="@m_busy" CanConfirm="@(!String.IsNullOrWhiteSpace(m_rollbackComment))" Confirm="RollbackAsync" TestId="confirm-rollback">
+    <ConfirmDialog @bind-Open="m_confirmRollback" Title="@($"Roll back to revision {m_rollback}?")" Description="@($"Revision {m_rollback} goes live again as revision {(m_revisions?.FirstOrDefault()?.Number ?? 0) + 1}, for every game client and the service. The draft is not changed.")" ConfirmText="Roll back revision" Busy="@m_busy" CanConfirm="@(!String.IsNullOrWhiteSpace(m_rollbackComment))" Confirm="RollbackAsync" TestId="confirm-rollback">
         <div class="bb:space-y-2">
             <BbLabel For="rollback-note">Note for the history <span class="go-muted">(required)</span></BbLabel>
             <BbTextarea Id="rollback-note" @bind-Value="m_rollbackComment" UpdateTiming="UpdateTiming.Immediate" MaxLength="@PortalConfig.MaximumComment" Placeholder="Why this rolls back, and who agreed" autocomplete="off" />

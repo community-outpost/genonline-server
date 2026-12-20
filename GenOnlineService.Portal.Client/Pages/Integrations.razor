@@ -220,7 +220,7 @@ else
 
         m_saving = false;
         m_createOpen = false;
-        Toasts.Success($"{created.Value!.Name} is created and in the audit log.", "Done");
+        Toasts.Success($"{created.Value!.Name} is created and in the audit log.", "Created");
         Navigation.NavigateTo(PortalRoutes.IntegrationPage(created.Value.Id));
     }
 }

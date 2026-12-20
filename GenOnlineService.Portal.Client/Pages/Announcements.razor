@@ -64,7 +64,7 @@ else
                             {
                                 <li class="bb:space-y-1">
                                     <p class="bb:text-sm go-prose">@MessageOf(entry)</p>
-                                    <p class="bb:text-xs bb:text-muted-foreground">@PortalText.Date(entry.CreatedAt) · @(entry.Actor?.DisplayName ?? entry.ActorName)</p>
+                                    <p class="bb:text-xs bb:text-muted-foreground"><When Value="@entry.CreatedAt" Exact="true" /> · @(entry.Actor?.DisplayName ?? entry.ActorName)</p>
                                 </li>
                             }
                         </ul>
@@ -85,19 +85,9 @@ else
         }
     </div>
 
-    <BbDialog @bind-Open="m_confirmOpen">
-        <BbDialogContent>
-            <BbDialogHeader>
-                <BbDialogTitle>Send this announcement?</BbDialogTitle>
-                <BbDialogDescription>Every connected player sees it at once. It cannot be taken back.</BbDialogDescription>
-            </BbDialogHeader>
-            <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@Text</p>
-            <BbDialogFooter>
-                <BbButton Variant="ButtonVariant.Outline" OnClick="@(() => m_confirmOpen = false)" Disabled="@m_sending">Cancel</BbButton>
-                <BbButton OnClick="SendAsync" Loading="@m_sending" data-testid="confirm">Send</BbButton>
-            </BbDialogFooter>
-        </BbDialogContent>
-    </BbDialog>
+    <ConfirmDialog @bind-Open="m_confirmOpen" Title="Send this announcement?" Description="Every connected player sees it at once. It cannot be taken back." ConfirmText="Send announcement" Busy="@m_sending" Confirm="SendAsync" TestId="confirm">
+        <p class="bb:text-sm bb:rounded-md bb:border bb:p-3 go-prose">@Text</p>
+    </ConfirmDialog>
 }
 
 @code {

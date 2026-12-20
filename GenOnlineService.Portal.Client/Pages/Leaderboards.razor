@@ -7,12 +7,6 @@
 
 <PageHeader Description="The Elo ranking of each game, and the points of its day, month and year boards. Only active players with a match in the board show.">
     <Title>Leaderboards</Title>
-    <Actions>
-        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
-            <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
-            Refresh
-        </BbButton>
-    </Actions>
 </PageHeader>
 
 @if (!PortalPages.Leaderboards.Allows(Api.Session!))
@@ -23,12 +17,13 @@ else
 {
     @if (m_error != null)
     {
-        <LoadFailure Title="The leaderboard could not load" Error="@m_error" />
+        <LoadFailure Title="The leaderboard could not load" Error="@m_error" Retry="Refresh" />
     }
 
     <BbCard Class="go-filtered">
         <BbCardContent Class="bb:pt-6">
             <FilterBar role="search" aria-label="Choose a leaderboard">
+                <ChildContent>
                 <div class="go-filterbar-selects">
                     <BbNativeSelect TValue="string" Value="@m_game" ValueChanged="@((string? v) => Show(v ?? "zerohour", m_period, m_start))" AriaLabel="Game" Class="go-select">
                         <option value="zerohour">Zero Hour</option>
@@ -45,7 +40,14 @@ else
                         <BbInput Id="leaderboard-start" Type="InputType.Date" Value="@m_start" ValueChanged="@((string? v) => Show(m_game, m_period, v))" AriaLabel="@("Start of the " + m_period)" />
                     }
                 </div>
-                <PortalGridCount Paging="m_rows" One="player" Many="players" />
+                </ChildContent>
+                <End>
+                    <PortalGridCount Paging="m_rows" One="player" Many="players" />
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="Refresh">
+                        <LucideIcon Name="refresh-cw" Class="bb:h-4 bb:w-4" />
+                        Refresh
+                    </BbButton>
+                </End>
             </FilterBar>
             @if (m_period != "all_time")
             {
