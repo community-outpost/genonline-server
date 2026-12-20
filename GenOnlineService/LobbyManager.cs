@@ -2451,6 +2451,9 @@ public async Task FinalizeACChecks()
 				m_cachedAtStart_numClosed = numClosed;
 				m_cachedAtStart_numAI = numAI;
 
+				// A start that records no match, or whose placeholder fails, must not send the match of an earlier start of this lobby
+				MatchID = 0;
+
 				if (WasRecordedAtStart())
 				{
 					try
