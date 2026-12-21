@@ -298,6 +298,13 @@ namespace Database
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(UserDevices));
 
+		public static Task<int> DeleteOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			db.Devices.Where(d => d.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+
+		// Keeps the hashes for evasion matching and drops the raw values
+		public static Task<int> ClearRawValues(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			db.Devices.Where(d => d.UserID == userID).ExecuteUpdateAsync(s => s.SetProperty(d => d.ValueRaw, (string?)null), cancellationToken);
+
 		public static async Task<List<(string Kind, byte[] ValueHmac, string? ValueRaw)>> ValuesOf(AppDbContext db, Int64 userID) =>
 			(await db.Devices.Where(d => d.UserID == userID).Select(d => new { d.Kind, d.ValueHmac, d.ValueRaw }).ToListAsync())
 			.Select(d => (d.Kind, d.ValueHmac, d.ValueRaw)).ToList();
