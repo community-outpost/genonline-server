@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 		// A measured count, not a target: the reads of a table through a context outside the Database folder and the module
 		// stores. A query of a table one module owns goes into that module's <Module>Store.cs, a query of a shared table into
 		// a Database method; lower the number as queries move.
-		private const int TableReadsLeft = 312;
+		private const int TableReadsLeft = 287;
 
 		[Fact]
 		public void NoNewQueryRunsOutsideDatabase()

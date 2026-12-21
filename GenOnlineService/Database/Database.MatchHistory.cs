@@ -408,6 +408,14 @@ namespace Database
 	// TODO_EFCORE: Consider moving to zero-serialization model
 	public static class MatchHistory
 	{
+		// Blanks the display name the player's match rows keep, the number of rows changed
+		// One statement on the stored value: it waits for a match writer that holds the row and keeps what that writer saved
+		public static Task<int> RemoveNameOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken) =>
+			db.Database.ExecuteSqlAsync($$"""
+				UPDATE match_players SET details = jsonb_set(details, '{display_name}', '""')
+				WHERE user_id = {{userID}} AND jsonb_typeof(details) = 'object'
+				""", cancellationToken);
+
 		private static readonly ILogger s_log = AppLog.For(typeof(MatchHistory));
 
 		private const int SlotCount = 8;

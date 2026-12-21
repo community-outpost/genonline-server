@@ -261,6 +261,38 @@ namespace Database
 
 	public static class Users
 	{
+		// Tracked, for an edit the caller saves
+		public static Task<User?> GetTracked(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
+
+		// The rows about the player that an erasure removes outright; the users row, matches, devices and moderation records are handled apart
+		public static async Task DeletePersonalRows(AppDbContext db, Int64 userID, CancellationToken cancellationToken)
+		{
+			await db.UserUsernameHistory.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.NameReservations.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.UserPasskeys.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.UserAgreements.Where(a => a.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.UserRoles.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.ServiceAccountMembers.Where(m => m.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.DiscordBotLinks.Where(l => l.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.Friendships.Where(f => f.UserIdLow == userID || f.UserIdHigh == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.FriendRequests.Where(f => f.FromUserId == userID || f.ToUserId == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.Blocks.Where(b => b.UserId == userID || b.BlockedUserId == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerPreferences.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerNetwork.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.SessionEvents.Where(e => e.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerNotes.Where(n => n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.PlayerWatches.Where(w => w.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.StaffNotices.Where(n => n.PlayerID == userID || n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await db.MachineAddresses.Where(a => db.Machines.Where(m => m.UserID == userID).Select(m => m.ID).Contains(a.MachineID)).ExecuteDeleteAsync(cancellationToken);
+		}
+
+		public static Task<List<UserIdentity>> IdentitiesOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			db.Identities.AsNoTracking().Where(i => i.UserID == userID).ToListAsync(cancellationToken);
+
+		public static Task<int> DeleteIdentities(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			db.Identities.Where(i => i.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+
 		// default when there is no such account
 		public static Task<DateTime> CreatedAt(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).Select(u => u.CreatedAt).FirstOrDefaultAsync();
 
