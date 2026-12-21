@@ -1673,7 +1673,7 @@ namespace Database
 				if (!Elo.IsOneVsOne(members))
 					return;
 
-				await UpdateCurrentEloAsync(db, game, members);
+				GenOnlineService.Realtime.RatingChangeEvent.Publish((long)lobby.MatchID, game, await UpdateCurrentEloAsync(db, game, members));
 				await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
 			}
 			catch (Exception ex)
@@ -1682,10 +1682,12 @@ namespace Database
 			}
 		}
 
-		private static async Task UpdateCurrentEloAsync(AppDbContext db, string game, List<MatchdataMemberModel> members)
+		// The rating of each player before and after the match
+		private static async Task<List<(long UserId, int Before, int After)>> UpdateCurrentEloAsync(AppDbContext db, string game, List<MatchdataMemberModel> members)
 		{
 			var userIds = members.Select(m => (long)m.user_id).ToList();
 			var dictElo = await Database.Users.GetBulkELOData(db, userIds, game);
+			var before = dictElo.ToDictionary(pair => pair.Key, pair => pair.Value.Rating);
 
 			// --- ELO pairwise loop (ref-safe) ---
 			foreach (var a in members)
@@ -1718,6 +1720,7 @@ namespace Database
 			{
 				await Database.Users.SaveELOData(db, pair.Key, game, pair.Value);
 			}
+			return dictElo.Select(pair => (pair.Key, before[pair.Key], pair.Value.Rating)).ToList();
 		}
 
 		private static async Task UpdatePeriodEloAndLeaderboardsAsync(AppDbContext db, string game, List<MatchdataMemberModel> members, DateTime matchTimeUtc)

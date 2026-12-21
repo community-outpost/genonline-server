@@ -263,9 +263,11 @@ namespace GenOnlineService
 				return;
 
 			List<(long UserId, EloData Data)> savedUpdates = new(pendingUpdates.Count);
+			Dictionary<long, EloData> before;
 			await using (AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken))
 			await using (var transaction = await db.Database.BeginTransactionAsync(stoppingToken))
 			{
+				before = await Database.Users.GetBulkELOData(db, pendingUpdates.Select(update => update.UserId).ToList(), ClientGames.ZeroHour);
 				foreach ((long userId, EloData data) in pendingUpdates)
 				{
 					bool saved = await Database.Users.SaveExternalELOData(
@@ -281,6 +283,12 @@ namespace GenOnlineService
 				}
 
 				await transaction.CommitAsync(stoppingToken);
+			}
+
+			// The external leaderboard answers with ratings for any Zero Hour match, and only a quick match counts as rated for the player
+			if (matchEntry.lobby_type == ELobbyType.QuickMatch)
+			{
+				Realtime.RatingChangeEvent.Publish(matchId, ClientGames.ZeroHour, savedUpdates.Select(update => (update.UserId, before[update.UserId].Rating, update.Data.Rating)));
 			}
 
 			foreach ((long userId, EloData data) in savedUpdates)
