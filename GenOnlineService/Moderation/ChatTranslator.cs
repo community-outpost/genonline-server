@@ -22,8 +22,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// Translates public chat to English with a self-hosted LibreTranslate or Azure Translator after the line is delivered, so chat never waits on it
 	public sealed class ChatTranslator

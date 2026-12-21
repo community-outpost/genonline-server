@@ -25,7 +25,6 @@ using System.Text.RegularExpressions;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	// Every field is required, an update replaces the whole offence; enabled defaults to true
 	public sealed record OffenceRequest

@@ -2,7 +2,6 @@ using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.Names;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;

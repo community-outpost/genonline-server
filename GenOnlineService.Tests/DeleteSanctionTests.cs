@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using GenOnlineService.Service;
 using Microsoft.EntityFrameworkCore;
