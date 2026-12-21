@@ -271,7 +271,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, List<PortalMember>> together;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
-				user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
+				user = await Database.Users.Find(db, userID, cancellationToken);
 				if (user == null)
 				{
 					return Result.NotFound("user");
@@ -279,16 +279,13 @@ namespace GenOnlineService.Rest
 				ratings = await Database.PlayerRatings.GetGames(db, userID);
 				roleRows = await Database.Moderation.GetRoles(db, userID);
 
-				lifts = (await db.Sanctions.AsNoTracking()
-					.Where(s => s.UserID == userID && s.LiftedAt != null)
-					.Select(s => new { s.ID, s.LiftedByKind, s.LiftedByID, s.LiftReason })
-					.ToListAsync(cancellationToken))
+				lifts = (await Database.Moderation.LiftedOf(db, userID, cancellationToken))
 					.ToDictionary(s => s.ID, s => (s.LiftedByKind, s.LiftedByID, String.IsNullOrEmpty(s.LiftReason) ? null : s.LiftReason));
 				lifters = await Database.DisplayNames.GetBulk(db, lifts.Values.Where(l => l.Kind == AuditActorKinds.User && l.By != null).Select(l => l.By!.Value).ToHashSet());
 				agreed = await Agreements.LatestAsync(db, userID, cancellationToken);
 				makers = await SanctionMakersAsync(db, userID, cancellationToken);
 				edits = await SanctionEditsAsync(db, userID, cancellationToken);
-				offences = await db.SanctionOffences.AsNoTracking().ToDictionaryAsync(o => o.ID, o => o.Title, cancellationToken);
+				offences = await Database.Offences.TitlesByID(db, cancellationToken);
 				together = await SanctionedTogetherAsync(db, userID, cancellationToken);
 			}
 
@@ -373,13 +370,13 @@ namespace GenOnlineService.Rest
 		// is gone drops out, so the count is what is left.
 		internal static async Task<Dictionary<long, List<PortalMember>>> SanctionedTogetherAsync(AppDbContext db, long userID, CancellationToken cancellationToken = default)
 		{
-			var mine = await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.GroupID != null).Select(s => new { s.ID, s.GroupID }).ToListAsync(cancellationToken);
+			List<Sanction> mine = await Database.Moderation.GroupedOf(db, userID, cancellationToken);
 			if (mine.Count == 0)
 			{
 				return [];
 			}
 			List<Guid?> groups = mine.Select(s => s.GroupID).Distinct().ToList();
-			var others = await db.Sanctions.AsNoTracking().Where(s => groups.Contains(s.GroupID) && s.UserID != userID).Select(s => new { s.GroupID, s.UserID }).ToListAsync(cancellationToken);
+			List<Sanction> others = await Database.Moderation.OthersInGroups(db, groups, userID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, others.Select(o => o.UserID).ToHashSet());
 			return mine.ToDictionary(s => s.ID, s => others.Where(o => o.GroupID == s.GroupID && names.ContainsKey(o.UserID)).OrderBy(o => o.UserID)
 				.Select(o => new PortalMember { Id = o.UserID, Name = names[o.UserID].Name, Tag = PlayerTags.Of(names[o.UserID].Tag) }).ToList());
@@ -388,11 +385,7 @@ namespace GenOnlineService.Rest
 		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
 		private static async Task<Dictionary<long, List<PortalSanctionEdit>>> SanctionEditsAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
 		{
-			var rows = await db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.Action == ModerationActions.SanctionEdit && e.Details != null)
-				.OrderBy(e => e.CreatedAt).ThenBy(e => e.ID)
-				.Select(e => new { e.CreatedAt, e.ActorID, e.Reason, e.Details })
-				.ToListAsync(cancellationToken);
+			List<AuditLogEntry> rows = await Database.Moderation.SanctionEditRowsOf(db, userID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Where(r => r.ActorID != null).Select(r => r.ActorID!.Value).ToHashSet());
 
 			var edits = new Dictionary<long, List<PortalSanctionEdit>>();
@@ -427,17 +420,13 @@ namespace GenOnlineService.Rest
 		// which only the audit row the sanction was written with keeps
 		private static async Task<Dictionary<long, (string Kind, string? Name)>> SanctionMakersAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
 		{
-			var made = await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID)
-				.Select(s => new { s.ID, s.Type, s.CreatedAt, s.CreatedByKind }).ToListAsync(cancellationToken);
+			List<Sanction> made = await Database.Moderation.SanctionsOf(db, userID, cancellationToken);
 			var automated = made.Where(s => s.CreatedByKind == AuditActorKinds.Automation).ToList();
 			var rows = new List<(DateTime At, string Action, string Actor)>();
 			if (automated.Count > 0)
 			{
 				List<DateTime> times = automated.Select(s => s.CreatedAt).Distinct().ToList();
-				rows = (await db.AuditLog.AsNoTracking()
-					.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.ActorKind == AuditActorKinds.Automation && times.Contains(e.CreatedAt))
-					.Select(e => new { e.CreatedAt, e.Action, e.Actor })
-					.ToListAsync(cancellationToken))
+				rows = (await Database.Moderation.AutomationRowsAt(db, userID, times, cancellationToken))
 					.Select(e => (e.CreatedAt, e.Action, e.Actor)).ToList();
 			}
 			return made.ToDictionary(s => s.ID, s => (s.CreatedByKind,
@@ -458,7 +447,7 @@ namespace GenOnlineService.Rest
 
 			await Database.Moderation.LogInspection(db, actor, userID, DateTime.UtcNow, InspectionAuditWindow);
 
-			List<UserIdentity> identities = await db.Identities.AsNoTracking().Where(i => i.UserID == userID).OrderBy(i => i.Provider).ToListAsync(cancellationToken);
+			List<UserIdentity> identities = await Database.Users.IdentitiesByProvider(db, userID, cancellationToken);
 			Database.LastSession? last = await Database.StaffInspection.GetLastSession(db, userID, cancellationToken);
 			List<Database.InspectedDevice> devices = await Database.StaffInspection.GetDevices(db, userID, cancellationToken);
 			if (raw)

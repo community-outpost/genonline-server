@@ -100,8 +100,7 @@ namespace GenOnlineService.Rest
 			if (raw)
 			{
 				byte[] hash = query.Hashes[0];
-				rawValue = await db.Devices.AsNoTracking().Where(d => d.Kind == query.Kind && d.ValueHmac == hash && d.ValueRaw != null)
-					.Select(d => d.ValueRaw).FirstOrDefaultAsync(cancellationToken);
+				rawValue = await Database.UserDevices.RawValueOf(db, query.Kind, hash, cancellationToken);
 				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.Investigation, null, null,
 					new { kind = query.Kind, key = query.Value, found = rawValue != null });
 			}

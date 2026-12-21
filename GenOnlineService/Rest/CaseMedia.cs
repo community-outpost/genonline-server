@@ -239,13 +239,7 @@ namespace GenOnlineService.Rest
 		// holds them ended.
 		public static async Task<(int Total, List<PlayerMediaItem> Items)> HistoryAsync(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken)
 		{
-			IQueryable<CaseMedia> query = db.CaseMedia.AsNoTracking().Where(m => m.UserID == userID && (m.SignalKind == null || signalKinds.Contains(m.SignalKind)));
-			if (kind != null)
-			{
-				query = query.Where(m => m.Kind == kind);
-			}
-			int total = await query.CountAsync(cancellationToken);
-			List<CaseMedia> rows = await query.OrderByDescending(m => m.AddedAt).ThenByDescending(m => m.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
+			(int total, List<CaseMedia> rows) = await Database.CaseMediaStore.HistoryPage(db, userID, signalKinds, kind, skip, take, cancellationToken);
 
 			Dictionary<(string, long), Database.CaseMediaStore.SignalState> signals = new();
 			foreach (IGrouping<string, CaseMedia> group in rows.Where(m => m.SignalKind != null).GroupBy(m => m.SignalKind!))
@@ -256,9 +250,9 @@ namespace GenOnlineService.Rest
 				}
 			}
 			long?[] caseIDs = rows.Select(m => m.CaseID ?? SignalOf(signals, m)?.CaseID).Where(id => id != null).Distinct().ToArray();
-			Dictionary<long, ModerationCase> cases = caseIDs.Length == 0 ? [] : await db.ModerationCases.AsNoTracking().Where(c => caseIDs.Contains(c.ID)).ToDictionaryAsync(c => c.ID, cancellationToken);
+			Dictionary<long, ModerationCase> cases = caseIDs.Length == 0 ? [] : await Database.Cases.ByIDs(db, caseIDs, cancellationToken);
 			long?[] sanctionIDs = cases.Values.Select(c => c.SanctionID).Where(id => id != null).Distinct().ToArray();
-			Dictionary<long, Sanction> sanctions = sanctionIDs.Length == 0 ? [] : await db.Sanctions.AsNoTracking().Where(s => sanctionIDs.Contains(s.ID)).ToDictionaryAsync(s => s.ID, cancellationToken);
+			Dictionary<long, Sanction> sanctions = sanctionIDs.Length == 0 ? [] : await Database.Moderation.SanctionsByID(db, sanctionIDs, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Where(m => m.AddedByKind == AuditActorKinds.User && m.AddedByID > 0).Select(m => m.AddedByID!.Value).ToHashSet());
 
 			DateTime now = DateTime.UtcNow;
@@ -317,15 +311,8 @@ namespace GenOnlineService.Rest
 			List<PlayerSignal> found = new();
 			foreach (string kind in kinds)
 			{
-				found.AddRange(kind switch
-				{
-					CaseSignalKinds.Report => await db.PlayerReports.AsNoTracking().Where(r => r.ReportedUserID == userID).OrderByDescending(r => r.CreatedAt).Take(MaxSignalsListed)
-						.Select(r => new PlayerSignal { Kind = kind, Id = r.ID, At = r.CreatedAt, Waiting = r.Status == PlayerReportStatuses.Open, CaseId = r.CaseID, MatchId = r.MatchID, Category = r.Category }).ToListAsync(cancellationToken),
-					CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == userID && m.ReviewState != GenOnlineService.Rules.RuleReviewStates.None).OrderByDescending(m => m.MatchedAt).Take(MaxSignalsListed)
-						.Select(m => new PlayerSignal { Kind = kind, Id = m.ID, At = m.MatchedAt, Waiting = m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending, CaseId = m.CaseID }).ToListAsync(cancellationToken),
-					_ => await Database.AntiCheatReviews.Rows(db, kind).Where(r => r.UserID == userID).OrderByDescending(r => r.ReportedAt).Take(MaxSignalsListed)
-						.Select(r => new PlayerSignal { Kind = kind, Id = r.ReportID, At = r.ReportedAt ?? DateTime.UnixEpoch, Waiting = r.ReviewedAt == null, CaseId = r.CaseID, MatchId = r.MatchID > 0 ? r.MatchID : null }).ToListAsync(cancellationToken)
-				});
+				found.AddRange((await Database.CaseMediaStore.SignalRowsOf(db, kind, userID, MaxSignalsListed, cancellationToken))
+					.Select(r => new PlayerSignal { Kind = kind, Id = r.Id, At = r.At, Waiting = r.Waiting, CaseId = r.CaseId, MatchId = r.MatchId, Category = r.Category }));
 			}
 			return found.OrderByDescending(s => s.At).Take(MaxSignalsListed).ToList();
 		}
@@ -345,8 +332,7 @@ namespace GenOnlineService.Rest
 			await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
 			{
 				caseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken);
-				int linked = await db.CaseMedia.Where(m => m.ID == media.ID && m.SignalKind == null)
-					.ExecuteUpdateAsync(s => s.SetProperty(m => m.SignalKind, signalKind).SetProperty(m => m.SignalID, signalID).SetProperty(m => m.CaseID, caseID), cancellationToken);
+				int linked = await Database.CaseMediaStore.LinkUnlinked(db, media.ID, signalKind, signalID, caseID, cancellationToken);
 				if (linked == 0)
 				{
 					return false;
@@ -402,7 +388,7 @@ namespace GenOnlineService.Rest
 					// the case may have closed while the file was written
 					media.CaseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken) ?? media.CaseID;
 				}
-				db.CaseMedia.Add(media);
+				Database.CaseMediaStore.Add(db, media);
 				await db.SaveChangesAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				db.ChangeTracker.Clear();
@@ -423,7 +409,7 @@ namespace GenOnlineService.Rest
 		// The row goes first: a file left behind by a failed delete is private and listed nowhere
 		public static async Task DeleteAsync(AppDbContext db, IMatchDataStore? store, CaseMedia media, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
 		{
-			await db.CaseMedia.Where(m => m.ID == media.ID).ExecuteDeleteAsync(cancellationToken);
+			await Database.CaseMediaStore.Delete(db, media.ID, cancellationToken);
 			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaDelete, AuditTargetKinds.User, media.UserID, null, new
 			{
 				signal_kind = media.SignalKind, signal_id = media.SignalID, media_id = media.ID, kind = media.Kind, caption = media.Caption, source = media.Source,
@@ -661,7 +647,7 @@ namespace GenOnlineService.Rest
 			CaseMedia? media;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken))
 			{
-				media = await db.CaseMedia.AsNoTracking().FirstOrDefaultAsync(m => m.ID == mediaID, cancellationToken);
+				media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
 			}
 			if (media == null)
 			{
@@ -797,7 +783,7 @@ namespace GenOnlineService.Rest
 				return Forbidden(request.SignalKind);
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMedia? media = await db.CaseMedia.AsNoTracking().FirstOrDefaultAsync(m => m.ID == mediaID, cancellationToken);
+			CaseMedia? media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
 			if (media == null)
 			{
 				return RestResults.NotFound("media");
@@ -820,7 +806,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
 			}
-			CaseMedia linked = (await db.CaseMedia.AsNoTracking().FirstAsync(m => m.ID == mediaID, cancellationToken));
+			CaseMedia linked = await Database.CaseMediaStore.GetExisting(db, mediaID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { linked.AddedByID ?? 0 });
 			return RestResults.Ok(CaseMediaActions.ViewOf(linked, names));
 		}
@@ -837,7 +823,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMedia? media = await db.CaseMedia.AsNoTracking().FirstOrDefaultAsync(m => m.ID == mediaID, cancellationToken);
+			CaseMedia? media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
 			if (media == null)
 			{
 				return RestResults.NotFound("media");

@@ -492,13 +492,19 @@ namespace Database
 			return await db.Users.AsNoTracking().AnyAsync(u => u.ID == userId);
 		}
 
+		public static Task<User?> Find(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
+
+		public static Task<List<UserIdentity>> IdentitiesByProvider(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Identities.AsNoTracking().Where(i => i.UserID == userID).OrderBy(i => i.Provider).ToListAsync(cancellationToken);
+
 		public static Task<string?> UsernameOrNull(AppDbContext db, long userID) =>
 			db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => (string?)u.Username).FirstOrDefaultAsync();
 
 		public static Task<string?> StateOf(AppDbContext db, long userID) =>
 			db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => (string?)u.State).FirstOrDefaultAsync();
 
-		public static Task<Dictionary<long, string>> UsernamesOf(AppDbContext db, ICollection<long> userIDs) =>
+		public static Task<Dictionary<long, string>> UsernamesOf(AppDbContext db, IReadOnlyCollection<long> userIDs) =>
 			db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID)).Select(u => new { u.ID, u.Username }).ToDictionaryAsync(u => u.ID, u => u.Username);
 
 		public static async Task<string> GetDisplayName(AppDbContext db, long userId)
