@@ -23,9 +23,10 @@ namespace GenOnlineService.Tests
 {
 	public class QueryBoundaryTests
 	{
-		// A measured count, not a target: the reads of a table through a context outside the Database folder. New queries
-		// go into a Database method; lower the number as queries move.
-		private const int TableReadsLeft = 406;
+		// A measured count, not a target: the reads of a table through a context outside the Database folder and the module
+		// stores. A query of a table one module owns goes into that module's <Module>Store.cs, a query of a shared table into
+		// a Database method; lower the number as queries move.
+		private const int TableReadsLeft = 346;
 
 		[Fact]
 		public void NoNewQueryRunsOutsideDatabase()
@@ -47,10 +48,10 @@ namespace GenOnlineService.Tests
 			Assert.NotEmpty(tables);
 			Regex read = new(@"(?<![\w.])(db|m_db)\.(" + String.Join("|", tables) + @")\b");
 
-			int reads = sources.Where(file => !file.StartsWith(Path.Combine(service, "Database") + slash))
+			int reads = sources.Where(file => !file.StartsWith(Path.Combine(service, "Database") + slash) && !file.EndsWith("Store.cs"))
 				.Sum(file => read.Matches(File.ReadAllText(file)).Count);
 
-			Assert.True(reads <= TableReadsLeft, $"{reads} table reads outside Database, {TableReadsLeft} allowed: put the query in a Database method");
+			Assert.True(reads <= TableReadsLeft, $"{reads} table reads outside Database, {TableReadsLeft} allowed: put the query in a Database method or the module's store");
 			Assert.True(reads == TableReadsLeft, $"{reads} table reads outside Database are left: lower TableReadsLeft to {reads}");
 		}
 	}
