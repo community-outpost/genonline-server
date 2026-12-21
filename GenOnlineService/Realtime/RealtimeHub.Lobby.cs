@@ -882,7 +882,7 @@ namespace GenOnlineService.Realtime
 				return Result.Fail(ErrorCodes.MatchmakingNotQueued);
 			}
 
-			await MatchmakingQueue.DeregisterPlayerAsync(session);
+			await m_matchmaking.DeregisterPlayerAsync(session);
 			return Result.Success();
 		}
 

@@ -43,6 +43,8 @@ namespace GenOnlineService.Tests
 		public RestoredMatchMembershipTests()
 		{
 			ServiceLocator.Services = new ServiceCollection().AddSingleton(m_lobbies).BuildServiceProvider();
+			SessionRegistry.Shared.Lobbies = m_lobbies;
+			MatchmakingQueue.Shared.Lobbies = m_lobbies;
 			s_Hub.SetValue(null, m_hub);
 			PlaylistCatalog.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
 			MatchmakingQueue.PublishPresence = _ => { };

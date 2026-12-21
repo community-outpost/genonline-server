@@ -1299,6 +1299,9 @@ namespace GenOnlineService
 			var app = builder.Build();
 			ServiceLocator.Services = app.Services;
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
+			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
+			sessions.Lobbies = lobbies;
+			app.Services.GetRequiredService<MatchmakingQueue>().Lobbies = lobbies;
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
@@ -1517,7 +1520,7 @@ namespace GenOnlineService
 				{
 					await sessions.CheckForTimeouts();
 
-					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+					var lobbyManager = lobbies;
 					int numLobbies = lobbyManager.GetNumLobbies();
 					AppMetrics.RecordServiceSnapshot(numLobbies, sessions.GetNumberOfUsersOnline());
 					await lobbyManager.Cleanup();
@@ -1532,14 +1535,14 @@ namespace GenOnlineService
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(c_LobbyTickIntervalMS, stopping, app.Logger, "Lobby tick timer failed", async () =>
 				{
-					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+					var lobbyManager = lobbies;
 					await lobbyManager.Tick();
 					sessions.Tick();
 				});
 			}
 
 			// @hotfix SkyAero 15/08/2026
-			_ = Task.Run(() => ServiceLocator.Services.GetRequiredService<LobbyManager>()
+			_ = Task.Run(() => lobbies
 				.RunLobbyDestroyLoopAsync(app.Lifetime.ApplicationStopping));
 
             // tick matchmaking (done at lower frequency)

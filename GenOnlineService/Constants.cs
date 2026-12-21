@@ -82,6 +82,10 @@ namespace GenOnlineService
 	{
 		// The one registry of the running service: the container hands it out and RealtimeOut.Sessions gives it to static code
 		public static SessionRegistry Shared { get; } = new SessionRegistry();
+		
+		// Set once by the host after the container is built: the lobby manager takes this registry, so neither can take the other by constructor
+		internal LobbyManager Lobbies { get; set; } = null!;
+		
 
 		private static readonly ILogger s_log = AppLog.For("GenOnlineService.WebSocketManager"); // the category the class had before it became this one
 
@@ -97,7 +101,7 @@ namespace GenOnlineService
 
 		public Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
 		{
-			return ServiceLocator.Services.GetRequiredService<LobbyManager>().OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
+			return Lobbies.OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
 		internal async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
@@ -246,7 +250,7 @@ namespace GenOnlineService
 				return false;
 			}
 
-			return currentSession.IsAbandoned(this) && currentSession.NeedsCleanup();
+			return currentSession.IsAbandoned(this) && currentSession.NeedsCleanup(Lobbies);
 		}
 
 		public async Task CheckForTimeouts()
@@ -259,7 +263,7 @@ namespace GenOnlineService
 				{
 					if (sessionData.Value.IsAbandoned(this))
 					{
-						if (sessionData.Value.NeedsCleanup())
+						if (sessionData.Value.NeedsCleanup(Lobbies))
 						{
 							lstCacheEntriesToDestroy.Add((sessionData.Key, sessionData.Value.GetSessionType(), sessionData.Value));
 						}
@@ -268,13 +272,13 @@ namespace GenOnlineService
 			}
 
 			foreach (var userData in lstCacheEntriesToDestroy)
-				await ServiceLocator.Services.GetRequiredService<LobbyManager>().ExpireSessionAsync(userData.Session);
+				await Lobbies.ExpireSessionAsync(userData.Session);
 		}
 
 		public Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null)
 		{
 			var session = expectedSession ?? oldWS?.OwnerSession ?? GetSessionFromUser(userID, sessionType);
-			return ServiceLocator.Services.GetRequiredService<LobbyManager>().DisconnectSessionAsync(session, oldWS, destroySession);
+			return Lobbies.DisconnectSessionAsync(session, oldWS, destroySession);
 		}
 
 		internal RealtimeConnection? DetachSocket(UserSession session)
@@ -593,14 +597,14 @@ namespace GenOnlineService
 		public Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType)
 		{
 			var session = GetSessionFromUser(userID, sessionType);
-			return ServiceLocator.Services.GetRequiredService<LobbyManager>().ClearSessionAsync(session);
+			return Lobbies.ClearSessionAsync(session);
 		}
 
 
 		// Lobby list changes coalesce in LobbyListPublisher and flush from the lobby tick
 		internal void FlushLobbyListUpdates()
 		{
-			LobbyListPublisher.Flush(ServiceLocator.Services.GetRequiredService<LobbyManager>());
+			LobbyListPublisher.Flush(Lobbies);
 		}
 	}
 
@@ -917,14 +921,14 @@ namespace GenOnlineService
 		// The session event that started this session, null when it was not written or the session was restored after a failover
 		public long? SessionEventID { get; set; }
 
-		public bool NeedsCleanup()
+		public bool NeedsCleanup(LobbyManager? lobbies)
 		{
 			// Grace period an abandoned (no live websocket) session gets before it's torn down,
 			// letting a brief disconnect reconnect instead of losing the slot. Configurable via
 			// Core:reconnect_grace_period_ms; defaults to 30 seconds, unchanged from before this
 			// was configurable (the old comment here said "5 minutes", which was wrong - 30000 is
 			// milliseconds, i.e. 30 seconds).
-			ELobbyState? lobbyState = currentLobbyID == -1 ? null : ServiceLocator.Services?.GetService<LobbyManager>()?.GetLobby(currentLobbyID)?.State;
+			ELobbyState? lobbyState = currentLobbyID == -1 ? null : lobbies?.GetLobby(currentLobbyID)?.State;
 			return Environment.TickCount64 - m_timeAbandoned >= UserSessionSettings.ReconnectGracePeriodFor(lobbyState);
 		}
 
