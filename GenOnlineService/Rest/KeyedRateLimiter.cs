@@ -19,7 +19,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Claims;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace GenOnlineService.Rest

@@ -17,7 +17,6 @@
 */
 
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
