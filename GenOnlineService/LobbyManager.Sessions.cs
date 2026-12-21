@@ -112,7 +112,7 @@ public partial class LobbyManager
 			if (gameplay)
 			{
 				await InvalidateSessionMeshAsync(session);
-				await MatchmakingManager.DetachSessionAsync(session);
+				await m_matchmaking.DetachSessionAsync(session);
 				await LeaveMembershipsAsync(session.m_UserID, graceEnded);
 				await CleanupUserLobbiesNotStartedAsync(session.m_UserID);
 			}
@@ -172,7 +172,7 @@ public partial class LobbyManager
 	{
 		using var membership = await AcquireMembershipGateAsync(session.m_UserID);
 		if (!IsCurrentSession(session) || session.IsRetired) return;
-		var detached = await MatchmakingManager.DetachSessionAsync(session);
+		var detached = await m_matchmaking.DetachSessionAsync(session);
 		foreach (var entry in detached.Members)
 			await RemoveMembershipAsync(entry.Lobby, session.m_UserID, entry.Member);
 		if (!detached.CancellationRejected) await LeaveMembershipsAsync(session.m_UserID);

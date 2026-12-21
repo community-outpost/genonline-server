@@ -181,7 +181,7 @@ namespace GenOnlineService.Playlists
 			IReadOnlySet<UInt16> changed = Install(next);
 			if (changed.Count > 0)
 			{
-				await MatchmakingManager.CancelQueuedAsync(changed);
+				await MatchmakingQueue.Shared.CancelQueuedAsync(changed);
 			}
 		}
 

@@ -32,12 +32,12 @@ namespace GenOnlineService.Tests
 
 		private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
+		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared);
 		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
 		private readonly PlaylistSnapshot m_previousPlaylists = PlaylistCatalog.Current;
-		private readonly Action<long> m_previousPresence = MatchmakingManager.PublishPresence;
+		private readonly Action<long> m_previousPresence = MatchmakingQueue.PublishPresence;
 		private readonly List<IDisposable> m_shared = new();
 
 		public RestoredMatchMembershipTests()
@@ -45,15 +45,15 @@ namespace GenOnlineService.Tests
 			ServiceLocator.Services = new ServiceCollection().AddSingleton(m_lobbies).BuildServiceProvider();
 			s_Hub.SetValue(null, m_hub);
 			PlaylistCatalog.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
-			MatchmakingManager.PublishPresence = _ => { };
+			MatchmakingQueue.PublishPresence = _ => { };
 		}
 
 		public void Dispose()
 		{
-			MatchmakingManager.RestoreQueue(new QueueLive(), 0);
-			MatchmakingManager.DropAllLocal();
-			MatchmakingManager.HoldFormation = false;
-			MatchmakingManager.PublishPresence = m_previousPresence;
+			MatchmakingQueue.Shared.RestoreQueue(new QueueLive(), 0);
+			MatchmakingQueue.Shared.DropAllLocal();
+			MatchmakingQueue.Shared.HoldFormation = false;
+			MatchmakingQueue.PublishPresence = m_previousPresence;
 			PlaylistCatalog.Install(m_previousPlaylists);
 			m_shared.ForEach(shared => shared.Dispose());
 			ServiceLocator.Services = m_previousServices;
@@ -217,7 +217,7 @@ namespace GenOnlineService.Tests
 		private static void RestoreTicket(long userID, long graceMs)
 		{
 			Playlist playlist = PlaylistCatalog.Current.Playlists[0];
-			MatchmakingManager.RestoreQueue(new QueueLive
+			MatchmakingQueue.Shared.RestoreQueue(new QueueLive
 			{
 				Tickets = [new QueueTicketLive { UserId = userID, PlaylistId = playlist.PlaylistID, MapIndexes = Enumerable.Range(0, playlist.Maps.Count).ToList(), QueuedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }]
 			}, graceMs);
@@ -233,8 +233,8 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.True(host.IsRegisteredForMatchmaking);
-			Assert.False(MatchmakingManager.HasRestoredTicket(Host));
-			Assert.False(await MatchmakingManager.ReattachRestoredTicketAsync(host, SessionRegistry.Shared));
+			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
+			Assert.False(await MatchmakingQueue.Shared.ReattachRestoredTicketAsync(host, SessionRegistry.Shared));
 		}
 
 		[Fact]
@@ -248,7 +248,7 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.True(MatchmakingManager.HasRestoredTicket(Host));
+			Assert.True(MatchmakingQueue.Shared.HasRestoredTicket(Host));
 
 			await m_lobbies.AttachRestoredAsync(host);
 			Assert.True(host.IsRegisteredForMatchmaking);
@@ -260,7 +260,7 @@ namespace GenOnlineService.Tests
 			RestoreTicket(Host, graceMs: 0);
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
-			Assert.False(MatchmakingManager.HasRestoredTicket(Host));
+			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
 		}
 
 		[Fact]
@@ -273,20 +273,20 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.False(MatchmakingManager.HasRestoredTicket(Host));
+			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
 		}
 
 		[Fact]
 		public async Task AQueueBeingHandedOverKeepsItsTicketsWaiting()
 		{
 			UserSession host = Queued(Host);
-			MatchmakingManager.HoldFormation = true;
+			MatchmakingQueue.Shared.HoldFormation = true;
 
 			RestoreTicket(Host, graceMs: 60000);
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.True(MatchmakingManager.HasRestoredTicket(Host));
+			Assert.True(MatchmakingQueue.Shared.HasRestoredTicket(Host));
 		}
 
 		// Records the group joins and the events sent to each group

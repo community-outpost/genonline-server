@@ -182,13 +182,13 @@ namespace GenOnlineService.Realtime
 
 		public static PlaylistsResponse Playlists()
 		{
-			Playlist[] playlists = MatchmakingManager.GetPlaylists().Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new Playlist
+			Playlist[] playlists = MatchmakingQueue.GetPlaylists().Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new Playlist
 			{
 				Id = playlist.PlaylistID,
 				Name = playlist.Name,
 				MinPlayers = playlist.MinPlayers,
 				DesiredPlayers = playlist.DesiredPlayers,
-				MinSelectedMaps = MatchmakingManager.MinSelectedMapsOf(playlist),
+				MinSelectedMaps = MatchmakingQueue.MinSelectedMapsOf(playlist),
 				AllowTeams = playlist.AllowTeams,
 				TeamSize = playlist.TeamSize < 0 ? null : playlist.TeamSize,
 				AllowArmySelection = playlist.AllowArmySelection,

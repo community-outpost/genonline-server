@@ -197,7 +197,7 @@ public partial class LobbyManager
 			|| (session.currentLobbyID != -1 && session.currentLobbyID != expectedLobbyID)) return false;
 		if (session.currentLobbyID == expectedLobbyID && expectedLobbyID != -1)
 			await ClearSessionMembershipStateAsync(session.m_UserID, session.GetSessionType());
-		return await MatchmakingManager.TryRequeueRegisteredPlayer(session, reason);
+		return await m_matchmaking.TryRequeueRegisteredPlayer(session, reason);
 	}
 
 	public async Task LeaveAllLobbiesAsync(long userID)

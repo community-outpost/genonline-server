@@ -1546,7 +1546,7 @@ namespace GenOnlineService
             {
 				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
-					await MatchmakingManager.Tick(sessions);
+					await app.Services.GetRequiredService<MatchmakingQueue>().Tick(sessions);
 				});
 			}
 
@@ -1606,7 +1606,7 @@ namespace GenOnlineService
 				if (LeaseHolder())
 				{
 					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
-						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), MatchmakingManager.QueuedSessions()));
+						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
 				}
 				return Task.CompletedTask;
 			});

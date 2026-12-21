@@ -188,7 +188,7 @@ public class Playlist
 
 public sealed partial class MatchmakingQueue
 {
-	// The one queue of the running service: the container hands it out and MatchmakingManager forwards to it
+	// The one queue of the running service: the container hands it out; static code that cannot take it reads it here
 	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue();
 
 	private static readonly ILogger s_log = AppLog.For("MatchmakingManager"); // the category the class had before it became this one

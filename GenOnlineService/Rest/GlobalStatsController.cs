@@ -101,10 +101,12 @@ namespace GenOnlineService.Rest
 	{
 		private readonly LobbyManager m_lobbyManager;
 		private readonly SessionRegistry m_sessions;
+		private readonly MatchmakingQueue m_matchmaking;
 
-		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions)
+		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions, MatchmakingQueue matchmaking)
 		{
 			m_sessions = sessions;
+			m_matchmaking = matchmaking;
 			m_lobbyManager = lobbyManager;
 		}
 
@@ -129,7 +131,7 @@ namespace GenOnlineService.Rest
 				Factions = GlobalStats.FactionsOf(Database.FactionStats.Current(game!)),
 				PlayersInMatch = GlobalStats.PlayersInMatch(m_lobbyManager.GetLobbies(), game!),
 				MatchesToday = Database.FactionStats.MatchesToday(game!),
-				QuickmatchQueue = GlobalStats.QueueOf(MatchmakingManager.QueuedSessions(), MatchmakingManager.GetPlaylists().Keys, game!)
+				QuickmatchQueue = GlobalStats.QueueOf(m_matchmaking.QueuedSessions(), MatchmakingQueue.GetPlaylists().Keys, game!)
 			});
 		}
 	}

@@ -53,7 +53,7 @@ namespace GenOnlineService.Failover
 					epoch, result.Restored, result.Lost, result.Skipped, result.Tickets);
 			}
 
-			MatchmakingManager.HoldFormation = false;
+			lobbies.Matchmaking.HoldFormation = false;
 			Task<IReadOnlyDictionary<string, long>> claim = activation == FailoverActivation.TakenBack
 				? writer.ClaimAsync(LiveClaim.OwnedBy, target, new[] { LiveKeys.Queue })
 				: writer.ClaimAsync(LiveClaim.All, null, new[] { LiveKeys.Queue });
@@ -75,7 +75,7 @@ namespace GenOnlineService.Failover
 						writer.Delete(key);
 					}
 				}
-				MatchmakingManager.ForceLivePublish();
+				lobbies.Matchmaking.ForceLivePublish();
 			}, TaskScheduler.Default);
 		}
 
@@ -155,7 +155,7 @@ namespace GenOnlineService.Failover
 				}
 				else
 				{
-					tickets = MatchmakingManager.RestoreQueue(queue, graceMs);
+					tickets = lobbies.Matchmaking.RestoreQueue(queue, graceMs);
 					restoredKeys?.Add(LiveKeys.Queue);
 				}
 			}
