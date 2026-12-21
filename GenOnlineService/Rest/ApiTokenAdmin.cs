@@ -18,7 +18,6 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;

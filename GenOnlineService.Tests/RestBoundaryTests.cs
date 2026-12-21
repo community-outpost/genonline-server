@@ -25,7 +25,7 @@ namespace GenOnlineService.Tests
 	{
 		// A measured count, not a target: the REST, identity and API files that still name the realtime namespace. Most call
 		// the realtime action classes or use its message types, which both transports share. Lower the number as they move.
-		private const int FilesLeft = 31;
+		private const int FilesLeft = 19;
 
 		[Fact]
 		public void TheContractsNameNoTransport()

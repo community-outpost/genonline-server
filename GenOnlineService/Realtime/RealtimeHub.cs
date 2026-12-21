@@ -304,26 +304,4 @@ namespace GenOnlineService.Realtime
 		private partial Task OnConnectionClosedAsync(UserSession session);
 	}
 
-	public static class RealtimeClaims
-	{
-		public static Int64 UserID(ClaimsPrincipal user)
-		{
-			return Int64.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out Int64 id) ? id : -1;
-		}
-
-		public static EUserSessionType SessionType(ClaimsPrincipal user)
-		{
-			return int.TryParse(user.FindFirst("session_type")?.Value, out int value) && Enum.IsDefined(typeof(EUserSessionType), value)
-				? (EUserSessionType)value
-				: EUserSessionType.None;
-		}
-
-		// Empty unless the token's client is registered and enabled
-		public static string ClientID(ClaimsPrincipal user)
-		{
-			return Identity.ClientRegistry.FindEnabled(user.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value)?.ClientID ?? String.Empty;
-		}
-
-		public static string? AuthorizationID(ClaimsPrincipal user) => user.FindFirst(SessionTokenHandler.AuthorizationIDClaim)?.Value;
-	}
 }
