@@ -65,7 +65,7 @@ public class PlayerListTests
 		http.Request.Path = "/api/v1/players";
 		http.Request.QueryString = new QueryString(query);
 		// the name search reads the database, which no call of these tests reaches
-		PlayerListController controller = new PlayerListController(null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		PlayerListController controller = new PlayerListController(null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id), SessionRegistry.Shared) { ControllerContext = new ControllerContext { HttpContext = http } };
 		JsonResult result = Assert.IsType<JsonResult>(await controller.List());
 		string json = JsonSerializer.Serialize(result.Value, ApiResults.Json);
 		return new Answer(result.StatusCode ?? 200, JsonDocument.Parse(json).RootElement, json, http.Response.Headers, result.Value);
@@ -577,6 +577,7 @@ public class PlayerListTests
 			services.AddSingleton(lobbyManager);
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
+			services.AddSingleton(SessionRegistry.Shared);
 			services.AddControllers().AddApplicationPart(typeof(PlayerListController).Assembly);
 			services.AddAuthorization(AuthPolicies.Register);
 			services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();

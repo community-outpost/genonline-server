@@ -290,9 +290,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
+		private readonly SessionRegistry m_sessions;
 
-		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 		}
@@ -307,7 +309,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/realtime")]
 		public async Task<IActionResult> Realtime()
 		{
-			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, WebSocketManager.GetNumberOfUsersOnline(), LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
+			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, m_sessions.GetNumberOfUsersOnline(), LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
 		}
 
 		[AllowSignInCookie]
