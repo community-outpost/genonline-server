@@ -2632,7 +2632,7 @@ public async Task FinalizeACChecks()
 
 				if (PlayerSession.TryGetTarget(out UserSession? session) && session != null)
 				{
-					return session.GetMiddlewareID();
+					return m_sessions.GetMiddlewareIDForUser(session.m_UserID);
 				}
 
 				return String.Empty;

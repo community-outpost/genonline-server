@@ -246,7 +246,7 @@ namespace GenOnlineService
 				return false;
 			}
 
-			return currentSession.IsAbandoned() && currentSession.NeedsCleanup();
+			return currentSession.IsAbandoned(this) && currentSession.NeedsCleanup();
 		}
 
 		public async Task CheckForTimeouts()
@@ -257,7 +257,7 @@ namespace GenOnlineService
 			{
 				foreach (var sessionData in sessionDataPerClientType.Value)
 				{
-					if (sessionData.Value.IsAbandoned())
+					if (sessionData.Value.IsAbandoned(this))
 					{
 						if (sessionData.Value.NeedsCleanup())
 						{
@@ -852,11 +852,6 @@ namespace GenOnlineService
 		}
 
 
-		public string GetMiddlewareID()
-		{
-			return WebSocketManager.GetMiddlewareIDForUser(m_UserID);
-		}
-
 		public EUserSessionType GetSessionType()
 		{
 			return m_sessionType;
@@ -938,9 +933,9 @@ namespace GenOnlineService
 			m_timeAbandoned = -1;
 		}
 
-		public bool IsAbandoned()
+		public bool IsAbandoned(SessionRegistry sessions)
 		{
-			RealtimeConnection? websocketForUser = WebSocketManager.GetWebSocketForSession(this);
+			RealtimeConnection? websocketForUser = sessions.GetWebSocketForSession(this);
 			return m_timeAbandoned != -1 && websocketForUser == null;
 		}
 
@@ -948,17 +943,6 @@ namespace GenOnlineService
 
 		// The session event that started this session, null when it was not written or the session was restored after a failover
 		public long? SessionEventID { get; set; }
-
-		public async Task<RealtimeConnection?> CloseWebsocket(string closeCode, bool allowReconnect)
-		{
-			RealtimeConnection? websocketForUser = WebSocketManager.GetWebSocketForSession(this);
-			if (websocketForUser != null)
-			{
-				await websocketForUser.CloseAsync(closeCode, allowReconnect);
-			}
-
-			return websocketForUser;
-		}
 
 		public bool NeedsCleanup()
 		{
@@ -1110,19 +1094,19 @@ namespace GenOnlineService
 			return false;
 		}
 
-		public async static Task SetUsedLoggedIn(Int64 userID, EUserSessionType sessionType)
+		public async static Task SetUsedLoggedIn(Int64 userID, EUserSessionType sessionType, SessionRegistry sessions)
 		{
 			s_log.LogInformation("StartSession deleting other sessions for user {UserId}", userID);
 
 			// kill any WS they had too, StartSession comes before WS connects
 			// disconnect any other sessions with this ID
-			UserSession? sess = GenOnlineService.WebSocketManager.GetSessionFromUser(userID, sessionType);
+			UserSession? sess = sessions.GetSessionFromUser(userID, sessionType);
 			if (sess != null)
 			{
 				s_log.LogInformation("Found duplicate session for user {UserId}", userID);
 
-				RealtimeConnection? oldWS = GenOnlineService.WebSocketManager.GetWebSocketForSession(sess);
-				await GenOnlineService.WebSocketManager.DeleteSession(userID, sessionType, oldWS, false, sess);
+				RealtimeConnection? oldWS = sessions.GetWebSocketForSession(sess);
+				await sessions.DeleteSession(userID, sessionType, oldWS, false, sess);
 			}
 		}
 	}
@@ -2341,85 +2325,4 @@ namespace GenOnlineService
 		SLOT_PLAYER
 	}
 
-	public static class UserPresence
-	{
-		public enum EPresencePriority
-		{
-			Highest = 2,
-			Middle = 1,
-			Lowest = 0
-		}
-
-		public static string DetermineUserStatusFromAllSessions(Int64 user_id, out bool IsOnline)
-		{
-			List<UserSession> lstUserSessions = WebSocketManager.GetAllDataFromUser(user_id);
-			IsOnline = false;
-
-			string strOverallPresence = "Offline";
-			UserPresence.EPresencePriority overallPriority = UserPresence.EPresencePriority.Lowest;
-
-			foreach (UserSession userData in lstUserSessions)
-			{
-				string strThisPresence = "Offline";
-				EPresencePriority thisPriority = EPresencePriority.Lowest;
-
-				if (userData == null)
-				{
-					continue;
-				}
-
-				IsOnline = true;
-
-				if (userData.currentLobbyID == -1)
-				{
-					thisPriority = EPresencePriority.Middle;
-					strThisPresence = "In Server List / Chat Room";
-				}
-				else
-				{
-					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
-					Lobby? plrLobby = lobbyManager.GetLobby(userData.currentLobbyID);
-
-					thisPriority = EPresencePriority.Highest;
-
-					if (plrLobby == null)
-					{
-						strThisPresence = "In A Lobby";
-					}
-					else
-					{
-						if (plrLobby.State == ELobbyState.GAME_SETUP)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Waiting on game setup", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.COUNTDOWN)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Match Starting", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.INGAME)
-						{
-							strThisPresence = String.Format("In lobby '{0}' -  Match In Progress", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.COMPLETE)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Game Just Finished", plrLobby.Name);
-						}
-						else
-						{
-							strThisPresence = String.Format("In lobby '{0}'", plrLobby.Name);
-						}
-					}
-				}
-
-				// higher than our current priority?
-				if (thisPriority > overallPriority)
-				{
-					strOverallPresence = strThisPresence;
-					overallPriority = thisPriority;
-				}
-			}
-
-			return strOverallPresence;
-		}
-	}
 }
