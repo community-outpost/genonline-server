@@ -129,6 +129,10 @@ namespace Database
 				taken = m_open;
 				m_open = new();
 			}
+			if (taken.Count == 0)
+			{
+				return;
+			}
 			try
 			{
 				await StatsHistory.Store(db, taken.Values, cancellationToken);
