@@ -41,7 +41,7 @@ namespace GenOnlineService.Tests
 
 		// The uses of WebSocketManager left in the service. New code takes a SessionRegistry by its constructor;
 		// lower the number as callers move, and delete WebSocketManager with this test at zero.
-		private const int StaticUsesLeft = 59;
+		private const int StaticUsesLeft = 53;
 
 		[Fact]
 		public void NoNewCodeGoesThroughWebSocketManager()

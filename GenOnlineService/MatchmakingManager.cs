@@ -512,7 +512,7 @@ static partial class MatchmakingManager
 					await SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
 				}
 				var host = formation.Players[0];
-				var hostData = GenOnlineService.WebSocketManager.GetSharedDataForUser(host.m_UserID);
+				var hostData = m_sessions.GetSharedDataForUser(host.m_UserID);
 				if (hostData == null) throw new InvalidOperationException("QuickMatch host session disappeared.");
 				if (!IsFormationCurrent()) throw new InvalidOperationException("QuickMatch formation changed.");
 				MapRef quickMap = GenOnlineService.Playlists.PlaylistMapRefs.Of(formation.Map);
@@ -752,7 +752,7 @@ static partial class MatchmakingManager
 		{
 			// NOTE: We check blocking in both directions, joiner blocked them, or joiner is blocked by a player
 			SharedUserData? joiningUserData = joiningUserSession != null
-				? GenOnlineService.WebSocketManager.GetSharedDataForUser(joiningUserSession.m_UserID)
+				? m_sessions.GetSharedDataForUser(joiningUserSession.m_UserID)
 				: null;
 
 			foreach (MatchmakingBucketMember member in m_lstMembers)
@@ -760,7 +760,7 @@ static partial class MatchmakingManager
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					SharedUserData? memberUserData = GenOnlineService.WebSocketManager.GetSharedDataForUser(memberSession.m_UserID);
+					SharedUserData? memberUserData = m_sessions.GetSharedDataForUser(memberSession.m_UserID);
 
 					if (memberUserData != null)
 					{
@@ -827,7 +827,7 @@ static partial class MatchmakingManager
 				UserSession? memberSession = member.GetAssociatedSession();
                 if (memberSession != null)
                 {
-					SharedUserData? memberUserData = GenOnlineService.WebSocketManager.GetSharedDataForUser(memberSession.m_UserID);
+					SharedUserData? memberUserData = m_sessions.GetSharedDataForUser(memberSession.m_UserID);
 
 					if (memberUserData?.GameStats != null)
 					{
@@ -868,9 +868,11 @@ static partial class MatchmakingManager
 			return true;
 		}
 
-		public MatchmakingBucket(UInt16 playlistID, UserSession owningSession, int minPlayers, int desiredPlayers, ConcurrentList<int> mapIndices, GameBuild build, bool botOpponent = false)
+		private readonly SessionRegistry m_sessions;
+		public MatchmakingBucket(SessionRegistry sessions, UInt16 playlistID, UserSession owningSession, int minPlayers, int desiredPlayers, ConcurrentList<int> mapIndices, GameBuild build, bool botOpponent = false)
 		{
 			PlaylistID = playlistID;
+			m_sessions = sessions;
 			BotOpponent = botOpponent;
 			MinPlayers = minPlayers;
 			DesiredPlayers = desiredPlayers;
@@ -1495,7 +1497,7 @@ static partial class MatchmakingManager
 		return totalPlayers;
 	}
 
-	public static async Task Tick()
+	public static async Task Tick(SessionRegistry registry)
 	{
 		// a playlist staff add while the service runs gets its buckets here
 		foreach (var kvPair in Playlists)
@@ -1589,7 +1591,7 @@ static partial class MatchmakingManager
 						continue;
 					}
 
-					SharedUserData? thisSessionUserData = GenOnlineService.WebSocketManager.GetSharedDataForUser(thisSession.m_UserID);
+					SharedUserData? thisSessionUserData = registry.GetSharedDataForUser(thisSession.m_UserID);
 
 					if (thisSessionUserData == null)
 					{
@@ -1682,7 +1684,7 @@ static partial class MatchmakingManager
 								// didnt find a bucket? make one
 								if (bucketInUse == null)
 								{
-									MatchmakingBucket newBucket = new MatchmakingBucket(playlist.PlaylistID, thisSession, playlist.MinPlayers, playlist.DesiredPlayers, thisSession.MatchmakingMapIndicies, thisSession.MatchmakingBuild, playlist.BotOpponent);
+									MatchmakingBucket newBucket = new MatchmakingBucket(registry, playlist.PlaylistID, thisSession, playlist.MinPlayers, playlist.DesiredPlayers, thisSession.MatchmakingMapIndicies, thisSession.MatchmakingBuild, playlist.BotOpponent);
 									m_dictMatchmakingBuckets[thisSession.MatchmakingPlaylistID].Add(newBucket);
 									bucketInUse = newBucket;
 								}
@@ -1801,7 +1803,7 @@ static partial class MatchmakingManager
 
 	public static int MinSelectedMapsOf(Playlist playlist) => Math.Max(1, playlist.MinSelectedMaps);
 
-	internal static async Task<ERegisterResult> RegisterPlayer(UserSession plr, UInt16 playlistID, IReadOnlyList<int> mapIndices, GameBuild build)
+	internal static async Task<ERegisterResult> RegisterPlayer(UserSession plr, UInt16 playlistID, IReadOnlyList<int> mapIndices, GameBuild build, SessionRegistry registry)
 	{
 		using Activity? activity = AppMetrics.StartActivity("matchmaking.register");
 		activity?.SetTag("user.id", plr.m_UserID);
@@ -1827,7 +1829,7 @@ static partial class MatchmakingManager
 			return ERegisterResult.TooFewMaps;
 		}
 
-		if (GenOnlineService.WebSocketManager.GetSharedDataForUser(plr.m_UserID)?.GameStats == null)
+		if (registry.GetSharedDataForUser(plr.m_UserID)?.GameStats == null)
 		{
 			activity?.SetTag("matchmaking.outcome", "stats_unavailable");
 			return ERegisterResult.StatsUnavailable;

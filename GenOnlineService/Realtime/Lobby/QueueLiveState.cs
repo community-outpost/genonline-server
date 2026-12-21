@@ -299,12 +299,12 @@ static partial class MatchmakingManager
 	}
 
 	// a matched setup in progress also sends MatchRequeue setup_failed
-	internal static async Task<bool> ReattachRestoredTicketAsync(UserSession session)
+	internal static async Task<bool> ReattachRestoredTicketAsync(UserSession session, SessionRegistry registry)
 	{
 		if (!s_restoredTickets.TryRemove(session.m_UserID, out (QueueTicketLive Ticket, QueueBucketLive? Bucket) restored)
 			|| Environment.TickCount64 >= Interlocked.Read(ref s_restoredDeadline)
 			|| !Playlists.TryGetValue((UInt16)restored.Ticket.PlaylistId, out Playlist? playlist)
-			|| GenOnlineService.WebSocketManager.GetSharedDataForUser(session.m_UserID)?.GameStats == null)
+			|| registry.GetSharedDataForUser(session.m_UserID)?.GameStats == null)
 		{
 			return false;
 		}
@@ -332,7 +332,7 @@ static partial class MatchmakingManager
 			session.IsRegisteredForMatchmaking = true;
 			session.MatchmakingStartedTimestamp = Stopwatch.GetTimestamp() - (long)(waitedMs * (Stopwatch.Frequency / 1000.0));
 
-			if (restored.Bucket == null || requeued || !await JoinRestoredBucketAsync(session, playlist, restored.Bucket))
+			if (restored.Bucket == null || requeued || !await JoinRestoredBucketAsync(session, playlist, restored.Bucket, registry))
 			{
 				lstSessions.Add(new WeakReference<UserSession>(session));
 			}
@@ -352,14 +352,14 @@ static partial class MatchmakingManager
 	}
 
 	// The first member back creates the stand in bucket with the stored widening, the others join it, caller holds the session's matchmaking lock
-	private static async Task<bool> JoinRestoredBucketAsync(UserSession session, Playlist playlist, QueueBucketLive stored)
+	private static async Task<bool> JoinRestoredBucketAsync(UserSession session, Playlist playlist, QueueBucketLive stored, SessionRegistry registry)
 	{
 		MatchmakingBucket? existing;
 		lock (s_restoreLock)
 		{
 			if (!s_restoredBuckets.TryGetValue(stored.Index, out existing) || existing.IsMergedAway() || existing.CurrentMemberCount() == 0)
 			{
-				MatchmakingBucket created = new MatchmakingBucket(playlist.PlaylistID, session, playlist.MinPlayers, playlist.DesiredPlayers,
+				MatchmakingBucket created = new MatchmakingBucket(registry, playlist.PlaylistID, session, playlist.MinPlayers, playlist.DesiredPlayers,
 					new ConcurrentList<int>(stored.MapIndexes ?? new()), GameBuildOf(stored.Build ?? new LiveBuild()));
 				created.RestoreWidening(stored.EloExpansionIteration);
 				m_dictMatchmakingBuckets.GetOrAdd(playlist.PlaylistID, _ => new ConcurrentBag<MatchmakingBucket>()).Add(created);

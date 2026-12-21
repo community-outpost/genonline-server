@@ -162,7 +162,7 @@ namespace GenOnlineService
 					}
 				}
 
-				await MatchmakingManager.ReattachRestoredTicketAsync(session);
+				await MatchmakingManager.ReattachRestoredTicketAsync(session, m_sessions);
 			}
 
 			if (attached)
@@ -257,7 +257,7 @@ namespace GenOnlineService
 
 					using (await AcquireMembershipGateAsync(userID))
 					{
-						if (IsCurrentSession(session) && !session.IsRetired && await MatchmakingManager.ReattachRestoredTicketAsync(session))
+						if (IsCurrentSession(session) && !session.IsRetired && await MatchmakingManager.ReattachRestoredTicketAsync(session, m_sessions))
 						{
 							_logger.LogInformation("User {UserId} was connected when its restored matchmaking ticket arrived and got it back", userID);
 						}
