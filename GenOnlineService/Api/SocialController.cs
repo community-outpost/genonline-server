@@ -23,7 +23,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	public sealed class SocialController : ApiControllerBase
 	{

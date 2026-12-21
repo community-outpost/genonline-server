@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
