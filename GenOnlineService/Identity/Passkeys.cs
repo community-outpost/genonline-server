@@ -78,8 +78,8 @@ namespace GenOnlineService.Identity
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			List<string> providers = settings.EnabledProviders.Select(p => p.Name).ToList();
-			int identities = await db.Identities.AsNoTracking().CountAsync(i => i.UserID == user.ID && providers.Contains(i.Provider));
-			int others = settings.On() ? await db.UserPasskeys.AsNoTracking().CountAsync(p => p.UserID == user.ID && p.CredentialId != credentialId) : 0;
+			int identities = await Database.Users.IdentityCount(db, user.ID, providers);
+			int others = settings.On() ? await Database.Users.OtherPasskeyCount(db, user.ID, credentialId) : 0;
 			return OtherMethodRemains(user.PasswordHash != null && settings.Password.Enabled, identities, others);
 		}
 	}

@@ -94,6 +94,18 @@ namespace Database
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(Social));
 
+		// Requests to the player from accounts that still exist
+		public static Task<int> IncomingRequestCount(AppDbContext db, long userID) =>
+			db.FriendRequests.AsNoTracking().CountAsync(r => r.ToUserId == userID && db.Users.Any(u => u.ID == r.FromUserId));
+
+		// Requests to and from the player
+		public static Task<List<FriendRequest>> RequestsOf(AppDbContext db, long userID) =>
+			db.FriendRequests.AsNoTracking().Where(r => r.ToUserId == userID || r.FromUserId == userID).ToListAsync();
+
+		// When the player blocked each account they block
+		public static Task<Dictionary<long, DateTime>> BlockedAtOf(AppDbContext db, long userID) =>
+			db.Blocks.AsNoTracking().Where(b => b.UserId == userID).ToDictionaryAsync(b => b.BlockedUserId, b => b.CreatedAt);
+
 		// Plain queries, not static EF compiled queries: a compiled query is bound to the first model it runs against, which mattered
 		// while the tests ran two providers in one process. EF caches the plan of a plain query per model
 

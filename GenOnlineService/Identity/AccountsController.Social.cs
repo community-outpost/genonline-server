@@ -191,7 +191,7 @@ namespace GenOnlineService.Identity
 				// the friends of the Friends event carry no tag
 				List<long> everyone = lists.Friends.Select(f => f.Id).Concat(lists.Incoming.Select(m => m.Id)).Concat(lists.Outgoing.Select(m => m.Id)).Distinct().ToList();
 				names = await Database.DisplayNames.GetBulk(db, everyone);
-				List<FriendRequest> requests = await db.FriendRequests.AsNoTracking().Where(r => r.ToUserId == user.ID || r.FromUserId == user.ID).ToListAsync();
+				List<FriendRequest> requests = await Database.Social.RequestsOf(db, user.ID);
 				incomingAt = requests.Where(r => r.ToUserId == user.ID).ToDictionary(r => r.FromUserId, r => r.CreatedAt);
 				outgoingAt = requests.Where(r => r.FromUserId == user.ID).ToDictionary(r => r.ToUserId, r => r.CreatedAt);
 			}
@@ -278,7 +278,7 @@ namespace GenOnlineService.Identity
 			{
 				lists = await SocialActions.ListsAsync(db, user.ID);
 				names = await Database.DisplayNames.GetBulk(db, lists.Blocked.Select(m => m.Id).ToList());
-				blockedAt = await db.Blocks.AsNoTracking().Where(b => b.UserId == user.ID).ToDictionaryAsync(b => b.BlockedUserId, b => b.CreatedAt);
+				blockedAt = await Database.Social.BlockedAtOf(db, user.ID);
 			}
 
 			var body = new StringBuilder();

@@ -261,6 +261,75 @@ namespace Database
 
 	public static class Users
 	{
+		public static void Add(AppDbContext db, User user) => db.Users.Add(user);
+
+		public static Task<User?> GetTrackedByEmail(AppDbContext db, string normalizedEmail) => db.Users.AsTracking().FirstOrDefaultAsync(u => u.EmailNormalized == normalizedEmail);
+
+		public static Task<string?> NormalizedEmailOf(AppDbContext db, Int64 userID) => db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.EmailNormalized).FirstOrDefaultAsync();
+
+		public static Task SetLastSignIn(AppDbContext db, Int64 userID, DateTime now) => db.Users.Where(u => u.ID == userID).ExecuteUpdateAsync(setters => setters.SetProperty(u => u.LastSignInAt, now));
+
+		// Only while the security stamp is still the one the caller read; the number of rows changed
+		public static Task<int> SetPassword(AppDbContext db, Int64 userID, string? stamp, string passwordHash, DateTime now) =>
+			db.Users.Where(u => u.ID == userID && u.SecurityStamp == stamp).ExecuteUpdateAsync(setters => setters
+				.SetProperty(u => u.PasswordHash, passwordHash)
+				.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N"))
+				.SetProperty(u => u.LockoutEndAt, (DateTime?)null)
+				.SetProperty(u => u.FailedSignInCount, 0)
+				.SetProperty(u => u.UpdatedAt, now));
+
+		public static Task RenewSecurityStamp(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).ExecuteUpdateAsync(s => s.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N")));
+
+		// The state of every account that is not active
+		public static Task<Dictionary<Int64, string>> InactiveStates(AppDbContext db) =>
+			db.Users.AsNoTracking().Where(u => u.State != UserStates.Active).ToDictionaryAsync(u => u.ID, u => u.State);
+
+		// The active accounts that owe a new name
+		public static async Task<HashSet<Int64>> NameRequiredIDs(AppDbContext db) =>
+			(await db.Users.AsNoTracking().Where(u => u.NameRequiredAt != null && u.State == UserStates.Active).Select(u => u.ID).ToListAsync()).ToHashSet();
+
+		// The subjects of blocked accounts that still hold an authorization in the given status
+		public static Task<List<string>> BlockedSubjectsWithValidAuthorizations(AppDbContext db, string valid) =>
+			db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization>().AsNoTracking()
+				.Where(a => a.Status == valid && db.Users.Any(u => u.State == UserStates.Blocked && u.ID.ToString() == a.Subject))
+				.Select(a => a.Subject!)
+				.Distinct()
+				.ToListAsync();
+
+		public static Task<List<UserIdentity>> IdentitiesOldestFirst(AppDbContext db, Int64 userID) =>
+			db.Identities.AsNoTracking().Where(i => i.UserID == userID).OrderBy(i => i.CreatedAt).ToListAsync();
+
+		public static void AddIdentity(AppDbContext db, UserIdentity identity) => db.Identities.Add(identity);
+
+		public static Task<UserIdentity?> GetIdentityTracked(AppDbContext db, string provider, string subject) =>
+			db.Identities.AsTracking().FirstOrDefaultAsync(i => i.Provider == provider && i.ExternUid == subject);
+
+		public static Task<bool> HasIdentity(AppDbContext db, Int64 userID, string provider) => db.Identities.AnyAsync(i => i.UserID == userID && i.Provider == provider);
+
+		public static Task<int> IdentityCount(AppDbContext db, Int64 userID, List<string> providers) =>
+			db.Identities.AsNoTracking().CountAsync(i => i.UserID == userID && providers.Contains(i.Provider));
+
+		public static Task<int> OtherPasskeyCount(AppDbContext db, Int64 userID, byte[] credentialId) =>
+			db.UserPasskeys.AsNoTracking().CountAsync(p => p.UserID == userID && p.CredentialId != credentialId);
+
+		public static Task<int> DeleteRecoveryCodes(AppDbContext db, Int64 userID) => db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync();
+
+		// The player's tokens that still work, tracked so the caller can revoke them
+		public static Task<List<ApiToken>> TrackedLiveTokensOf(AppDbContext db, Int64 userID, DateTime now) =>
+			db.ApiTokens.AsTracking().Where(t => t.OwnerUserID == userID && (t.RevokedAt == null || t.RevokedAt > now) && t.ExpiresAt > now).ToListAsync();
+
+		public static async Task<List<(string Document, string Version)>> AgreedVersionsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			(await db.UserAgreements.AsNoTracking().Where(a => a.UserID == userID).Select(a => new { a.Document, a.Version }).ToListAsync(cancellationToken))
+			.Select(a => (a.Document, a.Version)).ToList();
+
+		public static Task<List<UserAgreement>> AgreementsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
+			db.UserAgreements.AsNoTracking().Where(a => a.UserID == userID).ToListAsync(cancellationToken);
+
+		public static Task<bool> HasAgreed(AppDbContext db, Int64 userID, string document, string version) =>
+			db.UserAgreements.AnyAsync(a => a.UserID == userID && a.Document == document && a.Version == version);
+
+		public static void AddAgreement(AppDbContext db, UserAgreement agreement) => db.UserAgreements.Add(agreement);
+
 		// Tracked, for an edit the caller saves
 		public static Task<User?> GetTracked(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
 

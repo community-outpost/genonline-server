@@ -96,6 +96,19 @@ namespace Database
 {
 	public static class GroupStore
 	{
+		// The group of the player's clan slot, null when they are in no clan
+		public static Task<long?> ClanOf(AppDbContext db, long userID) =>
+			db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userID && m.ClanSlot == true).Select(m => (long?)m.GroupID).FirstOrDefaultAsync();
+
+		public static Task<List<ChatGroupMember>> MembersOf(AppDbContext db, long groupID) =>
+			db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupID).OrderBy(m => m.ID).ToListAsync();
+
+		public static Task<List<ChatGroupInvite>> OpenInvitesOf(AppDbContext db, long groupID, DateTime now) =>
+			db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupID && i.ExpiresAt > now).OrderBy(i => i.CreatedAt).ToListAsync();
+
+		public static Task<int> OpenInviteCountOf(AppDbContext db, long userID, DateTime now) =>
+			db.ChatGroupInvites.AsNoTracking().CountAsync(i => i.UserID == userID && i.ExpiresAt > now);
+
 		public const int TagMinLength = 2;
 		public const int TagMaxLength = 5;
 		public const int TagKeyMaxLength = 16;
