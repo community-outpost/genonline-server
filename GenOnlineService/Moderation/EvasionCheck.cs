@@ -159,17 +159,15 @@ namespace GenOnlineService
 			}
 
 			// a locally administered MAC is a virtual adapter or a randomized address, which says nothing about the machine
-			var mine = (await db.Devices.Where(d => d.UserID == userID).Select(d => new { d.Kind, d.ValueHmac, d.ValueRaw }).ToListAsync())
+			var mine = (await Database.UserDevices.ValuesOf(db, userID))
 				.Where(d => d.Kind != EvasionSignalKinds.Mac || IsHardwareMac(d.ValueRaw)).ToList();
 
 			// a device a ban targets: staff chose it, so it bans without a score
 			List<byte[]> hardware = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind)).Select(d => d.ValueHmac).ToList();
 			if (hardware.Count > 0)
 			{
-				var targeted = await (from t in Database.Moderation.ActiveDeviceTargets(db, now)
-					join s in db.Sanctions on t.SanctionID equals s.ID
-					where s.UserID != userID && hardware.Contains(t.ValueHmac!)
-					select new { t.Kind, t.ValueHmac, s.UserID, s.ID, s.ExpiresAt }).ToListAsync();
+				var targeted = (await Database.Moderation.BansOnDevices(db, now, hardware, exceptOwner: userID))
+					.Select(r => new { r.Target.Kind, r.Target.ValueHmac, UserID = r.Owner, ID = r.Target.SanctionID, ExpiresAt = r.BanExpiresAt }).ToList();
 				// the same hash under another kind is another identifier
 				targeted.RemoveAll(t => !mine.Any(d => d.Kind == t.Kind && d.ValueHmac.AsSpan().SequenceEqual(t.ValueHmac)));
 				var longest = targeted.OrderByDescending(t => t.ExpiresAt == null).ThenByDescending(t => t.ExpiresAt).ThenBy(t => t.ID).FirstOrDefault();
@@ -178,8 +176,7 @@ namespace GenOnlineService
 					string matched = String.Join(", ", targeted.Where(t => t.ID == longest.ID).Select(t => t.Kind).Distinct().OrderBy(k => k, StringComparer.Ordinal));
 					// a value many accounts in good standing share is generic, and carried on it would ban them on their next sign-in
 					IQueryable<Int64> bannedNow = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
-					var generic = await db.Devices.Where(d => d.UserID != userID && hardware.Contains(d.ValueHmac) && !bannedNow.Contains(d.UserID))
-						.GroupBy(d => new { d.Kind, d.ValueHmac }).Where(g => g.Count() > settings.MaxSharedOwners).Select(g => g.Key).ToListAsync();
+					var generic = await Database.UserDevices.SharedByMany(db, userID, hardware, bannedNow, settings.MaxSharedOwners);
 					List<SanctionTarget> carried = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind) && !generic.Any(g => g.Kind == d.Kind && g.ValueHmac.AsSpan().SequenceEqual(d.ValueHmac)))
 						.Select(d => new SanctionTarget { Kind = d.Kind, ValueHmac = d.ValueHmac }).ToList();
 					PlayBan? placed = await BanAsync(factory, userID, new BannedAccount(longest.UserID, longest.ID, longest.ExpiresAt), $"hardware ban: {matched}", carried);
@@ -195,11 +192,8 @@ namespace GenOnlineService
 			// an address block holds back accounts made since it began, never older ones that share the address
 			if (!String.IsNullOrEmpty(ip))
 			{
-				DateTime created = await db.Users.Where(u => u.ID == userID).Select(u => u.CreatedAt).FirstOrDefaultAsync();
-				DateTime? until = await db.SanctionTargets.AsNoTracking()
-					.Where(t => t.Kind == SanctionTargetKinds.Ip && t.Ip == ip && t.ExpiresAt > now && t.CreatedAt <= created
-						&& Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID && s.UserID != userID))
-					.MaxAsync(t => t.ExpiresAt);
+				DateTime created = await Database.Users.CreatedAt(db, userID);
+				DateTime? until = await Database.Moderation.AddressBlockUntil(db, ip, userID, created, now);
 				if (until != null)
 				{
 					s_log.LogInformation("Refused user {UserId}: their address is blocked for new accounts until {Until}", userID, until);
@@ -235,8 +229,7 @@ namespace GenOnlineService
 				}
 				// only accounts in good standing count: banned ones are the evader's own earlier accounts, which would otherwise
 				// make a repeat evader's machine generic after a few bans
-				List<byte[]> generic = await db.Devices.Where(d => d.Kind == kind && d.UserID != userID && !bannedIDs.Contains(d.UserID) && hashes.Contains(d.ValueHmac))
-					.GroupBy(d => d.ValueHmac).Where(g => g.Count() > settings.MaxSharedOwners).Select(g => g.Key).ToListAsync();
+				List<byte[]> generic = await Database.UserDevices.SharedByManyOfKind(db, kind, userID, hashes, bannedIDs, settings.MaxSharedOwners);
 				if (generic.Count > 0)
 				{
 					s_log.LogInformation("User {UserId} has {Count} {Kind} value(s) more than {Max} other accounts share, which do not score", userID, generic.Count, kind, settings.MaxSharedOwners);
@@ -246,17 +239,17 @@ namespace GenOnlineService
 				{
 					continue;
 				}
-				List<Int64> owners = await db.Devices.Where(d => d.Kind == kind && bannedIDs.Contains(d.UserID) && hashes.Contains(d.ValueHmac)).Select(d => d.UserID).Distinct().ToListAsync();
+				List<Int64> owners = await Database.UserDevices.OwnersAmong(db, kind, bannedIDs, hashes);
 				foreach (Int64 owner in owners)
 				{
 					shared[owner].Add(kind);
 				}
 			}
 
-			string? email = NormalizeEmail(await db.Users.Where(u => u.ID == userID).Select(u => u.Email).FirstOrDefaultAsync());
+			string? email = NormalizeEmail(await Database.Users.EmailOf(db, userID));
 			if (email != null)
 			{
-				foreach (var other in await db.Users.Where(u => bannedIDs.Contains(u.ID)).Select(u => new { u.ID, u.Email }).ToListAsync())
+				foreach (var other in await Database.Users.EmailsOf(db, bannedIDs))
 				{
 					if (NormalizeEmail(other.Email) == email)
 					{
@@ -268,10 +261,7 @@ namespace GenOnlineService
 			if (!String.IsNullOrEmpty(ip))
 			{
 				DateTime since = now.AddHours(-settings.IpWindowHours);
-				List<Int64> owners = await (from a in db.MachineAddresses
-					join m in db.Machines on a.MachineID equals m.ID
-					where bannedIDs.Contains(m.UserID) && a.Ip == ip && a.LastSeenAt >= since
-					select m.UserID).Distinct().ToListAsync();
+				List<Int64> owners = await Database.Machines.OwnersSeenAt(db, bannedIDs, ip, since);
 				foreach (Int64 owner in owners)
 				{
 					shared[owner].Add(EvasionSignalKinds.Ip);
@@ -321,7 +311,7 @@ namespace GenOnlineService
 
 			await using AppDbContext db = await factory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
-			db.ModerationCases.Add(new ModerationCase
+			Database.Cases.Add(db, new ModerationCase
 			{
 				UserID = userID, Status = ModerationCaseStatuses.Closed, OpenedAt = now, ClosedAt = now, Outcome = ModerationCaseOutcomes.Sanctioned,
 				SanctionID = applied.Data!.SanctionId, Note = Cap($"{reason}, {evidence}")

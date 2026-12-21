@@ -272,16 +272,16 @@ public class SanctionWarningProbeTests
 
 		for (int signIn = 0; signIn < 2; signIn++)
 		{
-			Assert.Equal([first, second], (await SanctionActions.UnacknowledgedWarningsAsync(db, player)).Select(s => s.ID));
+			Assert.Equal([first, second], (await Database.Moderation.UnacknowledgedWarnings(db, player)).Select(s => s.ID));
 		}
 
 		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, first)).Ok);
-		List<Sanction> pending = await SanctionActions.UnacknowledgedWarningsAsync(db, player);
+		List<Sanction> pending = await Database.Moderation.UnacknowledgedWarnings(db, player);
 		Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Warn, Reason = "second", SanctionId = second }, SanctionActions.WarningNotice(Assert.Single(pending)));
 
 		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, second)).Ok);
-		Assert.Empty(await SanctionActions.UnacknowledgedWarningsAsync(db, player));
-		Assert.Single(await SanctionActions.UnacknowledgedWarningsAsync(db, other));
+		Assert.Empty(await Database.Moderation.UnacknowledgedWarnings(db, player));
+		Assert.Single(await Database.Moderation.UnacknowledgedWarnings(db, other));
 	}
 
 	[ProbeTheory]

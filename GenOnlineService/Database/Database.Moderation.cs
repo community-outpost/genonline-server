@@ -704,6 +704,69 @@ namespace Database
 		public static IQueryable<SanctionTarget> ActiveDeviceTargets(AppDbContext db, DateTime now) =>
 			db.SanctionTargets.AsNoTracking().Where(t => t.ValueHmac != null && ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID));
 
+		// The device targets of active bans on these hashes with the owner and end of each ban, by target ID; exceptOwner's bans are left out
+		public static async Task<List<(SanctionTarget Target, Int64 Owner, DateTime? BanExpiresAt)>> BansOnDevices(AppDbContext db, DateTime now, List<byte[]> hashes, Int64? exceptOwner = null)
+		{
+			var rows = from t in ActiveDeviceTargets(db, now)
+				join s in db.Sanctions on t.SanctionID equals s.ID
+				where hashes.Contains(t.ValueHmac!)
+				select new { Target = t, s.UserID, s.ExpiresAt };
+			if (exceptOwner is Int64 owner)
+			{
+				rows = rows.Where(r => r.UserID != owner);
+			}
+			return (await rows.OrderBy(r => r.Target.ID).ToListAsync()).Select(r => (r.Target, r.UserID, r.ExpiresAt)).ToList();
+		}
+
+		// The latest end of an address block on this IP that holds back an account made at created, null when none does
+		public static Task<DateTime?> AddressBlockUntil(AppDbContext db, string ip, Int64 userID, DateTime created, DateTime now) =>
+			db.SanctionTargets.AsNoTracking()
+				.Where(t => t.Kind == SanctionTargetKinds.Ip && t.Ip == ip && t.ExpiresAt > now && t.CreatedAt <= created
+					&& ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID && s.UserID != userID))
+				.MaxAsync(t => t.ExpiresAt);
+
+		// The player's own warnings that wait for the player to close them, oldest first
+		public static Task<List<Sanction>> UnacknowledgedWarnings(AppDbContext db, Int64 userID) =>
+			db.Sanctions.AsNoTracking()
+				.Where(s => s.UserID == userID && s.Type == SanctionTypes.Warn && s.AcknowledgedAt == null)
+				.OrderBy(s => s.CreatedAt).ThenBy(s => s.ID)
+				.ToListAsync();
+
+		// Closes the player's own warning, false when the player has no such warning; closing it again changes nothing
+		public static async Task<bool> AcknowledgeWarning(AppDbContext db, Int64 userID, Int64 sanctionID, DateTime now)
+		{
+			IQueryable<Sanction> own = db.Sanctions.Where(s => s.ID == sanctionID && s.UserID == userID && s.Type == SanctionTypes.Warn);
+			return await own.Where(s => s.AcknowledgedAt == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.AcknowledgedAt, now)) > 0 || await own.AnyAsync();
+		}
+
+		// Of these sanctions, the ones that target a device
+		public static async Task<HashSet<long>> WithDeviceTargets(AppDbContext db, List<long> ids) =>
+			(await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.ValueHmac != null).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
+
+		// Of these sanctions, the ones with an address block that has not ended
+		public static async Task<HashSet<long>> WithAddressBlocks(AppDbContext db, List<long> ids, DateTime now) =>
+			(await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.Ip != null && t.ExpiresAt > now).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
+
+		public static Task<bool> IsBan(AppDbContext db, Int64 sanctionID) => db.Sanctions.AnyAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban);
+
+		public static Task<Sanction?> GetBan(AppDbContext db, Int64 sanctionID) => db.Sanctions.AsNoTracking().FirstOrDefaultAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban);
+
+		// Tracked, for an edit the caller saves
+		public static Task<Sanction?> GetTracked(AppDbContext db, Int64 sanctionID) => db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == sanctionID);
+
+		public static Task<List<SanctionTarget>> TargetsOf(AppDbContext db, Int64 sanctionID) => db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanctionID).OrderBy(t => t.ID).ToListAsync();
+
+		public static Task<List<SanctionTarget>> DeviceTargetsOf(AppDbContext db, Int64 sanctionID) => db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanctionID && t.ValueHmac != null).ToListAsync();
+
+		public static Task<SanctionTarget?> GetTarget(AppDbContext db, Int64 sanctionID, Int64 targetID) => db.SanctionTargets.AsNoTracking().FirstOrDefaultAsync(t => t.ID == targetID && t.SanctionID == sanctionID);
+
+		// The number deleted, lower when a concurrent removal got there first
+		public static Task<int> DeleteTargets(AppDbContext db, List<Int64> targetIDs) => db.SanctionTargets.Where(t => targetIDs.Contains(t.ID)).ExecuteDeleteAsync();
+
+		// Adds one audit row to the caller's unit of work, which the caller saves
+		public static void AddEntry(AppDbContext db, ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details, DateTime now) =>
+			db.AuditLog.Add(Entry(actor, action, targetKind, target, reason, details, now));
+
 		// Targets of a ban that ended, and address targets past their own end
 		public static Task<int> PurgeEndedTargets(AppDbContext db, DateTime now, CancellationToken cancellationToken = default) =>
 			db.SanctionTargets.Where(t => (t.ExpiresAt != null && t.ExpiresAt <= now) || !ActiveSanctions(db, SanctionTypes.Ban, now).Any(s => s.ID == t.SanctionID))

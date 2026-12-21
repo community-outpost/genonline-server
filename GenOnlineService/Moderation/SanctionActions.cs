@@ -145,7 +145,7 @@ namespace GenOnlineService
 			}
 			if (request.OffenceId is long offenceID)
 			{
-				SanctionOffence? offence = await db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+				SanctionOffence? offence = await Database.Offences.GetEnabled(db, offenceID);
 				if (offence == null)
 				{
 					return Result.Invalid("offence_id");
@@ -201,7 +201,7 @@ namespace GenOnlineService
 		private static async Task<(SanctionOffence? Offence, OffenceChoice? Choice)> ChooseOffenceAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 offenceID, Int64 target, SanctionType type, CreateSanctionRequest request)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			SanctionOffence? offence = await db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+			SanctionOffence? offence = await Database.Offences.GetEnabled(db, offenceID);
 			if (offence == null)
 			{
 				return (null, null);
@@ -273,7 +273,7 @@ namespace GenOnlineService
 				}
 
 				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				var known = await db.Devices.AsNoTracking().Where(d => hashes.Contains(d.ValueHmac)).Select(d => new { d.Kind, d.ValueHmac }).Distinct().ToListAsync();
+				var known = await Database.UserDevices.KnownValues(db, hashes);
 				known.RemoveAll(d => !SanctionTargetKinds.IsDevice(d.Kind));
 				if (hashes.Any(h => !known.Any(d => d.ValueHmac.AsSpan().SequenceEqual(h))))
 				{
@@ -445,13 +445,6 @@ namespace GenOnlineService
 
 		public static ModerationNoticeEvent WarningNotice(Sanction warning) => new ModerationNoticeEvent { Action = ModerationAction.Warn, Reason = warning.Reason, SanctionId = warning.ID };
 
-		// The player's own warnings that wait for the player to close them, oldest first
-		public static Task<List<Sanction>> UnacknowledgedWarningsAsync(AppDbContext db, Int64 userID) =>
-			db.Sanctions.AsNoTracking()
-				.Where(s => s.UserID == userID && s.Type == SanctionTypes.Warn && s.AcknowledgedAt == null)
-				.OrderBy(s => s.CreatedAt).ThenBy(s => s.ID)
-				.ToListAsync();
-
 		// The player closed the warning in the game. Only the player's own warning counts, and closing it again changes nothing.
 		public static async Task<Result<Empty>> AcknowledgeWarningAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 sanctionID)
 		{
@@ -460,8 +453,7 @@ namespace GenOnlineService
 				return Result.Invalid("sanction_id");
 			}
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			IQueryable<Sanction> own = db.Sanctions.Where(s => s.ID == sanctionID && s.UserID == me && s.Type == SanctionTypes.Warn);
-			if (await own.Where(s => s.AcknowledgedAt == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.AcknowledgedAt, DateTime.UtcNow)) > 0 || await own.AnyAsync())
+			if (await Database.Moderation.AcknowledgeWarning(db, me, sanctionID, DateTime.UtcNow))
 			{
 				return Result.Success();
 			}
@@ -496,7 +488,7 @@ namespace GenOnlineService
 			Sanction mute;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
-				if (!await db.ChatRooms.AnyAsync(r => r.ID == roomID))
+				if (!await Database.Chat.RoomExists(db, roomID.Value))
 				{
 					return Result.Invalid("room_id");
 				}
@@ -594,9 +586,9 @@ namespace GenOnlineService
 			List<Sanction> rows = await Database.Moderation.GetSanctions(db, target, activeOnly);
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Where(r => r.CreatedByID != null).Select(r => r.CreatedByID!.Value));
 			List<long> ids = rows.Select(r => r.ID).ToList();
-			HashSet<long> hardware = (await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.ValueHmac != null).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
+			HashSet<long> hardware = await Database.Moderation.WithDeviceTargets(db, ids);
 			DateTime now = DateTime.UtcNow;
-			HashSet<long> blocks = (await db.SanctionTargets.Where(t => ids.Contains(t.SanctionID) && t.Ip != null && t.ExpiresAt > now).Select(t => t.SanctionID).Distinct().ToListAsync()).ToHashSet();
+			HashSet<long> blocks = await Database.Moderation.WithAddressBlocks(db, ids, now);
 
 			SanctionInfo[] sanctions = rows.Select(row => new SanctionInfo
 			{
@@ -640,11 +632,11 @@ namespace GenOnlineService
 				return denied;
 			}
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			if (!await db.Sanctions.AnyAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban))
+			if (!await Database.Moderation.IsBan(db, sanctionID))
 			{
 				return Result.NotFound("sanction");
 			}
-			List<SanctionTarget> rows = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanctionID).OrderBy(t => t.ID).ToListAsync();
+			List<SanctionTarget> rows = await Database.Moderation.TargetsOf(db, sanctionID);
 			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(t => InfoOf(t)).ToArray() });
 		}
 
@@ -679,13 +671,9 @@ namespace GenOnlineService
 			}
 
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			var rows = await (from t in Database.Moderation.ActiveDeviceTargets(db, DateTime.UtcNow)
-				join s in db.Sanctions on t.SanctionID equals s.ID
-				where hashes.Contains(t.ValueHmac!)
-				orderby t.ID
-				select new { Target = t, s.UserID }).ToListAsync();
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.UserID).Distinct());
-			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.StaffOf(r.UserID, names))).ToArray() });
+			var rows = await Database.Moderation.BansOnDevices(db, DateTime.UtcNow, hashes);
+			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.Owner).Distinct());
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.StaffOf(r.Owner, names))).ToArray() });
 		}
 
 		// Removes one device or address from a ban, with a reason in the audit log; the ban itself stays. Needs moderation.ban, like lifting it.
@@ -697,8 +685,8 @@ namespace GenOnlineService
 				return denied;
 			}
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			Sanction? sanction = await db.Sanctions.AsNoTracking().FirstOrDefaultAsync(s => s.ID == sanctionID && s.Type == SanctionTypes.Ban);
-			SanctionTarget? target = sanction == null ? null : await db.SanctionTargets.AsNoTracking().FirstOrDefaultAsync(t => t.ID == targetID && t.SanctionID == sanctionID);
+			Sanction? sanction = await Database.Moderation.GetBan(db, sanctionID);
+			SanctionTarget? target = sanction == null ? null : await Database.Moderation.GetTarget(db, sanctionID, targetID);
 			if (sanction == null || target == null)
 			{
 				return Result.NotFound("sanction_target");
@@ -711,18 +699,18 @@ namespace GenOnlineService
 
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			// a concurrent removal already wrote its own row
-			if (await db.SanctionTargets.Where(t => t.ID == targetID).ExecuteDeleteAsync() == 0)
+			if (await Database.Moderation.DeleteTargets(db, [targetID]) == 0)
 			{
 				return Result.Success();
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
+			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
 			{
 				sanction_id = sanction.ID,
 				kind = target.Kind,
 				key = target.ValueHmac == null ? null : Database.StaffInspection.KeyOf(target.ValueHmac),
 				ip = target.Ip,
 				expires_at = target.ExpiresAt
-			}, DateTime.UtcNow));
+			}, DateTime.UtcNow);
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			db.ChangeTracker.Clear();
@@ -818,12 +806,12 @@ namespace GenOnlineService
 				{
 					List<Int64> ids = ban.Select(u => u.Target.ID).ToList();
 					// a concurrent removal already wrote its own rows
-					int removed = await db.SanctionTargets.Where(t => ids.Contains(t.ID)).ExecuteDeleteAsync();
+					int removed = await Database.Moderation.DeleteTargets(db, ids);
 					if (removed == 0)
 					{
 						continue;
 					}
-					db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
+					Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
 					{
 						sanction_id = ban.Key.SanctionID,
 						lifted_sanction_id = m_sanction.ID,
@@ -831,7 +819,7 @@ namespace GenOnlineService
 						removed,
 						kinds = ban.Select(u => u.Target.Kind).Distinct().Order(StringComparer.Ordinal).ToArray(),
 						keys = ban.Select(u => Database.StaffInspection.KeyOf(u.Target.ValueHmac!)).ToArray()
-					}, now));
+					}, now);
 				}
 				await db.SaveChangesAsync();
 				db.ChangeTracker.Clear();
@@ -844,21 +832,18 @@ namespace GenOnlineService
 		// theirs: a ban never matches its own player, so removing them would only let the next account on that machine through
 		private static async Task<List<(SanctionTarget Target, Int64 Owner)>> HardwareTargetsOfAsync(AppDbContext db, Sanction sanction, DateTime now)
 		{
-			List<(string Kind, byte[] ValueHmac)> mine = (await db.Devices.AsNoTracking().Where(d => d.UserID == sanction.UserID).Select(d => new { d.Kind, d.ValueHmac }).ToListAsync())
+			List<(string Kind, byte[] ValueHmac)> mine = (await Database.UserDevices.ValuesOf(db, sanction.UserID))
 				.Where(d => SanctionTargetKinds.IsDevice(d.Kind)).Select(d => (d.Kind, d.ValueHmac)).ToList();
 			List<byte[]> hashes = mine.Select(d => d.ValueHmac).ToList();
 			List<(SanctionTarget Target, Int64 Owner)> found = new();
 			if (hashes.Count > 0)
 			{
-				var matched = await (from t in Database.Moderation.ActiveDeviceTargets(db, now)
-					join s in db.Sanctions on t.SanctionID equals s.ID
-					where s.UserID != sanction.UserID && hashes.Contains(t.ValueHmac!)
-					select new { Target = t, s.UserID }).ToListAsync();
+				var matched = await Database.Moderation.BansOnDevices(db, now, hashes, exceptOwner: sanction.UserID);
 				// the same hash under another kind is another identifier
 				found.AddRange(matched.Where(m => mine.Any(d => d.Kind == m.Target.Kind && d.ValueHmac.AsSpan().SequenceEqual(m.Target.ValueHmac)))
-					.Select(m => (m.Target, m.UserID)));
+					.Select(m => (m.Target, m.Owner)));
 			}
-			List<SanctionTarget> own = await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == sanction.ID && t.ValueHmac != null).ToListAsync();
+			List<SanctionTarget> own = await Database.Moderation.DeviceTargetsOf(db, sanction.ID);
 			found.AddRange(own.Select(t => (t, sanction.UserID)));
 			return found;
 		}
@@ -869,7 +854,7 @@ namespace GenOnlineService
 		{
 			Int64 me = actor.UserID ?? throw new ArgumentException("Editing a sanction needs the acting account", nameof(actor));
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			Sanction? sanction = sanctionID > 0 ? await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == sanctionID) : null;
+			Sanction? sanction = sanctionID > 0 ? await Database.Moderation.GetTracked(db, sanctionID) : null;
 			// a kick or a warning ended as it started, so there is nothing to lift or change
 			if (sanction == null || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.RoomMute or SanctionTypes.Ban))
 			{
@@ -918,14 +903,14 @@ namespace GenOnlineService
 			}
 			sanction.Reason = reason;
 
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
+			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
 				new
 				{
 					sanction_id = sanction.ID,
 					type = sanction.Type,
 					from = new { expires_at = fromExpires, reason = fromReason },
 					to = new { expires_at = sanction.ExpiresAt, reason = sanction.Reason }
-				}, now));
+				}, now);
 			try
 			{
 				await db.SaveChangesAsync();

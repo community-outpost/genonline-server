@@ -298,6 +298,30 @@ namespace Database
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(UserDevices));
 
+		public static async Task<List<(string Kind, byte[] ValueHmac, string? ValueRaw)>> ValuesOf(AppDbContext db, Int64 userID) =>
+			(await db.Devices.Where(d => d.UserID == userID).Select(d => new { d.Kind, d.ValueHmac, d.ValueRaw }).ToListAsync())
+			.Select(d => (d.Kind, d.ValueHmac, d.ValueRaw)).ToList();
+
+		// The kind and hash of each stored device with one of these hashes
+		public static async Task<List<(string Kind, byte[] ValueHmac)>> KnownValues(AppDbContext db, List<byte[]> hashes) =>
+			(await db.Devices.AsNoTracking().Where(d => hashes.Contains(d.ValueHmac)).Select(d => new { d.Kind, d.ValueHmac }).Distinct().ToListAsync())
+			.Select(d => (d.Kind, d.ValueHmac)).ToList();
+
+		// The kind and hash of these values that more than maxOwners other accounts hold, counting no owner the excluded query returns
+		public static async Task<List<(string Kind, byte[] ValueHmac)>> SharedByMany(AppDbContext db, Int64 userID, List<byte[]> hashes, IQueryable<Int64> excluded, int maxOwners) =>
+			(await db.Devices.Where(d => d.UserID != userID && hashes.Contains(d.ValueHmac) && !excluded.Contains(d.UserID))
+				.GroupBy(d => new { d.Kind, d.ValueHmac }).Where(g => g.Count() > maxOwners).Select(g => g.Key).ToListAsync())
+			.Select(k => (k.Kind, k.ValueHmac)).ToList();
+
+		// The hashes of one kind that more than maxOwners other accounts hold, counting no excluded owner
+		public static Task<List<byte[]>> SharedByManyOfKind(AppDbContext db, string kind, Int64 userID, List<byte[]> hashes, List<Int64> excluded, int maxOwners) =>
+			db.Devices.Where(d => d.Kind == kind && d.UserID != userID && !excluded.Contains(d.UserID) && hashes.Contains(d.ValueHmac))
+				.GroupBy(d => d.ValueHmac).Where(g => g.Count() > maxOwners).Select(g => g.Key).ToListAsync();
+
+		// Which of these owners hold one of the hashes under this kind
+		public static Task<List<Int64>> OwnersAmong(AppDbContext db, string kind, List<Int64> owners, List<byte[]> hashes) =>
+			db.Devices.Where(d => d.Kind == kind && owners.Contains(d.UserID) && hashes.Contains(d.ValueHmac)).Select(d => d.UserID).Distinct().ToListAsync();
+
 		// Returns the machine of the sign-in, null when it has none or the registration failed
 		public static async Task<long?> RegisterUserDevice(AppDbContext db, long userId, string hwid_0, string hwid_1, string hwid_2, string ipAddr)
 		{
@@ -390,6 +414,13 @@ namespace Database
 
 	public static class Machines
 	{
+		// Which of these owners had a machine on the address since the given time
+		public static Task<List<Int64>> OwnersSeenAt(AppDbContext db, List<Int64> owners, string ip, DateTime since) =>
+			(from a in db.MachineAddresses
+				join m in db.Machines on a.MachineID equals m.ID
+				where owners.Contains(m.UserID) && a.Ip == ip && a.LastSeenAt >= since
+				select m.UserID).Distinct().ToListAsync();
+
 		// Finds or adds the machine of the identifiers a sign-in sent, after their device rows, counts the sign-in on its address and
 		// returns the machine, null when the sign-in sent no identifier
 		public static async Task<long?> SignIn(AppDbContext db, long userId, IReadOnlyList<(string Kind, byte[] Value)> seen, string ipAddr)
