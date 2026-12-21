@@ -29,6 +29,35 @@ namespace Database
 		public static Task<List<string>> PermissionsOf(AppDbContext db, long serviceAccountID) =>
 			db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == serviceAccountID).Select(p => p.Permission).OrderBy(p => p).ToListAsync();
 
+		public static Task<string> NameOf(AppDbContext db, Int64 serviceAccountID) =>
+			db.ServiceAccounts.AsNoTracking().Where(a => a.ID == serviceAccountID).Select(a => a.Name).FirstAsync();
+
+		public static Task<bool> NameTaken(AppDbContext db, string name) => db.ServiceAccounts.AnyAsync(a => a.Name == name);
+
+		public static void Add(AppDbContext db, ServiceAccount account) => db.ServiceAccounts.Add(account);
+
+		public static Task<int> Count(AppDbContext db) => db.ServiceAccounts.CountAsync();
+
+		public static Task<List<ServiceAccount>> PageByName(AppDbContext db, int skip, int take) =>
+			db.ServiceAccounts.AsNoTracking().OrderBy(a => a.Name).Skip(skip).Take(take).ToListAsync();
+
+		public static Task<ServiceAccount?> Get(AppDbContext db, Int64 serviceAccountID) => db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == serviceAccountID);
+
+		public static Task<ServiceAccount?> GetTracked(AppDbContext db, Int64 serviceAccountID) => db.ServiceAccounts.AsTracking().FirstOrDefaultAsync(a => a.ID == serviceAccountID);
+
+		public static Task<List<ServiceAccountPermission>> PermissionsAmong(AppDbContext db, List<Int64> serviceAccountIDs) =>
+			db.ServiceAccountPermissions.AsNoTracking().Where(p => serviceAccountIDs.Contains(p.ServiceAccountID)).ToListAsync();
+
+		public static Task<bool> HasPermission(AppDbContext db, Int64 serviceAccountID, string permission) =>
+			db.ServiceAccountPermissions.AnyAsync(p => p.ServiceAccountID == serviceAccountID && p.Permission == permission);
+
+		public static Task<ServiceAccountPermission?> GetPermissionTracked(AppDbContext db, Int64 serviceAccountID, string permission) =>
+			db.ServiceAccountPermissions.AsTracking().FirstOrDefaultAsync(p => p.ServiceAccountID == serviceAccountID && p.Permission == permission);
+
+		public static void AddPermission(AppDbContext db, ServiceAccountPermission permission) => db.ServiceAccountPermissions.Add(permission);
+
+		public static void RemovePermission(AppDbContext db, ServiceAccountPermission permission) => db.ServiceAccountPermissions.Remove(permission);
+
 		// Tokens of the service account that still work, newest first
 		public static Task<List<ApiToken>> LiveTokensOf(AppDbContext db, long serviceAccountID, DateTime now) =>
 			db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == serviceAccountID && t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now)).OrderByDescending(t => t.ID).ToListAsync();

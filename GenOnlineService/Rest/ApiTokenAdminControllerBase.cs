@@ -133,9 +133,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(badPage.Value);
 			}
 
-			IQueryable<ApiToken> query = ApiTokenAdmin.OwnedBy(db.ApiTokens.AsNoTracking(), owner);
-			int total = await query.CountAsync();
-			List<ApiToken> tokens = await query.OrderByDescending(t => t.ID).Skip(page.Skip).Take(page.PerPage).ToListAsync();
+			(int total, List<ApiToken> tokens) = await Database.Tokens.PageOf(db, owner.Kind == ApiTokenOwnerKinds.ServiceAccount, owner.ID, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(new PersonalAccessTokensResponse { PersonalAccessTokens = tokens.Select(InfoOf).ToList() });
 		}

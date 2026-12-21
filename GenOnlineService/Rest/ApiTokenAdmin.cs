@@ -298,11 +298,11 @@ namespace GenOnlineService.Rest
 		{
 			if (owner.Kind == ApiTokenOwnerKinds.ServiceAccount)
 			{
-				return (await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == owner.ID).Select(p => p.Permission).ToListAsync())
+				return (await Database.Integrations.PermissionsOf(db, owner.ID))
 					.ToHashSet(StringComparer.Ordinal);
 			}
 
-			List<string> roles = await db.UserRoles.AsNoTracking().Where(r => r.UserID == owner.ID).Select(r => r.Role).ToListAsync();
+			List<string> roles = await Database.StoredRoles.RolesOf(db, owner.ID);
 			return StaffRoles.PermissionsFor(roles);
 		}
 
@@ -314,8 +314,7 @@ namespace GenOnlineService.Rest
 		public static async Task CheckActiveLimit(AppDbContext db, ApiTokenSettings settings, ApiTokenOwner owner)
 		{
 			DateTime now = DateTime.UtcNow;
-			IQueryable<ApiToken> active = OwnedBy(db.ApiTokens.AsNoTracking(), owner).Where(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now));
-			CheckActiveCount(await active.CountAsync(), settings, owner.Label);
+			CheckActiveCount(await Database.Tokens.LiveCountOf(db, owner.Kind == ApiTokenOwnerKinds.ServiceAccount, owner.ID, now), settings, owner.Label);
 		}
 
 		private static ApiToken NewToken(ApiTokenActor actor, ApiTokenOwner owner, string name, string scopes, string? allowedIPs, DateTime expiresAt, out string secret, string? prepared = null)
@@ -347,11 +346,11 @@ namespace GenOnlineService.Rest
 			await CheckActiveLimit(db, settings, owner);
 
 			ApiToken token = NewToken(actor, owner, name, String.Join(' ', scopes), allowedIPs, expiresAt, out string secret, prepared);
-			db.ApiTokens.Add(token);
+			Database.Tokens.Add(db, token);
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				db.AuditLog.Add(Audit(actor, "token_mint", AuditTargetKinds.Token, token.ID, new { name, owner = owner.Label, scopes, expires_at = expiresAt, allowed_ips = token.AllowedIPs }));
+				Database.Moderation.AddAuditRow(db, Audit(actor, "token_mint", AuditTargetKinds.Token, token.ID, new { name, owner = owner.Label, scopes, expires_at = expiresAt, allowed_ips = token.AllowedIPs }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -362,7 +361,7 @@ namespace GenOnlineService.Rest
 		public static async Task<ApiTokenOwner> OwnerOf(AppDbContext db, ApiToken token)
 		{
 			return token.OwnerServiceID != null
-				? new ApiTokenOwner(ApiTokenOwnerKinds.ServiceAccount, token.OwnerServiceID.Value, "service:" + (await db.ServiceAccounts.AsNoTracking().Where(a => a.ID == token.OwnerServiceID).Select(a => a.Name).FirstAsync()))
+				? new ApiTokenOwner(ApiTokenOwnerKinds.ServiceAccount, token.OwnerServiceID.Value, "service:" + (await Database.Integrations.NameOf(db, token.OwnerServiceID.Value)))
 				: ApiTokenOwner.User(token.OwnerUserID!.Value);
 		}
 
@@ -395,11 +394,11 @@ namespace GenOnlineService.Rest
 			ApiToken token = NewToken(actor, owner, old.Name, old.Scopes, old.AllowedIPs, newExpiresAt, out string secret);
 			old.RevokedAt = now.AddMinutes(overlap);
 			old.RevokedBy = actor.Label;
-			db.ApiTokens.Add(token);
+			Database.Tokens.Add(db, token);
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				db.AuditLog.Add(Audit(actor, "token_rotate", AuditTargetKinds.Token, token.ID, new { old_token_id = old.ID, overlap_minutes = overlap, expires_at = newExpiresAt }));
+				Database.Moderation.AddAuditRow(db, Audit(actor, "token_rotate", AuditTargetKinds.Token, token.ID, new { old_token_id = old.ID, overlap_minutes = overlap, expires_at = newExpiresAt }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -423,7 +422,7 @@ namespace GenOnlineService.Rest
 
 			token.RevokedAt = now;
 			token.RevokedBy = actor.Label;
-			db.AuditLog.Add(Audit(actor, "token_revoke", AuditTargetKinds.Token, token.ID, new { reason }, reason));
+			Database.Moderation.AddAuditRow(db, Audit(actor, "token_revoke", AuditTargetKinds.Token, token.ID, new { reason }, reason));
 			await db.SaveChangesAsync();
 			return true;
 		}
@@ -433,17 +432,17 @@ namespace GenOnlineService.Rest
 			CheckServiceAccountName(name);
 			CheckDescription(description);
 
-			if (await db.ServiceAccounts.AnyAsync(a => a.Name == name))
+			if (await Database.Integrations.NameTaken(db, name))
 			{
 				throw new ApiTokenAdminException($"Service account {name} already exists.", Result.Fail(RestCodes.Conflict));
 			}
 
 			var account = new ServiceAccount { Name = name, Description = description, CreatedBy = actor.Label, CreatedAt = DateTime.UtcNow };
-			db.ServiceAccounts.Add(account);
+			Database.Integrations.Add(db, account);
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				db.AuditLog.Add(Audit(actor, "sa_create", AuditTargetKinds.ServiceAccount, account.ID, new { name, description }));
+				Database.Moderation.AddAuditRow(db, Audit(actor, "sa_create", AuditTargetKinds.ServiceAccount, account.ID, new { name, description }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -464,27 +463,27 @@ namespace GenOnlineService.Rest
 		public static async Task<bool> StageGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
 		{
 			RefuseStaffOnly(permission);
-			if (await db.ServiceAccountPermissions.AnyAsync(p => p.ServiceAccountID == account.ID && p.Permission == permission))
+			if (await Database.Integrations.HasPermission(db, account.ID, permission))
 			{
 				return false;
 			}
 
-			db.ServiceAccountPermissions.Add(new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
-			db.AuditLog.Add(Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
+			Database.Integrations.AddPermission(db, new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
+			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
 			return true;
 		}
 
 		// False when the account does not hold it
 		public static async Task<bool> StageRevokeGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
 		{
-			ServiceAccountPermission? existing = await db.ServiceAccountPermissions.AsTracking().FirstOrDefaultAsync(p => p.ServiceAccountID == account.ID && p.Permission == permission);
+			ServiceAccountPermission? existing = await Database.Integrations.GetPermissionTracked(db, account.ID, permission);
 			if (existing == null)
 			{
 				return false;
 			}
 
-			db.ServiceAccountPermissions.Remove(existing);
-			db.AuditLog.Add(Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
+			Database.Integrations.RemovePermission(db, existing);
+			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
 			return true;
 		}
 
@@ -499,7 +498,7 @@ namespace GenOnlineService.Rest
 
 			string old = account.Description;
 			account.Description = description;
-			db.AuditLog.Add(Audit(actor, "sa_update", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name, old_description = old, description }));
+			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_update", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name, old_description = old, description }));
 			return true;
 		}
 
@@ -507,7 +506,7 @@ namespace GenOnlineService.Rest
 		public static void StageSetDisabled(AppDbContext db, ApiTokenActor actor, ServiceAccount account, bool bDisabled)
 		{
 			account.DisabledAt = bDisabled ? DateTime.UtcNow : null;
-			db.AuditLog.Add(Audit(actor, bDisabled ? "sa_disable" : "sa_enable", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name }));
+			Database.Moderation.AddAuditRow(db, Audit(actor, bDisabled ? "sa_disable" : "sa_enable", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name }));
 		}
 	}
 }
