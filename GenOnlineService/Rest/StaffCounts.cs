@@ -48,7 +48,7 @@ namespace GenOnlineService.Rest
 			return new StaffLiveCounts
 			{
 				PlayersToReview = await Database.Cases.WaitingPlayers(db, scope.Kinds, cancellationToken),
-				OpenAppeals = scope.Appeals ? await db.Appeals.AsNoTracking().CountAsync(a => a.Status == AppealStatuses.Open, cancellationToken) : 0,
+				OpenAppeals = scope.Appeals ? await Database.Appeals.Count(db, AppealStatuses.Open, cancellationToken) : 0,
 				Escalated = scope.Senior ? await Database.Cases.Escalated(db, cancellationToken) : 0,
 				UnseenNotices = await Database.StaffNotices.Unseen(db, scope.Me, cancellationToken),
 				UnreadChat = await StaffWebChat.UnreadAsync(db, scope.Me, cancellationToken)

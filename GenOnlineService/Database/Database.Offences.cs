@@ -88,6 +88,9 @@ namespace Database
 {
 	public static class Offences
 	{
+		public static Task<Dictionary<Int64, string>> TitlesByID(AppDbContext db, CancellationToken cancellationToken = default) =>
+			db.SanctionOffences.AsNoTracking().ToDictionaryAsync(o => o.ID, o => o.Title, cancellationToken);
+
 		public static Task<SanctionOffence?> GetEnabled(AppDbContext db, Int64 offenceID) => db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
 
 		public const int CodeMaxLength = 32;

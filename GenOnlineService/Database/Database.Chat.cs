@@ -356,6 +356,13 @@ namespace Database
 	// Block filtering stays with the caller; the queries only take ids to leave out.
 	public static class Chat
 	{
+		// Reports whose evidence text matches the PostgreSQL regular expression
+		public static Task<List<PlayerReport>> ReportsWithEvidenceMatching(AppDbContext db, string pattern, int take, CancellationToken cancellationToken = default) =>
+			db.PlayerReports.FromSql($"SELECT * FROM player_reports WHERE evidence::text ~ {pattern}").AsNoTracking().Take(take).ToListAsync(cancellationToken);
+
+		public static Task<List<ChatRoomRow>> RoomsInOrder(AppDbContext db, CancellationToken cancellationToken = default) =>
+			db.ChatRooms.AsNoTracking().OrderBy(r => r.ParentID).ThenBy(r => r.Position).ToListAsync(cancellationToken);
+
 		public static Task<bool> RoomExists(AppDbContext db, long roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
 
 		// the stored translation of each line that has one

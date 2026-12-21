@@ -72,16 +72,15 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
-			int matchesToday = await db.Matches.AsNoTracking().CountAsync(m => m.FinishedAt != null && m.FinishedAt >= dayStart, cancellationToken);
-			int openAppeals = appeals ? await db.Appeals.AsNoTracking().CountAsync(a => a.Status == AppealStatuses.Open, cancellationToken) : 0;
+			int matchesToday = await Database.MatchHistory.FinishedSince(db, dayStart, cancellationToken);
+			int openAppeals = appeals ? await Database.Appeals.Count(db, AppealStatuses.Open, cancellationToken) : 0;
 
 			Dictionary<long, Database.CaseQueueEntry> queue = await Database.Cases.Queue(db, kinds, cancellationToken);
 			List<StaffOverviewQueue> waiting = kinds.Select(kind => new StaffOverviewQueue { Kind = kind, Waiting = queue.Values.Sum(e => e.Waiting.GetValueOrDefault(kind)) }).ToList();
 			(_, CasesResponse next) = await CaseActions.QueueAsync(db, kinds, me, "all", 0, RecentCount, cancellationToken);
 
-			// the primary key orders by creation without an index on created_at
 			// only for staff who read players' records (PermissionGroups.PlayerRecords)
-			List<Sanction> sanctions = recentSanctions ? await db.Sanctions.AsNoTracking().OrderByDescending(s => s.ID).Take(RecentCount).ToListAsync(cancellationToken) : [];
+			List<Sanction> sanctions = recentSanctions ? await Database.Moderation.Newest(db, RecentCount, cancellationToken) : [];
 
 			HashSet<long> userIDs = sanctions.Select(s => s.UserID)
 				.Concat(sanctions.Where(s => s.CreatedByID != null).Select(s => s.CreatedByID!.Value))

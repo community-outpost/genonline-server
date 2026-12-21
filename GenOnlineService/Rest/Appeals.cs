@@ -346,10 +346,9 @@ namespace GenOnlineService.Rest
 		private static async Task<StaffAppealResponse[]> Describe(AppDbContext db, List<Appeal> appeals)
 		{
 			Int64[] sanctionIDs = appeals.Select(a => a.SanctionID).ToArray();
-			Dictionary<long, Sanction> sanctions = await db.Sanctions.AsNoTracking().Where(s => sanctionIDs.Contains(s.ID)).ToDictionaryAsync(s => s.ID);
+			Dictionary<long, Sanction> sanctions = await Database.Moderation.SanctionsByID(db, sanctionIDs);
 			Int64[] decidedBy = sanctions.Values.Select(s => s.ID).Concat(sanctions.Values.Select(s => s.ReplacesID).OfType<long>()).ToArray();
-			Dictionary<long, long> cases = (await db.ModerationCases.AsNoTracking().Where(c => c.Status == ModerationCaseStatuses.Closed && c.SanctionID != null && decidedBy.Contains(c.SanctionID.Value))
-				.Select(c => new { Sanction = c.SanctionID!.Value, c.ID }).ToListAsync()).GroupBy(c => c.Sanction).ToDictionary(g => g.Key, g => g.Min(c => c.ID));
+			Dictionary<long, long> cases = await Database.Cases.FirstClosedOfSanctions(db, decidedBy);
 			IEnumerable<Int64> people = appeals.Select(a => a.UserID).Concat(appeals.Where(a => a.DecidedByID != null).Select(a => a.DecidedByID!.Value));
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, people);
 
