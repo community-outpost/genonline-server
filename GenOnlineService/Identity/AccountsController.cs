@@ -751,7 +751,7 @@ namespace GenOnlineService.Identity
 				return LocalRedirect(target);
 			}
 
-			Realtime.Result<Realtime.Empty> chosen = keepImportedName
+			Result<Empty> chosen = keepImportedName
 				? await m_names.KeepImportedNameAsync(user.ID)
 				: await m_names.ChooseAsync(user.ID, displayName);
 			if (!chosen.Ok)

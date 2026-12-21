@@ -385,6 +385,16 @@ namespace Database
 		// Kept on the sanction row and in the details of its audit entries
 		public OffenceChoice? Offence { get; init; }
 
+		// A staff action through the REST API, such as the sanction endpoints and the staff rename
+		public static ModerationActor Api(Int64 userID, string? context = null) => new ModerationActor
+		{
+			Kind = AuditActorKinds.User,
+			UserID = userID,
+			Name = $"user:{userID}",
+			Source = ModerationSources.Api,
+			Context = context
+		};
+
 		// Kept on the sanction row and in its audit entry
 		public SanctionGroup? Group { get; init; }
 	}
@@ -423,12 +433,16 @@ namespace Database
 		public static bool IsActive(Sanction sanction, DateTime now) =>
 			sanction.Type != SanctionTypes.Kick && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
 
+		// The shortest and longest a mute or ban lasts: a minute and ten years
+		public const long MinimumDurationS = 60;
+		public const long MaximumDurationS = 315360000;
+
 		// The one rule for a new end of a mute or ban, used by edits and appeals: the end lies in the future and at most ten years ahead,
 		// a mute always keeps one, and only a ban may become permanent; writes the end only when the rule holds
 		public static bool TrySetExpiry(Sanction sanction, DateTime? expiresAt, DateTime now)
 		{
 			bool valid = expiresAt is DateTime end
-				? end > now && end <= now.AddSeconds(GenOnlineService.Realtime.SanctionActions.MaximumDurationS)
+				? end > now && end <= now.AddSeconds(MaximumDurationS)
 				: sanction.Type == SanctionTypes.Ban;
 			if (!valid || sanction.Type is not (SanctionTypes.Mute or SanctionTypes.RoomMute or SanctionTypes.Ban))
 			{

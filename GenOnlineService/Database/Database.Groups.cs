@@ -36,6 +36,9 @@ public enum GroupRank : short
 	Owner = 2
 }
 
+// The explicit members and linked roles of one staff group
+public sealed record StaffGroupState(IReadOnlySet<long> Explicit, IReadOnlySet<string> Roles);
+
 // The roles whose holders are part of a staff group's audience, next to its explicit members
 public class ChatGroupRole
 {
@@ -112,14 +115,14 @@ namespace Database
 
 		public static async Task<ClanResult> CreateClan(AppDbContext db, long ownerId, string name, string tag, string description, int memberLimit, CancellationToken cancellationToken = default)
 		{
-			string tagKey = GenOnlineService.Realtime.GroupRules.TagKeyOf(tag);
+			string tagKey = GenOnlineService.GroupRules.TagKeyOf(tag);
 			if (await db.ChatGroupMembers.AnyAsync(m => m.UserID == ownerId && m.ClanSlot == true, cancellationToken))
 			{
-				return new ClanResult(null, GenOnlineService.Realtime.ErrorCodes.ClanAlreadyMember);
+				return new ClanResult(null, GenOnlineService.ErrorCodes.ClanAlreadyMember);
 			}
 			if (await db.ChatGroups.AnyAsync(g => g.TagKey == tagKey, cancellationToken))
 			{
-				return new ClanResult(null, GenOnlineService.Realtime.ErrorCodes.ClanTagTaken);
+				return new ClanResult(null, GenOnlineService.ErrorCodes.ClanTagTaken);
 			}
 
 			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
@@ -138,8 +141,8 @@ namespace Database
 				// another request won a unique row between the check and the insert
 				db.ChangeTracker.Clear();
 				return new ClanResult(null, await IsInAClan(db, ownerId, cancellationToken)
-					? GenOnlineService.Realtime.ErrorCodes.ClanAlreadyMember
-					: GenOnlineService.Realtime.ErrorCodes.ClanTagTaken);
+					? GenOnlineService.ErrorCodes.ClanAlreadyMember
+					: GenOnlineService.ErrorCodes.ClanTagTaken);
 			}
 			finally
 			{
@@ -155,7 +158,7 @@ namespace Database
 		{
 			if (await IsInAClan(db, userId, cancellationToken))
 			{
-				return GenOnlineService.Realtime.ErrorCodes.ClanAlreadyMember;
+				return GenOnlineService.ErrorCodes.ClanAlreadyMember;
 			}
 
 			try
@@ -164,11 +167,11 @@ namespace Database
 				ChatGroup? group = await LockGroup(db, groupId, cancellationToken);
 				if (group == null || group.Kind != GroupKind.Clan)
 				{
-					return GenOnlineService.Realtime.ErrorCodes.GroupInviteMissing;
+					return GenOnlineService.ErrorCodes.GroupInviteMissing;
 				}
-				if (await db.ChatGroupMembers.CountAsync(m => m.GroupID == groupId, cancellationToken) >= GenOnlineService.Realtime.GroupRules.MemberLimitOf(group))
+				if (await db.ChatGroupMembers.CountAsync(m => m.GroupID == groupId, cancellationToken) >= GenOnlineService.GroupRules.MemberLimitOf(group))
 				{
-					return GenOnlineService.Realtime.ErrorCodes.GroupFull;
+					return GenOnlineService.ErrorCodes.GroupFull;
 				}
 
 				db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = groupId, UserID = userId, JoinedAt = TruncateToMicroseconds(DateTime.UtcNow), Rank = GroupRank.Member, ClanSlot = true });
@@ -178,7 +181,7 @@ namespace Database
 			}
 			catch (DbUpdateException ex) when (IsUniqueViolation(ex))
 			{
-				return GenOnlineService.Realtime.ErrorCodes.ClanAlreadyMember;
+				return GenOnlineService.ErrorCodes.ClanAlreadyMember;
 			}
 			finally
 			{
@@ -243,10 +246,10 @@ namespace Database
 		// A null name, tag or description keeps the stored one, an empty description clears it. Null when changed, clan.tag_taken when another clan holds the tag key.
 		public static async Task<string?> UpdateClan(AppDbContext db, long groupId, string? name, string? tag, string? description, CancellationToken cancellationToken = default)
 		{
-			string? tagKey = tag == null ? null : GenOnlineService.Realtime.GroupRules.TagKeyOf(tag);
+			string? tagKey = tag == null ? null : GenOnlineService.GroupRules.TagKeyOf(tag);
 			if (tagKey != null && await db.ChatGroups.AnyAsync(g => g.TagKey == tagKey && g.ID != groupId, cancellationToken))
 			{
-				return GenOnlineService.Realtime.ErrorCodes.ClanTagTaken;
+				return GenOnlineService.ErrorCodes.ClanTagTaken;
 			}
 
 			try
@@ -271,7 +274,7 @@ namespace Database
 			catch (Exception ex) when (IsUniqueViolation(ex))
 			{
 				// another clan took the tag key between the check and the update
-				return GenOnlineService.Realtime.ErrorCodes.ClanTagTaken;
+				return GenOnlineService.ErrorCodes.ClanTagTaken;
 			}
 		}
 
@@ -361,17 +364,17 @@ namespace Database
 		}
 
 		// Every staff group with its explicit members and linked roles
-		public static async Task<Dictionary<long, GenOnlineService.Realtime.StaffGroupState>> LoadStaffGroups(AppDbContext db, CancellationToken cancellationToken = default)
+		public static async Task<Dictionary<long, StaffGroupState>> LoadStaffGroups(AppDbContext db, CancellationToken cancellationToken = default)
 		{
 			List<long> ids = await db.ChatGroups.AsNoTracking().Where(g => g.Kind == GroupKind.Staff).Select(g => g.ID).ToListAsync(cancellationToken);
 			if (ids.Count == 0)
 			{
-				return new Dictionary<long, GenOnlineService.Realtime.StaffGroupState>();
+				return new Dictionary<long, StaffGroupState>();
 			}
 
 			var members = await db.ChatGroupMembers.AsNoTracking().Where(m => ids.Contains(m.GroupID)).Select(m => new { m.GroupID, m.UserID }).ToListAsync(cancellationToken);
 			var roles = await db.ChatGroupRoles.AsNoTracking().Where(r => ids.Contains(r.GroupID)).Select(r => new { r.GroupID, r.Role }).ToListAsync(cancellationToken);
-			return ids.ToDictionary(id => id, id => new GenOnlineService.Realtime.StaffGroupState(
+			return ids.ToDictionary(id => id, id => new StaffGroupState(
 				members.Where(m => m.GroupID == id).Select(m => m.UserID).ToHashSet(),
 				roles.Where(r => r.GroupID == id).Select(r => r.Role).ToHashSet(StringComparer.Ordinal)));
 		}
@@ -400,13 +403,13 @@ namespace Database
 				ChatGroup? group = await LockGroup(db, groupId, cancellationToken);
 				if (group == null || group.Kind != GroupKind.Clan)
 				{
-					return new InviteResult(created, GenOnlineService.Realtime.ErrorCodes.GroupNotMember, 0);
+					return new InviteResult(created, GenOnlineService.ErrorCodes.GroupNotMember, 0);
 				}
 
-				int limit = GenOnlineService.Realtime.GroupRules.MemberLimitOf(group);
+				int limit = GenOnlineService.GroupRules.MemberLimitOf(group);
 				if (await db.ChatGroupMembers.CountAsync(m => m.GroupID == groupId, cancellationToken) >= limit)
 				{
-					return new InviteResult(created, GenOnlineService.Realtime.ErrorCodes.GroupFull, limit);
+					return new InviteResult(created, GenOnlineService.ErrorCodes.GroupFull, limit);
 				}
 
 				// an expired row of the same player is replaced
@@ -415,7 +418,7 @@ namespace Database
 				long[] fresh = ids.Where(id => !open.Contains(id)).ToArray();
 				if (open.Count + fresh.Length > maxOpen)
 				{
-					return new InviteResult(created, GenOnlineService.Realtime.ErrorCodes.GroupInviteLimit, maxOpen);
+					return new InviteResult(created, GenOnlineService.ErrorCodes.GroupInviteLimit, maxOpen);
 				}
 
 				foreach (long userId in fresh)

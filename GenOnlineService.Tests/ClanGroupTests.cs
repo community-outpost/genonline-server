@@ -124,7 +124,7 @@ public class ClanGroupTests
 		JsonElement json = Json(RealtimeHub.ToWireGroup(chat, new Dictionary<long, (string Name, int Tag)> { [Owner] = ("Alice", 1), [Member] = ("Cy", 3) }));
 
 		Assert.Equal("chat", json.GetProperty("kind").GetString());
-		Assert.Equal(RealtimeHub.DefaultGroupMaxMembers, json.GetProperty("member_limit").GetInt32());
+		Assert.Equal(GroupRules.DefaultGroupMaxMembers, json.GetProperty("member_limit").GetInt32());
 		Assert.Equal(Owner, json.GetProperty("owner_id").GetInt64());
 		Assert.Equal(2, json.GetProperty("members").GetArrayLength());
 		foreach (string omitted in new[] { "tag", "description", "officers", "roles" })

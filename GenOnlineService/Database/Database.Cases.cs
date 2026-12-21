@@ -366,7 +366,7 @@ namespace Database
 			if (from != null)
 			{
 				bool expired = !IsLive(open, now);
-				db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(staffID), ModerationActions.CaseTakeover, AuditTargetKinds.User, open.UserID, note,
+				db.AuditLog.Add(Moderation.Entry(ModerationActor.Api(staffID), ModerationActions.CaseTakeover, AuditTargetKinds.User, open.UserID, note,
 					new { case_id = open.ID == 0 ? (long?)null : open.ID, from, expired }, now));
 				db.StaffNotices.Add(new StaffNotice { UserID = from.Value, Kind = StaffNoticeKinds.ClaimTaken, PlayerID = open.UserID, CaseID = open.ID == 0 ? null : open.ID, ActorID = staffID, Note = note, CreatedAt = now });
 			}
@@ -410,7 +410,7 @@ namespace Database
 				open.ClaimedByID = null;
 				open.ClaimedAt = null;
 				open.LastActiveAt = null;
-				db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(staffID), ModerationActions.CaseEscalate, AuditTargetKinds.User, userID, note, new { case_id = open.ID }, now));
+				db.AuditLog.Add(Moderation.Entry(ModerationActor.Api(staffID), ModerationActions.CaseEscalate, AuditTargetKinds.User, userID, note, new { case_id = open.ID }, now));
 				await db.SaveChangesAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 			}
@@ -441,7 +441,7 @@ namespace Database
 			open.ClaimedByID = escalator;
 			open.ClaimedAt = escalator == null ? null : now;
 			open.LastActiveAt = open.ClaimedAt;
-			db.AuditLog.Add(Moderation.Entry(GenOnlineService.Realtime.SanctionActions.ApiActorOf(seniorID), ModerationActions.CaseReturn, AuditTargetKinds.User, userID, note, new { case_id = open.ID, to = escalator }, now));
+			db.AuditLog.Add(Moderation.Entry(ModerationActor.Api(seniorID), ModerationActions.CaseReturn, AuditTargetKinds.User, userID, note, new { case_id = open.ID, to = escalator }, now));
 			if (escalator is long to && to != seniorID)
 			{
 				db.StaffNotices.Add(new StaffNotice { UserID = to, Kind = StaffNoticeKinds.CaseReturned, PlayerID = userID, CaseID = open.ID, ActorID = seniorID, Note = note, CreatedAt = now });

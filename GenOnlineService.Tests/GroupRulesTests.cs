@@ -159,7 +159,7 @@ public class GroupRulesTests
 	{
 		Assert.Equal(GroupRules.DefaultClanMaxMembers, GroupRules.DefaultMemberLimit(GroupKind.Clan));
 		Assert.Equal(40, GroupRules.MemberLimitOf(new ChatGroup { Kind = GroupKind.Clan, MemberLimit = 40 }));
-		Assert.Equal(RealtimeHub.DefaultGroupMaxMembers, GroupRules.MemberLimitOf(new ChatGroup { Kind = GroupKind.Chat }));
+		Assert.Equal(GroupRules.DefaultGroupMaxMembers, GroupRules.MemberLimitOf(new ChatGroup { Kind = GroupKind.Chat }));
 		Assert.True(GroupRules.IsValidMemberLimit(25));
 		Assert.False(GroupRules.IsValidMemberLimit(1));
 	}

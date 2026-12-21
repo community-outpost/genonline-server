@@ -64,7 +64,7 @@ namespace GenOnlineService.Identity
 				return LocalRedirect(WelcomeUrl(AccountPath));
 			}
 
-			Realtime.Result<Realtime.Empty> result = await m_names.RenameSelfAsync(user.ID, displayName);
+			Result<Empty> result = await m_names.RenameSelfAsync(user.ID, displayName);
 			if (!result.Ok)
 			{
 				return await AccountForm(400, user, false, displayName, NameMessage(result.Code));
@@ -84,10 +84,10 @@ namespace GenOnlineService.Identity
 
 		private string NameMessage(string? code) => code switch
 		{
-			Realtime.ErrorCodes.NameLength => T("Name.Length", Realtime.RealtimeHub.NameMinLength, Realtime.RealtimeHub.NameMaxLength),
-			Realtime.ErrorCodes.NameWhitespace => T("Name.Whitespace"),
-			Realtime.ErrorCodes.NameReserved => T("Name.Reserved"),
-			Realtime.ErrorCodes.NameTaken => T("Name.Taken"),
+			ErrorCodes.NameLength => T("Name.Length", Realtime.RealtimeHub.NameMinLength, Realtime.RealtimeHub.NameMaxLength),
+			ErrorCodes.NameWhitespace => T("Name.Whitespace"),
+			ErrorCodes.NameReserved => T("Name.Reserved"),
+			ErrorCodes.NameTaken => T("Name.Taken"),
 			_ => T("Name.Invalid")
 		};
 

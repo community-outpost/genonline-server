@@ -23,6 +23,8 @@ namespace GenOnlineService
 	// A role's position is its place in the order, and the highest role a player holds is their rank
 	public sealed record RoleDefinition(string Name, string DisplayName, string? Color, string? Description, int Position, bool BuiltIn, IReadOnlySet<string> Permissions, string? Tag = null);
 
+	public sealed record RoleChange(string Name, string DisplayName, string? Color, string? Description, int Position, IReadOnlySet<string> Permissions, string? Tag = null);
+
 	public sealed class RoleCatalog
 	{
 		public const string Moderator = "moderator";

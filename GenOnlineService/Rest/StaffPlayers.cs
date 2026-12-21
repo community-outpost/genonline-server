@@ -87,7 +87,7 @@ namespace GenOnlineService.Rest
 
 	public static class StaffPlayerActions
 	{
-		public const int MinSearchLength = 2;
+		public const int MinSearchLength = Database.StaffPlayerLists.MinSearchLength;
 		public const int MaxSearchLength = User.UsernameMaxLength;
 
 		internal static readonly TimeSpan InspectionAuditWindow = TimeSpan.FromHours(1);

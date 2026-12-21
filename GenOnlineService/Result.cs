@@ -18,7 +18,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// The answer to every hub method: {ok, data} or {ok:false, code, params}
 	public sealed class Result<T> where T : class
@@ -35,6 +35,11 @@ namespace GenOnlineService.Realtime
 	}
 
 	public readonly record struct Failure(string Code, object Params);
+
+	public sealed record Empty
+	{
+		public static readonly Empty Instance = new Empty();
+	}
 
 	public static class Result
 	{
@@ -121,20 +126,5 @@ namespace GenOnlineService.Realtime
 		public const string ModerationTargetOffline = "moderation.target_offline";
 		public const string ModerationReasonTooLong = "moderation.reason_too_long";
 		public const string ModerationTargetOutranks = "moderation.target_outranks";
-	}
-
-	public static class CloseCodes
-	{
-		public const string SessionSuperseded = "session.superseded";
-		public const string AuthRevoked = "auth.revoked";
-		public const string ModerationKicked = "moderation.kicked";
-		public const string ModerationBanned = "moderation.banned";
-		public const string ServerRestarting = "server.restarting";
-		public const string ServerSwitching = "server.switching";
-		public const string ProtocolError = "protocol.error";
-
-		public const string Unauthorized = "unauthorized";
-		public const string SessionNotRegistered = "session.not_registered";
-		public const string ServiceUnavailable = "service.unavailable";
 	}
 }
