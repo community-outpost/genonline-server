@@ -17,8 +17,10 @@
 */
 
 using System.Collections.Concurrent;
+using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// The users who chose to hide their clan tag and role badges, so a Member is built without a query. Reloaded on the reconcile tick, a change made on this copy is applied at once.
 	public static class UndercoverDirectory

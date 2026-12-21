@@ -19,8 +19,9 @@
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// Clans: one per player, ranks member, officer and owner, joined by an invite the player accepts
 	public static class ClanActions

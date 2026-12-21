@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;

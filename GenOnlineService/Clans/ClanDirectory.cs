@@ -19,8 +19,9 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// The clan of every clan member, so a Member is built without a query. Reloaded on the reconcile tick, a change made on this copy is applied at once.
 	public static class ClanDirectory
