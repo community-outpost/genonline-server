@@ -24,8 +24,12 @@ namespace GenOnlineService
 	public partial class Lobby
 	{
 		// Only FromLive builds a lobby without a creating session
-		private Lobby()
+		private readonly SessionRegistry m_sessions;
+		internal SessionRegistry Sessions => m_sessions;
+
+		private Lobby(SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 		}
 	}
 
@@ -48,6 +52,8 @@ namespace GenOnlineService
 		internal bool HasRestoredMembers => !m_restoredMembers.IsEmpty;
 
 		// false when a lobby with that id is already here
+		internal Lobby LobbyFromLive(Failover.LobbyLive live) => Lobby.FromLive(live, m_sessions);
+
 		internal bool AdoptRestoredLobby(Lobby lobby, long graceMs)
 		{
 			if (!m_dictLobbies.TryAdd(lobby.LobbyID, lobby))

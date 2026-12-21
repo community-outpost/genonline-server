@@ -222,7 +222,7 @@ namespace GenOnlineService
 		}
 
 		// No member sessions yet, no pending checks or probes; the countdown continues and a mesh check goes back to setup
-		internal static Lobby FromLive(LobbyLive live)
+		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null)
 		{
 			if (live.Id <= 0 || (live.Slots.Count != DefaultSlotCount && live.Slots.Count != ExtendedSlotCount) || live.Slots.Select(slot => slot.SlotIndex).Distinct().Count() != live.Slots.Count
 				|| live.Slots.Any(slot => slot.SlotIndex < 0 || slot.SlotIndex >= live.Slots.Count || !Enum.IsDefined(typeof(EPlayerType), slot.SlotState))
@@ -231,7 +231,8 @@ namespace GenOnlineService
 				throw new FormatException($"Lobby {live.Id} has an unreadable slot layout or state");
 			}
 
-			Lobby lobby = new Lobby();
+			// shortcut: a caller without a registry (the tests) gets the shared one, drop the default when they pass theirs
+			Lobby lobby = new Lobby(sessions ?? SessionRegistry.Shared);
 			lobby.LobbyID = live.Id;
 			lobby.Owner = live.Owner;
 			lobby.Name = live.Name ?? String.Empty;
