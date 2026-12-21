@@ -1,11 +1,11 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using GenOnlineService.Failover;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

@@ -18,6 +18,7 @@
 
 using Microsoft.AspNetCore.SignalR;
 using System.Reflection;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

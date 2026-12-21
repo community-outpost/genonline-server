@@ -16,9 +16,9 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using System.Globalization;
 using System.Text;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Playlists
 {

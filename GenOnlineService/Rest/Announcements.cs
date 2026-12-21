@@ -21,6 +21,7 @@ using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

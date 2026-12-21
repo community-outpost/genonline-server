@@ -28,6 +28,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

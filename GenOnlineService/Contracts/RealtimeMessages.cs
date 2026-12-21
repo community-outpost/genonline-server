@@ -17,8 +17,9 @@
 */
 
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService.Contracts
 {
 	// Enums travel as snake_case strings
 
@@ -1085,14 +1086,6 @@ namespace GenOnlineService.Realtime
 		public string Game { get; init; } = "";
 		public int Before { get; init; }
 		public int After { get; init; }
-
-		public static void Publish(long matchId, string game, IEnumerable<(long UserId, int Before, int After)> changes)
-		{
-			foreach ((long userId, int before, int after) in changes)
-			{
-				RealtimeOut.Fire(RealtimeOut.UserGame(userId).RatingChange(new RatingChangeEvent { MatchId = matchId, Game = game, Before = before, After = after }));
-			}
-		}
 	}
 
 	public sealed record FriendsEvent

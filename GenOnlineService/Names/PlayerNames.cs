@@ -19,6 +19,7 @@
 using GenOnlineService.Identity;
 using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Names
 {

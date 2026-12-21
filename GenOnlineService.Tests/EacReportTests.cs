@@ -3,6 +3,7 @@ using GenOnlineService.Portal.Client;
 using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

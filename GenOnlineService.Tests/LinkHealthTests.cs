@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GenOnlineService.Realtime;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

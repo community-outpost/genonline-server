@@ -16,9 +16,9 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

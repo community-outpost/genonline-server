@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

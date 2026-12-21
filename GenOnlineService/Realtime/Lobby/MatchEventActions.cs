@@ -19,6 +19,7 @@
 using System.Text.Json;
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

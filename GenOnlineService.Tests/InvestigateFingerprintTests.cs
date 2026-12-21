@@ -1,7 +1,6 @@
 using Database;
 using GenOnlineService.Investigation;
 using GenOnlineService.Names;
-using GenOnlineService.Realtime;
 using Xunit;
 
 namespace GenOnlineService.Tests;

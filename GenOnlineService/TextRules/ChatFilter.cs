@@ -19,6 +19,7 @@
 using GenOnlineService.Realtime;
 using System.Security.Cryptography;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.TextRules
 {

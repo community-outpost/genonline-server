@@ -3,6 +3,7 @@ using GenOnlineService.Playlists;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

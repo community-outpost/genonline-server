@@ -27,6 +27,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using System.Reflection;
 using System.Text.Json;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

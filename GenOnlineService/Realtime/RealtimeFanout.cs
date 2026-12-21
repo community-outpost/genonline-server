@@ -17,9 +17,11 @@
 */
 
 using StackExchange.Redis;
+using Message = GenOnlineService.Contracts.Message; // StackExchange.Redis has an internal Message too
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

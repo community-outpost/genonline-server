@@ -20,6 +20,7 @@ using GenOnlineService.Identity;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using System.Security.Claims;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

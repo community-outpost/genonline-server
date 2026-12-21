@@ -1,9 +1,9 @@
 using System.Text.Json;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using GenOnlineService.TextRules;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

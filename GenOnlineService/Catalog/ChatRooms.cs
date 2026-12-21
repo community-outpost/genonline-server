@@ -22,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
 // A room is disabled and never deleted, its id stays reserved because messages, sessions and lobbies refer to it
 public class ChatRoomRow

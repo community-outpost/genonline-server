@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

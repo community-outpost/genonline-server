@@ -20,7 +20,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService.Contracts
 {
 	public static class RealtimeJson
 	{

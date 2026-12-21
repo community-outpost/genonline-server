@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
+
 namespace GenOnlineService.Realtime
 {
 	// A player's own rename or a staff rename reaches everyone who can see the user

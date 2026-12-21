@@ -1,6 +1,5 @@
 using GenOnlineService.Api;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Xunit;
 

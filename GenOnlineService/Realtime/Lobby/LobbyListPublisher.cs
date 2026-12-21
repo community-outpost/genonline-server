@@ -17,6 +17,7 @@
 */
 
 using System.Collections.Concurrent;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

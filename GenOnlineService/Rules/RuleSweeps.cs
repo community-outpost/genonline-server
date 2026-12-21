@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Failover;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 using System.Diagnostics;

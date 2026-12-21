@@ -20,7 +20,7 @@ using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
+	using GenOnlineService.Contracts;
 
 	[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
 	public sealed class ApiFixtureAttribute : Attribute

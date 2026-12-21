@@ -23,6 +23,7 @@ using GenOnlineService.Rest;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

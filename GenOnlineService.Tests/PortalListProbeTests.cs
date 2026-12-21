@@ -1,5 +1,4 @@
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using Xunit;

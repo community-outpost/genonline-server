@@ -17,6 +17,7 @@
 */
 
 using Database;
+using GenOnlineService.Contracts;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Http;

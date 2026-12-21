@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 
 namespace GenOnlineService
 {

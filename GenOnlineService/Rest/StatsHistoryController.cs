@@ -17,7 +17,7 @@
 */
 
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
+using GenOnlineService.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

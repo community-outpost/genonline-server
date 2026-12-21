@@ -18,6 +18,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Failover
 {
@@ -275,7 +276,7 @@ namespace GenOnlineService.Failover
 		public long Reporter { get; init; }
 		public uint Frame { get; init; }
 		public long AtMs { get; init; }
-		public List<GenOnlineService.Realtime.MatchPeerHealth> Peers { get; init; } = new();
+		public List<GenOnlineService.Contracts.MatchPeerHealth> Peers { get; init; } = new();
 		public List<long> Refuted { get; init; } = new();
 		public long? PreviousMs { get; init; }
 	}

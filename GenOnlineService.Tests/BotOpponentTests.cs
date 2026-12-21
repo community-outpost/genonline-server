@@ -1,4 +1,3 @@
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using GenOnlineService.Playlists;
 using Xunit;
