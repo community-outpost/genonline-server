@@ -58,6 +58,52 @@ namespace Database
 
 		public static void RemovePermission(AppDbContext db, ServiceAccountPermission permission) => db.ServiceAccountPermissions.Remove(permission);
 
+		public static Task<bool> Exists(AppDbContext db, Int64 serviceAccountID) => db.ServiceAccounts.AsNoTracking().AnyAsync(a => a.ID == serviceAccountID);
+
+		public static void Remove(AppDbContext db, ServiceAccount account) => db.ServiceAccounts.Remove(account);
+
+		public static Task<List<ServiceAccountMember>> MembersOf(AppDbContext db, Int64 serviceAccountID) =>
+			db.ServiceAccountMembers.AsNoTracking().Where(m => m.ServiceAccountID == serviceAccountID).OrderBy(m => m.AddedAt).ThenBy(m => m.UserID).ToListAsync();
+
+		public static Task<bool> IsMemberOf(AppDbContext db, Int64 serviceAccountID, long userID) =>
+			db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.ServiceAccountID == serviceAccountID && m.UserID == userID);
+
+		// The integrations the user is linked to, by name
+		public static Task<List<ServiceAccount>> OfMember(AppDbContext db, long userID) =>
+			db.ServiceAccounts.AsNoTracking().Where(a => db.ServiceAccountMembers.Any(m => m.ServiceAccountID == a.ID && m.UserID == userID)).OrderBy(a => a.Name).ToListAsync();
+
+		public static Task<int> MemberCount(AppDbContext db, Int64 serviceAccountID) => db.ServiceAccountMembers.CountAsync(m => m.ServiceAccountID == serviceAccountID);
+
+		public static void AddMember(AppDbContext db, ServiceAccountMember member) => db.ServiceAccountMembers.Add(member);
+
+		public static Task<ServiceAccountMember?> GetMemberTracked(AppDbContext db, Int64 serviceAccountID, long userID) =>
+			db.ServiceAccountMembers.AsTracking().FirstOrDefaultAsync(m => m.ServiceAccountID == serviceAccountID && m.UserID == userID);
+
+		public static void RemoveMember(AppDbContext db, ServiceAccountMember member) => db.ServiceAccountMembers.Remove(member);
+
+		// One page of the audit rows about the integration, its tokens and its clients, newest first, and how many there are
+		public static async Task<(List<AuditLogEntry> Rows, int Total)> AuditPage(AppDbContext db, long integrationID, int skip, int take)
+		{
+			List<long> tokens = await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == integrationID).Select(t => t.ID).ToListAsync();
+			List<long> clients = await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).Select(c => c.ID).ToListAsync();
+
+			IQueryable<AuditLogEntry> entries = db.AuditLog.AsNoTracking()
+				.Where(e => e.TargetID != null && ((e.TargetKind == AuditTargetKinds.ServiceAccount && e.TargetID == integrationID)
+					|| (e.TargetKind == AuditTargetKinds.Token && tokens.Contains(e.TargetID.Value))
+					|| (e.TargetKind == AuditTargetKinds.Client && clients.Contains(e.TargetID.Value))));
+			int total = await entries.CountAsync();
+			List<AuditLogEntry> rows = await entries.OrderByDescending(e => e.ID).Skip(skip).Take(take).ToListAsync();
+			return (rows, total);
+		}
+
+		// The latest switch-off and update audit rows of a client, newest first
+		public static Task<List<AuditLogEntry>> ClientChanges(AppDbContext db, long clientRowID, int take) =>
+			db.AuditLog.AsNoTracking()
+				.Where(e => e.TargetKind == AuditTargetKinds.Client && e.TargetID == clientRowID && (e.Action == "client_disable" || e.Action == "client_update"))
+				.OrderByDescending(e => e.ID)
+				.Take(take)
+				.ToListAsync();
+
 		// Tokens of the service account that still work, newest first
 		public static Task<List<ApiToken>> LiveTokensOf(AppDbContext db, long serviceAccountID, DateTime now) =>
 			db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == serviceAccountID && t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now)).OrderByDescending(t => t.ID).ToListAsync();

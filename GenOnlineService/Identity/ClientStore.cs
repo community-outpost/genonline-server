@@ -37,6 +37,27 @@ namespace GenOnlineService.Identity
 
 		public static void Add(AppDbContext db, Client client) => db.Clients.Add(client);
 
+		public static Task<List<Client>> OfIntegration(AppDbContext db, long integrationID) =>
+			db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).OrderBy(c => c.ClientID).ToListAsync();
+
+		public static Task<List<Client>> TrackedOfIntegration(AppDbContext db, long integrationID) =>
+			db.Clients.AsTracking().Where(c => c.IntegrationID == integrationID).ToListAsync();
+
+		public static Task<Client?> GetTrackedOfIntegration(AppDbContext db, string clientID, long integrationID) =>
+			db.Clients.AsTracking().FirstOrDefaultAsync(c => c.ClientID == clientID && c.IntegrationID == integrationID);
+
+		public static Task<int> CountOfIntegration(AppDbContext db, long integrationID) => db.Clients.CountAsync(c => c.IntegrationID == integrationID);
+
+		public static Task<bool> IsFirstPartyOfIntegration(AppDbContext db, string clientID, long integrationID) =>
+			db.Clients.AsNoTracking().AnyAsync(c => c.ClientID == clientID && c.IntegrationID == integrationID && c.FirstParty);
+
+		// The switched-off clients of the integration among the client ids, as row id and client id
+		public static async Task<List<(long ID, string ClientID)>> DisabledOfIntegration(AppDbContext db, long integrationID, IReadOnlyCollection<string> clientIDs) =>
+			(await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID && !c.Enabled && clientIDs.Contains(c.ClientID)).Select(c => new { c.ID, c.ClientID }).ToListAsync())
+				.Select(c => (c.ID, c.ClientID)).ToList();
+
+		public static void RemoveRange(AppDbContext db, List<Client> clients) => db.Clients.RemoveRange(clients);
+
 		// The integration whose app the client is, null for the service's own clients
 		public static Task<string?> IntegrationNameOf(AppDbContext db, string clientID) =>
 			(from c in db.Clients.AsNoTracking()

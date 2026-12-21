@@ -47,6 +47,11 @@ namespace Database
 
 		public static void Add(AppDbContext db, ApiToken token) => db.ApiTokens.Add(token);
 
+		public static Task<List<ApiToken>> TrackedOfService(AppDbContext db, Int64 serviceAccountID) =>
+			db.ApiTokens.AsTracking().Where(t => t.OwnerServiceID == serviceAccountID).ToListAsync();
+
+		public static void RemoveRange(AppDbContext db, List<ApiToken> tokens) => db.ApiTokens.RemoveRange(tokens);
+
 		// Expiry, revocation and last use of every token the service accounts own
 		public static async Task<List<(Int64 Owner, DateTime ExpiresAt, DateTime? RevokedAt, DateTime? LastUsedAt)>> UsageOfServices(AppDbContext db, List<Int64> serviceAccountIDs)
 		{
