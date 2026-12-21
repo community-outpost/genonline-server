@@ -23,11 +23,13 @@ namespace GenOnlineService
 
 		private readonly IDbContextFactory<AppDbContext> _dbFactory;
 		private readonly ILogger<ExternalLeaderboardPublicationWorker> _logger;
+		private readonly SessionRegistry _sessions;
 
-		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger)
+		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions)
 		{
 			_dbFactory = dbFactory;
 			_logger = logger;
+			_sessions = sessions;
 		}
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -283,7 +285,7 @@ namespace GenOnlineService
 
 			foreach ((long userId, EloData data) in savedUpdates)
 			{
-				var sharedData = WebSocketManager.GetSharedDataForUser(userId);
+				var sharedData = _sessions.GetSharedDataForUser(userId);
 				if (sharedData?.GameStats == null)
 					continue;
 
