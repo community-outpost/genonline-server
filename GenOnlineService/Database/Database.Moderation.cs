@@ -403,6 +403,17 @@ namespace Database
 
 	public static class Moderation
 	{
+		public static Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID).ToListAsync(cancellationToken);
+
+		// the player's sanctions made in the window, oldest first, leaving one out
+		public static Task<List<Sanction>> SanctionsBetween(AppDbContext db, long userID, DateTime since, DateTime until, long? except, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.CreatedAt >= since && s.CreatedAt <= until && s.ID != except).OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken);
+
+		// points a sanction at the report it came from, unless it already points at one
+		public static Task<int> LinkReport(AppDbContext db, long sanctionID, long reportID, CancellationToken cancellationToken = default) =>
+			db.Sanctions.Where(s => s.ID == sanctionID && s.ReportID == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.ReportID, reportID), cancellationToken);
+
 		private static readonly ILogger s_log = AppLog.For(typeof(Moderation));
 
 		// Privacy Policy: a sanction is kept until two years after it ended, the staff log for two years

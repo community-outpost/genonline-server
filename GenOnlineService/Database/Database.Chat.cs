@@ -356,6 +356,11 @@ namespace Database
 	// Block filtering stays with the caller; the queries only take ids to leave out.
 	public static class Chat
 	{
+		// the stored translation of each line that has one
+		public static async Task<Dictionary<long, string>> TranslationsOf(AppDbContext db, IReadOnlyCollection<long> messageIDs, CancellationToken cancellationToken = default) =>
+			messageIDs.Count == 0 ? [] : (await db.ChatMessages.AsNoTracking().Where(m => messageIDs.Contains(m.ID) && m.Translation != null)
+				.Select(m => new { m.ID, Text = m.Translation! }).ToListAsync(cancellationToken)).ToDictionary(m => m.ID, m => m.Text);
+
 		public const int MaximumContentLength = 512;
 
 		// A translation can run longer than the line it translates

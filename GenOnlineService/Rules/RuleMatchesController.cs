@@ -115,7 +115,7 @@ namespace GenOnlineService.Rules
 		private static async Task<List<RuleMatchView>> ViewsOf(AppDbContext db, List<AutomatedRuleMatch> rows)
 		{
 			List<long> ruleIDs = rows.Select(r => r.RuleID).Distinct().ToList();
-			Dictionary<long, string> rules = await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name);
+			Dictionary<long, string> rules = await RuleStore.NamesOf(db, ruleIDs);
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.UserID));
 			return rows.Select(m => new RuleMatchView
 			{
