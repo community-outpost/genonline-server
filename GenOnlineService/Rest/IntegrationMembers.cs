@@ -65,7 +65,7 @@ namespace GenOnlineService.Rest
 
 		public static async Task<List<IntegrationMemberInfo>> ListAsync(AppDbContext db, long integrationID)
 		{
-			List<ServiceAccountMember> rows = await db.ServiceAccountMembers.AsNoTracking().Where(m => m.ServiceAccountID == integrationID).OrderBy(m => m.AddedAt).ThenBy(m => m.UserID).ToListAsync();
+			List<ServiceAccountMember> rows = await Database.Integrations.MembersOf(db, integrationID);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Select(m => m.UserID).ToList());
 			return rows.Select(m => InfoOf(m, names.GetValueOrDefault(m.UserID))).ToList();
 		}
@@ -80,15 +80,15 @@ namespace GenOnlineService.Rest
 		};
 
 		public static Task<bool> IsMemberAsync(AppDbContext db, long integrationID, long userID) =>
-			db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.ServiceAccountID == integrationID && m.UserID == userID);
+			Database.Integrations.IsMemberOf(db, integrationID, userID);
 
 		public static Task<List<ServiceAccount>> IntegrationsOfAsync(AppDbContext db, long userID) =>
-			db.ServiceAccounts.AsNoTracking().Where(a => db.ServiceAccountMembers.Any(m => m.ServiceAccountID == a.ID && m.UserID == userID)).OrderBy(a => a.Name).ToListAsync();
+			Database.Integrations.OfMember(db, userID);
 
 		public static async Task<IntegrationMemberInfo> AddAsync(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string? player)
 		{
 			long userID = await SocialPlayers.FindAsync(db, player) ?? throw NotFound("user");
-			string? name = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.Username).FirstOrDefaultAsync();
+			string? name = await Database.Users.UsernameOrNull(db, userID);
 			if (name == null)
 			{
 				throw NotFound("user");
@@ -97,14 +97,14 @@ namespace GenOnlineService.Rest
 			{
 				throw new ApiTokenAdminException($"Player {userID} is already linked to {account.Name}.", Result.Fail(RestCodes.Conflict));
 			}
-			if (await db.ServiceAccountMembers.CountAsync(m => m.ServiceAccountID == account.ID) >= MaxMembers)
+			if (await Database.Integrations.MemberCount(db, account.ID) >= MaxMembers)
 			{
 				throw Refused("player", $"An integration has at most {MaxMembers} linked players.");
 			}
 
 			var member = new ServiceAccountMember { ServiceAccountID = account.ID, UserID = userID, AddedBy = actor.Label, AddedAt = DateTime.UtcNow };
-			db.ServiceAccountMembers.Add(member);
-			db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "sa_member_add", AuditTargetKinds.ServiceAccount, account.ID, new { user_id = userID, name }));
+			Database.Integrations.AddMember(db, member);
+			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_member_add", AuditTargetKinds.ServiceAccount, account.ID, new { user_id = userID, name }));
 			await db.SaveChangesAsync();
 			return InfoOf(member, (await Database.DisplayNames.GetBulk(db, [userID])).GetValueOrDefault(userID));
 		}
@@ -112,14 +112,14 @@ namespace GenOnlineService.Rest
 		// False when the player was not linked
 		public static async Task<bool> RemoveAsync(AppDbContext db, ApiTokenActor actor, ServiceAccount account, long userID)
 		{
-			ServiceAccountMember? member = await db.ServiceAccountMembers.AsTracking().FirstOrDefaultAsync(m => m.ServiceAccountID == account.ID && m.UserID == userID);
+			ServiceAccountMember? member = await Database.Integrations.GetMemberTracked(db, account.ID, userID);
 			if (member == null)
 			{
 				return false;
 			}
 
-			db.ServiceAccountMembers.Remove(member);
-			db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "sa_member_remove", AuditTargetKinds.ServiceAccount, account.ID, new { user_id = userID }));
+			Database.Integrations.RemoveMember(db, member);
+			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_member_remove", AuditTargetKinds.ServiceAccount, account.ID, new { user_id = userID }));
 			await db.SaveChangesAsync();
 			return true;
 		}
@@ -137,13 +137,13 @@ namespace GenOnlineService.Rest
 
 		// The integration when the player is linked to it, else nothing: a stranger learns nothing about the id
 		public static async Task<ServiceAccount?> FindAsync(AppDbContext db, long integrationID, long userID) =>
-			await IntegrationMembers.IsMemberAsync(db, integrationID, userID) ? await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == integrationID) : null;
+			await IntegrationMembers.IsMemberAsync(db, integrationID, userID) ? await Database.Integrations.Get(db, integrationID) : null;
 
 		private static async Task<ServiceAccount> WritableAsync(AppDbContext db, long integrationID, long userID)
 		{
 			ServiceAccount account = await FindAsync(db, integrationID, userID) ?? throw new ApiTokenAdminException("service_account", Result.NotFound("service_account"));
 			// a ban does not end the sign-in to the profile pages, so it is checked here
-			string? state = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.State).FirstOrDefaultAsync();
+			string? state = await Database.Users.StateOf(db, userID);
 			if (state != UserStates.Active || await Database.Moderation.GetActivePlayBan(db, userID) != null)
 			{
 				throw Refused("banned");
@@ -171,7 +171,7 @@ namespace GenOnlineService.Rest
 		}
 
 		private static async Task<ApiToken> TokenAsync(AppDbContext db, long integrationID, long tokenID) =>
-			await db.ApiTokens.AsTracking().FirstOrDefaultAsync(t => t.ID == tokenID && t.OwnerServiceID == integrationID) ?? throw new ApiTokenAdminException("token", Result.NotFound("token"));
+			await Database.Tokens.GetTrackedOfService(db, tokenID, integrationID) ?? throw new ApiTokenAdminException("token", Result.NotFound("token"));
 
 		// The old token keeps working for the overlap, so the new secret can be put in place first
 		public static async Task<(ApiToken Token, string Secret)> RotateAsync(AppDbContext db, ApiTokenSettings settings, long integrationID, long userID, long tokenID, int overlapMinutes)
@@ -201,7 +201,7 @@ namespace GenOnlineService.Rest
 		public static async Task<(IntegrationClientInfo Client, string? Secret)> CreateAppAsync(IServiceProvider services, AppDbContext db, long integrationID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)
 		{
 			await WritableAsync(db, integrationID, userID);
-			if (await db.Clients.CountAsync(c => c.IntegrationID == integrationID) >= IntegrationMembers.MaxMemberApps)
+			if (await ClientStore.CountOfIntegration(db, integrationID) >= IntegrationMembers.MaxMemberApps)
 			{
 				throw Refused("apps");
 			}
@@ -222,7 +222,7 @@ namespace GenOnlineService.Rest
 		{
 			await WritableAsync(db, integrationID, userID);
 			// a first-party app signs players in without the consent page, so where it sends them stays with staff
-			if (await db.Clients.AsNoTracking().AnyAsync(c => c.ClientID == clientID && c.IntegrationID == integrationID && c.FirstParty))
+			if (await ClientStore.IsFirstPartyOfIntegration(db, clientID, integrationID))
 			{
 				throw Refused("first_party");
 			}
@@ -239,16 +239,12 @@ namespace GenOnlineService.Rest
 		// the audit log no longer holds. Read from the last audit row that switched each one off, so it needs no column of its own
 		public static async Task<HashSet<string>> TurnedOffByStaffAsync(AppDbContext db, long integrationID, IReadOnlyCollection<string> clientIDs)
 		{
-			var off = await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID && !c.Enabled && clientIDs.Contains(c.ClientID)).Select(c => new { c.ID, c.ClientID }).ToListAsync();
+			List<(long ID, string ClientID)> off = await ClientStore.DisabledOfIntegration(db, integrationID, clientIDs);
 			var byStaff = new HashSet<string>(StringComparer.Ordinal);
 			foreach (var client in off)
 			{
 				// the details are read here, not in the query: the column is jsonb on PostgreSQL
-				List<AuditLogEntry> changes = await db.AuditLog.AsNoTracking()
-					.Where(e => e.TargetKind == AuditTargetKinds.Client && e.TargetID == client.ID && (e.Action == "client_disable" || e.Action == "client_update"))
-					.OrderByDescending(e => e.ID)
-					.Take(TurnOffLookback)
-					.ToListAsync();
+				List<AuditLogEntry> changes = await Database.Integrations.ClientChanges(db, client.ID, TurnOffLookback);
 				AuditLogEntry? last = changes.FirstOrDefault(e => e.Action == "client_disable" || SwitchesOff(e.Details));
 				// only a change made on the profile pages counts as theirs: a linked staff member switching it off from the staff pages is staff
 				bool bByMember = last != null && last.Source == ModerationSources.IntegrationSelfService && last.ActorKind == AuditActorKinds.User
@@ -307,7 +303,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			return await db.ServiceAccounts.AsNoTracking().AnyAsync(a => a.ID == accountID)
+			return await Database.Integrations.Exists(db, accountID)
 				? RestResults.Ok(new IntegrationMembersResponse { Members = await IntegrationMembers.ListAsync(db, accountID) })
 				: RestResults.NotFound("service_account");
 		}
@@ -331,7 +327,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
@@ -363,7 +359,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
