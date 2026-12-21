@@ -122,6 +122,8 @@ public abstract partial class AppDbContext : DbContext
 
 	public DbSet<ConnectionReport> ConnectionReports => Set<ConnectionReport>();
 	public DbSet<MatchEvent> MatchEvents => Set<MatchEvent>();
+	public DbSet<ActivityRollup> ActivityRollups => Set<ActivityRollup>();
+	public DbSet<FactionDay> FactionDays => Set<FactionDay>();
 	public DbSet<FeedbackReport> FeedbackReports => Set<FeedbackReport>();
 	public DbSet<LobbyIdCounter> LobbyIdCounters => Set<LobbyIdCounter>();
 	public DbSet<MatchIdWorker> MatchIdWorkers => Set<MatchIdWorker>();
@@ -276,6 +278,8 @@ public abstract partial class AppDbContext : DbContext
 		modelBuilder.ApplyConfiguration(new ChatGroupInviteConfiguration());
 		modelBuilder.ApplyConfiguration(new ConnectionReportConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchEventConfiguration());
+		modelBuilder.ApplyConfiguration(new ActivityRollupConfiguration());
+		modelBuilder.ApplyConfiguration(new FactionDayConfiguration());
 		modelBuilder.ApplyConfiguration(new FeedbackReportConfiguration());
 		modelBuilder.ApplyConfiguration(new LobbyIdCounterConfiguration());
 		modelBuilder.ApplyConfiguration(new MatchIdWorkerConfiguration());

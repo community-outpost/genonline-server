@@ -1595,6 +1595,38 @@ namespace GenOnlineService
 				});
 			}
 
+			// The live counts are in the memory of the lease holder. Reading them every second catches the peaks; a crash loses
+			// the readings since the last write.
+			GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Activity reading timer failed", () =>
+			{
+				if (LeaseHolder())
+				{
+					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(WebSocketManager.GetNumberOfUsersOnline(),
+						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), MatchmakingManager.QueuedSessions()));
+				}
+				return Task.CompletedTask;
+			});
+
+			// Not only on the lease holder: a copy that handed over still writes its last readings
+			GenOnlineService.Service.SelfRestartingTimer.Start(10000, stopping, app.Logger, "Activity write timer failed", async () =>
+			{
+				await RunObservedBackgroundJobAsync("activity_write", app.Logger, async () =>
+				{
+					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
+					await Database.StatsHistory.Recorder.Write(db);
+				}, stopping);
+			});
+
+			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, stopping, app.Logger, "Faction days timer failed", async () =>
+			{
+				await RunObservedBackgroundJobAsync("stats_history", app.Logger, async () =>
+				{
+					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
+					await Database.StatsHistory.FillFactionDays(db, DateTime.UtcNow, stopping);
+					await Database.StatsHistory.Purge(db, DateTime.UtcNow, stopping);
+				}, stopping, leaseHolderOnly: true);
+			});
+
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(30000, stopping, app.Logger, "Match file check timer failed", async () =>
 				{

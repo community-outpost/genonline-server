@@ -1834,17 +1834,18 @@ namespace Database
 				&& (match.Game == game || (zeroHour && match.Game == null)), cancellationToken);
 		}
 
-		// A match stored before its game was recorded counts as Zero Hour, the only game then
+		// The UTC day of utcNow. A match stored before its game was recorded counts as Zero Hour, the only game then
 		public static async Task<FactionStatsStructure> Compute(AppDbContext db, DateTime utcNow, string game, CancellationToken cancellationToken = default)
 		{
 			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
+			DateTime dayEnd = dayStart.AddDays(1);
 			int lastSide = FirstSide + FactionStatsStructure.numSides - 1;
 			bool zeroHour = game == ClientGames.ZeroHour;
 
 			var rows = await (
 				from player in db.MatchPlayers.AsNoTracking()
 				join match in db.Matches.AsNoTracking() on player.MatchId equals match.Id
-				where match.FinishedAt != null && match.FinishedAt >= dayStart && !match.HasAi
+				where match.FinishedAt != null && match.FinishedAt >= dayStart && match.FinishedAt < dayEnd && !match.HasAi
 					&& (match.Game == game || (zeroHour && match.Game == null))
 					&& player.UserId != null && player.Result != null
 					&& player.Side >= FirstSide && player.Side <= lastSide
