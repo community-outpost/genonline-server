@@ -6,7 +6,7 @@ namespace GenOnlineService.Tests;
 
 public class RoomMemberPresenceTests
 {
-	private static UserSession SessionOf(long userID) => WebSocketManager.GetAllDataFromUser(userID).Single();
+	private static UserSession SessionOf(long userID) => SessionRegistry.Shared.GetAllDataFromUser(userID).Single();
 
 	private static string Json(object value) => JsonSerializer.Serialize(value, RealtimeJson.Create());
 
@@ -17,7 +17,7 @@ public class RoomMemberPresenceTests
 	public void ARoomMemberCarriesItsVisibleStatus(PresenceStatus status, string wire)
 	{
 		using IDisposable connected = AgreementGateTests.Connected(9101, "Idler");
-		WebSocketManager.GetSharedDataForUser(9101)!.PresenceStatus = status;
+		SessionRegistry.Shared.GetSharedDataForUser(9101)!.PresenceStatus = status;
 
 		Member member = RealtimeMembers.Of(SessionOf(9101));
 
@@ -31,7 +31,7 @@ public class RoomMemberPresenceTests
 	public void AnInvisibleMemberSendsNoStatus()
 	{
 		using IDisposable connected = AgreementGateTests.Connected(9102, "Ghost");
-		WebSocketManager.GetSharedDataForUser(9102)!.PresenceStatus = PresenceStatus.Invisible;
+		SessionRegistry.Shared.GetSharedDataForUser(9102)!.PresenceStatus = PresenceStatus.Invisible;
 
 		Member member = RealtimeMembers.Of(SessionOf(9102));
 

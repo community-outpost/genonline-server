@@ -1300,7 +1300,7 @@ namespace GenOnlineService
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
-			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
+			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
 			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
 			GenOnlineService.Realtime.ChatTranslator.Initialize(app.Configuration, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
@@ -1604,7 +1604,7 @@ namespace GenOnlineService
 			{
 				if (LeaseHolder())
 				{
-					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(WebSocketManager.GetNumberOfUsersOnline(),
+					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
 						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), MatchmakingManager.QueuedSessions()));
 				}
 				return Task.CompletedTask;

@@ -50,7 +50,7 @@ namespace GenOnlineService
 				return new ModerationResult { Result = EModerationResult.ReasonTooLong };
 			}
 
-			SharedUserData? target = WebSocketManager.GetSharedDataForUser(targetUserID);
+			SharedUserData? target = RealtimeOut.Sessions.GetSharedDataForUser(targetUserID);
 			if (target == null && !RealtimeControl.IsShared)
 			{
 				AppMetrics.RecordSecurityAction(EModerationAction.Kick.ToMetricLabel(), "target_offline");

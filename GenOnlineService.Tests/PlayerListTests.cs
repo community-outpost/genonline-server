@@ -75,7 +75,7 @@ public class PlayerListTests
 
 	private static string[] KeysOf(JsonElement player) => player.EnumerateObject().Select(property => property.Name).ToArray();
 
-	private static UserSession GameSessionOf(long userID) => WebSocketManager.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
+	private static UserSession GameSessionOf(long userID) => SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 
 	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => Lobby.FromLive(new LobbyLive
 	{
@@ -281,7 +281,7 @@ public class PlayerListTests
 	{
 		using IDisposable seen = AgreementGateTests.Connected(9321, "Zqghosta");
 		using IDisposable hidden = AgreementGateTests.Connected(9322, "Zqghostb");
-		WebSocketManager.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
+		SessionRegistry.Shared.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
 
 		foreach (ClaimsPrincipal caller in new[] { s_playersRead, Session() })
 		{

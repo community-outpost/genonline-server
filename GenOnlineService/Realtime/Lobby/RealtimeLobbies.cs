@@ -157,7 +157,7 @@ namespace GenOnlineService.Realtime
 		};
 
 		// A member who is not online here, such as one of a restored lobby before it reconnects, shows the name the lobby stored
-		private static Member MemberOf(LobbyMember member) => WebSocketManager.GetSharedDataForUser(member.UserID) == null
+		private static Member MemberOf(LobbyMember member) => RealtimeOut.Sessions.GetSharedDataForUser(member.UserID) == null
 			? RealtimeMembers.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
 			: RealtimeMembers.Of(member.UserID);
 
@@ -363,6 +363,6 @@ namespace GenOnlineService.Realtime
 			RealtimeOut.Session(member.GetSession().TryGetTarget(out UserSession? session) ? session : null);
 
 		public static string? ConnectionOf(UserSession? session) =>
-			session == null ? null : WebSocketManager.GetWebSocketForSession(session)?.ConnectionId;
+			session == null ? null : RealtimeOut.Sessions.GetWebSocketForSession(session)?.ConnectionId;
 	}
 }

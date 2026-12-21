@@ -184,13 +184,13 @@ public static class DiscordCommands
 			{
 				TimeSpan uptime = DateTime.UtcNow.Subtract(Program.g_LastStartTime);
 				return $"Up since {When(Program.g_LastStartTime)} ({uptime.Days}d {uptime.Hours}h {uptime.Minutes}m). "
-					+ $"{GenOnlineService.WebSocketManager.GetNumberOfUsersOnline()} players online, peak {GenOnlineService.WebSocketManager.g_PeakConnectionCount} since the start, "
+					+ $"{RealtimeOut.Sessions.GetNumberOfUsersOnline()} players online, peak {RealtimeOut.Sessions.g_PeakConnectionCount} since the start, "
 					+ $"{ServiceLocator.Services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
 			}
 			case "whois":
 			{
 				string lookup = Option<string>(command, "name") ?? String.Empty;
-				SharedUserData? found = GenOnlineService.WebSocketManager.GetSharedDataForUser(lookup);
+				SharedUserData? found = RealtimeOut.Sessions.GetSharedDataForUser(lookup);
 				return found != null
 					? $"{Database.DisplayNames.Format(found.m_strDisplayName, found.m_NameTag)} is user {found.m_UserID}."
 					: $"{lookup} is not online, or more than one online player has that name: use Name#tag.";

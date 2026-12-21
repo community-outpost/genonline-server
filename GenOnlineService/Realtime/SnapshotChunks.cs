@@ -35,7 +35,7 @@ namespace GenOnlineService.Realtime
 		public const int InviteCost = 2;
 
 		public static bool Wanted(string? header) => header == "1";
-		public static bool Wanted(UserSession session) => WebSocketManager.GetWebSocketForSession(session)?.JoinsSnapshotParts ?? false;
+		public static bool Wanted(UserSession session) => RealtimeOut.Sessions.GetWebSocketForSession(session)?.JoinsSnapshotParts ?? false;
 
 		// The range of every list in each part, in list order. There is always one part, and an entry that costs more than the budget goes out alone.
 		public static List<Range[]> Plan(int budget, params (int Count, int Weight)[] lists)
