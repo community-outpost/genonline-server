@@ -23,39 +23,39 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 
 // The queue as live state: written after every matchmaking tick, restored as tickets that wait for their players to reconnect
-static partial class MatchmakingManager
+public sealed partial class MatchmakingQueue
 {
-	private static string? s_livePublished;
-	private static int s_liveGeneration = -1;
-	private static long s_liveNextRewrite;
+	private string? s_livePublished;
+	private int s_liveGeneration = -1;
+	private long s_liveNextRewrite;
 
-	private static readonly ConcurrentDictionary<long, (QueueTicketLive Ticket, QueueBucketLive? Bucket)> s_restoredTickets = new();
+	private readonly ConcurrentDictionary<long, (QueueTicketLive Ticket, QueueBucketLive? Bucket)> s_restoredTickets = new();
 
 	// The bucket that stands in for a restored one, so its members find each other again with the widening it had
-	private static readonly ConcurrentDictionary<int, MatchmakingBucket> s_restoredBuckets = new();
-	private static readonly object s_restoreLock = new();
-	private static long s_restoredDeadline;
+	private readonly ConcurrentDictionary<int, MatchmakingBucket> s_restoredBuckets = new();
+	private readonly object s_restoreLock = new();
+	private long s_restoredDeadline;
 
-	internal static bool HasRestoredTickets => !s_restoredTickets.IsEmpty;
+	internal bool HasRestoredTickets => !s_restoredTickets.IsEmpty;
 
-	internal static bool HasRestoredTicket(long userID) => s_restoredTickets.ContainsKey(userID);
+	internal bool HasRestoredTicket(long userID) => s_restoredTickets.ContainsKey(userID);
 
-	internal static long[] RestoredTicketUsers() => s_restoredTickets.Keys.ToArray();
+	internal long[] RestoredTicketUsers() => s_restoredTickets.Keys.ToArray();
 
 	// How a seat or a ticket that ended unclaimed tells friends, tests replace it
 	internal static Action<long> PublishPresence { get; set; } = RealtimeHub.PublishPresence;
 
 	// Set while a planned handover captures and hands the queue over, so no match forms from a ticket that is moving
-	internal static volatile bool HoldFormation;
+	internal volatile bool HoldFormation;
 
 	// Only the copy that owns the queue forms matches, always true without live state
-	internal static bool FormsMatches => !HoldFormation && (!RealtimeLiveState.Enabled || RealtimeLiveState.Owns(LiveKeys.Queue));
+	internal bool FormsMatches => !HoldFormation && (!RealtimeLiveState.Enabled || RealtimeLiveState.Owns(LiveKeys.Queue));
 
-	internal static void ForceLivePublish() => s_livePublished = null;
+	internal void ForceLivePublish() => s_livePublished = null;
 
 	// The queue left this copy: searching and waiting players leave the local queue without a status, a locked setup finishes here. Returns the released
 	// players, who reconnect to the copy that owns the queue and keep their tickets there.
-	internal static async Task<IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)>> ReleaseQueueAsync()
+	internal async Task<IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)>> ReleaseQueueAsync()
 	{
 		HashSet<UserSession> released = new(ReferenceEqualityComparer.Instance);
 		foreach (ConcurrentBag<MatchmakingBucket> bag in m_dictMatchmakingBuckets.Values)
@@ -115,7 +115,7 @@ static partial class MatchmakingManager
 	}
 
 	// A fenced copy owns no queue: everything local goes, the sessions close next
-	internal static void DropAllLocal()
+	internal void DropAllLocal()
 	{
 		HoldFormation = false;
 		foreach (ConcurrentBag<MatchmakingBucket> bag in m_dictMatchmakingBuckets.Values)
@@ -148,7 +148,7 @@ static partial class MatchmakingManager
 
 	private static GameBuild GameBuildOf(LiveBuild build) => new GameBuild(build.Game ?? String.Empty, build.ExeCrc, build.IniCrc, (EKnownAnticheatID)build.AnticheatId);
 
-	internal static QueueLive CaptureQueue()
+	internal QueueLive CaptureQueue()
 	{
 		long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 		List<QueueBucketLive> buckets = new();
@@ -224,7 +224,7 @@ static partial class MatchmakingManager
 	}
 
 	// The tick seam: the queue is written when it differs from what was written last or every entity must be written again
-	internal static void PublishLiveState()
+	internal void PublishLiveState()
 	{
 		if (!RealtimeLiveState.Writing || !RealtimeLiveState.Owns(LiveKeys.Queue))
 		{
@@ -245,7 +245,7 @@ static partial class MatchmakingManager
 	}
 
 	// Keeps the restored tickets until their players reconnect or the grace ends, a committed start stays out since its lobby is restored in game
-	internal static int RestoreQueue(QueueLive queue, long graceMs)
+	internal int RestoreQueue(QueueLive queue, long graceMs)
 	{
 		s_restoredTickets.Clear();
 		s_restoredBuckets.Clear();
@@ -264,7 +264,7 @@ static partial class MatchmakingManager
 	}
 
 	// sent by the old copy of a handover after the queue moved
-	internal static void AddRestoredTicket(QueueTicketLive ticket, long graceMs)
+	internal void AddRestoredTicket(QueueTicketLive ticket, long graceMs)
 	{
 		if (ticket.PlaylistId < 0 || ticket.PlaylistId > UInt16.MaxValue || !Playlists.ContainsKey((UInt16)ticket.PlaylistId))
 		{
@@ -280,7 +280,7 @@ static partial class MatchmakingManager
 		while (deadline > current && Interlocked.CompareExchange(ref s_restoredDeadline, deadline, current) != current);
 	}
 
-	internal static void DropExpiredRestoredTickets()
+	internal void DropExpiredRestoredTickets()
 	{
 		if (!s_restoredTickets.IsEmpty && Environment.TickCount64 >= Interlocked.Read(ref s_restoredDeadline))
 		{
@@ -299,7 +299,7 @@ static partial class MatchmakingManager
 	}
 
 	// a matched setup in progress also sends MatchRequeue setup_failed
-	internal static async Task<bool> ReattachRestoredTicketAsync(UserSession session, SessionRegistry registry)
+	internal async Task<bool> ReattachRestoredTicketAsync(UserSession session, SessionRegistry registry)
 	{
 		if (!s_restoredTickets.TryRemove(session.m_UserID, out (QueueTicketLive Ticket, QueueBucketLive? Bucket) restored)
 			|| Environment.TickCount64 >= Interlocked.Read(ref s_restoredDeadline)
@@ -352,14 +352,14 @@ static partial class MatchmakingManager
 	}
 
 	// The first member back creates the stand in bucket with the stored widening, the others join it, caller holds the session's matchmaking lock
-	private static async Task<bool> JoinRestoredBucketAsync(UserSession session, Playlist playlist, QueueBucketLive stored, SessionRegistry registry)
+	private async Task<bool> JoinRestoredBucketAsync(UserSession session, Playlist playlist, QueueBucketLive stored, SessionRegistry registry)
 	{
 		MatchmakingBucket? existing;
 		lock (s_restoreLock)
 		{
 			if (!s_restoredBuckets.TryGetValue(stored.Index, out existing) || existing.IsMergedAway() || existing.CurrentMemberCount() == 0)
 			{
-				MatchmakingBucket created = new MatchmakingBucket(registry, playlist.PlaylistID, session, playlist.MinPlayers, playlist.DesiredPlayers,
+				MatchmakingBucket created = new MatchmakingBucket(this, registry, playlist.PlaylistID, session, playlist.MinPlayers, playlist.DesiredPlayers,
 					new ConcurrentList<int>(stored.MapIndexes ?? new()), GameBuildOf(stored.Build ?? new LiveBuild()));
 				created.RestoreWidening(stored.EloExpansionIteration);
 				m_dictMatchmakingBuckets.GetOrAdd(playlist.PlaylistID, _ => new ConcurrentBag<MatchmakingBucket>()).Add(created);
@@ -446,7 +446,7 @@ static partial class MatchmakingManager
 				m_bHasStartedCountdown = false;
 				m_bWaitingOnMeshConnectivityChecks = false;
 			}
-			MatchmakingManager.DestroyBucket(this);
+			m_queue.DestroyBucket(this);
 			return true;
 		}
 

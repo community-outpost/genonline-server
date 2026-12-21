@@ -186,9 +186,12 @@ public class Playlist
 	}
 }
 
-static partial class MatchmakingManager
+public sealed partial class MatchmakingQueue
 {
-	private static readonly ILogger s_log = AppLog.For(typeof(MatchmakingManager));
+	// The one queue of the running service: the container hands it out and MatchmakingManager forwards to it
+	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue();
+
+	private static readonly ILogger s_log = AppLog.For("MatchmakingManager"); // the category the class had before it became this one
 	// World Series 2026 Qualification in September requires the matchmaking to be
 	// based off the monthly ELO.
 	internal static int GetMatchmakingElo(PlayerStats stats)
@@ -202,7 +205,7 @@ static partial class MatchmakingManager
 			: stats.EloRating;
 	}
 
-	public static bool PlayerWidenSearch(UserSession playerSession)
+	public bool PlayerWidenSearch(UserSession playerSession)
 	{
 		if (!playerSession.IsRegisteredForMatchmaking)
 		{
@@ -441,7 +444,7 @@ static partial class MatchmakingManager
 
 		private Formation? TryBeginFormation(Playlist playlist, bool graceExpired)
 		{
-			if (!FormsMatches) return null;
+			if (!m_queue.FormsMatches) return null;
 			lock (m_StateLock)
 			{
 				if (IsLockedForMatchStart() || m_bMergedAway) return null;
@@ -831,7 +834,7 @@ static partial class MatchmakingManager
 
 					if (memberUserData?.GameStats != null)
 					{
-						avgElo += MatchmakingManager.GetMatchmakingElo(memberUserData.GameStats);
+						avgElo += GetMatchmakingElo(memberUserData.GameStats);
 						++numContributingMembers;
 					}
                 }
@@ -869,10 +872,12 @@ static partial class MatchmakingManager
 		}
 
 		private readonly SessionRegistry m_sessions;
-		public MatchmakingBucket(SessionRegistry sessions, UInt16 playlistID, UserSession owningSession, int minPlayers, int desiredPlayers, ConcurrentList<int> mapIndices, GameBuild build, bool botOpponent = false)
+		private readonly MatchmakingQueue m_queue;
+		public MatchmakingBucket(MatchmakingQueue queue, SessionRegistry sessions, UInt16 playlistID, UserSession owningSession, int minPlayers, int desiredPlayers, ConcurrentList<int> mapIndices, GameBuild build, bool botOpponent = false)
 		{
 			PlaylistID = playlistID;
 			m_sessions = sessions;
+			m_queue = queue;
 			BotOpponent = botOpponent;
 			MinPlayers = minPlayers;
 			DesiredPlayers = desiredPlayers;
@@ -908,7 +913,7 @@ static partial class MatchmakingManager
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					MatchmakingManager.RecordQueueExit(memberSession, "matched");
+					RecordQueueExit(memberSession, "matched");
 					memberSession.IsRegisteredForMatchmaking = false;
 					RealtimeOut.Fire(RealtimeOut.UserGame(memberSession.m_UserID).MatchStart(matchStart));
 				}
@@ -916,7 +921,7 @@ static partial class MatchmakingManager
 
 			await lobby.UpdateState(ELobbyState.INGAME);
 			await lobby.BroadcastStartGameAsync();
-			MatchmakingManager.DestroyBucket(this);
+			m_queue.DestroyBucket(this);
 		}
 
 		private void QueueSetupProgress(int timeoutMSec, int countdownMSec = 0)
@@ -1017,7 +1022,7 @@ static partial class MatchmakingManager
 								{
 									if (HasPlayer(session))
 									{
-										MatchmakingManager.RecordQueueExit(session, "join_timeout");
+										RecordQueueExit(session, "join_timeout");
 										session.IsRegisteredForMatchmaking = false;
 										dropped = true;
 									}
@@ -1047,7 +1052,7 @@ static partial class MatchmakingManager
 				m_lstMembers.Clear();
 				m_LobbyID = -1;
 
-				MatchmakingManager.DestroyBucket(this);
+				m_queue.DestroyBucket(this);
 			}
 			finally
 			{
@@ -1098,7 +1103,7 @@ static partial class MatchmakingManager
 				// nobody left? clean ourselves up rather than lingering as a ghost bucket
 				if (CurrentMemberCount() == 0 && !bWaitingOnLobbyJoins && !bHasStartedCountdown)
 				{
-					MatchmakingManager.DestroyBucket(this);
+					m_queue.DestroyBucket(this);
 					return;
 				}
 
@@ -1359,7 +1364,7 @@ static partial class MatchmakingManager
 								UserSession? memberSession = member.GetAssociatedSession();
 								if (memberSession != null)
 								{
-									MatchmakingManager.RecordQueueExit(memberSession, "setup_failed");
+									RecordQueueExit(memberSession, "setup_failed");
 									memberSession.IsRegisteredForMatchmaking = false;
 									await SendLeft(memberSession, "setup_failed");
 								}
@@ -1367,7 +1372,7 @@ static partial class MatchmakingManager
 
 							m_bWaitingOnLobbyJoins = false;
 							m_timeStartedWaitingOnLobbyJoins = -1;
-							MatchmakingManager.DestroyBucket(this);
+							m_queue.DestroyBucket(this);
 							return;
 						}
 
@@ -1429,7 +1434,7 @@ static partial class MatchmakingManager
 		// TODO_MATCHMAKING: Delete buckets if participants becomes 0
 	}
 	// Using ConcurrentBag instead of ConcurrentList for lock-free bucket management
-	private static ConcurrentDictionary<UInt16, ConcurrentBag<MatchmakingBucket>> m_dictMatchmakingBuckets = new();
+	private ConcurrentDictionary<UInt16, ConcurrentBag<MatchmakingBucket>> m_dictMatchmakingBuckets = new();
 
 	// The playlists staff set up, read from the catalog snapshot
 	private static IReadOnlyDictionary<UInt16, Playlist> Playlists => GenOnlineService.Playlists.PlaylistCatalog.Current.Playlists;
@@ -1437,7 +1442,7 @@ static partial class MatchmakingManager
 	public static IReadOnlyDictionary<UInt16, Playlist> GetPlaylists() { return Playlists; }
 
 	// A queue entry holds map indexes of the playlist as it was, so a changed playlist sends its queued players back to the start
-	internal static async Task CancelQueuedAsync(IReadOnlySet<UInt16> playlistIDs)
+	internal async Task CancelQueuedAsync(IReadOnlySet<UInt16> playlistIDs)
 	{
 		var queued = new HashSet<UserSession>();
 		foreach (WeakReference<UserSession> wrSession in lstSessions)
@@ -1465,7 +1470,7 @@ static partial class MatchmakingManager
 	}
 
 	// Everyone searching: waiting for a bucket, or in one whose match has not started
-	internal static HashSet<UserSession> QueuedSessions()
+	internal HashSet<UserSession> QueuedSessions()
 	{
 		var queued = new HashSet<UserSession>();
 		foreach (WeakReference<UserSession> wrSession in lstSessions)
@@ -1482,7 +1487,7 @@ static partial class MatchmakingManager
 		return queued;
 	}
 
-	public static int GetTotalQueuedPlayersInPlaylist(UInt16 playlistID)
+	public int GetTotalQueuedPlayersInPlaylist(UInt16 playlistID)
 	{
 		int totalPlayers = 0;
 
@@ -1497,7 +1502,7 @@ static partial class MatchmakingManager
 		return totalPlayers;
 	}
 
-	public static async Task Tick(SessionRegistry registry)
+	public async Task Tick(SessionRegistry registry)
 	{
 		// a playlist staff add while the service runs gets its buckets here
 		foreach (var kvPair in Playlists)
@@ -1658,7 +1663,7 @@ static partial class MatchmakingManager
 									}
 
 									// must be within initial elo threshold for a join, otherwise we'll make a bucket and try to merge buckets using the elo iteration expansion algorithm
-									int matchmakingElo = thisSessionUserData.GameStats != null ? MatchmakingManager.GetMatchmakingElo(thisSessionUserData.GameStats) : EloConfig.BaseRating;
+									int matchmakingElo = thisSessionUserData.GameStats != null ? GetMatchmakingElo(thisSessionUserData.GameStats) : EloConfig.BaseRating;
 									int eloExpansionToUse = (mmBucket.GetAvgElo() >= EloConfig.HighEloThreshold || matchmakingElo >= EloConfig.HighEloThreshold) ? EloConfig.EloExpansionValue_HighELO : EloConfig.EloExpansionValue_Standard;
 									if (playlist.BotOpponent || mmBucket.IsAvgEloWithinThreshold(matchmakingElo, eloExpansionToUse))
 									{
@@ -1684,7 +1689,7 @@ static partial class MatchmakingManager
 								// didnt find a bucket? make one
 								if (bucketInUse == null)
 								{
-									MatchmakingBucket newBucket = new MatchmakingBucket(registry, playlist.PlaylistID, thisSession, playlist.MinPlayers, playlist.DesiredPlayers, thisSession.MatchmakingMapIndicies, thisSession.MatchmakingBuild, playlist.BotOpponent);
+									MatchmakingBucket newBucket = new MatchmakingBucket(this, registry, playlist.PlaylistID, thisSession, playlist.MinPlayers, playlist.DesiredPlayers, thisSession.MatchmakingMapIndicies, thisSession.MatchmakingBuild, playlist.BotOpponent);
 									m_dictMatchmakingBuckets[thisSession.MatchmakingPlaylistID].Add(newBucket);
 									bucketInUse = newBucket;
 								}
@@ -1732,9 +1737,9 @@ static partial class MatchmakingManager
 	}
 
 	// TODO_MATCHMAKING: Deregister player if they disconnect or leave quickmatch
-	private static ConcurrentList<WeakReference<UserSession>> lstSessions = new();
+	private ConcurrentList<WeakReference<UserSession>> lstSessions = new();
 
-	private static bool IsPendingSession(UserSession session)
+	private bool IsPendingSession(UserSession session)
 	{
 		foreach (WeakReference<UserSession> wrSession in lstSessions)
 		{
@@ -1747,7 +1752,7 @@ static partial class MatchmakingManager
 		return false;
 	}
 
-	private static void RemovePendingSession(UserSession session)
+	private void RemovePendingSession(UserSession session)
 	{
 		foreach (WeakReference<UserSession> wrSession in lstSessions.ToList())
 		{
@@ -1768,7 +1773,7 @@ static partial class MatchmakingManager
 			Stopwatch.GetElapsedTime(startedAt));
 	}
 
-	internal static async Task<bool> TryRequeueRegisteredPlayer(UserSession session, MatchRequeueReason reason)
+	internal async Task<bool> TryRequeueRegisteredPlayer(UserSession session, MatchRequeueReason reason)
 	{
 		await session.MatchmakingStateLock.WaitAsync();
 		try
@@ -1792,8 +1797,8 @@ static partial class MatchmakingManager
 		}
 	}
 
-	private static ConcurrentQueue<MatchmakingBucket> m_bucketsPendingDeletion = new();
-	public static void DestroyBucket(MatchmakingBucket bucket)
+	private ConcurrentQueue<MatchmakingBucket> m_bucketsPendingDeletion = new();
+	public void DestroyBucket(MatchmakingBucket bucket)
 	{
 		bucket.MarkPendingDeletion();
 		m_bucketsPendingDeletion.Enqueue(bucket);
@@ -1803,7 +1808,7 @@ static partial class MatchmakingManager
 
 	public static int MinSelectedMapsOf(Playlist playlist) => Math.Max(1, playlist.MinSelectedMaps);
 
-	internal static async Task<ERegisterResult> RegisterPlayer(UserSession plr, UInt16 playlistID, IReadOnlyList<int> mapIndices, GameBuild build, SessionRegistry registry)
+	internal async Task<ERegisterResult> RegisterPlayer(UserSession plr, UInt16 playlistID, IReadOnlyList<int> mapIndices, GameBuild build, SessionRegistry registry)
 	{
 		using Activity? activity = AppMetrics.StartActivity("matchmaking.register");
 		activity?.SetTag("user.id", plr.m_UserID);
@@ -1890,7 +1895,7 @@ static partial class MatchmakingManager
 
 	internal sealed record MatchmakingDetachment(bool CancellationRejected, List<(Lobby Lobby, LobbyMember Member)> Members);
 
-	private static MatchmakingDetachment RemovePlayerFromAllBuckets(UserSession player)
+	private MatchmakingDetachment RemovePlayerFromAllBuckets(UserSession player)
 	{
 		var lobbies = ServiceLocator.Services.GetRequiredService<LobbyManager>();
 		bool rejected = false;
@@ -1914,7 +1919,7 @@ static partial class MatchmakingManager
 
 	// Only matchmaking state is changed here. Membership effects run after releasing
 	// this lock, so lifecycle operations can acquire user gate -> matchmaking lock.
-	internal static async Task<MatchmakingDetachment> DetachSessionAsync(UserSession player)
+	internal async Task<MatchmakingDetachment> DetachSessionAsync(UserSession player)
 	{
 		await player.MatchmakingStateLock.WaitAsync();
 		try

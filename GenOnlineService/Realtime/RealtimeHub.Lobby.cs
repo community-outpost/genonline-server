@@ -854,17 +854,17 @@ namespace GenOnlineService.Realtime
 			}
 
 			UInt16 playlistID = (UInt16)request.PlaylistId;
-			MatchmakingManager.ERegisterResult registered = await MatchmakingManager.RegisterPlayer(Session, playlistID, request.MapIndexes,
+			MatchmakingQueue.ERegisterResult registered = await MatchmakingManager.RegisterPlayer(Session, playlistID, request.MapIndexes,
 				GameBuild.Of(build), m_sessions);
 
 			return registered switch
 			{
-				MatchmakingManager.ERegisterResult.Accepted => Result.Success(),
-				MatchmakingManager.ERegisterResult.TooFewMaps => Result.Fail(ErrorCodes.MatchmakingTooFewMaps,
+				MatchmakingQueue.ERegisterResult.Accepted => Result.Success(),
+				MatchmakingQueue.ERegisterResult.TooFewMaps => Result.Fail(ErrorCodes.MatchmakingTooFewMaps,
 					new { Min = MatchmakingManager.GetPlaylists().TryGetValue(playlistID, out global::Playlist? playlist) ? MatchmakingManager.MinSelectedMapsOf(playlist) : 1 }),
-				MatchmakingManager.ERegisterResult.AlreadyQueued => Result.Fail(ErrorCodes.MatchmakingAlreadyQueued),
-				MatchmakingManager.ERegisterResult.StatsUnavailable => Result.Fail(ErrorCodes.MatchmakingStatsUnavailable),
-				MatchmakingManager.ERegisterResult.SessionUnavailable => Result.NotFound("session"),
+				MatchmakingQueue.ERegisterResult.AlreadyQueued => Result.Fail(ErrorCodes.MatchmakingAlreadyQueued),
+				MatchmakingQueue.ERegisterResult.StatsUnavailable => Result.Fail(ErrorCodes.MatchmakingStatsUnavailable),
+				MatchmakingQueue.ERegisterResult.SessionUnavailable => Result.NotFound("session"),
 				_ => Result.Fail(ErrorCodes.MatchmakingInvalidPlaylist, new { PlaylistId = request.PlaylistId }),
 			};
 		}
