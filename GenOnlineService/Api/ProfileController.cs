@@ -28,7 +28,6 @@ using System.Text.Json;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	public sealed class ProfileController : ApiControllerBase
 	{

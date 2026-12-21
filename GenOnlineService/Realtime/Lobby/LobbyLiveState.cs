@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Failover;
-using GenOnlineService.Realtime;
 using System.Globalization;
 
 namespace GenOnlineService

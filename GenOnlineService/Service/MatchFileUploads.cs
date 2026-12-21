@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;

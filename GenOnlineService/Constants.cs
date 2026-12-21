@@ -765,7 +765,7 @@ namespace GenOnlineService
 
 		internal bool SetPeerTransports(object connection, IEnumerable<string?>? transports)
 		{
-			string[] list = GenOnlineService.Realtime.ConnectionOrder.PluginTransports(transports);
+			string[] list = GenOnlineService.ConnectionOrder.PluginTransports(transports);
 			while (true)
 			{
 				PeerTransportsOf current = m_peerTransports;

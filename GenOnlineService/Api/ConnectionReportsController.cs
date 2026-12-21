@@ -23,7 +23,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 	using GenOnlineService.Rest;
 
 	public static class ConnectionReportValidation

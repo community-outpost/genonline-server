@@ -16,7 +16,9 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-namespace GenOnlineService.Realtime
+using GenOnlineService.Contracts;
+
+namespace GenOnlineService
 {
 	public readonly record struct PeerPairState(int Attempt, int Step);
 
