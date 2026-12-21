@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace GenOnlineService.Tests
@@ -36,6 +37,30 @@ namespace GenOnlineService.Tests
 		public void TheStaticCallersReadTheSharedRegistry()
 		{
 			Assert.Same(SessionRegistry.Shared.GetUserDataCache(), WebSocketManager.GetUserDataCache());
+		}
+
+		// The uses of WebSocketManager left in the service. New code takes a SessionRegistry by its constructor;
+		// lower the number as callers move, and delete WebSocketManager with this test at zero.
+		private const int StaticUsesLeft = 95;
+
+		[Fact]
+		public void NoNewCodeGoesThroughWebSocketManager()
+		{
+			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
+			{
+				dir = dir.Parent;
+			}
+			Assert.NotNull(dir);
+
+			string service = Path.Combine(dir!.FullName, "GenOnlineService");
+			char slash = Path.DirectorySeparatorChar;
+			int uses = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
+				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}"))
+				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bWebSocketManager\.").Count);
+
+			Assert.True(uses <= StaticUsesLeft, $"{uses} uses of WebSocketManager, {StaticUsesLeft} allowed: take a SessionRegistry by the constructor");
+			Assert.True(uses == StaticUsesLeft, $"{uses} uses of WebSocketManager are left: lower StaticUsesLeft to {uses}");
 		}
 	}
 }
