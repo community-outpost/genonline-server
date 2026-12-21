@@ -44,11 +44,7 @@ namespace GenOnlineService.Identity
 			{
 				return [];
 			}
-			List<(string Document, string Version)> agreed = (await db.UserAgreements.AsNoTracking()
-				.Where(a => a.UserID == userID)
-				.Select(a => new { a.Document, a.Version })
-				.ToListAsync(cancellationToken))
-				.Select(a => (a.Document, a.Version)).ToList();
+			List<(string Document, string Version)> agreed = await Database.Users.AgreedVersionsOf(db, userID, cancellationToken);
 			return required.Where(d => !agreed.Contains((d.Name, d.Version!))).ToList();
 		}
 
@@ -64,7 +60,7 @@ namespace GenOnlineService.Identity
 
 		public static async Task<Dictionary<string, UserAgreement>> LatestAsync(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default)
 		{
-			List<UserAgreement> rows = await db.UserAgreements.AsNoTracking().Where(a => a.UserID == userID).ToListAsync(cancellationToken);
+			List<UserAgreement> rows = await Database.Users.AgreementsOf(db, userID, cancellationToken);
 			return rows.GroupBy(a => a.Document, StringComparer.Ordinal)
 				.ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.AgreedAt).First(), StringComparer.Ordinal);
 		}
@@ -79,14 +75,14 @@ namespace GenOnlineService.Identity
 			}
 
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			if (await db.UserAgreements.AnyAsync(a => a.UserID == userID && a.Document == document && a.Version == version))
+			if (await Database.Users.HasAgreed(db, userID, document, version))
 			{
 				return true;
 			}
 
 			DateTime now = DateTime.UtcNow;
-			db.UserAgreements.Add(new UserAgreement { UserID = userID, Document = document, Version = version, AgreedAt = now });
-			db.AuditLog.Add(new AuditLogEntry
+			Database.Users.AddAgreement(db, new UserAgreement { UserID = userID, Document = document, Version = version, AgreedAt = now });
+			Database.Moderation.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = now,
 				ActorKind = AuditActorKinds.User,

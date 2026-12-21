@@ -65,7 +65,7 @@ namespace GenOnlineService.Identity
 		public async Task<bool> NeedsTwoFactor(Int64 userID)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			List<string> roles = await db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
+			List<string> roles = await Database.StoredRoles.RolesOf(db, userID);
 			return roles.Any(StaffRoles.NeedsTwoFactor);
 		}
 
@@ -148,7 +148,7 @@ namespace GenOnlineService.Identity
 		{
 			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await db.Users.Where(u => u.ID == user.ID).ExecuteUpdateAsync(setters => setters.SetProperty(u => u.LastSignInAt, now));
+			await Database.Users.SetLastSignIn(db, user.ID, now);
 			user.LastSignInAt = now;
 		}
 
@@ -166,17 +166,12 @@ namespace GenOnlineService.Identity
 			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var transaction = await db.Database.BeginTransactionAsync();
-			int updated = await db.Users.Where(u => u.ID == userID && u.SecurityStamp == stamp).ExecuteUpdateAsync(setters => setters
-				.SetProperty(u => u.PasswordHash, passwordHash)
-				.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N"))
-				.SetProperty(u => u.LockoutEndAt, (DateTime?)null)
-				.SetProperty(u => u.FailedSignInCount, 0)
-				.SetProperty(u => u.UpdatedAt, now));
+			int updated = await Database.Users.SetPassword(db, userID, stamp, passwordHash, now);
 			if (updated == 0)
 			{
 				return false;
 			}
-			db.AuditLog.Add(new AuditLogEntry
+			Database.Moderation.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = DateTime.UtcNow,
 				ActorKind = AuditActorKinds.User,
@@ -233,7 +228,7 @@ namespace GenOnlineService.Identity
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			string normalized = NameNormalizer.Normalize(user.Email);
-			string? stored = user.ID == 0 ? null : await db.Users.AsNoTracking().Where(u => u.ID == user.ID).Select(u => u.EmailNormalized).FirstOrDefaultAsync();
+			string? stored = user.ID == 0 ? null : await Database.Users.NormalizedEmailOf(db, user.ID);
 			if (user.ID != 0 && String.Equals(stored, normalized, StringComparison.Ordinal))
 			{
 				return IdentityResult.Success;

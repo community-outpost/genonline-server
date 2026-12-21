@@ -56,7 +56,7 @@ namespace GenOnlineService.Identity
 			user.PasswordHash = new PasswordHasher<User>().HashPassword(user, chosen);
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, PasswordResetAction);
-			db.AuditLog.Add(Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
+			Database.Moderation.AddAuditRow(db, Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			await EndLive(db, userID, live, tokens, "password reset");
@@ -71,9 +71,9 @@ namespace GenOnlineService.Identity
 			user.AuthenticatorKey = null;
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, TwoFactorResetAction);
-			db.AuditLog.Add(Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
+			Database.Moderation.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
-			await db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync();
+			await Database.Users.DeleteRecoveryCodes(db, userID);
 			await transaction.CommitAsync();
 			await EndLive(db, userID, live, tokens, "two-factor reset");
 		}
@@ -84,9 +84,7 @@ namespace GenOnlineService.Identity
 			await Database.GameSessionStore.DeleteUser(db, userID, null);
 
 			DateTime now = DateTime.UtcNow;
-			List<ApiToken> owned = await db.ApiTokens.AsTracking()
-				.Where(t => t.OwnerUserID == userID && (t.RevokedAt == null || t.RevokedAt > now) && t.ExpiresAt > now)
-				.ToListAsync();
+			List<ApiToken> owned = await Database.Users.TrackedLiveTokensOf(db, userID, now);
 			var tokenActor = new Rest.ApiTokenActor(actor.Kind, actor.UserID, actor.Name, actor.Source);
 			int tokens = 0;
 			foreach (ApiToken token in owned)
@@ -112,7 +110,7 @@ namespace GenOnlineService.Identity
 		}
 
 		private static async Task<User> Find(AppDbContext db, Int64 userID)
-			=> await db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID) ?? throw new InvalidOperationException($"No user with id {userID}.");
+			=> await Database.Users.GetTracked(db, userID) ?? throw new InvalidOperationException($"No user with id {userID}.");
 
 		private static void Unlock(User user)
 		{

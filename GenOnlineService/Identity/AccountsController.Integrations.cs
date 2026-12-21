@@ -272,8 +272,8 @@ namespace GenOnlineService.Identity
 				{
 					return IntegrationMissing();
 				}
-				permissions = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == id).Select(p => p.Permission).OrderBy(p => p).ToListAsync();
-				tokens = await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == id && t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now)).OrderByDescending(t => t.ID).ToListAsync();
+				permissions = await Database.Integrations.PermissionsOf(db, id);
+				tokens = await Database.Integrations.LiveTokensOf(db, id, now);
 			}
 			List<IntegrationClientInfo> apps = await IntegrationAdmin.ListClients(HttpContext.RequestServices, id);
 			ApiTokenSettings settings = IntegrationTokenSettings;

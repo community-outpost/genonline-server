@@ -143,7 +143,7 @@ namespace GenOnlineService.Identity
 			List<UserIdentity> identities;
 			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
 			{
-				identities = await db.Identities.AsNoTracking().Where(i => i.UserID == user.ID).OrderBy(i => i.CreatedAt).ToListAsync();
+				identities = await Database.Users.IdentitiesOldestFirst(db, user.ID);
 			}
 			if (identities.Count == 0)
 			{
@@ -180,10 +180,10 @@ namespace GenOnlineService.Identity
 			bool integration;
 			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
 			{
-				requests = await db.FriendRequests.AsNoTracking().CountAsync(r => r.ToUserId == user.ID && db.Users.Any(u => u.ID == r.FromUserId));
+				requests = await Database.Social.IncomingRequestCount(db, user.ID);
 				DateTime now = DateTime.UtcNow;
-				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await db.ChatGroupInvites.AsNoTracking().CountAsync(i => i.UserID == user.ID && i.ExpiresAt > now);
-				integration = await db.ServiceAccountMembers.AsNoTracking().AnyAsync(m => m.UserID == user.ID);
+				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await Database.GroupStore.OpenInviteCountOf(db, user.ID, now);
+				integration = await Database.Integrations.IsMember(db, user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };
 

@@ -587,10 +587,10 @@ namespace GenOnlineService.Identity
 			IEnumerable<OAuthClientSettings> clients = settings.Hosts.Split ? settings.Clients.Append(PortalSession.Client(settings.Hosts)) : settings.Clients;
 			foreach (OAuthClientSettings client in clients)
 			{
-				if (await db.Clients.AnyAsync(c => c.ClientID == client.ClientID) || await manager.FindByClientIdAsync(client.ClientID) != null)
+				if (await ClientStore.Exists(db, client.ClientID) || await manager.FindByClientIdAsync(client.ClientID) != null)
 				{
 					// taken before the id was reserved: the configured client is not registered until the integration's app goes
-					if (await db.Clients.AnyAsync(c => c.ClientID == client.ClientID && c.IntegrationID != null))
+					if (await ClientStore.HeldByIntegration(db, client.ClientID))
 					{
 						heldByIntegrations.Add(client.ClientID);
 						s_log.LogWarning("The configured client {ClientId} is not registered: an integration's app holds that id. Remove or rename the app with the clients command", client.ClientID);
@@ -611,10 +611,10 @@ namespace GenOnlineService.Identity
 
 				DateTime now = DateTime.UtcNow;
 				var row = new Client { ClientID = client.ClientID, Kind = client.Kind, Game = client.Game, FirstParty = true, Enabled = true, MinVersion = client.MinVersion, CreatedAt = now, UpdatedAt = now };
-				db.Clients.Add(row);
+				ClientStore.Add(db, row);
 				await db.SaveChangesAsync();
 
-				db.AuditLog.Add(new AuditLogEntry
+				Database.Moderation.AddAuditRow(db, new AuditLogEntry
 				{
 					CreatedAt = now,
 					ActorKind = AuditActorKinds.Cli,
@@ -634,7 +634,7 @@ namespace GenOnlineService.Identity
 			await GrantDeviceFlow(manager, db);
 
 			// the portal's return address follows Hosts:portal, whatever an earlier start registered; never of an integration's app that holds the id
-			if (settings.Hosts.Split && !await db.Clients.AnyAsync(c => c.ClientID == PortalSession.ClientID && c.IntegrationID != null)
+			if (settings.Hosts.Split && !await ClientStore.HeldByIntegration(db, PortalSession.ClientID)
 				&& await manager.FindByClientIdAsync(PortalSession.ClientID) is { } portal
 				&& !(await manager.GetRedirectUrisAsync(portal)).SequenceEqual([PortalSession.RedirectUri(settings.Hosts)]))
 			{
@@ -653,7 +653,7 @@ namespace GenOnlineService.Identity
 			foreach (string clientID in DeviceFlow.Clients)
 			{
 				object? application = await manager.FindByClientIdAsync(clientID);
-				if (application == null || !await db.Clients.AnyAsync(c => c.ClientID == clientID && c.Enabled))
+				if (application == null || !await ClientStore.IsEnabled(db, clientID))
 				{
 					continue;
 				}
