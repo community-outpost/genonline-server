@@ -20,6 +20,7 @@ namespace GenOnlineService.Tests
 		private const string PointerKey = "v1/channels/live/zerohour.json";
 		private const string Mac = "darwin-aarch64";
 		private const string Linux = "linux-x86_64";
+		private const string Windows64 = "windows-x86_64";
 
 		private static readonly DateTime Start = new(2026, 12, 18, 20, 0, 0, DateTimeKind.Utc);
 		private static readonly byte[] Executable = Encoding.ASCII.GetBytes("MZ" + String.Concat(Enumerable.Repeat("Generals Online release build. ", 40)));
@@ -135,6 +136,7 @@ namespace GenOnlineService.Tests
 				}
 				settings.Add(new("ReleaseFeed:platforms:0", Mac));
 				settings.Add(new("ReleaseFeed:platforms:1", Linux));
+				settings.Add(new("ReleaseFeed:platforms:2", Windows64));
 				Config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
 				RegisteredClient client = new(1, ZeroHour, ClientKinds.Game, "zerohour", true, true, null, []);
 				Builds = new ReleaseBuilds(Config, new HttpClient(Bucket), Clock, id => id == client.ClientID ? client : null);
@@ -173,9 +175,10 @@ namespace GenOnlineService.Tests
 			// Publishes the client of another platform the way the launcher lays it out, in its platform folder with its own pointer
 			public void PublishPlatform(string platform, string release, ulong sequence, byte[] binary)
 			{
+				string file = platform == Windows64 ? ZeroHour + ".exe" : ZeroHour;
 				string sha256 = Convert.ToHexStringLower(SHA256.HashData(binary));
 				Bucket.Objects[StoreKey(binary)] = new ZstdSharp.Compressor().Wrap(binary).ToArray();
-				byte[] manifest = Encoding.UTF8.GetBytes($"{{\"format\":1,\"game\":\"zerohour\",\"release\":\"{release}\",\"files\":[{{\"path\":\"{ZeroHour}\",\"sha256\":\"{sha256}\",\"size\":{binary.Length}}}]}}");
+				byte[] manifest = Encoding.UTF8.GetBytes($"{{\"format\":1,\"game\":\"zerohour\",\"release\":\"{release}\",\"files\":[{{\"path\":\"{file}\",\"sha256\":\"{sha256}\",\"size\":{binary.Length}}}]}}");
 				Put($"v1/releases/{platform}/zerohour/{release}/manifest.json", manifest);
 				Put($"v1/channels/live/{platform}/zerohour.json", Encoding.UTF8.GetBytes($"{{\"format\":1,\"release\":\"{release}\",\"manifest_sha256\":\"{Convert.ToHexString(SHA256.HashData(manifest))}\",\"sequence\":{sequence}}}"));
 			}
@@ -203,6 +206,21 @@ namespace GenOnlineService.Tests
 			Assert.True(linux.Ok);
 			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(Executable))).Code);
 			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, new string('2', 64))).Code);
+		}
+
+		[Fact]
+		public async Task AWindowsBuildForAnotherProcessorGetsTheBuild()
+		{
+			byte[] binary = Encoding.ASCII.GetBytes("MZ Generals Online x64 release build");
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Windows64, "2026.12.5", 1, binary);
+			await feed.GetAsync();
+
+			Result<ReleaseBuildResponse> result = await feed.Builds.GetAsync(ZeroHour, Sha256Of(binary));
+
+			Assert.True(result.Ok);
+			Assert.Equal(ExecutableCrc, result.Data!.Crc);
 		}
 
 		[Fact]

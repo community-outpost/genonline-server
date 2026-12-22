@@ -313,10 +313,11 @@ namespace GenOnlineService.Rest
 			}
 
 			ReleaseFeed.Manifest manifest = await m_feed.ReadManifestAsync(settings, client.Game, pointer, platform);
-			List<ReleaseFeed.FileEntry> entries = manifest.Files.Where(file => String.Equals(file.Path, client.ClientID, StringComparison.OrdinalIgnoreCase)).ToList();
+			string name = platform.StartsWith("windows-", StringComparison.Ordinal) ? client.ClientID + ".exe" : client.ClientID;
+			List<ReleaseFeed.FileEntry> entries = manifest.Files.Where(file => String.Equals(file.Path, name, StringComparison.OrdinalIgnoreCase)).ToList();
 			if (entries.Count != 1 || !IsSha256(entries[0].Sha256))
 			{
-				throw new InvalidDataException($"The manifest of {platform}/{client.Game} {pointer.Release} lists {entries.Count} valid files named {client.ClientID}");
+				throw new InvalidDataException($"The manifest of {platform}/{client.Game} {pointer.Release} lists {entries.Count} valid files named {name}");
 			}
 
 			string binary = entries[0].Sha256.ToLowerInvariant();
