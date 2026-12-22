@@ -50,7 +50,8 @@ namespace GenOnlineService.Rest
 			m_http = http;
 		}
 
-		public sealed record Settings(IReadOnlyList<Uri> BaseUrls, string Channel, IReadOnlyList<MinisignKey> Keys)
+		// Platforms names the platform folders of the clients built for another system, such as darwin-aarch64
+		public sealed record Settings(IReadOnlyList<Uri> BaseUrls, string Channel, IReadOnlyList<MinisignKey> Keys, IReadOnlyList<string>? Platforms = null)
 		{
 			public bool Usable => BaseUrls.Count > 0 && Keys.Count > 0;
 		}
@@ -86,8 +87,18 @@ namespace GenOnlineService.Rest
 				}
 			}
 
+			List<string> platforms = [];
+			foreach (string? platform in section.GetSection("platforms").Get<string?[]>() ?? [])
+			{
+				string trimmed = platform?.Trim() ?? "";
+				if (IsToken(trimmed) && !platforms.Contains(trimmed))
+				{
+					platforms.Add(trimmed);
+				}
+			}
+
 			string channel = section.GetValue<string>("channel")?.Trim() ?? "";
-			return new Settings(bases, IsToken(channel) ? channel : "live", keys);
+			return new Settings(bases, IsToken(channel) ? channel : "live", keys, platforms);
 		}
 
 		public sealed record Pointer
@@ -132,13 +143,19 @@ namespace GenOnlineService.Rest
 		// No content host has the object
 		public sealed class NotPublishedException(string key) : Exception($"{key} is not published");
 
+		// The documents of the Windows client have no platform folder
+		private static string FolderOf(string? platform)
+		{
+			return platform == null ? "" : platform + "/";
+		}
+
 		// The pointer of the channel of a game, or null when the channel has none. A turned off channel has a pointer with Disabled set.
-		public async Task<Pointer?> ReadPointerAsync(Settings settings, string game)
+		public async Task<Pointer?> ReadPointerAsync(Settings settings, string game, string? platform = null)
 		{
 			byte[] bytes;
 			try
 			{
-				bytes = await ReadSignedAsync(settings, $"{Prefix}/channels/{settings.Channel}/{game}.json", PointerLimit);
+				bytes = await ReadSignedAsync(settings, $"{Prefix}/channels/{settings.Channel}/{FolderOf(platform)}{game}.json", PointerLimit);
 			}
 			catch (NotPublishedException)
 			{
@@ -157,9 +174,9 @@ namespace GenOnlineService.Rest
 			return pointer;
 		}
 
-		public async Task<Manifest> ReadManifestAsync(Settings settings, string game, Pointer pointer)
+		public async Task<Manifest> ReadManifestAsync(Settings settings, string game, Pointer pointer, string? platform = null)
 		{
-			byte[] bytes = await ReadSignedAsync(settings, $"{Prefix}/releases/{game}/{pointer.Release}/manifest.json", ManifestLimit);
+			byte[] bytes = await ReadSignedAsync(settings, $"{Prefix}/releases/{FolderOf(platform)}{game}/{pointer.Release}/manifest.json", ManifestLimit);
 			if (!String.Equals(Convert.ToHexString(SHA256.HashData(bytes)), pointer.ManifestSha256, StringComparison.OrdinalIgnoreCase))
 			{
 				throw new InvalidDataException($"The manifest of {game} {pointer.Release} is not the one its pointer names");
