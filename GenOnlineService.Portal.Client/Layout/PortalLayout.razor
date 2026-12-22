@@ -101,6 +101,16 @@
                                     </BbSidebarMenuButton>
                                 </BbSidebarMenuItem>
                             }
+                            <BbSidebarMenuItem>
+                                <BbSidebarMenuButton Href="@PortalPages.StaffChat.Route" Tooltip="Chat with staff and players">
+                                    <LucideIcon Name="message-circle" Class="bb:h-4 bb:w-4" />
+                                    <span>@PortalPages.StaffChat.Label</span>
+                                </BbSidebarMenuButton>
+                                @if (m_unreadChat > 0)
+                                {
+                                    <BbSidebarMenuBadge>@PortalText.Count(m_unreadChat)</BbSidebarMenuBadge>
+                                }
+                            </BbSidebarMenuItem>
                         </BbSidebarMenu>
                     </BbSidebarGroup>
                     @if (PortalPages.Any(staff, PortalPages.Players, PortalPages.Matches, PortalPages.Leaderboards, PortalPages.Watchlist, PortalPages.Feedback))
@@ -365,6 +375,7 @@
     private int m_playersToReview;
     private int m_openAppeals;
     private int m_escalated;
+    private int m_unreadChat;
     private int? m_unseenNotices;
     private readonly CancellationTokenSource m_live = new();
     private DateTime m_countsAt;
@@ -436,6 +447,16 @@
         if (m_bell != null)
         {
             await m_bell.RefreshAsync();
+        }
+    }
+
+    // The open chat page knows its unread lines sooner than the counts stream
+    public void SetUnreadChat(int unread)
+    {
+        if (m_unreadChat != unread)
+        {
+            m_unreadChat = unread;
+            StateHasChanged();
         }
     }
 
@@ -624,6 +645,7 @@
             m_playersToReview = counts.PlayersToReview;
             m_openAppeals = counts.OpenAppeals;
             m_escalated = counts.Escalated;
+            m_unreadChat = counts.UnreadChat;
             CountsChanged?.Invoke();
             bool more = m_unseenNotices is int known && counts.UnseenNotices > known;
             bool changed = m_unseenNotices != counts.UnseenNotices;

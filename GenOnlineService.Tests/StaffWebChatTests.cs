@@ -1,0 +1,473 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using GenOnlineService.Portal.Client;
+using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace GenOnlineService.Tests;
+
+public class PortalWebChatFeedTests
+{
+	private static readonly DateTime s_now = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+
+	private static PortalWebChatLine Line(long id, string conversation = "channel:0", long sender = 5, string severity = "", string kind = PortalWebChatHit.Filter, int seconds = 0) => new()
+	{
+		Line = new PortalChatLogLine { Id = id, Conversation = conversation, Text = "text " + id, CreatedAt = s_now.AddSeconds(seconds), Sender = new PortalChatLogSender { Id = sender, Name = "P" + sender } },
+		Hits = severity.Length == 0 ? [] : [new PortalWebChatHit { Start = 0, End = 4, Kind = kind, Severity = severity }]
+	};
+
+	[Fact]
+	public void LinesStayInOrderAndALineSentAgainReplacesTheOneShown()
+	{
+		var feed = new PortalWebChatFeed();
+		Assert.False(feed.IsLoaded("channel:0"));
+		(PortalWebChatLine line, bool isNew)? live = feed.Read("data: " + JsonSerializer.Serialize(Line(9), PortalJson.Options), s_now);
+		Assert.True(live!.Value.isNew);
+		feed.Seed("channel:0", [Line(9), Line(8), Line(3)]);
+		Assert.Equal([3, 8, 9], feed.Lines("channel:0").Select(l => l.Id));
+
+		PortalWebChatLine deleted = Line(8) with { Line = Line(8).Line with { Deleted = true } };
+		Assert.False(feed.Read("data: " + JsonSerializer.Serialize(deleted, PortalJson.Options), s_now)!.Value.New);
+		Assert.True(feed.Lines("channel:0")[1].Line.Deleted);
+		Assert.Empty(feed.Lines("channel:1"));
+
+		// a removed line that was never loaded stays away
+		Assert.False(feed.Read("data: " + JsonSerializer.Serialize(deleted with { Line = deleted.Line with { Id = 2 } }, PortalJson.Options), s_now)!.Value.New);
+		Assert.Equal([3, 8, 9], feed.Lines("channel:0").Select(l => l.Id));
+	}
+
+	[Fact]
+	public void TheResumePointOnlyMovesForward()
+	{
+		var feed = new PortalWebChatFeed();
+		Assert.Null(feed.ResumeAfter(s_now));
+		feed.Seed("channel:0", [Line(30)]);
+		Assert.Equal(30, feed.ResumeAfter(s_now));
+		void Event(string id, int seconds)
+		{
+			Assert.Null(feed.Read("id: " + id, s_now.AddSeconds(seconds)));
+			Assert.Null(feed.Read("", s_now.AddSeconds(seconds)));
+		}
+		Event("40", 0);
+		Event("12", 1);
+		Assert.Null(feed.Read(": ping", s_now));
+		// cut off before its end, so it has to come again
+		Assert.Null(feed.Read("id: 41", s_now));
+		Assert.Equal(40, feed.LastId);
+		Event("50", 20);
+		Event("60", 40);
+		Assert.Equal(40, feed.ResumeAfter(s_now.AddSeconds(41)));
+		Assert.Equal(50, feed.ResumeAfter(s_now.AddSeconds(50)));
+		Assert.Equal(60, feed.ResumeAfter(s_now.AddSeconds(90)));
+	}
+
+	[Fact]
+	public void EndedMatchesAreForgottenAndLongRoomsAreCut()
+	{
+		var feed = new PortalWebChatFeed();
+		foreach (string conversation in new[] { "match:1", "match:2", "match:3", "channel:0", "dm:4" })
+		{
+			feed.Seed(conversation, [Line(1, conversation, severity: "low")]);
+		}
+		feed.Put("match:3", Line(2, "match:3", seconds: 280));
+		Assert.Equal(["match:1"], feed.Forget(new HashSet<string> { "match:2" }, null, s_now.AddSeconds(300)));
+		Assert.False(feed.IsLoaded("match:1"));
+		Assert.Equal((0, 1), (feed.Flagged("match:1"), feed.Flagged("match:2")));
+
+		feed.Seed("channel:0", Enumerable.Range(2, PortalWebChatFeed.Cap).Select(i => Line(i)));
+		Assert.True(feed.Trim("channel:0"));
+		Assert.False(feed.Trim("channel:0"));
+		Assert.Equal((PortalWebChatFeed.Cap, 0), (feed.Lines("channel:0").Count, feed.Flagged("channel:0")));
+	}
+
+	[Fact]
+	public void MildAlertsNeverPushOutASeriousOneAndAWorseTranslationAlertsAgain()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "high"), 1);
+		for (int i = 2; i < PortalWebChatAlerts.Cap + 50; i++)
+		{
+			alerts.Add(Line(i, sender: i + 100, severity: "low", seconds: i), 1);
+		}
+		Assert.Equal(PortalWebChatAlerts.Cap, alerts.Items.Count);
+		Assert.Contains(alerts.Items, a => a.LineId == 1);
+
+		alerts.Clear();
+		alerts.Add(Line(900, severity: "low"), 1);
+		alerts.MarkRead();
+		PortalWebChatAlert worse = alerts.Add(Line(900, severity: "high"), 1)!;
+		Assert.Equal((1, "high", false), (worse.Times, worse.Severity, worse.Read));
+		Assert.Null(alerts.Add(Line(900, severity: "high"), 1));
+		Assert.Single(alerts.Items);
+	}
+
+	[Fact]
+	public void RepeatsOfOnePlayerCountUpAndKeepTheWorstSeverity()
+	{
+		var alerts = new PortalWebChatAlerts();
+		Assert.Null(alerts.Add(Line(1), 1));
+		Assert.Null(alerts.Add(Line(2, sender: 1, severity: "high"), 1));
+		Assert.NotNull(alerts.Add(Line(3, severity: "high"), 1));
+		Assert.Null(alerts.Add(Line(3, severity: "high"), 1));
+		alerts.MarkRead();
+		PortalWebChatAlert again = alerts.Add(Line(4, severity: "low", seconds: 60), 1)!;
+		Assert.Equal((2, "high", true), (again.Times, again.Severity, again.Read));
+		Assert.Single(alerts.Items);
+
+		alerts.Add(Line(5, severity: "low", seconds: 400), 1);
+		alerts.Add(Line(6, "channel:1", severity: "low", seconds: 400), 1);
+		alerts.Add(Line(7, severity: "low", kind: PortalWebChatHit.Suspected, seconds: 400), 1);
+		Assert.Equal(4, alerts.Items.Count);
+
+		var later = new PortalWebChatAlerts();
+		later.Load(alerts.Items, s_now + PortalWebChatAlerts.Kept + TimeSpan.FromSeconds(120));
+		Assert.Equal(3, later.Items.Count);
+	}
+
+	[Fact]
+	public void TheBellCountsOnlyWhatTheUserSelected()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "low"), 1);
+		alerts.Add(Line(2, severity: "medium", seconds: 400), 1);
+		var high = new PortalWebChatSettings { Severity = "low", AlertSeverity = "high" };
+		Assert.Equal(0, alerts.Unread(high));
+		Assert.Equal(0, alerts.Unread(new PortalWebChatSettings { Severity = "high" }));
+		Assert.Equal(1, alerts.Unread(new PortalWebChatSettings { Severity = "medium" }));
+		Assert.Equal(2, alerts.Unread(new PortalWebChatSettings { Severity = "low" }));
+
+		alerts.Add(Line(3, severity: "high", seconds: 800), 1);
+		Assert.Equal(1, alerts.Unread(high));
+		Assert.Equal(0, alerts.Unread(high with { AlertKind = PortalWebChatHit.Suspected }));
+		alerts.MarkRead();
+		alerts.Add(Line(4, severity: "low", seconds: 830), 1);
+		Assert.Equal(0, alerts.Unread(high));
+	}
+
+	[Fact]
+	public void ATextIsCutAtItsMarksWithoutLosingACharacter()
+	{
+		PortalWebChatHit[] hits = [new() { Start = 4, End = 7 }, new() { Start = 6, End = 9 }, new() { Start = 20, End = 90 }];
+		List<(string Text, PortalWebChatHit? Hit)> parts = PortalWebChatText.Parts("you bad person", hits).ToList();
+		Assert.Equal(["you ", "bad", " person"], parts.Select(p => p.Text));
+		Assert.Equal([false, true, false], parts.Select(p => p.Hit != null));
+	}
+
+	[Fact]
+	public void ASearchFindsALobbyByItsNameItsMapAndItsPlayers()
+	{
+		var room = new PortalWebChatRoom { Name = "Pros only", Detail = "Tournament Desert", Players = [new PortalWebChatPlayer { Id = 4, Name = "Rex", Tag = "0012" }] };
+		foreach (string found in new[] { "", " pros ", "desert", "rex#00" })
+		{
+			Assert.True(PortalWebChatText.Matches(room, found), found);
+		}
+		Assert.False(PortalWebChatText.Matches(room, "noobs"));
+		Assert.Equal(4, PortalWebChatText.PlayerIn(room, "REX")!.Id);
+		Assert.Null(PortalWebChatText.PlayerIn(room, " "));
+	}
+
+	[Fact]
+	public void SuspectedPhrasesAreWholeWordsAndTheirMarksFitTheText()
+	{
+		string text = "I  will   kill you, idiot";
+		IReadOnlyList<PortalWebChatHit> hits = StaffChatHits.Of(text);
+		Assert.Contains(hits, h => h.Kind == PortalWebChatHit.Suspected && h.Category == "threat" && text[h.Start..h.End] == "I  will   kill you");
+		Assert.Contains(hits, h => text[h.Start..h.End] == "idiot");
+		Assert.DoesNotContain(StaffChatHits.Of("a spicy flag, skys above"), h => h.Kind == PortalWebChatHit.Suspected);
+		Assert.Empty(StaffChatHits.Of(null));
+	}
+}
+
+[Collection(AdminAreaCollection.Name)]
+public class StaffWebChatTests
+{
+	private const string Base = "/api/v1/admin/webchat";
+
+	private static JsonElement Json(PageResponse response) => JsonDocument.Parse(response.Body).RootElement;
+
+	private static List<string> Texts(PageResponse response) => Json(response).GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("line").GetProperty("text").GetString()!).ToList();
+
+	private static async Task<(AdminBrowser Browser, long ID)> Person(ProbeDatabase probe, string name, string? role = null)
+	{
+		var browser = new AdminBrowser(probe);
+		string email = name.ToLowerInvariant() + "@example.org";
+		await browser.SignUp(name, email);
+		if (role != null)
+		{
+			await AdminArea.Grant(probe, email, role);
+		}
+		return (browser, (await PasswordPagesTests.UserByEmail(probe, email))!.ID);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StaffReadAndWriteOnlyWhatTheirAccountMay(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(AdminBrowser moderator, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(AdminBrowser admin, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
+		(AdminBrowser player, long plain) = await Person(probe, "Plain");
+		(_, long other) = await Person(probe, "Other");
+		long staffGroup, foreignGroup, foreignLine;
+		int room;
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+			db.ChatRooms.Add(new ChatRoomRow { ID = 501, Name = "Probe room", Position = 500 });
+			await db.SaveChangesAsync();
+			await RoomCatalog.ReloadAsync(db);
+			room = 501;
+			staffGroup = (await Database.GroupStore.CreateStaffGroup(db, chief, "Staff room", [StaffRoles.Moderator, StaffRoles.Admin], [])).Group.ID;
+			foreignGroup = (await Database.Chat.CreateGroup(db, plain, "Friends", [other])).Group.ID;
+			await Database.Chat.InsertGroupMessage(db, foreignGroup, plain, ChatMessageTypes.Chat, "between friends");
+			foreignLine = (await Database.Chat.InsertDirectMessage(db, plain, other, ChatMessageTypes.Chat, "between players")).ID;
+			await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "help me please");
+			await Database.Chat.InsertChannelMessage(db, room, plain, ChatMessageTypes.Chat, "i will kill you");
+			await Database.Chat.InsertLobbyMessage(db, 880001, null, plain, ChatMessageTypes.Chat, "lobby talk");
+		}
+		Dictionary<string, string> csrf = await moderator.Csrf();
+		Dictionary<string, string> adminCsrf = await admin.Csrf();
+
+		// players and callers without a session are refused on every route
+		foreach (string path in new[] { "/rooms", "/messages?conversation=channel:" + room, "/online", "/live" })
+		{
+			Assert.Equal(403, (await player.Get(Base + path)).Status);
+			Assert.Equal(401, (await new AdminBrowser(probe).Get(Base + path)).Status);
+		}
+		Assert.Equal(400, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "channel:" + room, content = "hi" })).Status);
+
+		// a moderator has no chat.logs: public rooms and own conversations only
+		List<JsonElement> rooms = Json(await moderator.Get(Base + "/rooms")).GetProperty("rooms").EnumerateArray().ToList();
+		Assert.Equal("staff", rooms[0].GetProperty("kind").GetString());
+		Assert.Contains(rooms, r => r.GetProperty("conversation").GetString() == "group:" + staffGroup);
+		Assert.Contains(rooms, r => r.GetProperty("conversation").GetString() == "dm:" + plain && r.GetProperty("unread").GetInt32() == 1);
+		Assert.DoesNotContain(rooms, r => r.GetProperty("kind").GetString() is "lobby" or "match");
+		Assert.DoesNotContain(rooms, r => r.GetProperty("conversation").GetString() == "group:" + foreignGroup);
+		Assert.Equal(403, (await moderator.Get(Base + "/messages?conversation=lobby:880001")).Status);
+		Assert.Equal(403, (await moderator.Get(Base + "/messages?user_id=" + plain)).Status);
+		PageResponse channel = await moderator.Get(Base + "/messages?conversation=channel:" + room);
+		Assert.Equal(["i will kill you"], Texts(channel));
+		Assert.Equal("threat", Json(channel).GetProperty("messages")[0].GetProperty("hits")[0].GetProperty("category").GetString());
+
+		// no role opens the private chat of others
+		foreach (AdminBrowser staff in new[] { moderator, admin })
+		{
+			Assert.Equal("group.not_member", AdminArea.ErrorOf(await staff.Get(Base + "/messages?conversation=group:" + foreignGroup)));
+			Assert.Empty(Texts(await staff.Get(Base + "/messages?conversation=dm:" + other)));
+			Assert.Equal(404, (await staff.SendJson("POST", $"{Base}/messages/{foreignLine}/translate", new { }, staff == admin ? adminCsrf : csrf)).Status);
+			Assert.Equal("group.not_member", AdminArea.ErrorOf(await staff.SendJson("POST", Base + "/messages", new { conversation = "group:" + foreignGroup, content = "hi" }, staff == admin ? adminCsrf : csrf)));
+		}
+
+		JsonElement closed = Json(await admin.Get(Base + "/rooms")).GetProperty("rooms").EnumerateArray().Single(r => r.GetProperty("kind").GetString() == "lobby");
+		Assert.Equal(("Lobby 880001", false), (closed.GetProperty("name").GetString(), closed.GetProperty("can_post").GetBoolean()));
+
+		// chat.logs opens the lobby and the read is audited
+		Assert.Equal(["lobby talk"], Texts(await admin.Get(Base + "/messages?conversation=lobby:880001")));
+		Assert.Equal(["lobby talk", "i will kill you"], Texts(await admin.Get(Base + "/messages?user_id=" + plain)));
+		Assert.Equal(400, (await admin.SendJson("POST", Base + "/messages", new { conversation = "lobby:880001", content = "hi" }, adminCsrf)).Status);
+
+		// a direct message is read by both sides, writing to a stranger is audited, and reading clears the unread mark
+		Assert.Equal(["help me please"], Texts(await moderator.Get(Base + "/messages?conversation=dm:" + plain)));
+		Assert.Equal(200, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "dm:" + plain, content = " what is wrong? " }, csrf)).Status);
+		Assert.Equal(204, (await moderator.SendJson("POST", Base + "/read", new { conversation = "dm:" + plain }, csrf)).Status);
+		Assert.Equal(["what is wrong?", "help me please"], Texts(await moderator.Get(Base + "/messages?conversation=dm:" + plain)));
+
+		Assert.Equal(200, (await admin.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = "hello team" }, adminCsrf)).Status);
+		await using (AppDbContext db = probe.Open())
+		{
+			Assert.Equal(2, await db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView));
+			Assert.Equal(1, await db.AuditLog.CountAsync(a => a.Action == ModerationActions.StaffMessage));
+			Assert.Equal(1, await StaffWebChat.UnreadAsync(db, warden));
+			Assert.Equal(0, await StaffWebChat.UnreadAsync(db, chief));
+		}
+
+		// the public rooms keep the rate limit of the game for a sender without a connection
+		for (int i = 0; i < 3; i++)
+		{
+			Assert.Equal(200, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "channel:" + room, content = "line " + i }, csrf)).Status);
+		}
+		PageResponse limited = await moderator.SendJson("POST", Base + "/messages", new { conversation = "channel:" + room, content = "line 4" }, csrf);
+		Assert.Equal("chat.rate_limited", AdminArea.ErrorOf(limited));
+		Assert.Equal("chat.too_long", AdminArea.ErrorOf(await moderator.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = new string('a', 141) }, csrf)));
+
+		await using (AppDbContext db = probe.Open())
+		{
+			db.Sanctions.Add(new Sanction { UserID = warden, Type = SanctionTypes.Mute, Reason = "probe", CreatedAt = DateTime.UtcNow.AddMinutes(-1) });
+			await db.SaveChangesAsync();
+		}
+		Assert.Equal("chat.muted", AdminArea.ErrorOf(await moderator.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = "hi" }, csrf)));
+		Assert.True(Json(await moderator.Get(Base + "/rooms")).GetProperty("muted").GetBoolean());
+
+		// a session outlives the role, the access does not
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.UserRoles.Where(r => r.UserID == chief).ExecuteDeleteAsync();
+			await StaffRoles.Reload(db);
+		}
+		Assert.Equal(403, (await admin.Get(Base + "/rooms")).Status);
+		Assert.Equal(403, (await admin.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = "still here" }, adminCsrf)).Status);
+	}
+
+	[Fact]
+	public void TheStoredBlocksOfAnAuthorWithoutAConnectionKeepTheLineAway()
+	{
+		using IDisposable reader = AgreementGateTests.Connected(9301, "Reader");
+		UserSession session = SessionRegistry.Shared.GetSessionFromUser(9301, EUserSessionType.GameClient)!;
+		var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!;
+		var context = new HubConnectionContext(new DefaultConnectionContext("reader-9301"), new HubConnectionContextOptions(), NullLoggerFactory.Instance);
+		sockets[EUserSessionType.GameClient][9301] = new RealtimeConnection(context, EUserSessionType.GameClient, 9301, session);
+		Assert.Null(SocialState.Of(9302));
+		try
+		{
+			Assert.Equal(["reader-9301"], RealtimeHub.BlockedConnections(9302, [session], new HashSet<long> { 9301 }));
+			Assert.Empty(RealtimeHub.BlockedConnections(9302, [session], new HashSet<long>()));
+		}
+		finally
+		{
+			sockets[EUserSessionType.GameClient].TryRemove(9301, out _);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheLiveStreamStopsAtARemovalOrABlockAndSendsLateTranslationsAndFullBatches(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		(_, long rude) = await Person(probe, "Rude");
+		long group, blockedLine;
+		ChatMessage early;
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+			group = (await Database.Chat.CreateGroup(db, plain, "Friends", [warden, rude])).Group.ID;
+			early = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "buenos dias");
+		}
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+		var context = new DefaultHttpContext();
+		var body = new MemoryStream();
+		context.Response.Body = body;
+		Database.ModerationActor actor = new() { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), actor, warden, null, context.Response, TimeProvider.System, stop.Token);
+		string Written() => Encoding.UTF8.GetString(body.ToArray());
+		async Task Until(string text)
+		{
+			while (!Written().Contains(text) && !stop.IsCancellationRequested)
+			{
+				await Task.Delay(50);
+			}
+			Assert.Contains(text, Written());
+		}
+		await Until("id: ");
+		Assert.Equal("no-store", context.Response.Headers.CacheControl);
+
+		await using (AppDbContext db = probe.Open())
+		{
+			await Database.Chat.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "while a member");
+		}
+		await Until("while a member");
+		// a line the page knows from history got its translation only now
+		Assert.DoesNotContain("buenos dias", Written());
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.ChatMessages.Where(m => m.ID == early.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "good morning"));
+		}
+		await Until("good morning");
+
+		// the memberships and blocks were read a moment ago, and the lines after a change stay away at once
+		await using (AppDbContext db = probe.Open())
+		{
+			db.Blocks.Add(new UserBlock { UserId = warden, BlockedUserId = rude });
+			await db.SaveChangesAsync();
+			blockedLine = (await Database.Chat.InsertGroupMessage(db, group, rude, ChatMessageTypes.Chat, "from a blocked member")).ID;
+			await Database.Chat.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "still a member");
+		}
+		await Until("still a member");
+		Assert.Equal("not_found", (await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, actor, warden, blockedLine)).Failure?.Code);
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.ChatGroupMembers.Where(m => m.GroupID == group && m.UserID == warden).ExecuteDeleteAsync();
+			await Database.Chat.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "after the removal");
+			DateTime at = DateTime.UtcNow;
+			db.ChatMessages.AddRange(Enumerable.Range(0, StaffChatLogs.LiveBatch + 5).Select(i => new ChatMessage { Kind = ChatMessageKinds.Channel, ChannelID = 0, SenderID = plain, Type = ChatMessageTypes.Chat, Content = "burst " + i, CreatedAt = at }));
+			await db.SaveChangesAsync();
+			await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "after the burst");
+		}
+		await Until("after the burst");
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+		Assert.DoesNotContain("from a blocked member", Written());
+		Assert.DoesNotContain("after the removal", Written());
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheLiveStreamSendsOwnConversationsOnlyAndALineAgainOnceItChanges(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		(_, long other) = await Person(probe, "Other");
+		await using (AppDbContext db = probe.Open())
+		{
+			await StaffRoles.Reload(db);
+		}
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+		var context = new DefaultHttpContext();
+		var body = new MemoryStream();
+		context.Response.Body = body;
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, 0, context.Response, TimeProvider.System, stop.Token);
+		string Written() => Encoding.UTF8.GetString(body.ToArray());
+		async Task Until(Func<string, bool> done)
+		{
+			while (!done(Written()) && !stop.IsCancellationRequested)
+			{
+				await Task.Delay(50);
+			}
+			Assert.True(done(Written()), Written());
+		}
+
+		ChatMessage line;
+		await using (AppDbContext db = probe.Open())
+		{
+			await Database.Chat.InsertDirectMessage(db, plain, other, ChatMessageTypes.Chat, "between players");
+			await Database.Chat.InsertLobbyMessage(db, 880001, null, plain, ChatMessageTypes.Chat, "lobby talk");
+			await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "for the warden");
+			line = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "hola amigos");
+		}
+		await Until(w => w.Contains("for the warden") && w.Contains("hola amigos"));
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.ChatMessages.Where(m => m.ID == line.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "hello friends"));
+		}
+		await Until(w => w.Contains("hello friends"));
+		// a line of ten minutes ago that is removed now still reaches the open pages
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.ChatMessages.Where(m => m.ID == line.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-10)).SetProperty(m => m.DeletedAt, DateTime.UtcNow));
+		}
+		await Until(w => w.Contains("\"deleted\":true"));
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+
+		string written = Written();
+		Assert.DoesNotContain("between players", written);
+		Assert.DoesNotContain("lobby talk", written);
+		Assert.Equal(1, written.Split("for the warden").Length - 1);
+		Assert.Equal(2, written.Split("hola amigos").Length - 1);
+	}
+}

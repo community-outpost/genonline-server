@@ -31,6 +31,8 @@ namespace GenOnlineService.Rest
 		// zero without moderation.escalations
 		public int Escalated { get; init; }
 		public int UnseenNotices { get; init; }
+		// Unread lines in the direct messages and staff groups of the caller
+		public int UnreadChat { get; init; }
 	}
 
 	public sealed record StaffCountsScope(long Me, IReadOnlyCollection<string> Kinds, bool Appeals, bool Senior);
@@ -48,7 +50,8 @@ namespace GenOnlineService.Rest
 				PlayersToReview = await Database.Cases.WaitingPlayers(db, scope.Kinds, cancellationToken),
 				OpenAppeals = scope.Appeals ? await db.Appeals.AsNoTracking().CountAsync(a => a.Status == AppealStatuses.Open, cancellationToken) : 0,
 				Escalated = scope.Senior ? await Database.Cases.Escalated(db, cancellationToken) : 0,
-				UnseenNotices = await Database.StaffNotices.Unseen(db, scope.Me, cancellationToken)
+				UnseenNotices = await Database.StaffNotices.Unseen(db, scope.Me, cancellationToken),
+				UnreadChat = await StaffWebChat.UnreadAsync(db, scope.Me, cancellationToken)
 			};
 		}
 

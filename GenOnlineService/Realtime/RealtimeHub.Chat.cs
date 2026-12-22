@@ -82,13 +82,7 @@ namespace GenOnlineService.Realtime
 
 			// the audience is resolved before any limit is spent
 			string storedType = StoredType(request.Type);
-			Func<AppDbContext, Task<ChatMessage>> store;
-			Func<Message, Task> deliver;
-			Func<IEnumerable<Int64>> mentionable;
-			long[] mentions = [];
-			Int64? staffRecipient = null;
-			// channel lines reach every staff reader, lobby lines only the staff among the members
-			IEnumerable<long>? translationAudience = null;
+			ChatRoute route;
 			switch (kind)
 			{
 				case "channel":
@@ -98,21 +92,7 @@ namespace GenOnlineService.Realtime
 					{
 						return Result.NotFound("channel");
 					}
-
-					store = db => Database.Chat.InsertChannelMessage(db, channelID, author, storedType, content, mentions);
-					// an invisible member is not in the channel list of the author, so a bare @name does not find them either
-					mentionable = () => RealtimeAudience.AllSessions().Where(s => s.networkRoomID == channelID && RealtimeAudience.ConnectionOf(s) != null
-						&& ChannelVisibleTo(author, s.m_UserID, RealtimePresence.StatusOf(s.m_UserID))).Select(s => s.m_UserID);
-					if (RealtimeFanout.IsShared)
-					{
-						long[] skipped = await BlockedEitherWayOfAsync(author);
-						deliver = message => RealtimeFanout.SendAsync(RealtimeGroups.Channel(channelID), message, skipped);
-					}
-					else
-					{
-						List<string> excluded = BlockedConnections(author, RealtimeAudience.AllSessions().Where(s => s.networkRoomID == channelID));
-						deliver = message => RealtimeOut.GroupExcept(RealtimeGroups.Channel(channelID), excluded).MessageCreate(message);
-					}
+					route = await ChatSending.ChannelAsync(m_dbFactory, channelID, author, storedType, content);
 					break;
 				}
 				case "lobby":
@@ -146,13 +126,10 @@ namespace GenOnlineService.Realtime
 					}
 
 					Int64? matchID = lobby.MatchID == 0 ? null : (Int64)lobby.MatchID;
-					store = db => Database.Chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions);
-					mentionable = () => memberIDs;
-					translationAudience = memberIDs;
 					Func<Message, Task> send;
 					if (RealtimeFanout.IsShared)
 					{
-						long[] skipped = await BlockedEitherWayOfAsync(author);
+						long[] skipped = await ChatSending.BlockedOfAsync(m_dbFactory, author);
 						send = message => RealtimeFanout.SendAsync(RealtimeGroups.Lobby(targetID), message, skipped);
 					}
 					else
@@ -160,174 +137,39 @@ namespace GenOnlineService.Realtime
 						List<string> excluded = BlockedConnections(author, memberSessions);
 						send = message => RealtimeOut.GroupExcept(RealtimeGroups.Lobby(targetID), excluded).MessageCreate(message);
 					}
-					deliver = message =>
-					{
-						// lets members who leave later still report what they received
-						LobbyChatAudience.Record(targetID, memberIDs);
-						return send(message);
-					};
+					// lobby lines are translated for the staff among the members only
+					route = new ChatRoute(kind, targetID, (db, mentions) => Database.Chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions),
+						message =>
+						{
+							// lets members who leave later still report what they received
+							LobbyChatAudience.Record(targetID, memberIDs);
+							return send(message);
+						},
+						() => memberIDs, TranslationAudience: memberIDs);
 					break;
 				}
 				case "dm":
 				{
-					if (targetID <= 0 || targetID == author)
+					(ChatRoute? direct, Failure? refused) = await ChatSending.DirectAsync(m_dbFactory, targetID, author, storedType, content, CurrentLobby(), RequirePermissionAsync);
+					if (refused != null)
 					{
-						return Result.Invalid("channel_id");
+						return refused.Value;
 					}
-
-					DirectAccess access = await DirectAccessAsync(author, targetID);
-					if (access == DirectAccess.UnknownUser)
-					{
-						return Result.NotFound("user");
-					}
-					if (CurrentLobby()?.InStartedMatchWith(author, targetID) == true)
-					{
-						return Result.Fail(ErrorCodes.ChatSameMatch);
-					}
-					if (access == DirectAccess.Denied)
-					{
-						return Result.Fail(ErrorCodes.ChatNotFriends);
-					}
-					if (access == DirectAccess.Staff)
-					{
-						staffRecipient = targetID;
-					}
-
-					Int64 recipient = targetID;
-					store = db => Database.Chat.InsertDirectMessage(db, author, recipient, storedType, content, mentions);
-					mentionable = () => [author, recipient];
-
-					// each side sees the conversation as dm:<the other user>
-					deliver = async message =>
-					{
-						await RealtimeOut.User(author).MessageCreate(message with { ChannelId = Database.Chat.DirectConversationKey(recipient) });
-						await RealtimeOut.User(recipient).MessageCreate(message with { ChannelId = Database.Chat.DirectConversationKey(author) });
-					};
+					route = direct!;
 					break;
 				}
 				default:
 				{
-					// group:<id>, members who block each other stay in the group and never receive each other's messages
-					Int64 groupID = targetID;
-					Int64[] recipients;
-					Int64[] groupMembers;
-					await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
+					(ChatRoute? group, Failure? refused) = await ChatSending.GroupAsync(m_dbFactory, targetID, author, storedType, content, CurrentLobby());
+					if (refused != null)
 					{
-						Database.GroupInfo? group = await Database.Chat.GetGroup(db, groupID);
-						if (group == null || !GroupAudience.Contains(group, author))
-						{
-							return Result.Fail(ErrorCodes.GroupNotMember);
-						}
-
-						// a staff group reaches the holders of its linked roles as well
-						IReadOnlyList<long> audience = GroupAudience.Of(group);
-						HashSet<long> blocked = await BlockedEitherWayAsync(db, author);
-						IEnumerable<long> reachable = CurrentLobby()?.OutsideStartedMatchOf(author, audience) ?? audience;
-						recipients = reachable.Where(id => id == author || !blocked.Contains(id)).ToArray();
-						groupMembers = audience.ToArray();
+						return refused.Value;
 					}
-
-					store = db => Database.Chat.InsertGroupMessage(db, groupID, author, storedType, content, mentions);
-					mentionable = () => groupMembers;
-					deliver = message => RealtimeOut.Users(recipients).MessageCreate(message);
+					route = group!;
 					break;
 				}
 			}
-
-			Sanction? mute;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				mute = await Database.Moderation.GetActiveMute(db, author)
-					?? (kind == "channel" ? await Database.Moderation.GetActiveRoomMute(db, author, targetID) : null);
-			}
-			if (mute != null)
-			{
-				return MutedFailure(mute);
-			}
-
-			if (kind == "channel" && RoomRefusal(RoomCatalog.Of(targetID), author, authorData, Environment.TickCount64) is Failure roomRefused)
-			{
-				return roomRefused;
-			}
-
-			// only the public channel chat is rate limited, lobby hosts can kick and direct and group messages go to friends
-			if (kind == "channel" && !ChatRateLimiter.Channel.TryConsume(authorData, out long retryAfterMs))
-			{
-				return Result.Fail(ErrorCodes.ChatRateLimited, new { RetryAfterMs = retryAfterMs });
-			}
-
-			// the text rules may block the message, the text itself is stored and delivered as written
-			if (TextRules.TextChecks.ChatRefusal(content, author) is Failure refused)
-			{
-				return refused;
-			}
-
-			// stored before delivery, so the wire id and created_at are the stored ones and history never misses a delivered message
-			ChatMessage stored;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				// mentions resolve on the text as stored and delivered
-				mentions = await ChatMentions.ResolveAsync(db, content, mentionable(), outsidersByTag: kind == "channel");
-				stored = await store(db);
-
-				// ids only, the audit row never holds the chat text
-				if (staffRecipient is Int64 staffTarget)
-				{
-					await Database.Moderation.LogAction(db, Actor(), ModerationActions.StaffMessage, AuditTargetKinds.User, staffTarget, null, new { message_id = stored.ID });
-				}
-			}
-
-			string messageID = stored.ID.ToString(CultureInfo.InvariantCulture);
-			Message message = new Message
-			{
-				Id = messageID,
-				ChannelId = ConversationIDOf(stored, author),
-				Type = request.Type,
-				Author = RealtimeMembers.Of(author, authorData.m_strDisplayName, null, authorData.m_NameTag),
-				Content = content,
-				Mentions = ChatMentions.OrNull(mentions),
-				CreatedAt = stored.CreatedAt
-			};
-			await deliver(message);
-
-			if (kind == "channel" || kind == "lobby")
-			{
-				ChatTranslator.Fire(stored, translationAudience);
-			}
-
-			if (kind == "channel" && mentions.Length > 0)
-			{
-				await NotifyMentionedAsync(author, targetID, message, mentions);
-			}
-
-			if (kind == "channel" && Program.g_Discord != null)
-			{
-				RealtimeOut.Fire(Program.g_Discord.SendNetworkRoomChat((int)targetID, author, authorData.m_strDisplayName, content));
-			}
-
-			return Result.Success(new SendMessageData { MessageId = messageID });
-		}
-
-		// MentionCreate for the mentioned users outside the channel; the message is already stored and delivered, so a failure loses only the notice
-		private async Task NotifyMentionedAsync(Int64 author, Int64 channelID, Message message, long[] mentions)
-		{
-			try
-			{
-				// every outsider spends the author's budget; the block read is spent only when someone could be notified
-				Dictionary<long, MentionPresence> presence = mentions.Where(id => id != author).Distinct().ToDictionary(id => id, id => MentionNotices.PresenceOf(id, channelID));
-				if (presence.Values.All(p => p == MentionPresence.InChannel))
-				{
-					return;
-				}
-
-				HashSet<long> blocked = presence.Values.Any(p => p == MentionPresence.Outside) ? (await BlockedEitherWayOfAsync(author)).ToHashSet() : new HashSet<long>();
-				long[] recipients = MentionNotices.Recipients(author, channelID, mentions, id => presence.GetValueOrDefault(id, MentionPresence.InChannel), blocked, MentionNotices.Throttle);
-				await MentionNotices.SendAsync(message, recipients, RealtimeOut.User);
-			}
-			catch (Exception ex)
-			{
-				m_log.LogWarning(ex, "MentionCreate for message {MessageId} failed", message.Id);
-			}
+			return await ChatSending.SendAsync(m_dbFactory, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, authorData, authorData);
 		}
 
 		private partial async Task RestoreChannelAsync(UserSession session)
@@ -490,49 +332,13 @@ namespace GenOnlineService.Realtime
 			return new ChannelMembersEvent { ChannelId = channelID, Members = members };
 		}
 
-		private enum DirectAccess { Denied, UnknownUser, Friend, Staff, Reply }
-
-		// Mutual friends without a block, staff holding chat.message_anyone to anyone, and a user answering staff who wrote to them
-		private async Task<DirectAccess> DirectAccessAsync(Int64 author, Int64 recipient)
-		{
-			Int64 low = Math.Min(author, recipient);
-			Int64 high = Math.Max(author, recipient);
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-
-			bool friends = await db.Friendships.AnyAsync(f => f.UserIdLow == low && f.UserIdHigh == high);
-			bool blocked = await db.Blocks.AnyAsync(b => (b.UserId == author && b.BlockedUserId == recipient) || (b.UserId == recipient && b.BlockedUserId == author));
-			if (friends && !blocked)
-			{
-				return DirectAccess.Friend;
-			}
-
-			if (await RequirePermissionAsync(Permissions.ChatMessageAnyone) == null)
-			{
-				return await Database.Users.Exists(db, recipient) ? DirectAccess.Staff : DirectAccess.UnknownUser;
-			}
-
-			// the user answers staff for as long as the conversation holds a stored message from them
-			if (!blocked && StaffRoles.HasPermission(recipient, Permissions.ChatMessageAnyone) && await Database.Chat.HasDirectMessage(db, recipient, author))
-			{
-				return DirectAccess.Reply;
-			}
-			return DirectAccess.Denied;
-		}
-
-		// Users blocked either way with the author, read from the database so a block made through any copy counts on every copy
-		private async Task<long[]> BlockedEitherWayOfAsync(Int64 author)
-		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return (await BlockedEitherWayAsync(db, author)).ToArray();
-		}
-
 		// Connections of the given sessions whose user blocked the author or was blocked by them, exact for one copy only
-		private static List<string> BlockedConnections(Int64 author, IEnumerable<UserSession> sessions)
+		internal static List<string> BlockedConnections(Int64 author, IEnumerable<UserSession> sessions, IReadOnlySet<long>? blocked = null)
 		{
 			List<string> excluded = new();
 			foreach (UserSession session in sessions)
 			{
-				if (session.m_UserID == author || !RealtimeAudience.BlockedEitherWay(author, session.m_UserID))
+				if (session.m_UserID == author || !(blocked?.Contains(session.m_UserID) ?? RealtimeAudience.BlockedEitherWay(author, session.m_UserID)))
 				{
 					continue;
 				}

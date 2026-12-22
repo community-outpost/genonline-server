@@ -411,7 +411,7 @@ namespace GenOnlineService.Realtime
 			_ => MessageType.Chat
 		};
 
-		private static string StoredType(MessageType type) => type switch
+		internal static string StoredType(MessageType type) => type switch
 		{
 			MessageType.Action => ChatMessageTypes.Action,
 			MessageType.Announcement => ChatMessageTypes.Announcement,

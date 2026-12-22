@@ -178,7 +178,7 @@ namespace GenOnlineService.Realtime
 		// In-game match chat mirrored over REST, 20 lines per 10 s
 		public static readonly ChatRateLimiter Match = new(20, 10_000);
 
-		private readonly ConditionalWeakTable<SharedUserData, Queue<long>> m_windows = new();
+		private readonly ConditionalWeakTable<object, Queue<long>> m_windows = new();
 		private readonly int m_messages;
 		private readonly long m_windowMs;
 
@@ -188,7 +188,7 @@ namespace GenOnlineService.Realtime
 			m_windowMs = windowMs;
 		}
 
-		public bool TryConsume(SharedUserData user, out long retryAfterMs)
+		public bool TryConsume(object user, out long retryAfterMs)
 		{
 			Queue<long> window = m_windows.GetValue(user, _ => new Queue<long>());
 			long now = Environment.TickCount64;

@@ -875,6 +875,25 @@ namespace Database
 			return await query.OrderBy(m => m.ID).Take(limit).ToListAsync(cancellationToken);
 		}
 
+		// This many ids back a line that is removed later still reaches the open pages
+		public const long DeletedLookBack = 5000;
+
+		// The lines the web chat of one staff member shows: the public rooms, their own groups and direct messages and, with the chat logs, every lobby and match.
+		// With since only the lines written or deleted from then on
+		public static async Task<List<ChatMessage>> GetStaffFeedAfter(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, bool games, long afterId, DateTime? since, int limit, CancellationToken cancellationToken = default)
+		{
+			long[] groups = groupIds.ToArray();
+			IQueryable<ChatMessage> query = db.ChatMessages.AsNoTracking().Where(m => m.ID > afterId && (m.Kind == ChatMessageKinds.Channel
+				|| (m.Kind == ChatMessageKinds.Direct && (m.SenderID == userId || m.RecipientID == userId))
+				|| (m.Kind == ChatMessageKinds.Group && m.GroupID != null && groups.Contains(m.GroupID.Value))
+				|| (games && (m.Kind == ChatMessageKinds.Lobby || m.Kind == ChatMessageKinds.Match))));
+			if (since is DateTime start)
+			{
+				query = query.Where(m => m.CreatedAt >= start || m.DeletedAt >= start);
+			}
+			return await query.OrderBy(m => m.ID).Take(limit).ToListAsync(cancellationToken);
+		}
+
 		public static async Task<long> LastMessageId(AppDbContext db, CancellationToken cancellationToken = default) =>
 			await db.ChatMessages.AsNoTracking().MaxAsync(m => (long?)m.ID, cancellationToken) ?? 0;
 
