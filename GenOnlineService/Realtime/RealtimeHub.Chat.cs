@@ -64,7 +64,7 @@ namespace GenOnlineService.Realtime
 
 			UserSession session = Session;
 			Int64 author = UserID;
-			SharedUserData? authorData = WebSocketManager.GetSharedDataForUser(author);
+			SharedUserData? authorData = m_sessions.GetSharedDataForUser(author);
 			if (authorData == null)
 			{
 				return Result.NotFound("user");
@@ -138,7 +138,7 @@ namespace GenOnlineService.Realtime
 						{
 							memberIDs.Add(member.UserID);
 						}
-						UserSession? memberSession = member != null && member.IsHuman() ? WebSocketManager.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
+						UserSession? memberSession = member != null && member.IsHuman() ? m_sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
 						if (memberSession != null)
 						{
 							memberSessions.Add(memberSession);

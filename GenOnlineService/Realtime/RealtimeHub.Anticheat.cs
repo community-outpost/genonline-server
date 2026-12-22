@@ -28,7 +28,7 @@ namespace GenOnlineService.Realtime
 			{
 				return denied;
 			}
-			SharedUserData? user = WebSocketManager.GetSharedDataForUser(UserID);
+			SharedUserData? user = m_sessions.GetSharedDataForUser(UserID);
 			if (user == null)
 			{
 				return Result.NotFound("user");
@@ -63,7 +63,7 @@ namespace GenOnlineService.Realtime
 					}
 					break;
 			}
-			string productUserId = WebSocketManager.GetMiddlewareIDForUser(report!.TargetUserId);
+			string productUserId = m_sessions.GetMiddlewareIDForUser(report!.TargetUserId);
 			if (productUserId.Length > 0)
 			{
 				// the report never waits for Epic

@@ -46,7 +46,7 @@ namespace GenOnlineService.Realtime
 
 		public async Task<Result<Empty>> SetPresenceStatus(SetPresenceStatusRequest request)
 		{
-			SharedUserData? user = WebSocketManager.GetSharedDataForUser(Session.m_UserID);
+			SharedUserData? user = m_sessions.GetSharedDataForUser(Session.m_UserID);
 			if (user == null || !RealtimePresence.TryParseStatus(request.Status, out PresenceStatus status))
 			{
 				return Result.Invalid("status");
@@ -73,7 +73,7 @@ namespace GenOnlineService.Realtime
 		// Saved first, so a failed save changes nothing; then everyone who sees the player gets the member without or with the tags
 		public async Task<Result<UndercoverState>> SetUndercover(SetUndercoverRequest request)
 		{
-			SharedUserData? user = WebSocketManager.GetSharedDataForUser(Session.m_UserID);
+			SharedUserData? user = m_sessions.GetSharedDataForUser(Session.m_UserID);
 			if (user != null && !UndercoverLimiter.TryConsume(user, out long retryAfterMs))
 			{
 				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });

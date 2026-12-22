@@ -2783,17 +2783,19 @@ public async Task FinalizeACChecks()
 
 		// lobby ids come from database blocks, so no restart or other service copy reuses one
 		private readonly LobbyIdAllocator m_lobbyIds;
+		private readonly SessionRegistry m_sessions;
 
 		private readonly IServiceProvider _services;
 		private readonly ILogger<LobbyManager> _logger;
 
-		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger)
+		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions)
 		{
 			_services = services;
 			_logger = logger;
 			this.membershipDbFactory = membershipDbFactory;
 			this.membershipConnections = membershipConnections;
 			m_lobbyIds = lobbyIds;
+			m_sessions = sessions;
         }
 
         public async Task Cleanup()

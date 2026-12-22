@@ -1310,7 +1310,7 @@ namespace GenOnlineService
 			GenOnlineService.Failover.FailoverCoordinator? failover = null;
 			if (failoverSettings.Enabled)
 			{
-				GenOnlineService.Failover.RealtimeConnectionDrain drain = new();
+				GenOnlineService.Failover.RealtimeConnectionDrain drain = new(app.Services.GetRequiredService<SessionRegistry>());
 				failover = new GenOnlineService.Failover.FailoverCoordinator(failoverSettings, GenOnlineService.Failover.CopyIdentity.ID,
 					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()), drain);
 				GenOnlineService.Failover.RealtimeFailover.Install(failover);
