@@ -39,7 +39,18 @@ namespace GenOnlineService.Realtime
 			}
 			else
 			{
-				List<string> excluded = RealtimeHub.BlockedConnections(author, RealtimeAudience.AllSessions().Where(s => s.networkRoomID == channelID));
+				IEnumerable<UserSession> members = RealtimeAudience.AllSessions().Where(s => s.networkRoomID == channelID);
+				List<string> excluded;
+				if (SocialState.Of(author) != null)
+				{
+					excluded = RealtimeHub.BlockedConnections(author, members);
+				}
+				else
+				{
+					// staff who write from the portal have no block list in memory, so theirs is read from the database
+					HashSet<long> blocked = (await BlockedOfAsync(dbFactory, author)).ToHashSet();
+					excluded = members.Where(s => blocked.Contains(s.m_UserID)).Select(RealtimeAudience.ConnectionOf).OfType<string>().ToList();
+				}
 				deliver = message => RealtimeOut.GroupExcept(RealtimeGroups.Channel(channelID), excluded).MessageCreate(message);
 			}
 			return new ChatRoute("channel", channelID, (db, mentions) => Database.Chat.InsertChannelMessage(db, channelID, author, storedType, content, mentions), deliver,

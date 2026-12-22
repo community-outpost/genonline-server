@@ -124,6 +124,26 @@ public class PortalWebChatFeedTests
 		var later = new PortalWebChatAlerts();
 		later.Load(alerts.Items, s_now + PortalWebChatAlerts.Kept + TimeSpan.FromSeconds(120));
 		Assert.Equal(3, later.Items.Count);
+
+		// the worse translation of a line that was counted does not count it again
+		var upgraded = new PortalWebChatAlerts();
+		upgraded.Add(Line(1, severity: "low"), 1);
+		upgraded.Add(Line(2, severity: "low", seconds: 10), 1);
+		PortalWebChatAlert worse = upgraded.Add(Line(1, severity: "high"), 1)!;
+		Assert.Equal((2, "high"), (worse.Times, worse.Severity));
+	}
+
+	[Fact]
+	public void LateHistoryNeverTakesATranslationOrARemovalAway()
+	{
+		var feed = new PortalWebChatFeed();
+		PortalWebChatLine Changed(long id, string? translation = null, bool deleted = false) => Line(id) with { Line = Line(id).Line with { Translation = translation, Deleted = deleted } };
+		feed.Put("channel:0", Changed(5, "hello"));
+		feed.Put("channel:0", Changed(6, deleted: true));
+		feed.Put("channel:0", Changed(7, "kept"));
+		feed.Put("channel:0", Line(8));
+		feed.Seed("channel:0", [Changed(8, "later"), Changed(7, deleted: true), Line(6), Line(5), Line(4)]);
+		Assert.Equal([(4, null, false), (5, "hello", false), (6, null, true), (7, null, true), (8, "later", false)], feed.Lines("channel:0").Select(l => (l.Id, l.Line.Translation, l.Line.Deleted)));
 	}
 
 	[Fact]
@@ -325,11 +345,26 @@ public class StaffWebChatTests
 			await StaffRoles.Reload(db);
 		}
 
+		long group;
+		ChatMessage old, hidden;
+		await using (AppDbContext db = probe.Open())
+		{
+			group = (await Database.Chat.CreateGroup(db, plain, "Friends", [warden, other])).Group.ID;
+			hidden = await Database.Chat.InsertGroupMessage(db, group, other, ChatMessageTypes.Chat, "from a blocked member");
+			db.Blocks.Add(new UserBlock { UserId = warden, BlockedUserId = other, CreatedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+			// the page read this line as history before its translation was there
+			old = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "buenas noches");
+		}
+		// the history hides the group line of a blocked member, so nobody translates it either
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
+		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
+
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
 		context.Response.Body = body;
-		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, 0, context.Response, TimeProvider.System, stop.Token);
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, old.ID, context.Response, TimeProvider.System, stop.Token);
 		string Written() => Encoding.UTF8.GetString(body.ToArray());
 		async Task Until(Func<string, bool> done)
 		{
@@ -347,13 +382,19 @@ public class StaffWebChatTests
 			await Database.Chat.InsertLobbyMessage(db, 880001, null, plain, ChatMessageTypes.Chat, "lobby talk");
 			await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "for the warden");
 			line = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "hola amigos");
+			await Database.Chat.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "to the group");
+			await Database.Chat.InsertGroupMessage(db, group, other, ChatMessageTypes.Chat, "blocked again");
 		}
-		await Until(w => w.Contains("for the warden") && w.Contains("hola amigos"));
+		await Until(w => w.Contains("for the warden") && w.Contains("hola amigos") && w.Contains("to the group"));
 		await using (AppDbContext db = probe.Open())
 		{
 			await db.ChatMessages.Where(m => m.ID == line.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "hello friends"));
+			await db.ChatMessages.Where(m => m.ID == old.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "good night"));
+			// a member who left gets nothing written after that, also before the stream loads the groups again
+			await Database.Chat.LeaveGroup(db, group, warden);
+			await Database.Chat.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "after the warden left");
 		}
-		await Until(w => w.Contains("hello friends"));
+		await Until(w => w.Contains("hello friends") && w.Contains("good night"));
 		// a line of ten minutes ago that is removed now still reaches the open pages
 		await using (AppDbContext db = probe.Open())
 		{
@@ -366,6 +407,9 @@ public class StaffWebChatTests
 		string written = Written();
 		Assert.DoesNotContain("between players", written);
 		Assert.DoesNotContain("lobby talk", written);
+		Assert.DoesNotContain("blocked again", written);
+		Assert.DoesNotContain("after the warden left", written);
+		Assert.Equal(1, written.Split("buenas noches").Length - 1);
 		Assert.Equal(1, written.Split("for the warden").Length - 1);
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
 	}

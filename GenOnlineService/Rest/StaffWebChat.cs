@@ -41,6 +41,8 @@ namespace GenOnlineService.Rest
 
 		// A translation or a deletion this soon after a line reaches the open pages
 		public static readonly TimeSpan LiveLookBack = TimeSpan.FromSeconds(20);
+
+		// A new group reaches the stream this late, which has to stay inside LiveLookBack. A group line is never sent on a membership older than the poll that found it
 		public static readonly TimeSpan GroupsReload = TimeSpan.FromSeconds(15);
 
 		private static readonly HashSet<string> s_staffBadges = new(["owner", "admin", "staff", "developer", "head_admin", "headadmin", "support"], StringComparer.OrdinalIgnoreCase);
@@ -51,6 +53,15 @@ namespace GenOnlineService.Rest
 		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
+
+		// What the history shows of a line the caller has access to: nothing a blocked player wrote, and a direct conversation with a blocked player only when staff are in it
+		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
+		{
+			ChatMessageKinds.Channel => logs || !blocked.Contains(row.SenderID),
+			ChatMessageKinds.Lobby or ChatMessageKinds.Match => logs,
+			ChatMessageKinds.Direct => (row.SenderID == me ? row.RecipientID ?? 0 : row.SenderID) is long other && (!blocked.Contains(other) || RealtimeHub.IsStaffConversation(me, other)),
+			_ => !blocked.Contains(row.SenderID)
+		};
 
 		// A deleted line keeps its text only in the public chat and only for staff who may read the chat logs
 		public static PortalWebChatLine LineOf(ChatMessage row, long me, bool logs, IReadOnlyDictionary<long, (string Name, int Tag)> names)
@@ -304,12 +315,11 @@ namespace GenOnlineService.Rest
 			bool logs = ReadsLogs(me);
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			ChatMessage? row = await Database.Chat.GetMessage(db, messageID);
-			bool readable = row != null && row.DeletedAt == null && row.Kind switch
+			bool readable = row != null && row.DeletedAt == null && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me)) && row.Kind switch
 			{
-				ChatMessageKinds.Channel => logs || !(await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(row.SenderID),
-				ChatMessageKinds.Lobby or ChatMessageKinds.Match => logs,
 				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(db, row.GroupID ?? -1, me),
-				_ => row.SenderID == me || row.RecipientID == me
+				ChatMessageKinds.Direct => row.SenderID == me || row.RecipientID == me,
+				_ => true
 			};
 			// a line the caller may not read answers like an unknown one
 			if (!readable)
@@ -421,18 +431,19 @@ namespace GenOnlineService.Rest
 			}
 
 			response.ContentType = "text/event-stream";
-			response.Headers.CacheControl = "no-cache";
+			response.Headers.CacheControl = "no-store";
 			response.Headers["X-Accel-Buffering"] = "no";
 			await response.WriteAsync("id: " + start.ToString(CultureInfo.InvariantCulture) + "\n\n", cancellationToken);
 			await response.Body.FlushAsync(cancellationToken);
 
 			Dictionary<long, (DateTime At, string? Translation, bool Deleted)> sent = [];
+			// the page has the lines up to here from the history or from an earlier stream
+			long floor = start;
 			DateTime end = time.GetUtcNow().UtcDateTime + StaffChatLogs.LiveDuration;
 			DateTime quietSince = time.GetUtcNow().UtcDateTime;
 			DateTime groupsAt = DateTime.MinValue;
 			long[] groups = [];
 			HashSet<long> blocked = [];
-			bool first = true;
 			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused
@@ -444,24 +455,34 @@ namespace GenOnlineService.Rest
 				DateTime now = time.GetUtcNow().UtcDateTime;
 				List<ChatMessage> rows;
 				Dictionary<long, (string Name, int Tag)> names;
-				bool full;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 				{
-					if (now - groupsAt >= GroupsReload)
+					async Task ReloadAsync()
 					{
 						groups = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
 						blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
 						groupsAt = now;
 					}
-					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, first ? null : now - LiveLookBack, StaffChatLogs.LiveBatch, cancellationToken);
-					// a long absence is read batch by batch before the look-back starts
-					full = first && read.Count == StaffChatLogs.LiveBatch;
-					start = full ? read[^1].ID : start;
-					rows = read.Where(r => !sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) || was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null))
-						.Where(r => r.SenderID == me || r.Kind == ChatMessageKinds.Direct || (logs && IsPublic(r)) || !blocked.Contains(r.SenderID)).ToList();
+					if (now - groupsAt >= GroupsReload)
+					{
+						await ReloadAsync();
+					}
+					// the cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over
+					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken);
+					// behind the cursor: what changed since this stream sent it, what the page may have read as history before it was translated or deleted,
+					// and what the cursor passed while a new group was not loaded yet
+					List<ChatMessage> changed = (await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, now - LiveLookBack, StaffChatLogs.LiveBatch, cancellationToken))
+						.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList();
+					start = read.Count > 0 ? read[^1].ID : start;
+					rows = changed.Concat(read).ToList();
+					// a member removed since the last reload gets no group line written after that
+					if (groupsAt != now && rows.Any(r => r.Kind == ChatMessageKinds.Group))
+					{
+						await ReloadAsync();
+					}
+					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
 					names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
 				}
-				first = full;
 				foreach (ChatMessage row in rows)
 				{
 					sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
@@ -579,7 +600,7 @@ namespace GenOnlineService.Rest
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(line!);
 		}
 
-		[EndpointSummary("Translates a line the caller is about to send. Nothing is stored or sent.")]
+		[EndpointSummary("Translates a line the caller is about to send with the configured translator. No chat line is stored or sent.")]
 		[ProducesResponseType<PortalWebChatTranslation>(StatusCodes.Status200OK)]
 		[RequireStaffArea]
 		[HttpPost("~/api/v1/admin/webchat/translate")]

@@ -348,7 +348,7 @@
                 <div class="go-chat-title bb:ps-2">
                     <h2><bdi>@SideTitle</bdi></h2>
                 </div>
-                <button type="button" class="go-chat-icon" aria-label="Close" title="Close" @onclick="@(() => m_side = null)" data-testid="chat-side-close">
+                <button type="button" class="go-chat-icon" aria-label="Close" title="Close" @onclick="@(() => ToggleSide(m_side!))" data-testid="chat-side-close">
                     <LucideIcon Name="x" Class="bb:h-4 bb:w-4" />
                 </button>
             </div>
@@ -931,7 +931,8 @@
 
     private async Task MarkReadAsync()
     {
-        if (m_current is not string conversation || m_module == null || !await m_module.InvokeAsync<bool>("isVisible"))
+        // on a phone an open side pane covers the conversation
+        if (m_current is not string conversation || m_module == null || !await m_module.InvokeAsync<bool>("isVisible") || (m_side != null && await m_module.InvokeAsync<bool>("isNarrow")))
         {
             return;
         }
@@ -945,7 +946,7 @@
             }
             catch (Exception ex) when (IsLost(ex))
             {
-                // the next refresh shows it unread again
+                // the next refresh shows it unread again and sends this once more
             }
         }
     }
@@ -1116,6 +1117,8 @@
         }
         m_openLine = 0;
         m_feed.Put(line.Line.Conversation, answer.Value);
+        // the translation of a private line never comes on the stream, so its hits alert from here
+        Arrived(answer.Value, false);
         if (answer.Value.Line.Translation == null)
         {
             Toasts.Info("This line is already English or has nothing to translate.");
@@ -1196,6 +1199,8 @@
         {
             await LoadOnlineAsync();
         }
+        // a phone shows the conversation again once the pane is closed
+        await MarkReadAsync();
     }
 
     private async Task LoadOnlineAsync()
@@ -1321,11 +1326,15 @@
             m_lost = false;
             StateHasChanged();
         }
-        if (m_feed.Read(text, DateTime.UtcNow) is not (PortalWebChatLine, bool) arrived)
+        if (m_feed.Read(text, DateTime.UtcNow) is (PortalWebChatLine line, bool isNew))
         {
-            return;
+            Arrived(line, isNew);
         }
-        m_arrived.Enqueue(arrived);
+    }
+
+    private void Arrived(PortalWebChatLine line, bool isNew)
+    {
+        m_arrived.Enqueue((line, isNew));
         if (!m_receiving)
         {
             m_receiving = true;
@@ -1421,6 +1430,8 @@
             {
                 bool first = m_rooms == null;
                 await LoadRoomsAsync();
+                // an acknowledgement that failed is sent again while the conversation is open
+                await MarkReadAsync();
                 if (first && m_rooms != null)
                 {
                     await ShowConversationAsync();

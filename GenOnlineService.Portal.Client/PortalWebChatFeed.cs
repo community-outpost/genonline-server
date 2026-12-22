@@ -70,7 +70,12 @@ namespace GenOnlineService.Portal.Client
 			m_loaded.Add(conversation);
 			foreach (PortalWebChatLine line in lines)
 			{
-				Put(conversation, line);
+				// history read before a line was translated or deleted can arrive after that news, and never takes either away
+				PortalChatLogLine? known = Lines(conversation).FirstOrDefault(l => l.Id == line.Id)?.Line;
+				if (known == null || line.Line.Deleted || !(known.Deleted || (known.Translation != null && line.Line.Translation == null)))
+				{
+					Put(conversation, line);
+				}
 			}
 		}
 
@@ -202,6 +207,8 @@ namespace GenOnlineService.Portal.Client
 			{
 				return null;
 			}
+			// a line that alerts again for a worse translation was counted the first time
+			bool counted = m_seen.ContainsKey(line.Id);
 			m_seen[line.Id] = Rank(hit.Severity);
 			PortalWebChatAlert alert = new()
 			{
@@ -219,7 +226,7 @@ namespace GenOnlineService.Portal.Client
 			if (same >= 0)
 			{
 				PortalWebChatAlert before = m_items[same];
-				int times = before.LineId == alert.LineId ? before.Times : before.Times + 1;
+				int times = counted ? before.Times : before.Times + 1;
 				// a milder repeat does not make a read alert unread again
 				alert = Rank(before.Severity) > Rank(alert.Severity) ? alert with { Times = times, Severity = before.Severity, Read = before.Read } : alert with { Times = times };
 				m_items.RemoveAt(same);
