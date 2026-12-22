@@ -67,7 +67,7 @@ namespace GenOnlineService.Rest
 		// the list takes too
 		public static (string? Term, Failure? Failure) ReadTerm(string? text) => StaffPlayerActions.ReadSearch(text);
 
-		public static async Task<StaffLookupResponse> LookupAsync(IDbContextFactory<AppDbContext> dbFactory, string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
+		public static async Task<StaffLookupResponse> LookupAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			Database.StaffPlayerLookup players = await Database.StaffPlayerLists.LookupAsync(db, term, antiCheat, utcNow, MaxPlayers, cancellationToken);
@@ -85,7 +85,7 @@ namespace GenOnlineService.Rest
 					Tag = PlayerTags.Of(row.NameTag),
 					State = row.State,
 					LastSignInAt = row.LastSignInAt,
-					Online = WebSocketManager.GetSharedDataForUser(row.ID) != null,
+					Online = sessions.GetSharedDataForUser(row.ID) != null,
 					Banned = facts.Banned,
 					Muted = facts.Muted,
 					Flagged = facts.Flagged,
@@ -111,9 +111,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
+		private readonly SessionRegistry m_sessions;
 
-		public StaffLookupController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public StaffLookupController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 		}
@@ -141,7 +143,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-			return RestResults.Ok(await StaffLookupActions.LookupAsync(m_dbFactory, term!, antiCheat, now, HttpContext.RequestAborted));
+			return RestResults.Ok(await StaffLookupActions.LookupAsync(m_dbFactory, m_sessions, term!, antiCheat, now, HttpContext.RequestAborted));
 		}
 	}
 }

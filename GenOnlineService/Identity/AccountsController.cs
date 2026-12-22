@@ -40,6 +40,7 @@ namespace GenOnlineService.Identity
 		private static readonly ILogger s_log = AppLog.For(typeof(AccountsController));
 
 		private readonly AccountsSettings m_settings;
+		private readonly SessionRegistry m_sessions;
 		private readonly SignInManager<User> m_signIn;
 		private readonly UserManager<User> m_users;
 		private readonly UpstreamAccounts m_upstream;
@@ -55,9 +56,10 @@ namespace GenOnlineService.Identity
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
-			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter)
+			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions)
 		{
 			m_settings = settings;
+			m_sessions = sessions;
 			m_signIn = signIn;
 			m_users = users;
 			m_upstream = upstream;
@@ -888,7 +890,7 @@ namespace GenOnlineService.Identity
 		private Task<IReadOnlyList<AgreementDocument>> OwedAgreements(Int64 userID)
 			=> Agreements.OwedAsync(HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>(), m_settings.Agreements, userID, HttpContext.RequestAborted);
 
-		private static bool HasLiveGameConnection(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID) != null;
+		private bool HasLiveGameConnection(Int64 userID) => m_sessions.GetSharedDataForUser(userID) != null;
 
 		private string AuthorizeAgain()
 		{

@@ -244,7 +244,7 @@ namespace GenOnlineService
 				{
 					// a connection still before its group joins would miss the queued status, its own connect hands the ticket back after the joins
 					UserSession? session = membershipConnections.GetSession(userID, EUserSessionType.GameClient);
-					if (session == null || session.IsRetired || WebSocketManager.GetWebSocketForSession(session)?.GroupsJoined != true)
+					if (session == null || session.IsRetired || m_sessions.GetWebSocketForSession(session)?.GroupsJoined != true)
 					{
 						continue;
 					}

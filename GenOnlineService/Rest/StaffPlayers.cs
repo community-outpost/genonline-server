@@ -239,14 +239,14 @@ namespace GenOnlineService.Rest
 			});
 		}
 
-		public static IReadOnlySet<long> OnlineIDs()
+		public static IReadOnlySet<long> OnlineIDs(SessionRegistry sessions)
 		{
 			var online = new HashSet<long>();
-			foreach (var byUser in WebSocketManager.GetUserDataCache().Values)
+			foreach (var byUser in sessions.GetUserDataCache().Values)
 			{
 				foreach (long userID in byUser.Keys)
 				{
-					if (WebSocketManager.GetSharedDataForUser(userID) != null)
+					if (sessions.GetSharedDataForUser(userID) != null)
 					{
 						online.Add(userID);
 					}
@@ -539,9 +539,11 @@ namespace GenOnlineService.Rest
 		private readonly IAuthorizationService m_authorization;
 
 		private readonly AccountsSettings m_accounts;
+		private readonly SessionRegistry m_sessions;
 
-		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts)
+		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 			m_accounts = accounts;
@@ -561,7 +563,7 @@ namespace GenOnlineService.Rest
 				if (pageFailure == null)
 				{
 					bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await StaffPlayerActions.ListAsync(m_dbFactory, args, StaffPlayerActions.OnlineIDs(), antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
+					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await StaffPlayerActions.ListAsync(m_dbFactory, args, StaffPlayerActions.OnlineIDs(m_sessions), antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
 					// past 10,000 rows the list is not counted, as the match list
 					if (list.Total is int total)
 					{

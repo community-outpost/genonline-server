@@ -106,7 +106,7 @@ namespace GenOnlineService.Failover
 
 		// A player the target keeps a seat or ticket for keeps its relay credentials, with or without an open connection, a running match goes on there.
 		// Only one with an open connection shows friends no change, the target publishes it when it reconnects or when its seat or ticket ends.
-		internal static void MarkSwitch(UserSession session, bool kept, bool keepRelay = false)
+		internal void MarkSwitch(UserSession session, bool kept, bool keepRelay = false)
 		{
 			if (kept || keepRelay)
 			{
@@ -116,13 +116,13 @@ namespace GenOnlineService.Failover
 			{
 				return;
 			}
-			if (WebSocketManager.GetWebSocketForSession(session)?.IsOpen == true)
+			if (registry.GetWebSocketForSession(session)?.IsOpen == true)
 			{
 				session.SwitchingAway = true;
 			}
 		}
 
-		private static Task SwitchOneAsync(UserSession session, int retryAfterMs, bool kept, bool keepRelay = false)
+		private Task SwitchOneAsync(UserSession session, int retryAfterMs, bool kept, bool keepRelay = false)
 		{
 			MarkSwitch(session, kept, keepRelay);
 			return EndAsync(session, connection => connection.SwitchAsync(retryAfterMs));
@@ -135,16 +135,16 @@ namespace GenOnlineService.Failover
 			return idle.Count;
 		}
 
-		private static async Task EndAsync(UserSession session, Func<RealtimeConnection, Task> close)
+		private async Task EndAsync(UserSession session, Func<RealtimeConnection, Task> close)
 		{
 			try
 			{
-				RealtimeConnection? connection = WebSocketManager.GetWebSocketForSession(session);
+				RealtimeConnection? connection = registry.GetWebSocketForSession(session);
 				if (connection != null)
 				{
 					await close(connection);
 				}
-				await WebSocketManager.DeleteSession(session.m_UserID, session.GetSessionType(), connection, true, session);
+				await registry.DeleteSession(session.m_UserID, session.GetSessionType(), connection, true, session);
 			}
 			catch (Exception ex)
 			{
