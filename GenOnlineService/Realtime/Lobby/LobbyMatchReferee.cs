@@ -98,7 +98,7 @@ public partial class Lobby
         foreach (LobbyMember member in Members.Where(member => m_refereeRoster.Contains(member.UserID)))
         {
             if (member.GetSession().TryGetTarget(out UserSession? session) && session != null
-                && (WebSocketManager.GetWebSocketForSession(session) ?? session.PeerTransportsConnection as RealtimeConnection) is RealtimeConnection connection
+                && (m_sessions.GetWebSocketForSession(session) ?? session.PeerTransportsConnection as RealtimeConnection) is RealtimeConnection connection
                 && MatchRefereeCapabilities.KeyOf(connection) is byte[] key)
                 m_refereeKeys[member.UserID] = key;
         }
@@ -191,7 +191,7 @@ public partial class Lobby
         foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
         {
             if (!member.GetSession().TryGetTarget(out UserSession? session) || session == null) continue;
-            RealtimeConnection? connection = WebSocketManager.GetWebSocketForSession(session);
+            RealtimeConnection? connection = m_sessions.GetWebSocketForSession(session);
             // Preserve a disconnected member's last advertised capability for this match.
             connection ??= session.PeerTransportsConnection as RealtimeConnection;
             if (connection != null && (!m_refereeVersions.TryGetValue(member.UserID, out int known) || MatchRefereeCapabilities.VersionOf(connection) > known))
@@ -280,7 +280,7 @@ public partial class Lobby
             return Task.FromResult<MatchRefereeDelivery?>(null);
         EnsureMatchRefereeLocked();
         if (RefereeSessionLocked(session.m_UserID) is not UserSession current || !ReferenceEquals(current, session)
-            || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), connection))
+            || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection))
             return Task.FromResult<MatchRefereeDelivery?>(null);
         RefreshRefereeVersionsLocked();
         // A player this copy never saw connected does not hold back the referee, a restore may come without stored versions.
@@ -298,7 +298,7 @@ public partial class Lobby
         Dictionary<long, UserSession> live = new();
         foreach (long user in m_refereeRoster)
         {
-            if (RefereeSessionLocked(user) is UserSession target && WebSocketManager.GetWebSocketForSession(target) != null)
+            if (RefereeSessionLocked(user) is UserSession target && m_sessions.GetWebSocketForSession(target) != null)
                 live[user] = target;
         }
 
@@ -370,7 +370,7 @@ public partial class Lobby
 
     // The current game session of a roster player, seated or not.
     private UserSession? RefereeSessionLocked(long user) =>
-        m_refereeRoster.Contains(user) && WebSocketManager.GetSessionFromUser(user, EUserSessionType.GameClient) is UserSession session
+        m_refereeRoster.Contains(user) && m_sessions.GetSessionFromUser(user, EUserSessionType.GameClient) is UserSession session
             && !session.IsRetired ? session : null;
 
     private bool BridgeEndpointLocked(long user, out RealtimeConnection? connection)
@@ -378,7 +378,7 @@ public partial class Lobby
         connection = null;
         if (m_matchReferee == null || m_matchReferee.IsRemoved(user) || RefereeSessionLocked(user) is not UserSession session)
             return false;
-        connection = WebSocketManager.GetWebSocketForSession(session);
+        connection = m_sessions.GetWebSocketForSession(session);
         return connection != null && MatchRefereeCapabilities.VersionOf(connection) >= 2;
     }
 

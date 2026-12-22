@@ -1544,7 +1544,7 @@ namespace GenOnlineService
             {
 				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
-					await MatchmakingManager.Tick();
+					await MatchmakingManager.Tick(app.Services.GetRequiredService<SessionRegistry>());
 				});
 			}
 

@@ -234,7 +234,7 @@ namespace GenOnlineService.Tests
 
 			Assert.True(host.IsRegisteredForMatchmaking);
 			Assert.False(MatchmakingManager.HasRestoredTicket(Host));
-			Assert.False(await MatchmakingManager.ReattachRestoredTicketAsync(host));
+			Assert.False(await MatchmakingManager.ReattachRestoredTicketAsync(host, SessionRegistry.Shared));
 		}
 
 		[Fact]

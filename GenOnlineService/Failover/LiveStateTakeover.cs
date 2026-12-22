@@ -107,7 +107,7 @@ namespace GenOnlineService.Failover
 						continue;
 					}
 
-					candidates.Add((Lobby.FromLive(live), envelope!.WrittenAtMs));
+					candidates.Add((lobbies.LobbyFromLive(live), envelope!.WrittenAtMs));
 				}
 				catch (Exception ex)
 				{

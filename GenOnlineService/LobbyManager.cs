@@ -405,7 +405,7 @@ namespace GenOnlineService
 				var host = GetMemberFromUserID(Owner);
 				if (State != ELobbyState.GAME_SETUP || host == null || !host.GetSession().TryGetTarget(out var hostSession)
 					|| (requester != null && (!ReferenceEquals(hostSession, requester)
-						|| !ReferenceEquals(WebSocketManager.GetWebSocketForSession(requester), socket))))
+						|| !ReferenceEquals(m_sessions.GetWebSocketForSession(requester), socket))))
 					return Task.FromResult(0L);
 
 				if (requester != null)
@@ -428,7 +428,7 @@ namespace GenOnlineService
 			m_MeshParticipants = new();
 			foreach (var member in Members.Where(member => member.IsHuman()))
 				if (member.GetSession().TryGetTarget(out var session))
-					m_MeshParticipants[member.UserID] = new(member, session, WebSocketManager.GetWebSocketForSession(session));
+					m_MeshParticipants[member.UserID] = new(member, session, m_sessions.GetWebSocketForSession(session));
 			m_MeshHost = m_MeshParticipants.GetValueOrDefault(Owner);
 			m_TimeToRetryFullMeshChecks = -1;
 			LastFullMeshConnectivityCheckOutcome = null;
@@ -595,7 +595,7 @@ namespace GenOnlineService
 			ReferenceEquals(GetMemberFromUserID(participant.Session.m_UserID), participant.Member)
 			&& participant.Member.GetSession().TryGetTarget(out var session) && ReferenceEquals(session, participant.Session)
 			&& !session.IsRetired && participant.Socket?.IsOpen == true
-			&& ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), participant.Socket);
+			&& ReferenceEquals(m_sessions.GetWebSocketForSession(session), participant.Socket);
 
 		private bool EnsureMeshCheckIsCurrentLocked()
 		{
@@ -1503,11 +1503,12 @@ namespace GenOnlineService
 		[JsonIgnore]
 		private double m_dHostLongitude = 0;
 
-		public Lobby(Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
+		public Lobby(SessionRegistry sessions, Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
 			bool track_stats, bool passworded, string password, bool map_official, int rng_seed, Int16 network_room, bool allow_observers, UInt16 max_cam_height, GameBuild build,
 			int max_players, ELobbyType lobbyType, bool requireEasyAnticheat = false)
 		{
 			LobbyID = lobby_id;
+			m_sessions = sessions;
 			Owner = owner.m_UserID;
 
 			// the name is the host's text only, region and anticheat travel as their own fields
@@ -1717,7 +1718,7 @@ public async Task FinalizeACChecks()
 		{
 			LobbyMember? member = GetMemberFromUserID(userID);
 			return member != null && member.GetSession().TryGetTarget(out UserSession? session) && session != null
-				&& WebSocketManager.GetWebSocketForSession(session) != null;
+				&& m_sessions.GetWebSocketForSession(session) != null;
 		}
 
 		private bool ProbeScheduleRuns(Int64 now)
@@ -2615,6 +2616,7 @@ public async Task FinalizeACChecks()
 		public bool HasMap { get; private set; } = false;
 
 		public MapSuggestionLimit MapSuggestions { get; } = new();
+		private readonly SessionRegistry m_sessions;
 
 		public EPlayerType SlotState { get; private set; } = 0;
 		public UInt16 SlotIndex { get; private set; } = 0;
@@ -2625,7 +2627,7 @@ public async Task FinalizeACChecks()
 			{
 				if (UserID != -1)
 				{
-					return WebSocketManager.GetMiddlewareIDForUser(UserID);
+					return m_sessions.GetMiddlewareIDForUser(UserID);
 				}
 
 				if (PlayerSession.TryGetTarget(out UserSession? session) && session != null)
@@ -2652,6 +2654,7 @@ public async Task FinalizeACChecks()
 		{
 			NameTag = nameTag_in;
 			CurrentLobby = new WeakReference<Lobby?>(owningLobby);
+			m_sessions = owningLobby.Sessions;
 			PlayerSession = new WeakReference<UserSession?>(owningSession);
 
 			UserID = UserID_in;
@@ -2897,7 +2900,7 @@ public async Task FinalizeACChecks()
 			int rng_seed = new Random().Next();
 
 
-			Lobby newLobby = new Lobby(newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
+			Lobby newLobby = new Lobby(m_sessions, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
 			newLobby.SetTwelveSlots(twelveSlots);
 			m_dictLobbies[newLobbyID] = newLobby;
