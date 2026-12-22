@@ -18,7 +18,7 @@
 
 using GenOnlineService.Names;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// The rules of groups as pure functions, so they are tested without a database
 	public static class GroupRules
@@ -26,6 +26,11 @@ namespace GenOnlineService.Realtime
 		public const int DefaultClanMaxMembers = 25;
 		public const int DefaultClanMaxOpenInvites = 25;
 		public const int DefaultClanMinAccountAgeDays = 7;
+
+		public const int DefaultGroupMaxMembers = 10;
+
+		// Realtime:group_max_members, the most members of one group chat with the owner included
+		public static int GroupMaxMembers => Math.Clamp(Program.g_Config?.GetSection("Realtime").GetValue("group_max_members", DefaultGroupMaxMembers) ?? DefaultGroupMaxMembers, 2, 50);
 
 		// A staff group has no player limit worth a setting, its audience is the role holders
 		public const int StaffGroupMaxMembers = 100;
@@ -141,7 +146,7 @@ namespace GenOnlineService.Realtime
 		{
 			GroupKind.Clan => ClanMaxMembers,
 			GroupKind.Staff => StaffGroupMaxMembers,
-			_ => RealtimeHub.GroupMaxMembers
+			_ => GroupMaxMembers
 		};
 
 		public static int MemberLimitOf(ChatGroup group) => group.MemberLimit ?? DefaultMemberLimit(group.Kind);

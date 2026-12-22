@@ -39,11 +39,6 @@ namespace GenOnlineService.Realtime
 	public enum GroupRemovedReason { Left, Removed }
 	public enum GroupInviteRemovedReason { Accepted, Declined, Revoked, Expired }
 
-	public sealed record Empty
-	{
-		public static readonly Empty Instance = new Empty();
-	}
-
 	public sealed record Member
 	{
 		public long Id { get; init; }

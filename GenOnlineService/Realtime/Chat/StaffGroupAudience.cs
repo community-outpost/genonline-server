@@ -18,9 +18,6 @@
 
 namespace GenOnlineService.Realtime
 {
-	// The explicit members and linked roles of one staff group
-	public sealed record StaffGroupState(IReadOnlySet<long> Explicit, IReadOnlySet<string> Roles);
-
 	public sealed record StaffGroupChange(long GroupID, IReadOnlyList<long> Gained, IReadOnlyList<long> Lost);
 
 	// A role grant or revoke moves players in and out of the staff groups the role is linked to, on the reconcile tick that reads it

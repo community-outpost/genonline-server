@@ -35,19 +35,8 @@ namespace GenOnlineService.Realtime
 		public const long ChatRateWindowMs = 9000;
 		public const int NameMinLength = 3;
 		public const int NameMaxLength = 16;
-		public const int DefaultGroupMaxMembers = 10;
 
 		internal const string ConnectionItem = "realtime.connection";
-
-		// Realtime:group_max_members, the most members of one group chat with the owner included
-		public static int GroupMaxMembers
-		{
-			get
-			{
-				int configured = Program.g_Config?.GetSection("Realtime").GetValue("group_max_members", DefaultGroupMaxMembers) ?? DefaultGroupMaxMembers;
-				return Math.Clamp(configured, 2, 50);
-			}
-		}
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly LobbyManager m_lobbyManager;
@@ -240,7 +229,7 @@ namespace GenOnlineService.Realtime
 				ChatRate = new ChatRate { Messages = ChatRateMessages, WindowS = (ChatRateWindowMs + 999) / 1000 },
 				NameMinLength = NameMinLength,
 				NameMaxLength = NameMaxLength,
-				GroupMaxMembers = GroupMaxMembers,
+				GroupMaxMembers = GroupRules.GroupMaxMembers,
 				MentionMax = ChatMentions.Max
 			};
 		}

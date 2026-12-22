@@ -119,6 +119,19 @@ namespace Database
 {
 	public static class CaseMediaStore
 	{
+		public sealed record SignalState(long UserID, long? CaseID, bool Waiting);
+
+		// The owner, deciding case and review state of signals of one kind; a purged signal is missing
+		public static async Task<Dictionary<long, SignalState>> SignalStatesAsync(AppDbContext db, string kind, long[] ids, CancellationToken cancellationToken) => kind switch
+		{
+			CaseSignalKinds.Report => await db.PlayerReports.AsNoTracking().Where(r => ids.Contains(r.ID))
+				.ToDictionaryAsync(r => r.ID, r => new SignalState(r.ReportedUserID, r.CaseID, r.Status == PlayerReportStatuses.Open), cancellationToken),
+			CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => ids.Contains(m.ID))
+				.ToDictionaryAsync(m => m.ID, m => new SignalState(m.UserID, m.CaseID, m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending), cancellationToken),
+			_ => await AntiCheatReviews.Rows(db, kind).Where(r => ids.Contains(r.ReportID))
+				.ToDictionaryAsync(r => r.ReportID, r => new SignalState(r.UserID, r.CaseID, r.ReviewedAt == null), cancellationToken)
+		};
+
 		private static readonly ILogger s_log = AppLog.For(typeof(CaseMediaStore));
 
 		// per signal, so a runaway client cannot bury a case
@@ -250,10 +263,10 @@ namespace Database
 				Dictionary<long, long> caseOf = page.Where(m => m.CaseID != null).ToDictionary(m => m.ID, m => m.CaseID!.Value);
 				foreach (IGrouping<string, CaseMedia> kind in page.Where(m => m.CaseID == null && m.SignalKind != null && m.SignalID != null).GroupBy(m => m.SignalKind!))
 				{
-					Dictionary<long, GenOnlineService.Rest.CaseMediaActions.SignalState> signals = await GenOnlineService.Rest.CaseMediaActions.SignalStatesAsync(db, kind.Key, kind.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken);
+					Dictionary<long, SignalState> signals = await SignalStatesAsync(db, kind.Key, kind.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken);
 					foreach (CaseMedia media in kind)
 					{
-						if (!signals.TryGetValue(media.SignalID!.Value, out GenOnlineService.Rest.CaseMediaActions.SignalState? signal))
+						if (!signals.TryGetValue(media.SignalID!.Value, out SignalState? signal))
 						{
 							continue;
 						}
