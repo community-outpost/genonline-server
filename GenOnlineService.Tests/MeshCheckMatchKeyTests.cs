@@ -198,7 +198,7 @@ namespace GenOnlineService.Tests
 		// Two humans, the host in slot 0 and a ready guest in slot 1, each with a session on an open game connection
 		private sealed class MeshLobby : IDisposable
 		{
-			private static readonly FieldInfo s_Sockets = typeof(WebSocketManager).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Static)!;
+			private static readonly FieldInfo s_Sockets = typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!;
 			private static readonly PropertyInfo s_TimeStart = typeof(Lobby).GetProperty(nameof(Lobby.TimeStartFullMeshChecks))!;
 			private static readonly FieldInfo s_TimeToRetry = typeof(Lobby).GetField("m_TimeToRetryFullMeshChecks", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -231,7 +231,7 @@ namespace GenOnlineService.Tests
 					}).ToList()
 				});
 
-				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(null)!;
+				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!;
 				foreach (long userID in new[] { Host, Guest })
 				{
 					UserSession session = new UserSession(userID, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
@@ -276,7 +276,7 @@ namespace GenOnlineService.Tests
 
 			public void Dispose()
 			{
-				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(null)!;
+				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!;
 				foreach ((long userID, (UserSession _, RealtimeConnection socket)) in m_players)
 				{
 					sockets[EUserSessionType.GameClient].TryRemove(new KeyValuePair<long, RealtimeConnection>(userID, socket));

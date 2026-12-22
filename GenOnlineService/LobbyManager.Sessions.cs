@@ -80,7 +80,7 @@ public partial class LobbyManager
 	// the other members. The in-lobby check, the write and the notify decision all happen under the user's membership
 	// gate (the one joins and leaves take), then the lobby gate: the documented acquisition order. The lobby callback
 	// only enqueues websocket sends and flips dirty flags, so it never re-enters either gate.
-	internal async Task<WebSocketManager.EMiddlewareIDApplyResult> ApplyMiddlewareIDAsync(long userID, EUserSessionType sessionType, string middlewareID)
+	internal async Task<SessionRegistry.EMiddlewareIDApplyResult> ApplyMiddlewareIDAsync(long userID, EUserSessionType sessionType, string middlewareID)
 	{
 		using var membership = await AcquireMembershipGateAsync(userID);
 		var session = membershipConnections.GetSession(userID, sessionType);
@@ -89,7 +89,7 @@ public partial class LobbyManager
 		bool live = session != null && !session.IsRetired;
 		bool inLobby = live && session!.currentLobbyID != -1;
 		var result = WebSocketManager.ApplyMiddlewareIDForUser(userID, middlewareID, inLobby);
-		if (result == WebSocketManager.EMiddlewareIDApplyResult.Changed && inLobby && session != null)
+		if (result == SessionRegistry.EMiddlewareIDApplyResult.Changed && inLobby && session != null)
 		{
 			var lobby = GetLobby(session.currentLobbyID);
 			if (lobby != null) await lobby.NotifyMemberMiddlewareIDResolved(userID);

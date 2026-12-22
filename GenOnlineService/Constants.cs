@@ -78,13 +78,16 @@ namespace GenOnlineService
 
 
 
-	static class WebSocketManager
+	public sealed class SessionRegistry
 	{
+		// The one registry of the running service: the container hands it out and WebSocketManager forwards to it
+		public static SessionRegistry Shared { get; } = new SessionRegistry();
+
 		private static readonly ILogger s_log = AppLog.For(typeof(WebSocketManager));
 
-		public static int g_PeakConnectionCount = 0;
+		public int g_PeakConnectionCount = 0;
 
-		private static void RecordConnectionSnapshot()
+		private void RecordConnectionSnapshot()
 		{
 			foreach (var entry in m_dictWebsockets)
 			{
@@ -92,12 +95,12 @@ namespace GenOnlineService
 			}
 		}
 
-		public static Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
+		public Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
 		{
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
-		internal static async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
+		internal async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
 			long blockSequence = RealtimeBlocks.Sequence;
@@ -107,7 +110,7 @@ namespace GenOnlineService
 			long? sessionEventID = await Database.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
 
 			// if we have cache data, that means its a reconnect, noraml connections go through login flows which reset cache data
-			UserSession? userCacheData = WebSocketManager.GetSessionFromUser(ownerID, sessionType);
+			UserSession? userCacheData = GetSessionFromUser(ownerID, sessionType);
 			if (bIsReconnect)
 			{
 				// this is a reconnect, re-use cache
@@ -205,7 +208,7 @@ namespace GenOnlineService
 
 
 			// TODO_EFCORE: Optimize this, dont iterate all the time
-			int numSessions = WebSocketManager.GetNumberOfUsersOnline();
+			int numSessions = GetNumberOfUsersOnline();
 
 			if (numSessions > g_PeakConnectionCount)
 			{
@@ -217,12 +220,12 @@ namespace GenOnlineService
 			return newSess;
 		}
 
-		public static void Tick()
+		public void Tick()
 		{
 			FlushLobbyListUpdates();
 		}
 
-		public static int GetNumberOfUsersOnline()
+		public int GetNumberOfUsersOnline()
 		{
 			int numSessions = 0;
 			foreach (var kvPair in m_dictUserSessions)
@@ -236,7 +239,7 @@ namespace GenOnlineService
 		// Pure re-check used by CheckForTimeouts right before actually clearing a snapshotted
 		// abandoned+expired entry: refuses unless it's still the SAME session object (a reconnect in
 		// between would have registered a new one) and it is STILL abandoned and expired.
-		internal static bool ShouldStillClearAbandonedSession(UserSession? currentSession, UserSession snapshotSession)
+		internal bool ShouldStillClearAbandonedSession(UserSession? currentSession, UserSession snapshotSession)
 		{
 			if (!ReferenceEquals(currentSession, snapshotSession))
 			{
@@ -246,7 +249,7 @@ namespace GenOnlineService
 			return currentSession.IsAbandoned() && currentSession.NeedsCleanup();
 		}
 
-		public static async Task CheckForTimeouts()
+		public async Task CheckForTimeouts()
 		{
 			// do we need to clear out cache entries?
 			List<(Int64 UserID, EUserSessionType SessionType, UserSession Session)> lstCacheEntriesToDestroy = new();
@@ -268,13 +271,13 @@ namespace GenOnlineService
 				await ServiceLocator.Services.GetRequiredService<LobbyManager>().ExpireSessionAsync(userData.Session);
 		}
 
-		public static Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null)
+		public Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null)
 		{
 			var session = expectedSession ?? oldWS?.OwnerSession ?? GetSessionFromUser(userID, sessionType);
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().DisconnectSessionAsync(session, oldWS, destroySession);
 		}
 
-		internal static RealtimeConnection? DetachSocket(UserSession session)
+		internal RealtimeConnection? DetachSocket(UserSession session)
 		{
 			var sockets = m_dictWebsockets[session.GetSessionType()];
 			if (!sockets.TryGetValue(session.m_UserID, out var socket) || !ReferenceEquals(socket.OwnerSession, session)) return null;
@@ -283,7 +286,7 @@ namespace GenOnlineService
 			return socket;
 		}
 
-		internal static bool RemoveSessionData(UserSession session)
+		internal bool RemoveSessionData(UserSession session)
 		{
 			if (!m_dictUserSessions[session.GetSessionType()].TryRemove(new KeyValuePair<long, UserSession>(session.m_UserID, session)))
 				return false;
@@ -316,7 +319,7 @@ namespace GenOnlineService
 		}
 
 		/*
-		public static ChatSession? GetWebSocketForUser(Int64 userID)
+		public ChatSession? GetWebSocketForUser(Int64 userID)
 		{
 			if (m_dictSessions.TryGetValue(userID, out ChatSession? retVal))
 			{
@@ -330,7 +333,7 @@ namespace GenOnlineService
 		*/
 
 		// TODO_EFCORE: Just use a weakref to the websocket from the user session instead of lookups
-		public static RealtimeConnection? GetWebSocketForSession(UserSession session)
+		public RealtimeConnection? GetWebSocketForSession(UserSession session)
 		{
 			if (m_dictWebsockets[session.GetSessionType()].TryGetValue(session.m_UserID, out RealtimeConnection? retVal) && ReferenceEquals(retVal.OwnerSession, session))
 			{
@@ -343,7 +346,7 @@ namespace GenOnlineService
 		}
 
 
-		private static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, RealtimeConnection>> m_dictWebsockets = new()
+		private ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, RealtimeConnection>> m_dictWebsockets = new()
 		{
 			// Initialize everything ahead of time so we don't have to keep doing lookups to see if it exists
 			[EUserSessionType.GameClient] = new(),
@@ -351,7 +354,7 @@ namespace GenOnlineService
 			[EUserSessionType.ChatClient] = new(),
 		};
 
-		private static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> m_dictUserSessions = new()
+		private ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> m_dictUserSessions = new()
 		{
 			// Initialize everything ahead of time so we don't have to keep doing lookups to see if it exists
 			[EUserSessionType.GameClient] = new (),
@@ -359,17 +362,17 @@ namespace GenOnlineService
 			[EUserSessionType.ChatClient] = new (),
 		};
 
-		private static ConcurrentDictionary<Int64, SharedUserData> m_dictSharedUserData = new();
-		private static ConcurrentDictionary<Int64, string> m_dictMiddlewareIDs = new();
-		private static ConcurrentDictionary<string, Int64> m_dictMiddlewareIDOwners = new(StringComparer.Ordinal);
-		private static readonly object m_middlewareIDLock = new();
+		private ConcurrentDictionary<Int64, SharedUserData> m_dictSharedUserData = new();
+		private ConcurrentDictionary<Int64, string> m_dictMiddlewareIDs = new();
+		private ConcurrentDictionary<string, Int64> m_dictMiddlewareIDOwners = new(StringComparer.Ordinal);
+		private readonly object m_middlewareIDLock = new();
 
-		public static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> GetUserDataCache()
+		public ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> GetUserDataCache()
 		{
 			return m_dictUserSessions;
 		}
 
-		public static SharedUserData? GetSharedDataForUser(string strDisplayName)
+		public SharedUserData? GetSharedDataForUser(string strDisplayName)
 		{
 			int hash = strDisplayName.LastIndexOf('#');
 			int tag = -1;
@@ -398,7 +401,7 @@ namespace GenOnlineService
 		}
 
 
-		public static SharedUserData? GetSharedDataForUser(Int64 userID)
+		public SharedUserData? GetSharedDataForUser(Int64 userID)
 		{
 			if (m_dictSharedUserData.TryGetValue(userID, out SharedUserData? retVal))
 			{
@@ -410,7 +413,7 @@ namespace GenOnlineService
 			}
 		}
 
-		public static UserSession? GetSessionFromUser(Int64 userID, EUserSessionType sessionType)
+		public UserSession? GetSessionFromUser(Int64 userID, EUserSessionType sessionType)
 		{
 			if (m_dictUserSessions[sessionType].TryGetValue(userID, out UserSession? retVal))
 			{
@@ -435,7 +438,7 @@ namespace GenOnlineService
 		// Outside a lobby a new login may set a new value.
 		// The caller must hold the user's membership gate so the in-lobby decision cannot race a join or leave.
 		// A middleware ID belongs to at most one user, and a holder without any session loses it to the next claimant.
-		public static EMiddlewareIDApplyResult ApplyMiddlewareIDForUser(Int64 userID, string strMiddlewareUserID, bool bInLobby)
+		public EMiddlewareIDApplyResult ApplyMiddlewareIDForUser(Int64 userID, string strMiddlewareUserID, bool bInLobby)
 		{
 			if (userID == -1 || String.IsNullOrEmpty(strMiddlewareUserID))
 			{
@@ -479,7 +482,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private static bool UserHasAnySession(Int64 userID)
+		private bool UserHasAnySession(Int64 userID)
 		{
 			foreach (var sessionsByType in m_dictUserSessions.Values)
 			{
@@ -492,7 +495,7 @@ namespace GenOnlineService
 			return false;
 		}
 
-		public static string GetMiddlewareIDForUser(Int64 userID)
+		public string GetMiddlewareIDForUser(Int64 userID)
 		{
 			if (userID != -1 && m_dictMiddlewareIDs.TryGetValue(userID, out string? strMiddlewareUserID))
 			{
@@ -502,7 +505,7 @@ namespace GenOnlineService
 			return String.Empty;
 		}
 
-		public static void ClearMiddlewareIDForUser(Int64 userID)
+		public void ClearMiddlewareIDForUser(Int64 userID)
 		{
 			lock (m_middlewareIDLock)
 			{
@@ -513,7 +516,7 @@ namespace GenOnlineService
 			}
 		}
 
-		public static List<UserSession> GetAllDataFromUser(Int64 userID)
+		public List<UserSession> GetAllDataFromUser(Int64 userID)
 		{
 			List<UserSession> lstRet = new();
 
@@ -528,7 +531,7 @@ namespace GenOnlineService
 			return lstRet;
 		}
 
-		public static async Task<int> DisconnectUser(Int64 userID, string closeCode, bool allowReconnect, ModerationNoticeEvent? notice = null, EUserSessionType? onlySessionType = null)
+		public async Task<int> DisconnectUser(Int64 userID, string closeCode, bool allowReconnect, ModerationNoticeEvent? notice = null, EUserSessionType? onlySessionType = null)
 		{
 			List<UserSession> userSessions = GetAllDataFromUser(userID);
 			int closed = 0;
@@ -560,7 +563,7 @@ namespace GenOnlineService
 		}
 
 		// Closes only the connections on this copy opened with that sign-in and destroys their sessions, the user's other sign-ins stay
-		public static async Task<int> DisconnectSignIn(string authorizationID, string closeCode)
+		public async Task<int> DisconnectSignIn(string authorizationID, string closeCode)
 		{
 			// sessions inside their reconnect grace have no connection but still belong to the sign-in
 			List<UserSession> matches = m_dictUserSessions.Values
@@ -587,7 +590,7 @@ namespace GenOnlineService
 			return matches.Count;
 		}
 
-		public static Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType)
+		public Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType)
 		{
 			var session = GetSessionFromUser(userID, sessionType);
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().ClearSessionAsync(session);
@@ -595,10 +598,37 @@ namespace GenOnlineService
 
 
 		// Lobby list changes coalesce in LobbyListPublisher and flush from the lobby tick
-		internal static void FlushLobbyListUpdates()
+		internal void FlushLobbyListUpdates()
 		{
 			LobbyListPublisher.Flush(ServiceLocator.Services.GetRequiredService<LobbyManager>());
 		}
+	}
+
+	// The way in for the callers that take no injection yet: it holds no state, every call goes to SessionRegistry.Shared
+	static class WebSocketManager
+	{
+		public static int g_PeakConnectionCount => SessionRegistry.Shared.g_PeakConnectionCount;
+		public static Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID) => SessionRegistry.Shared.CreateSession(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
+		internal static Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats) => SessionRegistry.Shared.InstallSession(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID, GameStats);
+		public static void Tick() => SessionRegistry.Shared.Tick();
+		public static int GetNumberOfUsersOnline() => SessionRegistry.Shared.GetNumberOfUsersOnline();
+		internal static bool ShouldStillClearAbandonedSession(UserSession? currentSession, UserSession snapshotSession) => SessionRegistry.Shared.ShouldStillClearAbandonedSession(currentSession, snapshotSession);
+		public static Task CheckForTimeouts() => SessionRegistry.Shared.CheckForTimeouts();
+		public static Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null) => SessionRegistry.Shared.DeleteSession(userID, sessionType, oldWS, destroySession, expectedSession);
+		internal static RealtimeConnection? DetachSocket(UserSession session) => SessionRegistry.Shared.DetachSocket(session);
+		internal static bool RemoveSessionData(UserSession session) => SessionRegistry.Shared.RemoveSessionData(session);
+		public static RealtimeConnection? GetWebSocketForSession(UserSession session) => SessionRegistry.Shared.GetWebSocketForSession(session);
+		public static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> GetUserDataCache() => SessionRegistry.Shared.GetUserDataCache();
+		public static SharedUserData? GetSharedDataForUser(string strDisplayName) => SessionRegistry.Shared.GetSharedDataForUser(strDisplayName);
+		public static SharedUserData? GetSharedDataForUser(Int64 userID) => SessionRegistry.Shared.GetSharedDataForUser(userID);
+		public static UserSession? GetSessionFromUser(Int64 userID, EUserSessionType sessionType) => SessionRegistry.Shared.GetSessionFromUser(userID, sessionType);
+		public static SessionRegistry.EMiddlewareIDApplyResult ApplyMiddlewareIDForUser(Int64 userID, string strMiddlewareUserID, bool bInLobby) => SessionRegistry.Shared.ApplyMiddlewareIDForUser(userID, strMiddlewareUserID, bInLobby);
+		public static string GetMiddlewareIDForUser(Int64 userID) => SessionRegistry.Shared.GetMiddlewareIDForUser(userID);
+		public static void ClearMiddlewareIDForUser(Int64 userID) => SessionRegistry.Shared.ClearMiddlewareIDForUser(userID);
+		public static List<UserSession> GetAllDataFromUser(Int64 userID) => SessionRegistry.Shared.GetAllDataFromUser(userID);
+		public static Task<int> DisconnectUser(Int64 userID, string closeCode, bool allowReconnect, ModerationNoticeEvent? notice = null, EUserSessionType? onlySessionType = null) => SessionRegistry.Shared.DisconnectUser(userID, closeCode, allowReconnect, notice, onlySessionType);
+		public static Task<int> DisconnectSignIn(string authorizationID, string closeCode) => SessionRegistry.Shared.DisconnectSignIn(authorizationID, closeCode);
+		public static Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType) => SessionRegistry.Shared.ClearDataFromUser(userID, sessionType);
 	}
 
 	// NOTE: only one instance for ALL websockets/sessions, and is destroyed when the last one of the former is destroyed
