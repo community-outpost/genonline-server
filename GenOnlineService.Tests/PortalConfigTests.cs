@@ -216,7 +216,7 @@ namespace GenOnlineService.Tests
 		[InlineData("gameplay_fixes", true)]
 		[InlineData("Gameplay fixes", true)]
 		[InlineData("Lobby", false)]
-		public void OnlyTheGameplayFixesSayTheyTakeNoTargeting(string group, bool fixes)
+		public void OnlyTheGameplayFixesSayTheHostsFixesApply(string group, bool fixes)
 		{
 			Assert.Equal(fixes, PortalConfig.IsGameplayFixes(group));
 			Assert.Equal(fixes, PortalConfig.GroupNote(group) != null);

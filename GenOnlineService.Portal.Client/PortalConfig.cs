@@ -198,7 +198,7 @@ namespace GenOnlineService.Portal.Client
 			return true;
 		}
 
-		// The group of the per-match gameplay fixes: every player in a match gets the host's, so they take no targeting
+		// The group of the per-match gameplay fixes: every player in a match gets the host's, so a targeting rule decides the matches a player hosts
 		public const string GameplayFixesGroup = "gameplay_fixes";
 
 		public static bool IsGameplayFixes(string? group) => group != null && GroupKey(group) == GameplayFixesGroup;
@@ -217,7 +217,7 @@ namespace GenOnlineService.Portal.Client
 			return Char.ToUpperInvariant(text[0]) + text[1..];
 		}
 
-		public static string? GroupNote(string group) => IsGameplayFixes(group) ? "Every player in a match gets the same fixes, so these have no targeting." : null;
+		public static string? GroupNote(string group) => IsGameplayFixes(group) ? "Every player in a match gets the fixes of the host, so a targeting rule decides the matches a player hosts." : null;
 
 		public static string ScopeText(string scope) => scope == ScopeService ? "The service only" : "The game";
 
