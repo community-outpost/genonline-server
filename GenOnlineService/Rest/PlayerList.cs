@@ -50,7 +50,7 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		// Where the player is, from every session they have: one in a lobby wins over one in the menus, as in UserPresence.
+		// Where the player is, from every session they have: one in a lobby wins over one in the menus.
 		// Null when the last session ended since the member was listed
 		public static OnlinePlayer? ViewOf(Member member, IReadOnlyList<UserSession> sessions, Func<long, Lobby?> lobbyOf)
 		{
@@ -75,7 +75,7 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		// A session still pointing at a lobby that is gone counts as in a lobby, as UserPresence does
+		// A session still pointing at a lobby that is gone counts as in a lobby
 		private static PlayerActivity ActivityOf(long lobbyID, Lobby? lobby)
 		{
 			if (lobbyID == -1)

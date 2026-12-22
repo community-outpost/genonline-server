@@ -669,7 +669,7 @@ namespace Database
 				Dictionary<long, long> startedEvents = new();
 				foreach (var member in lobby.Members.Where(m => m.UserID > 0))
 				{
-					if (GenOnlineService.WebSocketManager.GetSessionFromUser(member.UserID, EUserSessionType.GameClient)?.SessionEventID is long eventID)
+					if (lobby.Sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient)?.SessionEventID is long eventID)
 					{
 						startedEvents[member.UserID] = eventID;
 					}

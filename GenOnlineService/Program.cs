@@ -1297,6 +1297,7 @@ namespace GenOnlineService
 
 			var app = builder.Build();
 			ServiceLocator.Services = app.Services;
+			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
@@ -1513,11 +1514,11 @@ namespace GenOnlineService
 			{
 				await RunObservedBackgroundJobAsync("service_cleanup", app.Logger, async () =>
 				{
-					await WebSocketManager.CheckForTimeouts();
+					await sessions.CheckForTimeouts();
 
 					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
 					int numLobbies = lobbyManager.GetNumLobbies();
-					AppMetrics.RecordServiceSnapshot(numLobbies, WebSocketManager.GetNumberOfUsersOnline());
+					AppMetrics.RecordServiceSnapshot(numLobbies, sessions.GetNumberOfUsersOnline());
 					await lobbyManager.Cleanup();
 
 				}, stopping);
@@ -1532,7 +1533,7 @@ namespace GenOnlineService
 				{
 					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
 					await lobbyManager.Tick();
-					WebSocketManager.Tick();
+					sessions.Tick();
 				});
 			}
 
@@ -1544,7 +1545,7 @@ namespace GenOnlineService
             {
 				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
-					await MatchmakingManager.Tick(app.Services.GetRequiredService<SessionRegistry>());
+					await MatchmakingManager.Tick(sessions);
 				});
 			}
 

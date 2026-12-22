@@ -121,7 +121,7 @@ namespace GenOnlineService.Identity
 
 			(string Name, int Tag) name = await Database.DisplayNames.Get(db, userID) ?? (String.Empty, 0);
 
-			await SessionHelpers.SetUsedLoggedIn(userID, sessionType);
+			await SessionHelpers.SetUsedLoggedIn(userID, sessionType, m_sessions);
 			await m_sessions.ClearDataFromUser(userID, sessionType);
 			await GameSessions.RegisterAsync(db, userID, sessionType, new GameSessionRegistration(authorizationID, client.ClientID, client.Game, DateTime.UtcNow, body.ExeCrc, body.IniCrc, body.AnticheatID ?? -1));
 			if (sessionType == EUserSessionType.GameClient)
