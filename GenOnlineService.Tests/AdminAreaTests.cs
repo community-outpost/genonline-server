@@ -84,6 +84,7 @@ internal sealed class AdminBrowser
 		services.AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
 		services.AddIntegrations();
+		services.AddAccountSupport();
 		services.AddSingleton(accounts);
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);

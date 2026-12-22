@@ -111,6 +111,9 @@ namespace GenOnlineService
 			return new Arguments(command, userID, fromStdin, reason, confirmed, discord, clear);
 		}
 
+		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(),
+			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()));
+
 		private static string CliActor()
 		{
 			string actor = "cli:" + Environment.UserName;
@@ -193,7 +196,7 @@ namespace GenOnlineService
 					S3CredentialManager.Initialize();
 					GenOnlineService.Service.IMatchDataStore? caseMediaStore = GenOnlineService.Rest.CaseMediaSettings.Read(configuration).Store;
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					ErasureResult erased = await AccountErasure.Erase(db, parsed.UserID, actor, parsed.Reason, live: false, caseMediaStore);
+					ErasureResult erased = await s_support.Erase(db, parsed.UserID, actor, parsed.Reason, live: false, caseMediaStore);
 					if (!erased.Found)
 					{
 						throw new InvalidOperationException($"No user with id {parsed.UserID}.");
@@ -207,14 +210,14 @@ namespace GenOnlineService
 
 				if (parsed.Command == "two-factor-reset")
 				{
-					await UserResets.ResetTwoFactor(db, parsed.UserID, CliActor(), parsed.Reason);
+					await s_support.ResetTwoFactor(db, parsed.UserID, CliActor(), parsed.Reason);
 					Console.WriteLine($"Two-factor sign-in of user {parsed.UserID} is off; they can set it up again after signing in.");
 					return 0;
 				}
 
 				string? password = parsed.PasswordFromStdin ? Console.In.ReadLine() : null;
 				int minLength = Program.g_Config == null ? PasswordSignInSettings.MinimumLength : AccountsSettings.Read(Program.g_Config).Password.MinLength;
-				string set = await UserResets.ResetPassword(db, parsed.UserID, password, minLength, CliActor(), parsed.Reason);
+				string set = await s_support.ResetPassword(db, parsed.UserID, password, minLength, CliActor(), parsed.Reason);
 				Console.WriteLine(parsed.PasswordFromStdin
 					? $"The password of user {parsed.UserID} is set."
 					: $"The new password of user {parsed.UserID} (shown once): {set}");

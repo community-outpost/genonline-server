@@ -29,15 +29,15 @@ namespace GenOnlineService.Api
 	// Takes over accounts, so only the staff sign-in cookie reaches it: no game session, no token
 	public sealed class AccountSupportController : ApiControllerBase
 	{
-		public const string NoPassword = "account.no_password";
-		public const string NoTwoFactor = "account.no_two_factor";
+		public const string NoPassword = AccountSupportService.NoPassword;
+		public const string NoTwoFactor = AccountSupportService.NoTwoFactor;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly AccountSupportService m_support;
 		private readonly AccountsSettings m_accounts;
 
-		public AccountSupportController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts) : base(authorization)
+		public AccountSupportController(AccountSupportService support, IAuthorizationService authorization, AccountsSettings accounts) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_support = support;
 			m_accounts = accounts;
 		}
 
@@ -56,20 +56,8 @@ namespace GenOnlineService.Api
 				return ApiResults.Fail(refused.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			User? user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID);
-			if (user == null)
-			{
-				return ApiResults.Fail(Result.NotFound("user"));
-			}
-			// the CLI's own rule: without an email address the account signs in with a provider only
-			if (user.Email == null)
-			{
-				return ApiResults.Fail(Result.Fail(NoPassword));
-			}
-
-			string password = await UserResets.ResetPassword(db, userID, null, m_accounts.Password.MinLength, SanctionActions.ApiActorOf(Me), reason, live: true);
-			return ApiResults.Ok(new PasswordResetResponse { Password = password });
+			(string? password, Failure? cannot) = await m_support.ResetPasswordForStaff(userID, m_accounts.Password.MinLength, SanctionActions.ApiActorOf(Me), reason);
+			return cannot != null ? ApiResults.Fail(cannot.Value) : ApiResults.Ok(new PasswordResetResponse { Password = password! });
 		}
 
 		[AllowSignInCookie]
@@ -86,19 +74,8 @@ namespace GenOnlineService.Api
 				return ApiResults.Fail(refused.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			User? user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID);
-			if (user == null)
-			{
-				return ApiResults.Fail(Result.NotFound("user"));
-			}
-			if (!user.TwoFactorEnabled)
-			{
-				return ApiResults.Fail(Result.Fail(NoTwoFactor));
-			}
-
-			await UserResets.ResetTwoFactor(db, userID, SanctionActions.ApiActorOf(Me), reason, live: true);
-			return NoContent();
+			Failure? cannot = await m_support.ResetTwoFactorForStaff(userID, SanctionActions.ApiActorOf(Me), reason);
+			return cannot != null ? ApiResults.Fail(cannot.Value) : NoContent();
 		}
 
 		private async Task<(string? Reason, Failure? Refused)> CheckAsync(long userID)

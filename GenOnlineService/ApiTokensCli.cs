@@ -334,7 +334,7 @@ namespace GenOnlineService
 			ApiToken token = await RequireToken(db, parsed.Positional[1]);
 			string reason = parsed.Options.GetValueOrDefault("--reason", String.Empty).Trim();
 
-			Console.WriteLine(await TokenService.Revoke(db, s_actor, token, reason) ? $"Token {token.ID} is revoked." : $"Token {token.ID} is already revoked.");
+			Console.WriteLine(await s_tokens.Revoke(db, s_actor, token, reason) ? $"Token {token.ID} is revoked." : $"Token {token.ID} is already revoked.");
 			return 0;
 		}
 

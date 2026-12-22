@@ -1082,6 +1082,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton(MatchmakingQueue.Shared);
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
+			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
 			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();

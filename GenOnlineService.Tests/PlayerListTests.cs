@@ -576,6 +576,7 @@ public class PlayerListTests
 			services.AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
 			services.AddSingleton<IDbContextFactory<AppDbContext>>(new NoDatabase());
 			services.AddIntegrations();
+			GenOnlineService.Identity.AccountWiring.AddAccountSupport(services);
 			services.AddSingleton(lobbyManager);
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
