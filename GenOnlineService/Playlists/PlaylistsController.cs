@@ -180,11 +180,11 @@ namespace GenOnlineService.Playlists
 	[RequirePermission(Permissions.PlaylistsManage)]
 	public sealed class PlaylistsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly PlaylistService m_playlists;
 
-		public PlaylistsController(IDbContextFactory<AppDbContext> dbFactory)
+		public PlaylistsController(PlaylistService playlists)
 		{
-			m_dbFactory = dbFactory;
+			m_playlists = playlists;
 		}
 
 		public static PlaylistResponse Describe(PlaylistDraft draft)
@@ -226,8 +226,7 @@ namespace GenOnlineService.Playlists
 		[HttpGet("~/api/v1/admin/playlists")]
 		public async Task<IActionResult> List()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return Ok(new PlaylistListResponse { Playlists = (await PlaylistStore.LoadAll(db)).Select(Describe).ToList() });
+			return Ok(new PlaylistListResponse { Playlists = (await m_playlists.LoadAll()).Select(Describe).ToList() });
 		}
 
 		[EndpointSummary("Adds a playlist, disabled unless the body says otherwise.")]
@@ -240,9 +239,8 @@ namespace GenOnlineService.Playlists
 			if (bad != null) return RestResults.Fail(bad.Value);
 
 			PlaylistDraft start = new(0, String.Empty, false, 2, 2, 1, false, -1, false, 0, (body!.Maps ?? []).Select(map => (map ?? new MapRequest()).ApplyTo(new MapDraft(String.Empty, String.Empty, true, 2))).ToList());
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(PlaylistDraft? created, Failure? failure) = await PlaylistStore.Create(db, body.ApplyTo(start), CallerActors.Of(User));
-			return await Answer(db, created, failure, StatusCodes.Status201Created);
+			(PlaylistDraft? created, Failure? failure) = await m_playlists.Create(body.ApplyTo(start), CallerActors.Of(User));
+			return await Answer(created, failure, StatusCodes.Status201Created);
 		}
 
 		[EndpointSummary("Reads one playlist; the ETag is its version.")]
@@ -250,8 +248,7 @@ namespace GenOnlineService.Playlists
 		[HttpGet("~/api/v1/admin/playlists/{id:int}")]
 		public async Task<IActionResult> Get(int id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			PlaylistDraft? playlist = await PlaylistStore.Load(db, id);
+			PlaylistDraft? playlist = await m_playlists.Load(id);
 			if (playlist == null) return RestResults.NotFound("playlist");
 			Response.Headers[HeaderNames.ETag] = ETagOf(playlist.Version);
 			return Ok(Describe(playlist));
@@ -268,16 +265,15 @@ namespace GenOnlineService.Playlists
 			(PlaylistRequest? body, Failure? bad) = await ReadAsync<PlaylistRequest>();
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			(PlaylistDraft? updated, Failure? failure) = body!.Maps == null
-				? await PlaylistStore.Update(db, id, expected, body.ApplyTo, CallerActors.Of(User))
-				: await PlaylistStore.Replace(db, id, expected, before =>
+				? await m_playlists.Update(id, expected, body.ApplyTo, CallerActors.Of(User))
+				: await m_playlists.Replace(id, expected, before =>
 				{
 					List<MapDraft> maps = [];
 					string? field = body.ReplaceMaps(before.Maps, maps);
 					return field != null ? (before, Result.Invalid(field)) : (body.ApplyTo(before) with { Maps = maps }, null);
 				}, CallerActors.Of(User));
-			return await Answer(db, updated, failure);
+			return await Answer(updated, failure);
 		}
 
 		[EndpointSummary("Deletes a playlist with its maps; the only enabled playlist stays, disable it to pause the quick match.")]
@@ -288,10 +284,9 @@ namespace GenOnlineService.Playlists
 			(int? expected, Failure? badTag) = ReadIfMatchVersion();
 			if (badTag != null) return RestResults.Fail(badTag.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Failure? failure = await PlaylistStore.Delete(db, id, expected, CallerActors.Of(User));
+			Failure? failure = await m_playlists.Delete(id, expected, CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
-			await Signal(db);
+			await m_playlists.Announce();
 			return NoContent();
 		}
 
@@ -371,21 +366,17 @@ namespace GenOnlineService.Playlists
 
 		private async Task<IActionResult> ChangeMaps(int id, int? expected, string change, Func<List<MapDraft>, Failure?> edit)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(PlaylistDraft? changed, Failure? failure) = await PlaylistStore.ChangeMaps(db, id, expected, change, edit, CallerActors.Of(User));
-			return await Answer(db, changed, failure);
+			(PlaylistDraft? changed, Failure? failure) = await m_playlists.ChangeMaps(id, expected, change, edit, CallerActors.Of(User));
+			return await Answer(changed, failure);
 		}
 
-		private async Task<IActionResult> Answer(AppDbContext db, PlaylistDraft? playlist, Failure? failure, int status = StatusCodes.Status200OK)
+		private async Task<IActionResult> Answer(PlaylistDraft? playlist, Failure? failure, int status = StatusCodes.Status200OK)
 		{
 			if (failure != null) return RestResults.Fail(failure.Value);
-			await Signal(db);
+			await m_playlists.Announce();
 			Response.Headers[HeaderNames.ETag] = ETagOf(playlist!.Version);
 			return new JsonResult(Describe(playlist), ApiResults.Json) { StatusCode = status };
 		}
-
-		// Reloads this copy and tells the others, so the change holds without a redeploy
-		private static Task Signal(AppDbContext db) => CatalogSignals.ChangedAsync(db, CatalogResources.Playlists, DateTime.UtcNow.Ticks);
 
 		private new IActionResult Ok(object body) => new JsonResult(body, ApiResults.Json) { StatusCode = StatusCodes.Status200OK };
 
