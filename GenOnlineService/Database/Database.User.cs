@@ -259,443 +259,118 @@ namespace Database
 {
 	public readonly record struct StaffPlayerRow(long ID, string Name, int NameTag, string State, DateTime CreatedAt, DateTime? LastSignInAt);
 
+		// shortcut: forwards to one shared UserRepository for the modules that do not take it by constructor yet;
+		// delete a line when its last caller injects the repository, and the class with phase 11
 	public static class Users
 	{
-		public static void Add(AppDbContext db, User user) => db.Users.Add(user);
-
-		public static Task<User?> GetTrackedByEmail(AppDbContext db, string normalizedEmail) => db.Users.AsTracking().FirstOrDefaultAsync(u => u.EmailNormalized == normalizedEmail);
-
-		public static Task<string?> NormalizedEmailOf(AppDbContext db, Int64 userID) => db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.EmailNormalized).FirstOrDefaultAsync();
-
-		public static Task SetLastSignIn(AppDbContext db, Int64 userID, DateTime now) => db.Users.Where(u => u.ID == userID).ExecuteUpdateAsync(setters => setters.SetProperty(u => u.LastSignInAt, now));
+		private static readonly GenOnlineService.Identity.UserRepository s_rows = new();
 
-		// Only while the security stamp is still the one the caller read; the number of rows changed
-		public static Task<int> SetPassword(AppDbContext db, Int64 userID, string? stamp, string passwordHash, DateTime now) =>
-			db.Users.Where(u => u.ID == userID && u.SecurityStamp == stamp).ExecuteUpdateAsync(setters => setters
-				.SetProperty(u => u.PasswordHash, passwordHash)
-				.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N"))
-				.SetProperty(u => u.LockoutEndAt, (DateTime?)null)
-				.SetProperty(u => u.FailedSignInCount, 0)
-				.SetProperty(u => u.UpdatedAt, now));
+		public static void Add(AppDbContext db, User user) => s_rows.Add(db, user);
 
-		public static Task RenewSecurityStamp(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).ExecuteUpdateAsync(s => s.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N")));
+		public static Task<User?> GetTrackedByEmail(AppDbContext db, string normalizedEmail) => s_rows.GetTrackedByEmail(db, normalizedEmail);
 
-		// The state of every account that is not active
-		public static Task<Dictionary<Int64, string>> InactiveStates(AppDbContext db) =>
-			db.Users.AsNoTracking().Where(u => u.State != UserStates.Active).ToDictionaryAsync(u => u.ID, u => u.State);
+		public static Task<string?> NormalizedEmailOf(AppDbContext db, Int64 userID) => s_rows.NormalizedEmailOf(db, userID);
 
-		// The active accounts that owe a new name
-		public static async Task<HashSet<Int64>> NameRequiredIDs(AppDbContext db) =>
-			(await db.Users.AsNoTracking().Where(u => u.NameRequiredAt != null && u.State == UserStates.Active).Select(u => u.ID).ToListAsync()).ToHashSet();
+		public static Task SetLastSignIn(AppDbContext db, Int64 userID, DateTime now) => s_rows.SetLastSignIn(db, userID, now);
 
-		// The subjects of blocked accounts that still hold an authorization in the given status
-		public static Task<List<string>> BlockedSubjectsWithValidAuthorizations(AppDbContext db, string valid) =>
-			db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization>().AsNoTracking()
-				.Where(a => a.Status == valid && db.Users.Any(u => u.State == UserStates.Blocked && u.ID.ToString() == a.Subject))
-				.Select(a => a.Subject!)
-				.Distinct()
-				.ToListAsync();
-
-		public static Task<List<UserIdentity>> IdentitiesOldestFirst(AppDbContext db, Int64 userID) =>
-			db.Identities.AsNoTracking().Where(i => i.UserID == userID).OrderBy(i => i.CreatedAt).ToListAsync();
-
-		public static void AddIdentity(AppDbContext db, UserIdentity identity) => db.Identities.Add(identity);
-
-		public static Task<UserIdentity?> GetIdentityTracked(AppDbContext db, string provider, string subject) =>
-			db.Identities.AsTracking().FirstOrDefaultAsync(i => i.Provider == provider && i.ExternUid == subject);
-
-		public static Task<bool> HasIdentity(AppDbContext db, Int64 userID, string provider) => db.Identities.AnyAsync(i => i.UserID == userID && i.Provider == provider);
-
-		public static Task<int> IdentityCount(AppDbContext db, Int64 userID, List<string> providers) =>
-			db.Identities.AsNoTracking().CountAsync(i => i.UserID == userID && providers.Contains(i.Provider));
-
-		public static Task<int> OtherPasskeyCount(AppDbContext db, Int64 userID, byte[] credentialId) =>
-			db.UserPasskeys.AsNoTracking().CountAsync(p => p.UserID == userID && p.CredentialId != credentialId);
-
-		public static Task<int> DeleteRecoveryCodes(AppDbContext db, Int64 userID) => db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync();
-
-		// The player's tokens that still work, tracked so the caller can revoke them
-		public static Task<List<ApiToken>> TrackedLiveTokensOf(AppDbContext db, Int64 userID, DateTime now) =>
-			db.ApiTokens.AsTracking().Where(t => t.OwnerUserID == userID && (t.RevokedAt == null || t.RevokedAt > now) && t.ExpiresAt > now).ToListAsync();
-
-		public static async Task<List<(string Document, string Version)>> AgreedVersionsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
-			(await db.UserAgreements.AsNoTracking().Where(a => a.UserID == userID).Select(a => new { a.Document, a.Version }).ToListAsync(cancellationToken))
-			.Select(a => (a.Document, a.Version)).ToList();
-
-		public static Task<List<UserAgreement>> AgreementsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
-			db.UserAgreements.AsNoTracking().Where(a => a.UserID == userID).ToListAsync(cancellationToken);
-
-		public static Task<bool> HasAgreed(AppDbContext db, Int64 userID, string document, string version) =>
-			db.UserAgreements.AnyAsync(a => a.UserID == userID && a.Document == document && a.Version == version);
-
-		public static void AddAgreement(AppDbContext db, UserAgreement agreement) => db.UserAgreements.Add(agreement);
-
-		// Tracked, for an edit the caller saves
-		public static Task<User?> GetTracked(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
-
-		// The rows about the player that an erasure removes outright; the users row, matches, devices and moderation records are handled apart
-		public static async Task DeletePersonalRows(AppDbContext db, Int64 userID, CancellationToken cancellationToken)
-		{
-			await db.UserUsernameHistory.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.NameReservations.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserPasskeys.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserAgreements.Where(a => a.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserRoles.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.ServiceAccountMembers.Where(m => m.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.DiscordBotLinks.Where(l => l.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.Friendships.Where(f => f.UserIdLow == userID || f.UserIdHigh == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.FriendRequests.Where(f => f.FromUserId == userID || f.ToUserId == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.Blocks.Where(b => b.UserId == userID || b.BlockedUserId == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerPreferences.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerNetwork.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.SessionEvents.Where(e => e.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerNotes.Where(n => n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerWatches.Where(w => w.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.StaffNotices.Where(n => n.PlayerID == userID || n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.MachineAddresses.Where(a => db.Machines.Where(m => m.UserID == userID).Select(m => m.ID).Contains(a.MachineID)).ExecuteDeleteAsync(cancellationToken);
-		}
-
-		public static Task<List<UserIdentity>> IdentitiesOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
-			db.Identities.AsNoTracking().Where(i => i.UserID == userID).ToListAsync(cancellationToken);
-
-		public static Task<int> DeleteIdentities(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>
-			db.Identities.Where(i => i.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-
-		// default when there is no such account
-		public static Task<DateTime> CreatedAt(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).Select(u => u.CreatedAt).FirstOrDefaultAsync();
-
-		public static Task<string?> EmailOf(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).Select(u => u.Email).FirstOrDefaultAsync();
-
-		public static async Task<List<(Int64 ID, string? Email)>> EmailsOf(AppDbContext db, List<Int64> ids) =>
-			(await db.Users.Where(u => ids.Contains(u.ID)).Select(u => new { u.ID, u.Email }).ToListAsync()).Select(u => (u.ID, u.Email)).ToList();
-
-		public static Task<Dictionary<long, DateTime>> CreatedAtOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
-			db.Users.AsNoTracking().Where(u => ids.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.CreatedAt, cancellationToken);
-
-		public static Task<Dictionary<long, DateTime?>> LastSignInOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
-			db.Users.AsNoTracking().Where(u => ids.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.LastSignInAt, cancellationToken);
-
-		// null when the account does not exist
-		public static async Task<(DateTime CreatedAt, DateTime? LastSignInAt)?> SignUpAndSignInOf(AppDbContext db, long userID, CancellationToken cancellationToken = default)
-		{
-			var user = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => new { u.CreatedAt, u.LastSignInAt }).FirstOrDefaultAsync(cancellationToken);
-			return user == null ? null : (user.CreatedAt, user.LastSignInAt);
-		}
-
-		private static readonly ILogger s_log = AppLog.For(typeof(Users));
-
-		private const int FavoriteMapMaxLength = 128;
-
-		// Another account already uses this exact address (the login identifier). The mailbox may be shared; erased accounts
-		// keep no address, and provider accounts have none, so neither holds one.
-		public static Task<bool> AddressHeldByOther(AppDbContext db, string? normalizedEmail, Int64 userID, CancellationToken cancellationToken = default)
-		{
-			if (normalizedEmail == null)
-			{
-				return Task.FromResult(false);
-			}
-			return db.Users.AsNoTracking().AnyAsync(u => u.EmailNormalized == normalizedEmail && u.ID != userID, cancellationToken);
-		}
-
-		public static async Task<Dictionary<long, EloData>> GetBulkELOData(AppDbContext db, List<long> userIds, string game)
-		{
-			if (userIds == null || userIds.Count == 0)
-				return new();
-
-			// A failed read throws, because a base rating in its place would overwrite the stored one
-			Dictionary<long, EloData> results = await PlayerRatings.GetBulk(db, userIds, game);
-
-			foreach (long id in userIds)
-			{
-				if (!results.ContainsKey(id))
-					results[id] = new EloData(EloConfig.BaseRating, EloConfig.BaseRating, 0);
-			}
-
-			return results;
-		}
-
-		public static async Task<User> Create(AppDbContext db, string username, Int64? userId = null)
-		{
-			DateTime now = DateTime.UtcNow;
-			var user = new User
-			{
-				Username = username,
-				CreatedAt = now,
-				UpdatedAt = now
-			};
-			if (userId != null)
-			{
-				user.ID = userId.Value;
-			}
-
-			for (int attempt = 1; ; attempt++)
-			{
-				await DisplayNames.AssignNewUser(db, user, attempt);
-				db.Users.Add(user);
-				try
-				{
-					await db.SaveChangesAsync();
-					return user;
-				}
-				catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex) && attempt < DisplayNames.NewUserAttempts)
-				{
-					// a look-alike sign-up took the same tag at the same moment, so pick another
-					db.Entry(user).State = EntityState.Detached;
-				}
-			}
-		}
-
-#if DEBUG
-		internal static async Task CreateUserIfNotExists_DevAccount(AppDbContext db, long userId, string displayName)
-		{
-			displayName = displayName?.Trim() ?? String.Empty;
-
-			if (await db.Users.AnyAsync(u => u.ID == userId))
-			{
-				return;
-			}
-
-			// The debug client repeats this call, so a concurrent insert is expected
-			try
-			{
-				await Create(db, displayName, userId);
-			}
-			catch
-			{
-			}
-		}
-#endif
-
-		public static async Task<UserBanStatus?> GetUserBanStatus(AppDbContext db, long userId)
-		{
-			try
-			{
-				Sanction? ban = await Database.Moderation.GetActivePlayBan(db, userId);
-				if (ban == null)
-				{
-					return new UserBanStatus { IsBanned = false };
-				}
-
-				string reason = ban.ExpiresAt == null ? ban.Reason ?? String.Empty : $"{ban.Reason} (until {ban.ExpiresAt.Value:yyyy-MM-dd HH:mm} UTC)";
-				return new UserBanStatus { IsBanned = true, BanReason = reason };
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetUserBanStatus failed");
-				return null;
-			}
-		}
-
-		public static async Task<bool> Exists(AppDbContext db, long userId)
-		{
-			return await db.Users.AsNoTracking().AnyAsync(u => u.ID == userId);
-		}
-
-		public static Task<User?> Find(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
-
-		public static Task<List<UserIdentity>> IdentitiesByProvider(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.Identities.AsNoTracking().Where(i => i.UserID == userID).OrderBy(i => i.Provider).ToListAsync(cancellationToken);
-
-		public static Task<string?> UsernameOrNull(AppDbContext db, long userID) =>
-			db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => (string?)u.Username).FirstOrDefaultAsync();
-
-		public static Task<string?> StateOf(AppDbContext db, long userID) =>
-			db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => (string?)u.State).FirstOrDefaultAsync();
-
-		public static Task<Dictionary<long, string>> UsernamesOf(AppDbContext db, IReadOnlyCollection<long> userIDs) =>
-			db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID)).Select(u => new { u.ID, u.Username }).ToDictionaryAsync(u => u.ID, u => u.Username);
-
-		public static async Task<string> GetDisplayName(AppDbContext db, long userId)
-		{
-			try
-			{
-				return await db.Users.AsNoTracking().Where(u => u.ID == userId).Select(u => u.Username).FirstOrDefaultAsync() ?? string.Empty;
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetDisplayName failed");
-				return string.Empty;
-			}
-		}
-
-		public static async Task<UserLobbyPreferences?> GetUserLobbyPreferences(AppDbContext db, long userId)
-		{
-			try
-			{
-				PlayerPreference? row = await db.PlayerPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserID == userId);
-				if (row == null)
-				{
-					return new UserLobbyPreferences();
-				}
-
-				return new UserLobbyPreferences
-				{
-					favorite_color = row.Color ?? -1,
-					favorite_side = row.Side ?? -1,
-					favorite_map = row.Map ?? String.Empty,
-					favorite_starting_money = row.StartingMoney ?? -1,
-					favorite_limit_superweapons = row.LimitSuperweapons ?? false
-				};
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetUserLobbyPreferences failed");
-				return null;
-			}
-		}
-
-		private static async Task<bool> SetPreference(AppDbContext db, long userId, Action<PlayerPreference> apply, string operation)
-		{
-			for (int attempt = 0; attempt < 2; attempt++)
-			{
-				try
-				{
-					PlayerPreference? row = await db.PlayerPreferences.AsTracking().FirstOrDefaultAsync(p => p.UserID == userId);
-					if (row == null)
-					{
-						row = new PlayerPreference { UserID = userId };
-						db.PlayerPreferences.Add(row);
-					}
-
-					apply(row);
-					row.UpdatedAt = DateTime.UtcNow;
-					await db.SaveChangesAsync();
-					return true;
-				}
-				catch (DbUpdateException ex) when (attempt == 0 && DbHelpers.IsUniqueViolation(ex))
-				{
-					// A concurrent call created the row first, so the second attempt updates it
-					db.ChangeTracker.Clear();
-				}
-				catch (Exception ex)
-				{
-					s_log.LogError(ex, "{Operation} failed", operation);
-					db.ChangeTracker.Clear();
-					return false;
-				}
-			}
-			return false;
-		}
-
-		public static Task SetFavorite_LimitSuperweapons(AppDbContext db, long userId, bool bLimitSuperweapons)
-		{
-			return SetPreference(db, userId, p => p.LimitSuperweapons = bLimitSuperweapons, "SetFavorite_LimitSuperweapons");
-		}
-
-		public static Task SetFavorite_Map(AppDbContext db, long userId, string strMap)
-		{
-			string cleanMap = TextSanitizer.Clean(strMap, FavoriteMapMaxLength);
-			return SetPreference(db, userId, p => p.Map = cleanMap, "SetFavorite_Map");
-		}
-
-		public static Task SetFavorite_StartingMoney(AppDbContext db, long userId, int startingMoney)
-		{
-			return SetPreference(db, userId, p => p.StartingMoney = startingMoney, "SetFavorite_StartingMoney");
-		}
-
-		public static Task SetFavorite_Side(AppDbContext db, long userId, int side)
-		{
-			return SetPreference(db, userId, p => p.Side = side, "SetFavorite_Side");
-		}
-
-		public static async Task<bool> SetUndercover(AppDbContext db, long userId, bool undercover)
-		{
-			return await SetPreference(db, userId, p => p.Undercover = undercover, "SetUndercover");
-		}
-
-		public static Task<List<long>> UndercoverUsers(AppDbContext db, CancellationToken cancellationToken = default) =>
-			db.PlayerPreferences.AsNoTracking().Where(p => p.Undercover).Select(p => p.UserID).ToListAsync(cancellationToken);
-
-		public static Task SetFavorite_Color(AppDbContext db, long userId, int color)
-		{
-			return SetPreference(db, userId, p => p.Color = color, "SetFavorite_Color");
-		}
-
-		// The rating of the external leaderboard when it rates the game, else the stored one
-		public static async Task<EloData> GetELOData(AppDbContext db, long userId, string game)
-		{
-			try
-			{
-				var apiElo = await ExternalLeaderboardsClient.GetEloFromApi(userId, game);
-				if (apiElo != null)
-				{
-					// The stored rating is the fallback when the external API is unavailable
-					await SaveELOData(db, userId, game, apiElo);
-					return apiElo;
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetELOData API call failed");
-			}
-
-			try
-			{
-				Dictionary<long, EloData> stored = await PlayerRatings.GetBulk(db, new List<long> { userId }, game);
-				if (stored.TryGetValue(userId, out EloData? result))
-					return result;
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetELOData fallback failed");
-			}
-
-			return new EloData(EloConfig.BaseRating, EloConfig.BaseRating, 0);
-		}
-
-		// Returns the id of the session event, null when it was not written
-		public static async Task<long?> UpdateLastLoginData(AppDbContext db, long userId, string ipAddr, string client, string? country, bool isReconnect, EUserSessionType? sessionType = null, string? authorizationID = null)
-		{
-			try
-			{
-				DateTime now = DateTime.UtcNow;
-
-				await db.Users
-					.Where(u => u.ID == userId)
-					.ExecuteUpdateAsync(setters => setters.SetProperty(u => u.LastSignInAt, now));
-
-				long? machineID = sessionType == EUserSessionType.GameClient && authorizationID != null
-					? await GameSessionStore.MachineOf(db, userId, EUserSessionType.GameClient, authorizationID)
-					: null;
-				return await SessionEvents.Record(db, userId, isReconnect ? SessionEventKinds.Refresh : SessionEventKinds.Start, SessionEventResults.Ok, client, ipAddr, country, machineID);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "UpdateLastLoginData failed");
-				return null;
-			}
-		}
-
-		public static async Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
-		{
-			try
-			{
-				await PlayerRatings.Save(db, userId, game, newEloData, cancellationToken);
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "SaveELOData failed");
-			}
-		}
-
-		public static async Task<bool> SaveExternalELOData(AppDbContext db, long userId, EloData newEloData, CancellationToken cancellationToken = default)
-		{
-			ArgumentNullException.ThrowIfNull(db);
-			ArgumentNullException.ThrowIfNull(newEloData);
-
-			if (!await db.Users.AnyAsync(u => u.ID == userId, cancellationToken))
-			{
-				return false;
-			}
-
-			await PlayerRatings.Save(db, userId, ClientGames.ZeroHour, newEloData, cancellationToken);
-			return true;
-		}
+		public static Task<int> SetPassword(AppDbContext db, Int64 userID, string? stamp, string passwordHash, DateTime now) => s_rows.SetPassword(db, userID, stamp, passwordHash, now);
+
+		public static Task RenewSecurityStamp(AppDbContext db, Int64 userID) => s_rows.RenewSecurityStamp(db, userID);
+
+		public static Task<Dictionary<Int64, string>> InactiveStates(AppDbContext db) => s_rows.InactiveStates(db);
+
+		public static Task<HashSet<Int64>> NameRequiredIDs(AppDbContext db) => s_rows.NameRequiredIDs(db);
+
+		public static Task<List<string>> BlockedSubjectsWithValidAuthorizations(AppDbContext db, string valid) => s_rows.BlockedSubjectsWithValidAuthorizations(db, valid);
+
+		public static Task<List<UserIdentity>> IdentitiesOldestFirst(AppDbContext db, Int64 userID) => s_rows.IdentitiesOldestFirst(db, userID);
+
+		public static void AddIdentity(AppDbContext db, UserIdentity identity) => s_rows.AddIdentity(db, identity);
+
+		public static Task<UserIdentity?> GetIdentityTracked(AppDbContext db, string provider, string subject) => s_rows.GetIdentityTracked(db, provider, subject);
+
+		public static Task<bool> HasIdentity(AppDbContext db, Int64 userID, string provider) => s_rows.HasIdentity(db, userID, provider);
+
+		public static Task<int> IdentityCount(AppDbContext db, Int64 userID, List<string> providers) => s_rows.IdentityCount(db, userID, providers);
+
+		public static Task<int> OtherPasskeyCount(AppDbContext db, Int64 userID, byte[] credentialId) => s_rows.OtherPasskeyCount(db, userID, credentialId);
+
+		public static Task<int> DeleteRecoveryCodes(AppDbContext db, Int64 userID) => s_rows.DeleteRecoveryCodes(db, userID);
+
+		public static Task<List<ApiToken>> TrackedLiveTokensOf(AppDbContext db, Int64 userID, DateTime now) => s_rows.TrackedLiveTokensOf(db, userID, now);
+
+		public static Task<List<(string Document, string Version)>> AgreedVersionsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => s_rows.AgreedVersionsOf(db, userID, cancellationToken);
+
+		public static Task<List<UserAgreement>> AgreementsOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => s_rows.AgreementsOf(db, userID, cancellationToken);
+
+		public static Task<bool> HasAgreed(AppDbContext db, Int64 userID, string document, string version) => s_rows.HasAgreed(db, userID, document, version);
+
+		public static void AddAgreement(AppDbContext db, UserAgreement agreement) => s_rows.AddAgreement(db, agreement);
+
+		public static Task<User?> GetTracked(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => s_rows.GetTracked(db, userID, cancellationToken);
+
+		public static Task DeletePersonalRows(AppDbContext db, Int64 userID, CancellationToken cancellationToken) => s_rows.DeletePersonalRows(db, userID, cancellationToken);
+
+		public static Task<List<UserIdentity>> IdentitiesOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => s_rows.IdentitiesOf(db, userID, cancellationToken);
+
+		public static Task<int> DeleteIdentities(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) => s_rows.DeleteIdentities(db, userID, cancellationToken);
+
+		public static Task<DateTime> CreatedAt(AppDbContext db, Int64 userID) => s_rows.CreatedAt(db, userID);
+
+		public static Task<string?> EmailOf(AppDbContext db, Int64 userID) => s_rows.EmailOf(db, userID);
+
+		public static Task<List<(Int64 ID, string? Email)>> EmailsOf(AppDbContext db, List<Int64> ids) => s_rows.EmailsOf(db, ids);
+
+		public static Task<Dictionary<long, DateTime>> CreatedAtOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) => s_rows.CreatedAtOf(db, ids, cancellationToken);
+
+		public static Task<Dictionary<long, DateTime?>> LastSignInOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) => s_rows.LastSignInOf(db, ids, cancellationToken);
+
+		public static Task<(DateTime CreatedAt, DateTime? LastSignInAt)?> SignUpAndSignInOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_rows.SignUpAndSignInOf(db, userID, cancellationToken);
+
+		public static Task<bool> AddressHeldByOther(AppDbContext db, string? normalizedEmail, Int64 userID, CancellationToken cancellationToken = default) => s_rows.AddressHeldByOther(db, normalizedEmail, userID, cancellationToken);
+
+		public static Task<Dictionary<long, EloData>> GetBulkELOData(AppDbContext db, List<long> userIds, string game) => s_rows.GetBulkELOData(db, userIds, game);
+
+		public static Task<User> Create(AppDbContext db, string username, Int64? userId = null) => s_rows.Create(db, username, userId);
+
+		public static Task<UserBanStatus?> GetUserBanStatus(AppDbContext db, long userId) => s_rows.GetUserBanStatus(db, userId);
+
+		public static Task<bool> Exists(AppDbContext db, long userId) => s_rows.Exists(db, userId);
+
+		public static Task<User?> Find(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_rows.Find(db, userID, cancellationToken);
+
+		public static Task<List<UserIdentity>> IdentitiesByProvider(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_rows.IdentitiesByProvider(db, userID, cancellationToken);
+
+		public static Task<string?> UsernameOrNull(AppDbContext db, long userID) => s_rows.UsernameOrNull(db, userID);
+
+		public static Task<string?> StateOf(AppDbContext db, long userID) => s_rows.StateOf(db, userID);
+
+		public static Task<Dictionary<long, string>> UsernamesOf(AppDbContext db, IReadOnlyCollection<long> userIDs) => s_rows.UsernamesOf(db, userIDs);
+
+		public static Task<string> GetDisplayName(AppDbContext db, long userId) => s_rows.GetDisplayName(db, userId);
+
+		public static Task<UserLobbyPreferences?> GetUserLobbyPreferences(AppDbContext db, long userId) => s_rows.GetUserLobbyPreferences(db, userId);
+
+		public static Task SetFavorite_LimitSuperweapons(AppDbContext db, long userId, bool bLimitSuperweapons) => s_rows.SetFavorite_LimitSuperweapons(db, userId, bLimitSuperweapons);
+
+		public static Task SetFavorite_Map(AppDbContext db, long userId, string strMap) => s_rows.SetFavorite_Map(db, userId, strMap);
+
+		public static Task SetFavorite_StartingMoney(AppDbContext db, long userId, int startingMoney) => s_rows.SetFavorite_StartingMoney(db, userId, startingMoney);
+
+		public static Task SetFavorite_Side(AppDbContext db, long userId, int side) => s_rows.SetFavorite_Side(db, userId, side);
+
+		public static Task<bool> SetUndercover(AppDbContext db, long userId, bool undercover) => s_rows.SetUndercover(db, userId, undercover);
+
+		public static Task<List<long>> UndercoverUsers(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.UndercoverUsers(db, cancellationToken);
+
+		public static Task SetFavorite_Color(AppDbContext db, long userId, int color) => s_rows.SetFavorite_Color(db, userId, color);
+
+		public static Task<EloData> GetELOData(AppDbContext db, long userId, string game) => s_rows.GetELOData(db, userId, game);
+
+		public static Task<long?> UpdateLastLoginData(AppDbContext db, long userId, string ipAddr, string client, string? country, bool isReconnect, EUserSessionType? sessionType = null, string? authorizationID = null) => s_rows.UpdateLastLoginData(db, userId, ipAddr, client, country, isReconnect, sessionType, authorizationID);
+
+		public static Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default) => s_rows.SaveELOData(db, userId, game, newEloData, cancellationToken);
+
+		public static Task<bool> SaveExternalELOData(AppDbContext db, long userId, EloData newEloData, CancellationToken cancellationToken = default) => s_rows.SaveExternalELOData(db, userId, newEloData, cancellationToken);
 	}
 }
