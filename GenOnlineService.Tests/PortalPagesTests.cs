@@ -168,6 +168,7 @@ namespace GenOnlineService.Tests
 		private static readonly Dictionary<string, (string Verb, string Template)[]> s_mainData = new()
 		{
 			[nameof(PortalPages.Live)] = [("GET", "~/api/v1/admin/lobbies"), ("GET", "~/api/v1/admin/realtime"), ("GET", "~/api/v1/admin/rooms/live")],
+			[nameof(PortalPages.StaffChat)] = [("GET", "~/api/v1/admin/webchat/rooms")],
 			[nameof(PortalPages.Inbox)] = [("GET", "~/api/v1/admin/cases"), ("GET", "~/api/v1/appeals"), ("GET", "~/api/v1/rules/matches")],
 			[nameof(PortalPages.Cases)] = [("GET", "~/api/v1/admin/cases")],
 			[nameof(PortalPages.Watchlist)] = [("GET", "~/api/v1/admin/watchlist")],

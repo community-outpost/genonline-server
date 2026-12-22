@@ -89,6 +89,16 @@ namespace GenOnlineService.TextRules
 		// The player is known for a chat line, a lobby name and a name change, so a block or a flag reaches the automated rules
 		public TextCheck Check(string kind, string text, Int64 userID = 0)
 		{
+			(List<TextHit> distinct, List<TextReading> readings) = Find(kind, text);
+			TextRuleFacts facts = TextRuleFacts.Of(kind, distinct);
+			TextRuleDecision decision = Table.Decide(facts);
+			Rules.RuleTextEvents.Raise(kind, decision, facts, userID);
+			return new TextCheck(kind, decision.Outcome, decision.Rule, distinct, readings, facts, decision.Message);
+		}
+
+		// The matched words only: decides nothing and tells the automated rules nothing, so staff pages can mark words in text already sent
+		public (List<TextHit> Hits, List<TextReading> Readings) Find(string kind, string text)
+		{
 			bool name = kind == TextKinds.DisplayName;
 			List<List<FoldedChar>> words = TextFolding.Words(TextFolding.Fold(text), name);
 			TextMatcher matcher = name ? m_names : m_text;
@@ -124,10 +134,7 @@ namespace GenOnlineService.TextRules
 			List<TextHit> distinct = hits.DistinctBy(h => (h.Term.ID, h.Term.Term, h.Term.Language, h.Start))
 				// the longest match first, so a word and its longer form (sharmota, sharmoota) answer the one typed
 				.OrderBy(h => h.Start).ThenByDescending(h => h.End).ThenByDescending(h => h.Term.Term.Length).ToList();
-			TextRuleFacts facts = TextRuleFacts.Of(kind, distinct);
-			TextRuleDecision decision = Table.Decide(facts);
-			Rules.RuleTextEvents.Raise(kind, decision, facts, userID);
-			return new TextCheck(kind, decision.Outcome, decision.Rule, distinct, readings, facts, decision.Message);
+			return (distinct, readings);
 		}
 	}
 
