@@ -89,12 +89,14 @@ namespace GenOnlineService.Tests
 			public HttpStatusCode? Status;
 			public bool Timeout;
 			public TaskCompletionSource? Gate;
+			// Holds only this object behind the gate, when set
+			public string? GatedKey;
 
 			protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 			{
 				Uri uri = request.RequestUri!;
 				Requests.Add(uri.ToString());
-				if (Gate != null)
+				if (Gate != null && (GatedKey == null || uri.AbsolutePath.TrimStart('/') == GatedKey))
 				{
 					await Gate.Task;
 				}
@@ -321,6 +323,46 @@ namespace GenOnlineService.Tests
 			feed.Put($"v1/channels/live/{Mac}/zerohour.json", "{\"format\":2,\"disabled\":true,\"sequence\":2}"u8.ToArray());
 			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
 			await feed.GetAsync();
+
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
+		}
+
+		[Fact]
+		public async Task AStalledPlatformHoldsBackNeitherTheWindowsBuildNorTheOtherPlatforms()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			feed.PublishPlatform(Linux, "2026.12.5", 3, LinuxBinary);
+			feed.Bucket.GatedKey = $"v1/channels/live/{Linux}/zerohour.json";
+			feed.Bucket.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			Result<ReleaseBuildResponse> mac = await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary));
+			for (int i = 0; i < 500 && !mac.Ok; i++)
+			{
+				await Task.Delay(10);
+				mac = await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary));
+			}
+
+			Assert.True(mac.Ok);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary))).Code);
+
+			feed.Bucket.Gate.SetResult();
+			await feed.Builds.SettleAsync();
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary))).Ok);
+		}
+
+		[Fact]
+		public async Task ABuildNamedByUrlLaterGetsNoBinaryEvenWithTheSameExecutable()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+
+			feed.Bucket.Objects["pinned/genonline_zerohour.exe"] = Executable;
+			feed.Config["ReleaseBuilds:" + ZeroHour] = Base + "pinned/genonline_zerohour.exe";
 
 			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
 		}
