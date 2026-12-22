@@ -84,11 +84,11 @@ namespace GenOnlineService.Flags
 	[RequirePermission(Permissions.FlagsManage)]
 	public sealed class FlagsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly FlagService m_flags;
 
-		public FlagsController(IDbContextFactory<AppDbContext> dbFactory)
+		public FlagsController(FlagService flags)
 		{
-			m_dbFactory = dbFactory;
+			m_flags = flags;
 		}
 
 		[EndpointSummary("Reads the draft flags with their status against the live revision.")]
@@ -96,8 +96,7 @@ namespace GenOnlineService.Flags
 		[HttpGet("~/api/v1/flags")]
 		public async Task<IActionResult> List()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return Ok(await Draft(db));
+			return Ok(await Draft());
 		}
 
 		[EndpointSummary("Adds a flag to the draft.")]
@@ -109,12 +108,11 @@ namespace GenOnlineService.Flags
 			(FlagDefinition? flag, Failure? bad) = await ReadAsync<FlagDefinition>();
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(DraftFlag? created, Failure? failure) = await FlagStore.Create(db, flag!, CallerActors.Of(User));
+			(DraftFlag? created, Failure? failure) = await m_flags.Create(flag!, CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
 
-			Response.Headers[HeaderNames.ETag] = FlagStore.ETagOf(created!.Version);
-			return RestResults.Created(await Describe(db, created));
+			Response.Headers[HeaderNames.ETag] = FlagService.ETagOf(created!.Version);
+			return RestResults.Created(await Describe(created));
 		}
 
 		[EndpointSummary("Reads one draft flag; the ETag is its version.")]
@@ -122,12 +120,11 @@ namespace GenOnlineService.Flags
 		[HttpGet("~/api/v1/flags/{key}")]
 		public async Task<IActionResult> Get(string key)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			DraftFlag? flag = await FlagStore.GetDraft(db, key);
+			DraftFlag? flag = await m_flags.GetDraft(key);
 			if (flag == null) return RestResults.NotFound("flag");
 
-			Response.Headers[HeaderNames.ETag] = FlagStore.ETagOf(flag.Version);
-			return Ok(await Describe(db, flag));
+			Response.Headers[HeaderNames.ETag] = FlagService.ETagOf(flag.Version);
+			return Ok(await Describe(flag));
 		}
 
 		[EndpointSummary("Changes one draft flag; If-Match takes its version.")]
@@ -141,9 +138,8 @@ namespace GenOnlineService.Flags
 			(FlagDefinition? flag, Failure? bad) = await ReadAsync<FlagDefinition>();
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(DraftFlag? updated, Failure? failure) = await FlagStore.Update(db, key, flag!, expected, CallerActors.Of(User));
-			return await Answer(db, updated, failure);
+			(DraftFlag? updated, Failure? failure) = await m_flags.Update(key, flag!, expected, CallerActors.Of(User));
+			return await Answer(updated, failure);
 		}
 
 		[EndpointSummary("Archives a draft flag, so it leaves the next revision.")]
@@ -154,9 +150,8 @@ namespace GenOnlineService.Flags
 			(int? expected, Failure? badTag) = ReadIfMatchVersion();
 			if (badTag != null) return RestResults.Fail(badTag.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(DraftFlag? archived, Failure? failure) = await FlagStore.Archive(db, key, expected, CallerActors.Of(User));
-			return await Answer(db, archived, failure);
+			(DraftFlag? archived, Failure? failure) = await m_flags.Archive(key, expected, CallerActors.Of(User));
+			return await Answer(archived, failure);
 		}
 
 		[EndpointSummary("Brings an archived draft flag back.")]
@@ -167,9 +162,8 @@ namespace GenOnlineService.Flags
 			(int? expected, Failure? badTag) = ReadIfMatchVersion();
 			if (badTag != null) return RestResults.Fail(badTag.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(DraftFlag? restored, Failure? failure) = await FlagStore.Restore(db, key, expected, CallerActors.Of(User));
-			return await Answer(db, restored, failure);
+			(DraftFlag? restored, Failure? failure) = await m_flags.Restore(key, expected, CallerActors.Of(User));
+			return await Answer(restored, failure);
 		}
 
 		[EndpointSummary("Lists what publishing the draft would change.")]
@@ -177,14 +171,12 @@ namespace GenOnlineService.Flags
 		[HttpGet("~/api/v1/flags/draft/changes")]
 		public async Task<IActionResult> DraftChanges()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			FlagRevision? current = await FlagStore.Current(db);
-			JsonObject draft = FlagStore.DocumentOf(await db.Flags.AsNoTracking().ToListAsync());
+			(JsonObject draft, FlagRevision? current) = await m_flags.DraftDocument();
 			return Ok(new FlagChangesResponse
 			{
 				From = current?.Number,
 				To = null,
-				Changes = FlagStore.Diff(current == null ? null : JsonNode.Parse(current.Document), draft)
+				Changes = FlagService.Diff(current == null ? null : JsonNode.Parse(current.Document), draft)
 			});
 		}
 
@@ -197,11 +189,10 @@ namespace GenOnlineService.Flags
 			(PublishRequest? body, Failure? bad) = await ReadAsync<PublishRequest>(optional: true);
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(FlagRevision? revision, Failure? failure) = await FlagStore.Publish(db, body?.Comment, IfMatch(), CallerActors.Of(User));
+			(FlagRevision? revision, Failure? failure) = await m_flags.Publish(body?.Comment, IfMatch(), CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
 
-			await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Flags, revision!.Number);
+			await m_flags.Announce(revision!.Number);
 			return RestResults.Created(Summary(revision!, true));
 		}
 
@@ -210,10 +201,9 @@ namespace GenOnlineService.Flags
 		[HttpPost("~/api/v1/flags/draft/reset")]
 		public async Task<IActionResult> Reset()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(_, Failure? failure) = await FlagStore.ResetDraft(db, CallerActors.Of(User));
+			(_, Failure? failure) = await m_flags.ResetDraft(CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
-			return Ok(await Draft(db));
+			return Ok(await Draft());
 		}
 
 		[EndpointSummary("Replaces the draft with a flagd file, such as an exported revision.")]
@@ -222,10 +212,9 @@ namespace GenOnlineService.Flags
 		[HttpPost("~/api/v1/flags/draft/import")]
 		public async Task<IActionResult> Import([FromBody] JsonNode? document)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(_, Failure? failure) = await FlagStore.Import(db, document, CallerActors.Of(User));
+			(_, Failure? failure) = await m_flags.Import(document, CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
-			return Ok(await Draft(db));
+			return Ok(await Draft());
 		}
 
 		[EndpointSummary("Lists the published revisions, newest first.")]
@@ -236,9 +225,8 @@ namespace GenOnlineService.Flags
 			(OffsetPage page, Failure? bad) = Paging.ReadOffset(Request);
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(List<FlagRevision> revisions, int total) = await FlagStore.ListRevisions(db, page.Skip, page.PerPage);
-			int? live = (await FlagStore.Current(db))?.Number;
+			(List<FlagRevision> revisions, int total) = await m_flags.ListRevisions(page.Skip, page.PerPage);
+			int? live = (await m_flags.Current())?.Number;
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return Ok(revisions.Select(r => Summary(r, r.Number == live)).ToList());
 		}
@@ -248,10 +236,9 @@ namespace GenOnlineService.Flags
 		[HttpGet("~/api/v1/flags/revisions/{number:int}")]
 		public async Task<IActionResult> Revision(int number)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			FlagRevision? revision = await FlagStore.GetRevision(db, number);
+			FlagRevision? revision = await m_flags.GetRevision(number);
 			if (revision == null) return RestResults.NotFound("revision");
-			int? live = (await FlagStore.Current(db))?.Number;
+			int? live = (await m_flags.Current())?.Number;
 			return Ok(Summary(revision, revision.Number == live) with { Document = JsonNode.Parse(revision.Document) });
 		}
 
@@ -260,15 +247,14 @@ namespace GenOnlineService.Flags
 		[HttpGet("~/api/v1/flags/revisions/{number:int}/changes")]
 		public async Task<IActionResult> RevisionChanges(int number)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			FlagRevision? revision = await FlagStore.GetRevision(db, number);
+			FlagRevision? revision = await m_flags.GetRevision(number);
 			if (revision == null) return RestResults.NotFound("revision");
-			FlagRevision? previous = number > 1 ? await FlagStore.GetRevision(db, number - 1) : null;
+			FlagRevision? previous = number > 1 ? await m_flags.GetRevision(number - 1) : null;
 			return Ok(new FlagChangesResponse
 			{
 				From = previous?.Number,
 				To = number,
-				Changes = FlagStore.Diff(previous == null ? null : JsonNode.Parse(previous.Document), JsonNode.Parse(revision.Document))
+				Changes = FlagService.Diff(previous == null ? null : JsonNode.Parse(previous.Document), JsonNode.Parse(revision.Document))
 			});
 		}
 
@@ -281,11 +267,10 @@ namespace GenOnlineService.Flags
 			(PublishRequest? body, Failure? bad) = await ReadAsync<PublishRequest>(optional: true);
 			if (bad != null) return RestResults.Fail(bad.Value);
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(FlagRevision? revision, Failure? failure) = await FlagStore.Rollback(db, number, body?.Comment, CallerActors.Of(User));
+			(FlagRevision? revision, Failure? failure) = await m_flags.Rollback(number, body?.Comment, CallerActors.Of(User));
 			if (failure != null) return RestResults.Fail(failure.Value);
 
-			await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Flags, revision!.Number);
+			await m_flags.Announce(revision!.Number);
 			return RestResults.Created(Summary(revision!, true));
 		}
 
@@ -294,31 +279,30 @@ namespace GenOnlineService.Flags
 			return new JsonResult(body, ApiResults.Json) { StatusCode = StatusCodes.Status200OK };
 		}
 
-		private async Task<IActionResult> Answer(AppDbContext db, DraftFlag? flag, Failure? failure)
+		private async Task<IActionResult> Answer(DraftFlag? flag, Failure? failure)
 		{
 			if (failure != null) return RestResults.Fail(failure.Value);
-			Response.Headers[HeaderNames.ETag] = FlagStore.ETagOf(flag!.Version);
-			return Ok(await Describe(db, flag));
+			Response.Headers[HeaderNames.ETag] = FlagService.ETagOf(flag!.Version);
+			return Ok(await Describe(flag));
 		}
 
-		private async Task<DraftResponse> Draft(AppDbContext db)
+		private async Task<DraftResponse> Draft()
 		{
-			List<FlagRow> rows = await db.Flags.AsNoTracking().OrderBy(f => f.Key).ToListAsync();
-			FlagRevision? current = await FlagStore.Current(db);
+			(List<FlagRow> rows, FlagRevision? current) = await m_flags.Draft();
 			JsonObject? live = current == null ? null : JsonNode.Parse(current.Document)?["flags"] as JsonObject;
-			string etag = FlagStore.DraftETag(rows);
+			string etag = FlagService.DraftETag(rows);
 			Response.Headers[HeaderNames.ETag] = etag;
 			return new DraftResponse
 			{
 				Revision = current?.Number ?? 0,
 				DraftEtag = etag,
-				Flags = rows.Select(r => Describe(FlagStore.ToDraft(r), live)).ToList()
+				Flags = rows.Select(r => Describe(FlagService.ToDraft(r), live)).ToList()
 			};
 		}
 
-		private static async Task<DraftFlagResponse> Describe(AppDbContext db, DraftFlag flag)
+		private async Task<DraftFlagResponse> Describe(DraftFlag flag)
 		{
-			FlagRevision? current = await FlagStore.Current(db);
+			FlagRevision? current = await m_flags.Current();
 			return Describe(flag, current == null ? null : JsonNode.Parse(current.Document)?["flags"] as JsonObject);
 		}
 

@@ -117,11 +117,14 @@ namespace GenOnlineService.Flags
 
 		public static FlagSnapshot Current => s_current;
 
+		// shortcut: the catalog is still a static cache, so it builds its own stateless repository; it takes one by constructor once it is a singleton
+		private static readonly FlagRepository s_flags = new();
+
 		public static event Action<int>? Changed;
 
 		public static async Task Reload(AppDbContext db)
 		{
-			int latest = await FlagStore.LatestRevisionNumber(db);
+			int latest = await s_flags.LatestRevisionNumber(db);
 			if (latest == s_current.Revision)
 			{
 				return;
@@ -130,7 +133,7 @@ namespace GenOnlineService.Flags
 			FlagSnapshot next = FlagSnapshot.Empty;
 			if (latest > 0)
 			{
-				string document = await FlagStore.RevisionDocument(db, latest);
+				string document = await s_flags.RevisionDocument(db, latest);
 				next = FlagSnapshot.Parse(latest, document);
 			}
 			Install(next);

@@ -151,11 +151,22 @@ namespace GenOnlineService.Flags
 		public FlagDefinition? After { get; init; }
 	}
 
-	public static class FlagStore
+	// The flag column's application layer: validation, transactions and audit over FlagRepository; each call is one unit of work
+	public sealed class FlagService
 	{
 		public const int MaximumCommentLength = 500;
 
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
+		private static readonly ILogger s_seedLog = AppLog.For(typeof(FlagSeed));
+
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly FlagRepository m_flags;
+
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, FlagRepository flags)
+		{
+			m_dbFactory = dbFactory;
+			m_flags = flags;
+		}
 
 		public static string Serialize(FlagDefinition flag) => JsonSerializer.Serialize(flag, s_json);
 
@@ -163,31 +174,34 @@ namespace GenOnlineService.Flags
 
 		public static DraftFlag ToDraft(FlagRow row) => new(Deserialize(row.Definition), row.ArchivedAt != null, row.Version, row.UpdatedBy, row.UpdatedAt);
 
-		// every stored flag, tracked so the caller can change them in its transaction
-		public static Task<List<FlagRow>> TrackedRows(AppDbContext db) => db.Flags.AsTracking().ToListAsync();
-
-		public static void AddRow(AppDbContext db, FlagRow row) => db.Flags.Add(row);
-
-		public static Task<FlagRevision?> LatestRevision(AppDbContext db) => db.FlagRevisions.AsNoTracking().OrderByDescending(r => r.Number).FirstOrDefaultAsync();
-
-		// 0 before the first publish
-		public static async Task<int> LatestRevisionNumber(AppDbContext db) => await db.FlagRevisions.AsNoTracking().Select(r => (int?)r.Number).MaxAsync() ?? 0;
-
-		public static Task<string> RevisionDocument(AppDbContext db, int number) => db.FlagRevisions.AsNoTracking().Where(r => r.Number == number).Select(r => r.Document).SingleAsync();
-
-		public static async Task<bool> IsSeeded(AppDbContext db) => await db.Flags.AnyAsync() || await db.FlagRevisions.AnyAsync();
-
 		public static string ETagOf(int version) => "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
 
-		public static async Task<List<DraftFlag>> ListDraft(AppDbContext db)
+		private async Task<List<DraftFlag>> ListDraft(AppDbContext db)
 		{
-			List<FlagRow> rows = await db.Flags.AsNoTracking().OrderBy(f => f.Key).ToListAsync();
+			List<FlagRow> rows = await m_flags.RowsByKey(db);
 			return rows.Select(ToDraft).ToList();
 		}
 
-		public static async Task<DraftFlag?> GetDraft(AppDbContext db, string key)
+		// the draft rows by key and the live revision, read in one unit of work
+		public async Task<(List<FlagRow> Rows, FlagRevision? Current)> Draft()
 		{
-			FlagRow? row = await db.Flags.AsNoTracking().FirstOrDefaultAsync(f => f.Key == key);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			List<FlagRow> rows = await m_flags.RowsByKey(db);
+			return (rows, await m_flags.Current(db));
+		}
+
+		// what publishing would turn into the next revision, beside the live one
+		public async Task<(JsonObject Draft, FlagRevision? Current)> DraftDocument()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			FlagRevision? current = await m_flags.Current(db);
+			return (DocumentOf(await m_flags.Rows(db)), current);
+		}
+
+		public async Task<DraftFlag?> GetDraft(string key)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			FlagRow? row = await m_flags.Get(db, key);
 			return row == null ? null : ToDraft(row);
 		}
 
@@ -202,9 +216,7 @@ namespace GenOnlineService.Flags
 			return "\"" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())), 0, 16).ToLowerInvariant() + "\"";
 		}
 
-		public static async Task<string> DraftETag(AppDbContext db) => DraftETag(await db.Flags.AsNoTracking().ToListAsync());
-
-		public static async Task<(DraftFlag? Flag, Failure? Failure)> Create(AppDbContext db, FlagDefinition flag, Database.ModerationActor actor)
+		public async Task<(DraftFlag? Flag, Failure? Failure)> Create(FlagDefinition flag, Database.ModerationActor actor)
 		{
 			string? field = FlagRules.Check(flag);
 			if (field != null)
@@ -212,9 +224,10 @@ namespace GenOnlineService.Flags
 				return (null, Result.Invalid(field));
 			}
 
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
 			var row = new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = actor.Name, UpdatedAt = DateTime.UtcNow };
-			db.Flags.Add(row);
+			m_flags.Add(db, row);
 			try
 			{
 				await db.SaveChangesAsync();
@@ -229,7 +242,7 @@ namespace GenOnlineService.Flags
 			return (ToDraft(row), null);
 		}
 
-		public static async Task<(DraftFlag? Flag, Failure? Failure)> Update(AppDbContext db, string key, FlagDefinition flag, int? expectedVersion, Database.ModerationActor actor)
+		public async Task<(DraftFlag? Flag, Failure? Failure)> Update(string key, FlagDefinition flag, int? expectedVersion, Database.ModerationActor actor)
 		{
 			if (flag.Key != key)
 			{
@@ -241,6 +254,7 @@ namespace GenOnlineService.Flags
 				return (null, Result.Invalid(field));
 			}
 
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await Change(db, key, expectedVersion, actor, FlagActions.Update, row =>
 			{
 				FlagDefinition before = Deserialize(row.Definition);
@@ -253,9 +267,10 @@ namespace GenOnlineService.Flags
 			});
 		}
 
-		public static Task<(DraftFlag? Flag, Failure? Failure)> Archive(AppDbContext db, string key, int? expectedVersion, Database.ModerationActor actor)
+		public async Task<(DraftFlag? Flag, Failure? Failure)> Archive(string key, int? expectedVersion, Database.ModerationActor actor)
 		{
-			return Change(db, key, expectedVersion, actor, FlagActions.Archive, row =>
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await Change(db, key, expectedVersion, actor, FlagActions.Archive, row =>
 			{
 				if (ServiceFlags.IsUsed(key))
 				{
@@ -266,19 +281,20 @@ namespace GenOnlineService.Flags
 			});
 		}
 
-		public static Task<(DraftFlag? Flag, Failure? Failure)> Restore(AppDbContext db, string key, int? expectedVersion, Database.ModerationActor actor)
+		public async Task<(DraftFlag? Flag, Failure? Failure)> Restore(string key, int? expectedVersion, Database.ModerationActor actor)
 		{
-			return Change(db, key, expectedVersion, actor, FlagActions.Restore, row =>
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await Change(db, key, expectedVersion, actor, FlagActions.Restore, row =>
 			{
 				row.ArchivedAt = null;
 				return null;
 			});
 		}
 
-		private static async Task<(DraftFlag? Flag, Failure? Failure)> Change(AppDbContext db, string key, int? expectedVersion, Database.ModerationActor actor, string action, Func<FlagRow, Failure?> apply)
+		private async Task<(DraftFlag? Flag, Failure? Failure)> Change(AppDbContext db, string key, int? expectedVersion, Database.ModerationActor actor, string action, Func<FlagRow, Failure?> apply)
 		{
 			await using var tx = await db.Database.BeginTransactionAsync();
-			FlagRow? row = await db.Flags.AsTracking().FirstOrDefaultAsync(f => f.Key == key);
+			FlagRow? row = await m_flags.GetTracked(db, key);
 			if (row == null)
 			{
 				return (null, Result.NotFound("flag"));
@@ -321,37 +337,50 @@ namespace GenOnlineService.Flags
 			return (ToDraft(row), null);
 		}
 
-		public static async Task<FlagRevision?> Current(AppDbContext db) => await db.FlagRevisions.AsNoTracking().OrderByDescending(r => r.Number).FirstOrDefaultAsync();
-
-		public static async Task<FlagRevision?> GetRevision(AppDbContext db, int number) => await db.FlagRevisions.AsNoTracking().FirstOrDefaultAsync(r => r.Number == number);
-
-		public static async Task<(List<FlagRevision> Page, int Total)> ListRevisions(AppDbContext db, int skip, int take)
+		public async Task<FlagRevision?> Current()
 		{
-			int total = await db.FlagRevisions.CountAsync();
-			List<FlagRevision> page = await db.FlagRevisions.AsNoTracking().OrderByDescending(r => r.Number).Skip(skip).Take(take)
-				.Select(r => new FlagRevision { Number = r.Number, CreatedAt = r.CreatedAt, CreatedBy = r.CreatedBy, Comment = r.Comment, RollbackOf = r.RollbackOf })
-				.ToListAsync();
-			return (page, total);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_flags.Current(db);
+		}
+
+		public async Task<FlagRevision?> GetRevision(int number)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_flags.GetRevision(db, number);
+		}
+
+		public async Task<(List<FlagRevision> Page, int Total)> ListRevisions(int skip, int take)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_flags.RevisionPage(db, skip, take);
+		}
+
+		// tells every copy a new revision is live, once its unit of work has committed
+		public async Task Announce(int revision)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision);
 		}
 
 		public static JsonObject DocumentOf(IEnumerable<FlagRow> rows) => Flagd.ToDocument(rows.Where(r => r.ArchivedAt == null).Select(r => Deserialize(r.Definition)));
 
-		public static async Task<(FlagRevision? Revision, Failure? Failure)> Publish(AppDbContext db, string? comment, string? expectedDraftETag, Database.ModerationActor actor)
+		public async Task<(FlagRevision? Revision, Failure? Failure)> Publish(string? comment, string? expectedDraftETag, Database.ModerationActor actor)
 		{
 			if (comment != null && comment.Length > MaximumCommentLength)
 			{
 				return (null, Result.Invalid("comment"));
 			}
 
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
-			List<FlagRow> rows = await db.Flags.AsNoTracking().ToListAsync();
+			List<FlagRow> rows = await m_flags.Rows(db);
 			if (expectedDraftETag != null && expectedDraftETag != DraftETag(rows))
 			{
 				return (null, Result.Fail(FlagCodes.Stale, new { Version = (int?)null }));
 			}
 
 			JsonObject document = DocumentOf(rows);
-			FlagRevision? current = await Current(db);
+			FlagRevision? current = await m_flags.Current(db);
 			if (current != null && JsonNode.DeepEquals(JsonNode.Parse(current.Document), document))
 			{
 				return (null, Result.Fail(FlagCodes.NoChanges));
@@ -366,17 +395,18 @@ namespace GenOnlineService.Flags
 		}
 
 		// Publishes a document built by the caller as the next revision, for the system to add settings without touching the draft
-		public static Task<(FlagRevision? Revision, Failure? Failure)> PublishDocument(AppDbContext db, JsonObject document, string? comment, FlagRevision? current, Database.ModerationActor actor) => Insert(db, document, comment, null, current, actor, FlagActions.Publish);
+		private Task<(FlagRevision? Revision, Failure? Failure)> PublishDocument(AppDbContext db, JsonObject document, string? comment, FlagRevision? current, Database.ModerationActor actor) => Insert(db, document, comment, null, current, actor, FlagActions.Publish);
 
-		public static async Task<(FlagRevision? Revision, Failure? Failure)> Rollback(AppDbContext db, int number, string? comment, Database.ModerationActor actor)
+		public async Task<(FlagRevision? Revision, Failure? Failure)> Rollback(int number, string? comment, Database.ModerationActor actor)
 		{
 			if (comment != null && comment.Length > MaximumCommentLength)
 			{
 				return (null, Result.Invalid("comment"));
 			}
 
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
-			FlagRevision? target = await GetRevision(db, number);
+			FlagRevision? target = await m_flags.GetRevision(db, number);
 			if (target == null)
 			{
 				return (null, Result.NotFound("revision"));
@@ -393,7 +423,7 @@ namespace GenOnlineService.Flags
 				return (null, replaced);
 			}
 
-			FlagRevision? current = await Current(db);
+			FlagRevision? current = await m_flags.Current(db);
 			(FlagRevision? revision, Failure? failure) = await Insert(db, Flagd.ToDocument(flags!), comment, number, current, actor, FlagActions.Rollback);
 			if (failure == null)
 			{
@@ -402,7 +432,7 @@ namespace GenOnlineService.Flags
 			return (revision, failure);
 		}
 
-		public static async Task<(List<DraftFlag>? Draft, Failure? Failure)> Import(AppDbContext db, JsonNode? document, Database.ModerationActor actor)
+		public async Task<(List<DraftFlag>? Draft, Failure? Failure)> Import(JsonNode? document, Database.ModerationActor actor)
 		{
 			(List<FlagDefinition>? flags, Failure? read) = ReadDocument(document);
 			if (read != null)
@@ -410,6 +440,7 @@ namespace GenOnlineService.Flags
 				return (null, read);
 			}
 
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
 			Failure? failure = await ReplaceDraft(db, flags!, actor);
 			if (failure != null)
@@ -421,10 +452,11 @@ namespace GenOnlineService.Flags
 			return (await ListDraft(db), null);
 		}
 
-		public static async Task<(List<DraftFlag>? Draft, Failure? Failure)> ResetDraft(AppDbContext db, Database.ModerationActor actor)
+		public async Task<(List<DraftFlag>? Draft, Failure? Failure)> ResetDraft(Database.ModerationActor actor)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
-			FlagRevision? current = await Current(db);
+			FlagRevision? current = await m_flags.Current(db);
 			List<FlagDefinition> flags = [];
 			if (current != null)
 			{
@@ -475,7 +507,7 @@ namespace GenOnlineService.Flags
 		}
 
 		// Fields in the list are written and restored, other fields are archived; a service flag in use cannot be archived
-		private static async Task<Failure?> ReplaceDraft(AppDbContext db, List<FlagDefinition> flags, Database.ModerationActor actor)
+		private async Task<Failure?> ReplaceDraft(AppDbContext db, List<FlagDefinition> flags, Database.ModerationActor actor)
 		{
 			DateTime now = DateTime.UtcNow;
 			Dictionary<string, FlagDefinition> wanted = flags.ToDictionary(f => f.Key, StringComparer.Ordinal);
@@ -485,7 +517,7 @@ namespace GenOnlineService.Flags
 				return Result.Fail(FlagCodes.InUse, new { Key = missing });
 			}
 
-			List<FlagRow> rows = await db.Flags.AsTracking().ToListAsync();
+			List<FlagRow> rows = await m_flags.TrackedRows(db);
 			foreach (FlagRow row in rows)
 			{
 				if (wanted.Remove(row.Key, out FlagDefinition? flag))
@@ -506,7 +538,7 @@ namespace GenOnlineService.Flags
 			}
 			foreach (FlagDefinition flag in wanted.Values)
 			{
-				db.Flags.Add(new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = actor.Name, UpdatedAt = now });
+				m_flags.Add(db, new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = actor.Name, UpdatedAt = now });
 			}
 
 			try
@@ -524,6 +556,123 @@ namespace GenOnlineService.Flags
 			return null;
 		}
 
+		// Adds the catalog settings a database lacks as one new revision of the live document plus those keys, and fills empty metadata of rows nobody edited in the draft only
+		public async Task TopUpAsync()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = FlagSeed.Actor, Source = ModerationSources.Cli };
+			try
+			{
+				List<FlagDefinition> wanted = FlagSeed.FromGroupedConfig((JsonObject)JsonNode.Parse(FlagSeed.ServiceConfig)!);
+				await using var tx = await db.Database.BeginTransactionAsync();
+				List<FlagRow> rows = await m_flags.TrackedRows(db);
+				FlagRevision? live = await m_flags.Current(db);
+				if (rows.Count == 0 && live == null)
+				{
+					return;
+				}
+
+				Dictionary<string, FlagRow> byKey = rows.ToDictionary(r => r.Key);
+				DateTime now = DateTime.UtcNow;
+				var added = new List<FlagDefinition>();
+				var filled = new List<string>();
+				foreach (FlagDefinition flag in wanted)
+				{
+					try
+					{
+						if (!byKey.TryGetValue(flag.Key, out FlagRow? row))
+						{
+							m_flags.Add(db, new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = FlagSeed.Actor, UpdatedAt = now });
+							added.Add(flag);
+						}
+						else if (row.UpdatedBy == FlagSeed.Actor && FlagSeed.Complete((FlagDefinition?)Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
+						{
+							row.Definition = Serialize(next);
+							row.Version++;
+							row.UpdatedAt = now;
+							filled.Add(flag.Key);
+						}
+					}
+					catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
+					{
+						s_seedLog.LogWarning(ex, "Topping up the flag {Key} was skipped", flag.Key);
+					}
+				}
+				if (added.Count == 0 && filled.Count == 0)
+				{
+					return;
+				}
+				await db.SaveChangesAsync();
+
+				// built from the live document, so unpublished draft changes stay unpublished
+				FlagRevision? revision = null;
+				if (added.Count > 0 && live != null && JsonNode.Parse(live.Document) is JsonObject document && document["flags"] is JsonObject map)
+				{
+					foreach (FlagDefinition flag in added.Where(f => !map.ContainsKey(f.Key)))
+					{
+						map[flag.Key] = Flagd.ToDocument([flag])["flags"]![flag.Key]!.DeepClone();
+					}
+					(revision, Failure? failure) = await PublishDocument(db, document, FlagSeed.TopUpComment, live, actor);
+					if (failure != null)
+					{
+						return;
+					}
+				}
+				await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, revision?.Number, FlagSeed.TopUpComment, new
+				{
+					top_up = true,
+					revision = revision?.Number,
+					added = added.Select(f => f.Key).Order(StringComparer.Ordinal).ToArray(),
+					filled = filled.Order(StringComparer.Ordinal).ToArray()
+				});
+				await tx.CommitAsync();
+				if (revision != null)
+				{
+					await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision.Number);
+				}
+			}
+			catch (Exception ex)
+			{
+				s_seedLog.LogWarning(ex, "Topping up the flags failed");
+			}
+			finally
+			{
+				db.ChangeTracker.Clear();
+			}
+		}
+
+		// seeds the catalog as the first revision of an empty database
+		public async Task SeedAsync()
+		{
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
+			{
+				if (await m_flags.IsSeeded(db))
+				{
+					return;
+				}
+			}
+
+			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = FlagSeed.Actor, Source = ModerationSources.Cli };
+			List<FlagDefinition> flags = FlagSeed.FromGroupedConfig((JsonObject)JsonNode.Parse(FlagSeed.ServiceConfig)!);
+			JsonObject document = Flagd.ToDocument(flags);
+			try
+			{
+				(_, Failure? failure) = await Import(document, actor);
+				if (failure == null)
+				{
+					(_, failure) = await Publish(FlagSeed.Comment, null, actor);
+				}
+				if (failure != null)
+				{
+					s_seedLog.LogError("Seeding the flags failed: {Code}", failure.Value.Code);
+				}
+			}
+			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
+			{
+				// another copy seeded at the same moment
+			}
+		}
+
 		private static void Touch(FlagRow row, Database.ModerationActor actor, DateTime now)
 		{
 			row.Version++;
@@ -531,7 +680,7 @@ namespace GenOnlineService.Flags
 			row.UpdatedAt = now;
 		}
 
-		private static async Task<(FlagRevision? Revision, Failure? Failure)> Insert(AppDbContext db, JsonObject document, string? comment, int? rollbackOf, FlagRevision? current, Database.ModerationActor actor, string action)
+		private async Task<(FlagRevision? Revision, Failure? Failure)> Insert(AppDbContext db, JsonObject document, string? comment, int? rollbackOf, FlagRevision? current, Database.ModerationActor actor, string action)
 		{
 			var revision = new FlagRevision
 			{
@@ -542,7 +691,7 @@ namespace GenOnlineService.Flags
 				Document = document.ToJsonString(),
 				RollbackOf = rollbackOf
 			};
-			db.FlagRevisions.Add(revision);
+			m_flags.AddRevision(db, revision);
 			try
 			{
 				await db.SaveChangesAsync();

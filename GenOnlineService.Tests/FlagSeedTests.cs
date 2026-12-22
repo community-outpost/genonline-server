@@ -177,13 +177,14 @@ public class FlagSeedTests
 		List<FlagDefinition> old = Catalog().Where(f => !added.Contains(f.Key)).Select(Bare).ToList();
 		string cleared = old[1].Key, broken = old[3].Key;
 		string drafted = old.First(f => f.Value.ValueKind == JsonValueKind.Number && f.Key != cleared && f.Key != broken).Key;
+		var flags = new FlagService(new ProbeFactory(probe), new FlagRepository());
+		await flags.Import(Flagd.ToDocument(old), system);
+		await flags.Publish(null, null, system);
+		// staff change the draft after the publish and clear a description
+		await flags.Update(drafted, (await flags.GetDraft(drafted))!.Flag with { Value = JsonDocument.Parse("12345").RootElement.Clone() }, null, staff);
+		await flags.Update(cleared, (await flags.GetDraft(cleared))!.Flag with { Description = null }, null, staff);
 		await using (AppDbContext db = probe.Open())
 		{
-			await FlagStore.Import(db, Flagd.ToDocument(old), system);
-			await FlagStore.Publish(db, null, null, system);
-			// staff change the draft after the publish and clear a description
-			await FlagStore.Update(db, drafted, (await FlagStore.GetDraft(db, drafted))!.Flag with { Value = JsonDocument.Parse("12345").RootElement.Clone() }, null, staff);
-			await FlagStore.Update(db, cleared, (await FlagStore.GetDraft(db, cleared))!.Flag with { Description = null }, null, staff);
 			FlagRow row = await db.Flags.AsTracking().SingleAsync(f => f.Key == broken);
 			row.Definition = "null";
 			await db.SaveChangesAsync();
@@ -193,8 +194,8 @@ public class FlagSeedTests
 		await using (AppDbContext db = probe.Open())
 		{
 			liveBefore = (await db.FlagRevisions.SingleAsync()).Document;
-			await FlagSeed.TopUpAsync(db);
 		}
+		await flags.TopUpAsync();
 
 		await using (AppDbContext db = probe.Open())
 		{
@@ -211,8 +212,8 @@ public class FlagSeedTests
 			Assert.Equal(added.Length, await db.Flags.CountAsync(f => added.Contains(f.Key)));
 			Assert.NotEqual("12345", after[drafted]!["variants"]!["default"]!.ToJsonString());
 
-			Assert.Null(FlagStore.Deserialize((await db.Flags.SingleAsync(f => f.Key == cleared)).Definition).Description);
-			Assert.Equal(12345, FlagStore.Deserialize((await db.Flags.SingleAsync(f => f.Key == drafted)).Definition).Value.GetInt32());
+			Assert.Null(FlagService.Deserialize((await db.Flags.SingleAsync(f => f.Key == cleared)).Definition).Description);
+			Assert.Equal(12345, FlagService.Deserialize((await db.Flags.SingleAsync(f => f.Key == drafted)).Definition).Value.GetInt32());
 			Assert.Equal("null", (await db.Flags.SingleAsync(f => f.Key == broken)).Definition);
 			Assert.Contains(await db.AuditLog.ToListAsync(), a => a.Reason == FlagSeed.TopUpComment);
 		}
@@ -220,7 +221,7 @@ public class FlagSeedTests
 		await using (AppDbContext db = probe.Open())
 		{
 			int audits = await db.AuditLog.CountAsync();
-			await FlagSeed.TopUpAsync(db);
+			await flags.TopUpAsync();
 			Assert.Equal(2, await db.FlagRevisions.CountAsync());
 			Assert.Equal(audits, await db.AuditLog.CountAsync());
 		}
