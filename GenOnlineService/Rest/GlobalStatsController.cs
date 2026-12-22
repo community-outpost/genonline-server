@@ -85,6 +85,13 @@ namespace GenOnlineService.Rest
 					.ToList()
 			};
 		}
+
+		public static IReadOnlyList<ActivityReading> ReadingsOf(int players, IReadOnlyCollection<Lobby> lobbies, IReadOnlyCollection<UserSession> queued)
+		{
+			return ClientGames.Rated
+				.Select(game => new ActivityReading(game, players, lobbies.Count, PlayersInMatch(lobbies, game), QueueOf(queued, [], game).Players))
+				.ToList();
+		}
 	}
 
 	// The launcher shows these before sign-in, so the route is anonymous
