@@ -96,8 +96,8 @@ namespace GenOnlineService.Realtime
 
 		private static async Task PublishAsync(AppDbContext db, StaffGroupChange change)
 		{
-			List<UserSession> gained = change.Gained.SelectMany(WebSocketManager.GetAllDataFromUser).ToList();
-			List<UserSession> lost = change.Lost.SelectMany(WebSocketManager.GetAllDataFromUser).ToList();
+			List<UserSession> gained = change.Gained.SelectMany(RealtimeOut.Sessions.GetAllDataFromUser).ToList();
+			List<UserSession> lost = change.Lost.SelectMany(RealtimeOut.Sessions.GetAllDataFromUser).ToList();
 			if (gained.Count == 0 && lost.Count == 0)
 			{
 				return;

@@ -152,7 +152,7 @@ namespace GenOnlineService
 				try
 				{
 					FeaturesUpdateEvent update = new FeaturesUpdateEvent { Features = features };
-					foreach (UserSession session in WebSocketManager.GetAllDataFromUser(userID))
+					foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(userID))
 					{
 						RealtimeOut.Fire(RealtimeOut.Session(session).FeaturesUpdate(update));
 					}

@@ -241,8 +241,8 @@ namespace GenOnlineService.Realtime
 		private static Task<int> CloseLocalAsync(CloseRequest request)
 		{
 			return request.AuthorizationId != null
-				? WebSocketManager.DisconnectSignIn(request.AuthorizationId, request.Code)
-				: WebSocketManager.DisconnectUser(request.UserId, request.Code, request.AllowReconnect, request.Notice, request.SessionType);
+				? RealtimeOut.Sessions.DisconnectSignIn(request.AuthorizationId, request.Code)
+				: RealtimeOut.Sessions.DisconnectUser(request.UserId, request.Code, request.AllowReconnect, request.Notice, request.SessionType);
 		}
 
 		// Requests arrive in publish order and run one at a time

@@ -400,7 +400,7 @@ namespace GenOnlineService.Realtime
 			IRealtimeClient audience = RealtimeOut.Group(channel);
 			await audience.MemberRemove(new MemberRemoveEvent { ChannelId = channel, UserId = leaving.m_UserID });
 
-			foreach (UserSession remaining in WebSocketManager.GetAllDataFromUser(leaving.m_UserID))
+			foreach (UserSession remaining in RealtimeOut.Sessions.GetAllDataFromUser(leaving.m_UserID))
 			{
 				if (!ReferenceEquals(remaining, leaving) && remaining.networkRoomID == channelID && RealtimeAudience.ConnectionOf(remaining) != null)
 				{

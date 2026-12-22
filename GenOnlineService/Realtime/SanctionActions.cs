@@ -389,7 +389,7 @@ namespace GenOnlineService.Realtime
 		private static async Task<Result<CreateSanctionResponse>> KickAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, string? reason)
 		{
 			// without a backplane only this copy can hold the target, with one another copy may
-			if (WebSocketManager.GetSharedDataForUser(target) == null && !RealtimeControl.IsShared)
+			if (RealtimeOut.Sessions.GetSharedDataForUser(target) == null && !RealtimeControl.IsShared)
 			{
 				return await TargetOfflineAsync(dbFactory, target);
 			}

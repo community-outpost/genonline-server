@@ -70,7 +70,7 @@ public class AgreementGateTests
 		var shared = (ConcurrentDictionary<long, SharedUserData>)typeof(SessionRegistry).GetField("m_dictSharedUserData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!;
 		var social = new UserSocialContainer { Friends = new HashSet<long>(), PendingRequests = new HashSet<long>(), Blocked = new HashSet<long>() };
 		shared[userID] = new SharedUserData(userID, social, name, 1, new PlayerStats(userID, 1500, 0, 1500));
-		var sessions = WebSocketManager.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+		var sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		sessions[userID] = new UserSession(userID, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
 		return new Undo(() =>
 		{

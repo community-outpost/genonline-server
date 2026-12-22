@@ -29,7 +29,7 @@ public class MatchRefereeLobbyTests : IDisposable
     private static readonly FieldInfo s_Sockets = typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_Board = typeof(Lobby).GetField("m_matchReferee", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private readonly ConcurrentDictionary<long, UserSession> m_sessions = WebSocketManager.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+    private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
     private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
     private readonly HashSet<long> m_users = new();
     private readonly SteppedClock m_clock = new();

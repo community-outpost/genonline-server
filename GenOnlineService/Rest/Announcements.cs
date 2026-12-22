@@ -62,7 +62,7 @@ namespace GenOnlineService.Rest
 		// Staff text travels as a notice parameter; clients render it as an announcement
 		private static int Deliver(string message)
 		{
-			int delivered = WebSocketManager.GetNumberOfUsersOnline();
+			int delivered = RealtimeOut.Sessions.GetNumberOfUsersOnline();
 			RealtimeOut.Fire(RealtimeOut.All.Notice(new NoticeEvent
 			{
 				Code = ErrorCodes.ServerAnnouncement,

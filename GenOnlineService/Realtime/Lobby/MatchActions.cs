@@ -72,7 +72,7 @@ namespace GenOnlineService.Realtime
 			DateTime lobbyCreationTime = outcomeLobby?.TimeCreated ?? seat.Value.StartedAt;
 			if (outcomeLobby == null)
 			{
-				foreach (UserSession session in WebSocketManager.GetAllDataFromUser(me))
+				foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(me))
 				{
 					if (session.WasPlayerInMatch(matchID, out _, out _, out DateTime createdAt))
 					{

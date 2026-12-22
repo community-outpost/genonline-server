@@ -36,15 +36,15 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void TheStaticCallersReadTheSharedRegistry()
 		{
-			Assert.Same(SessionRegistry.Shared.GetUserDataCache(), WebSocketManager.GetUserDataCache());
+			Assert.Same(SessionRegistry.Shared, GenOnlineService.Realtime.RealtimeOut.Sessions);
 		}
 
-		// The uses of WebSocketManager left in the service. New code takes a SessionRegistry by its constructor;
-		// lower the number as callers move, and delete WebSocketManager with this test at zero.
-		private const int StaticUsesLeft = 42;
+		// The reads of RealtimeOut.Sessions in the service: static code that has no constructor. New code takes a
+		// SessionRegistry by its constructor; lower the number as callers move.
+		private const int StaticUsesLeft = 41;
 
 		[Fact]
-		public void NoNewCodeGoesThroughWebSocketManager()
+		public void NoNewCodeReadsTheSessionsStatically()
 		{
 			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
 			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
@@ -57,10 +57,10 @@ namespace GenOnlineService.Tests
 			char slash = Path.DirectorySeparatorChar;
 			int uses = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}"))
-				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bWebSocketManager\.").Count);
+				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bRealtimeOut\.Sessions\b").Count);
 
-			Assert.True(uses <= StaticUsesLeft, $"{uses} uses of WebSocketManager, {StaticUsesLeft} allowed: take a SessionRegistry by the constructor");
-			Assert.True(uses == StaticUsesLeft, $"{uses} uses of WebSocketManager are left: lower StaticUsesLeft to {uses}");
+			Assert.True(uses <= StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions, {StaticUsesLeft} allowed: take a SessionRegistry by the constructor");
+			Assert.True(uses == StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions are left: lower StaticUsesLeft to {uses}");
 		}
 	}
 }

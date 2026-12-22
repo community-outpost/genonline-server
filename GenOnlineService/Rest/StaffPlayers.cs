@@ -306,7 +306,7 @@ namespace GenOnlineService.Rest
 				}
 			}
 
-			Int64 lobbyID = WebSocketManager.GetAllDataFromUser(userID).Select(session => session.currentLobbyID).FirstOrDefault(id => id != -1, -1);
+			Int64 lobbyID = RealtimeOut.Sessions.GetAllDataFromUser(userID).Select(session => session.currentLobbyID).FirstOrDefault(id => id != -1, -1);
 			DateTime now = DateTime.UtcNow;
 			return Result.Success(new PortalPlayer
 			{
@@ -317,7 +317,7 @@ namespace GenOnlineService.Rest
 				CreatedAt = user.CreatedAt,
 				LastSignInAt = user.LastSignInAt,
 				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
-				Online = WebSocketManager.GetSharedDataForUser(userID) != null,
+				Online = RealtimeOut.Sessions.GetSharedDataForUser(userID) != null,
 				Agreements = (agreements?.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
 					Document = d.Name,
