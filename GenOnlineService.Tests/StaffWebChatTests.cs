@@ -798,6 +798,50 @@ public class StaffWebChatTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyReadersOfTheLobbyListSeeWhereAPlayerIs(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		// a role that opens the portal without the permissions of the live lobby list
+		db.StoredRoles.Add(new StoredRole { Name = "clearer", DisplayName = "Clearer", Position = 1500 });
+		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "clearer", Permission = Permissions.ChatDeleteAny });
+		await db.SaveChangesAsync();
+		await StaffRoles.Reload(db);
+		(_, long clearer) = await Person(probe, "Clearer", "clearer");
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		await StaffRoles.Reload(db);
+
+		var lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
+		Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(new LobbyLive
+		{
+			Id = 97120,
+			Owner = plain,
+			State = (int)ELobbyState.INGAME,
+			Type = (int)ELobbyType.CustomGame,
+			MatchId = 97121,
+			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
+			{
+				SlotIndex = index,
+				SlotState = (int)(index == 0 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_OPEN),
+				UserId = index == 0 ? plain : -1,
+				Side = -1
+			}).ToList()
+		}), 60_000));
+		using IDisposable connected = AgreementGateTests.Connected(plain, "Plain");
+
+		async Task<(string, long?, long?)> Seen(long reader)
+		{
+			PortalWebChatMember member = (await StaffWebChat.OnlineAsync(new ProbeFactory(probe), lobbies, SessionRegistry.Shared, reader)).Members.Single(m => m.Id == plain);
+			return (member.Status, member.LobbyId, member.MatchId);
+		}
+		Assert.Equal(("match", 97120, 97121), await Seen(warden));
+		Assert.Equal(("online", null, null), await Seen(clearer));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AGroupLineWaitsUntilTheMatchWithItsWriterIsOver(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

@@ -62,6 +62,9 @@ namespace GenOnlineService.Rest
 
 		internal static void Viewing(long me, long from, DateTime now) => s_viewing[me] = (now, from);
 
+		// The permissions of the live lobby list, GET /api/v1/admin/lobbies
+		private static readonly IReadOnlyList<string> s_lobbyReaders = PermissionGroups.Expand([PermissionGroups.Moderate, Permissions.ServerStats]);
+
 		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
@@ -413,8 +416,10 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			HashSet<long> friends = await Database.Social.GetFriends(db, me);
+			// where a player is shows only to those who may open the live lobby list
+			bool places = StaffRoles.PermissionsOf(me).Any(s_lobbyReaders.Contains);
 			Dictionary<long, Lobby> seats = [];
-			foreach (Lobby lobby in (lobbies?.GetLobbies() ?? []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME))
+			foreach (Lobby lobby in (places ? lobbies?.GetLobbies() ?? [] : []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME))
 			{
 				foreach (LobbyMember? member in lobby.Members.ToArray())
 				{
