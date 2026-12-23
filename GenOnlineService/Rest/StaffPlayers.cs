@@ -87,7 +87,7 @@ namespace GenOnlineService.Rest
 
 	public static class StaffPlayerActions
 	{
-		public const int MinSearchLength = 2;
+		public const int MinSearchLength = Database.StaffPlayerLists.MinSearchLength;
 		public const int MaxSearchLength = User.UsernameMaxLength;
 
 		internal static readonly TimeSpan InspectionAuditWindow = TimeSpan.FromHours(1);
@@ -239,14 +239,14 @@ namespace GenOnlineService.Rest
 			});
 		}
 
-		public static IReadOnlySet<long> OnlineIDs()
+		public static IReadOnlySet<long> OnlineIDs(SessionRegistry sessions)
 		{
 			var online = new HashSet<long>();
-			foreach (var byUser in WebSocketManager.GetUserDataCache().Values)
+			foreach (var byUser in sessions.GetUserDataCache().Values)
 			{
 				foreach (long userID in byUser.Keys)
 				{
-					if (WebSocketManager.GetSharedDataForUser(userID) != null)
+					if (sessions.GetSharedDataForUser(userID) != null)
 					{
 						online.Add(userID);
 					}
@@ -306,7 +306,7 @@ namespace GenOnlineService.Rest
 				}
 			}
 
-			Int64 lobbyID = WebSocketManager.GetAllDataFromUser(userID).Select(session => session.currentLobbyID).FirstOrDefault(id => id != -1, -1);
+			Int64 lobbyID = RealtimeOut.Sessions.GetAllDataFromUser(userID).Select(session => session.currentLobbyID).FirstOrDefault(id => id != -1, -1);
 			DateTime now = DateTime.UtcNow;
 			return Result.Success(new PortalPlayer
 			{
@@ -317,7 +317,7 @@ namespace GenOnlineService.Rest
 				CreatedAt = user.CreatedAt,
 				LastSignInAt = user.LastSignInAt,
 				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
-				Online = WebSocketManager.GetSharedDataForUser(userID) != null,
+				Online = RealtimeOut.Sessions.GetSharedDataForUser(userID) != null,
 				Agreements = (agreements?.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
 					Document = d.Name,
@@ -539,9 +539,11 @@ namespace GenOnlineService.Rest
 		private readonly IAuthorizationService m_authorization;
 
 		private readonly AccountsSettings m_accounts;
+		private readonly SessionRegistry m_sessions;
 
-		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts)
+		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 			m_accounts = accounts;
@@ -561,7 +563,7 @@ namespace GenOnlineService.Rest
 				if (pageFailure == null)
 				{
 					bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await StaffPlayerActions.ListAsync(m_dbFactory, args, StaffPlayerActions.OnlineIDs(), antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
+					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await StaffPlayerActions.ListAsync(m_dbFactory, args, StaffPlayerActions.OnlineIDs(m_sessions), antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
 					// past 10,000 rows the list is not counted, as the match list
 					if (list.Total is int total)
 					{

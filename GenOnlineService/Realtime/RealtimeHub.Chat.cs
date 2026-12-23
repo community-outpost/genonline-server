@@ -64,7 +64,7 @@ namespace GenOnlineService.Realtime
 
 			UserSession session = Session;
 			Int64 author = UserID;
-			SharedUserData? authorData = WebSocketManager.GetSharedDataForUser(author);
+			SharedUserData? authorData = m_sessions.GetSharedDataForUser(author);
 			if (authorData == null)
 			{
 				return Result.NotFound("user");
@@ -118,7 +118,7 @@ namespace GenOnlineService.Realtime
 						{
 							memberIDs.Add(member.UserID);
 						}
-						UserSession? memberSession = member != null && member.IsHuman() ? WebSocketManager.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
+						UserSession? memberSession = member != null && member.IsHuman() ? m_sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
 						if (memberSession != null)
 						{
 							memberSessions.Add(memberSession);
@@ -188,10 +188,10 @@ namespace GenOnlineService.Realtime
 		}
 
 		// A dropped connection leaves its channel for the others, the session keeps the channel for RestoreChannelAsync
-		private static async Task LeaveChannelOnCloseAsync(UserSession session)
+		private async Task LeaveChannelOnCloseAsync(UserSession session)
 		{
 			// a newer connection of the same session took over and stays in the channel
-			if (WebSocketManager.GetWebSocketForSession(session) != null)
+			if (m_sessions.GetWebSocketForSession(session) != null)
 			{
 				return;
 			}
@@ -242,7 +242,7 @@ namespace GenOnlineService.Realtime
 			IRealtimeClient audience = RealtimeOut.Group(channel);
 			await audience.MemberRemove(new MemberRemoveEvent { ChannelId = channel, UserId = leaving.m_UserID });
 
-			foreach (UserSession remaining in WebSocketManager.GetAllDataFromUser(leaving.m_UserID))
+			foreach (UserSession remaining in RealtimeOut.Sessions.GetAllDataFromUser(leaving.m_UserID))
 			{
 				if (!ReferenceEquals(remaining, leaving) && remaining.networkRoomID == channelID && RealtimeAudience.ConnectionOf(remaining) != null)
 				{
@@ -264,9 +264,9 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Going invisible removes the user from the lists of the others and coming back adds them again, their own connections keep their list
-		private static async Task AnnounceChannelStatusAsync(Int64 userID)
+		private async Task AnnounceChannelStatusAsync(Int64 userID)
 		{
-			foreach (UserSession session in WebSocketManager.GetAllDataFromUser(userID))
+			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
 			{
 				if (session.networkRoomID < 0 || RealtimeAudience.ConnectionOf(session) == null)
 				{
@@ -277,10 +277,10 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		private static async Task AnnounceChannelVisibilityAsync(Int64 userID, bool visible)
+		private async Task AnnounceChannelVisibilityAsync(Int64 userID, bool visible)
 		{
 			List<string> own = new();
-			foreach (UserSession session in WebSocketManager.GetAllDataFromUser(userID))
+			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
 			{
 				string? connectionID = RealtimeAudience.ConnectionOf(session);
 				if (connectionID != null)
@@ -289,7 +289,7 @@ namespace GenOnlineService.Realtime
 				}
 			}
 
-			foreach (UserSession session in WebSocketManager.GetAllDataFromUser(userID))
+			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
 			{
 				if (session.networkRoomID < 0 || RealtimeAudience.ConnectionOf(session) == null)
 				{

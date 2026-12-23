@@ -46,10 +46,10 @@ namespace GenOnlineService.Api
 			await m_default.HandleAsync(next, context, policy, authorizeResult);
 		}
 
-		public static Realtime.Failure ForbiddenOf(PolicyAuthorizationResult authorizeResult)
+		public static Failure ForbiddenOf(PolicyAuthorizationResult authorizeResult)
 		{
 			string? permission = authorizeResult.AuthorizationFailure?.FailedRequirements.OfType<PermissionRequirement>().Select(requirement => requirement.Permission).FirstOrDefault();
-			return permission != null ? Realtime.Result.Forbidden(permission) : Realtime.Result.Fail(Realtime.ErrorCodes.Forbidden);
+			return permission != null ? Result.Forbidden(permission) : Result.Fail(ErrorCodes.Forbidden);
 		}
 
 		private static bool IsApiEndpoint(HttpContext context)

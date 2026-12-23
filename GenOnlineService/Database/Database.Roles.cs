@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService;
-using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

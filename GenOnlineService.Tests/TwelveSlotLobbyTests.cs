@@ -11,7 +11,7 @@ namespace GenOnlineService.Tests
 		private const long Host = 1;
 		private const long Guest = 2;
 
-		private static Lobby Created(int maxPlayers) => new(10, new UserSession(Host, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0), "Lobby", ELobbyState.GAME_SETUP,
+		private static Lobby Created(int maxPlayers) => new(SessionRegistry.Shared, 10, new UserSession(Host, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0), "Lobby", ELobbyState.GAME_SETUP,
 			"Map", "maps/Map.map", false, 10000, false, true, false, "", false, 1, 0, true, 300, new GameBuild("zh", 1, 2, EKnownAnticheatID.NONE), maxPlayers, ELobbyType.CustomGame);
 
 		private static LobbyLive LiveOf(int slotCount, EPlayerType rest = EPlayerType.SLOT_OPEN) => new()

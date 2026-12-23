@@ -63,6 +63,8 @@ namespace Database
 
 	public static class StaffPlayerLists
 	{
+		public const int MinSearchLength = 2;
+
 		private static readonly Regex s_tagged = new Regex(@"^(?<name>.+)#(?<tag>[0-9]{1,4})$", RegexOptions.CultureInvariant);
 
 		// Counting stops here, as for the match list, so opening the list never counts every account
@@ -155,7 +157,7 @@ namespace Database
 			else
 			{
 				name = NameNormalizer.Normalize(term.TrimEnd('#').Trim());
-				if (name.Length >= GenOnlineService.Rest.StaffPlayerActions.MinSearchLength)
+				if (name.Length >= MinSearchLength)
 				{
 					named = users;
 				}

@@ -304,10 +304,10 @@ namespace GenOnlineService.Rest
 			_ => null
 		};
 
-		internal static EosLinkOutcome OutcomeOf(WebSocketManager.EMiddlewareIDApplyResult result) => result switch
+		internal static EosLinkOutcome OutcomeOf(SessionRegistry.EMiddlewareIDApplyResult result) => result switch
 		{
-			WebSocketManager.EMiddlewareIDApplyResult.HeldByOtherUser => EosLinkOutcome.InUse,
-			WebSocketManager.EMiddlewareIDApplyResult.LockedInLobby => EosLinkOutcome.Locked,
+			SessionRegistry.EMiddlewareIDApplyResult.HeldByOtherUser => EosLinkOutcome.InUse,
+			SessionRegistry.EMiddlewareIDApplyResult.LockedInLobby => EosLinkOutcome.Locked,
 			_ => EosLinkOutcome.Linked
 		};
 
@@ -355,7 +355,7 @@ namespace GenOnlineService.Rest
 			// stored per user (not per session) so it survives session churn and lobby members can resolve it live
 			// if the player is already in a lobby, peers were signalled before the ID was known, so the manager tells
 			// them (serialized under the user's membership gate and the lobby gate, and only when the value changed).
-			WebSocketManager.EMiddlewareIDApplyResult applyResult = await lobbyManager.ApplyMiddlewareIDAsync(userID, sessionType, mwUserID);
+			SessionRegistry.EMiddlewareIDApplyResult applyResult = await lobbyManager.ApplyMiddlewareIDAsync(userID, sessionType, mwUserID);
 			EosLinkOutcome outcome = OutcomeOf(applyResult);
 			if (outcome == EosLinkOutcome.Linked && sanctions != null)
 			{

@@ -35,19 +35,8 @@ namespace GenOnlineService.Realtime
 		public const long ChatRateWindowMs = 9000;
 		public const int NameMinLength = 3;
 		public const int NameMaxLength = 16;
-		public const int DefaultGroupMaxMembers = 10;
 
 		internal const string ConnectionItem = "realtime.connection";
-
-		// Realtime:group_max_members, the most members of one group chat with the owner included
-		public static int GroupMaxMembers
-		{
-			get
-			{
-				int configured = Program.g_Config?.GetSection("Realtime").GetValue("group_max_members", DefaultGroupMaxMembers) ?? DefaultGroupMaxMembers;
-				return Math.Clamp(configured, 2, 50);
-			}
-		}
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly LobbyManager m_lobbyManager;
@@ -55,10 +44,12 @@ namespace GenOnlineService.Realtime
 		private readonly IOpenIddictAuthorizationManager m_signIns;
 		private readonly ILogger<RealtimeHub> m_log;
 		private readonly EpicSanctionsClient m_sanctions;
+		private readonly SessionRegistry m_sessions;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions)
 		{
 			m_sanctions = sanctions;
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_lobbyManager = lobbyManager;
 			m_authorization = authorization;
@@ -96,13 +87,13 @@ namespace GenOnlineService.Realtime
 			string ipAddress = IPHelpers.NormalizeIP(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString());
 			GeoLocation geo = GeoLocation.Lookup(ipAddress);
 
-			UserSession? existing = WebSocketManager.GetSessionFromUser(userID, sessionType);
+			UserSession? existing = m_sessions.GetSessionFromUser(userID, sessionType);
 			bool takeOver = existing != null && !existing.IsRetired;
 
 			RealtimeConnection? connection;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				connection = await WebSocketManager.CreateSession(db, sessionType, takeOver, userID, clientID, ipAddress, geo.Continent, geo.Country, geo.Latitude, geo.Longitude, transport, RealtimeClaims.AuthorizationID(user));
+				connection = await m_sessions.CreateSession(db, sessionType, takeOver, userID, clientID, ipAddress, geo.Continent, geo.Country, geo.Latitude, geo.Longitude, transport, RealtimeClaims.AuthorizationID(user));
 			}
 
 			if (connection == null)
@@ -120,9 +111,9 @@ namespace GenOnlineService.Realtime
 			{
 				// only this connection closes, a newer sign-in that already took the session over keeps it
 				await connection.CloseAsync(CloseCodes.AuthRevoked, allowReconnect: false);
-				if (ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), connection))
+				if (ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection))
 				{
-					await WebSocketManager.DeleteSession(userID, sessionType, connection, true, session);
+					await m_sessions.DeleteSession(userID, sessionType, connection, true, session);
 				}
 				return;
 			}
@@ -165,7 +156,7 @@ namespace GenOnlineService.Realtime
 			{
 				UserSession session = connection.OwnerSession;
 				LobbyListPublisher.Unwatch(Context.ConnectionId);
-				await WebSocketManager.DeleteSession(connection.m_UserID, connection.m_SessionType, connection, false, session);
+				await m_sessions.DeleteSession(connection.m_UserID, connection.m_SessionType, connection, false, session);
 				await OnConnectionClosedAsync(session);
 			}
 
@@ -240,7 +231,7 @@ namespace GenOnlineService.Realtime
 				ChatRate = new ChatRate { Messages = ChatRateMessages, WindowS = (ChatRateWindowMs + 999) / 1000 },
 				NameMinLength = NameMinLength,
 				NameMaxLength = NameMaxLength,
-				GroupMaxMembers = GroupMaxMembers,
+				GroupMaxMembers = GroupRules.GroupMaxMembers,
 				MentionMax = ChatMentions.Max
 			};
 		}
@@ -264,7 +255,7 @@ namespace GenOnlineService.Realtime
 			{
 				if (Context.Items.TryGetValue(ConnectionItem, out object? item) && item is RealtimeConnection connection
 					&& !connection.OwnerSession.IsRetired
-					&& ReferenceEquals(WebSocketManager.GetWebSocketForSession(connection.OwnerSession), connection))
+					&& ReferenceEquals(m_sessions.GetWebSocketForSession(connection.OwnerSession), connection))
 				{
 					return connection;
 				}

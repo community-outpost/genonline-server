@@ -50,9 +50,9 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Invalid("user_ids");
 			}
-			if (invited.Length + 1 > RealtimeHub.GroupMaxMembers)
+			if (invited.Length + 1 > GroupRules.GroupMaxMembers)
 			{
-				return Result.Fail(ErrorCodes.GroupFull, new { Max = RealtimeHub.GroupMaxMembers });
+				return Result.Fail(ErrorCodes.GroupFull, new { Max = GroupRules.GroupMaxMembers });
 			}
 
 			Database.GroupInfo group;

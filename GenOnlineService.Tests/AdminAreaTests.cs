@@ -87,6 +87,7 @@ internal sealed class AdminBrowser
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
+		services.AddSingleton(SessionRegistry.Shared);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		// the perm:<name> policies of the host; the handler maps the probe database's roles with the real role table,
 		// as the process-wide role cache (StaffRoles) would mix up the user ids of parallel probe databases

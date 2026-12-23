@@ -97,7 +97,7 @@ namespace GenOnlineService.Realtime
 					return RealtimeHub.MutedFailure(mute);
 				}
 
-				SharedUserData? sender = WebSocketManager.GetSharedDataForUser(me);
+				SharedUserData? sender = RealtimeOut.Sessions.GetSharedDataForUser(me);
 				if (sender == null)
 				{
 					return Result.NotFound("user");

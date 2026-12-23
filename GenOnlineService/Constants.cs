@@ -78,13 +78,16 @@ namespace GenOnlineService
 
 
 
-	static class WebSocketManager
+	public sealed class SessionRegistry
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(WebSocketManager));
+		// The one registry of the running service: the container hands it out and RealtimeOut.Sessions gives it to static code
+		public static SessionRegistry Shared { get; } = new SessionRegistry();
 
-		public static int g_PeakConnectionCount = 0;
+		private static readonly ILogger s_log = AppLog.For("GenOnlineService.WebSocketManager"); // the category the class had before it became this one
 
-		private static void RecordConnectionSnapshot()
+		public int g_PeakConnectionCount = 0;
+
+		private void RecordConnectionSnapshot()
 		{
 			foreach (var entry in m_dictWebsockets)
 			{
@@ -92,12 +95,12 @@ namespace GenOnlineService
 			}
 		}
 
-		public static Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
+		public Task<RealtimeConnection?> CreateSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID)
 		{
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
-		internal static async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
+		internal async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
 			long blockSequence = RealtimeBlocks.Sequence;
@@ -107,7 +110,7 @@ namespace GenOnlineService
 			long? sessionEventID = await Database.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
 
 			// if we have cache data, that means its a reconnect, noraml connections go through login flows which reset cache data
-			UserSession? userCacheData = WebSocketManager.GetSessionFromUser(ownerID, sessionType);
+			UserSession? userCacheData = GetSessionFromUser(ownerID, sessionType);
 			if (bIsReconnect)
 			{
 				// this is a reconnect, re-use cache
@@ -205,7 +208,7 @@ namespace GenOnlineService
 
 
 			// TODO_EFCORE: Optimize this, dont iterate all the time
-			int numSessions = WebSocketManager.GetNumberOfUsersOnline();
+			int numSessions = GetNumberOfUsersOnline();
 
 			if (numSessions > g_PeakConnectionCount)
 			{
@@ -217,12 +220,12 @@ namespace GenOnlineService
 			return newSess;
 		}
 
-		public static void Tick()
+		public void Tick()
 		{
 			FlushLobbyListUpdates();
 		}
 
-		public static int GetNumberOfUsersOnline()
+		public int GetNumberOfUsersOnline()
 		{
 			int numSessions = 0;
 			foreach (var kvPair in m_dictUserSessions)
@@ -236,17 +239,17 @@ namespace GenOnlineService
 		// Pure re-check used by CheckForTimeouts right before actually clearing a snapshotted
 		// abandoned+expired entry: refuses unless it's still the SAME session object (a reconnect in
 		// between would have registered a new one) and it is STILL abandoned and expired.
-		internal static bool ShouldStillClearAbandonedSession(UserSession? currentSession, UserSession snapshotSession)
+		internal bool ShouldStillClearAbandonedSession(UserSession? currentSession, UserSession snapshotSession)
 		{
 			if (!ReferenceEquals(currentSession, snapshotSession))
 			{
 				return false;
 			}
 
-			return currentSession.IsAbandoned() && currentSession.NeedsCleanup();
+			return currentSession.IsAbandoned(this) && currentSession.NeedsCleanup();
 		}
 
-		public static async Task CheckForTimeouts()
+		public async Task CheckForTimeouts()
 		{
 			// do we need to clear out cache entries?
 			List<(Int64 UserID, EUserSessionType SessionType, UserSession Session)> lstCacheEntriesToDestroy = new();
@@ -254,7 +257,7 @@ namespace GenOnlineService
 			{
 				foreach (var sessionData in sessionDataPerClientType.Value)
 				{
-					if (sessionData.Value.IsAbandoned())
+					if (sessionData.Value.IsAbandoned(this))
 					{
 						if (sessionData.Value.NeedsCleanup())
 						{
@@ -268,13 +271,13 @@ namespace GenOnlineService
 				await ServiceLocator.Services.GetRequiredService<LobbyManager>().ExpireSessionAsync(userData.Session);
 		}
 
-		public static Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null)
+		public Task DeleteSession(Int64 userID, EUserSessionType sessionType, RealtimeConnection? oldWS, bool destroySession, UserSession? expectedSession = null)
 		{
 			var session = expectedSession ?? oldWS?.OwnerSession ?? GetSessionFromUser(userID, sessionType);
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().DisconnectSessionAsync(session, oldWS, destroySession);
 		}
 
-		internal static RealtimeConnection? DetachSocket(UserSession session)
+		internal RealtimeConnection? DetachSocket(UserSession session)
 		{
 			var sockets = m_dictWebsockets[session.GetSessionType()];
 			if (!sockets.TryGetValue(session.m_UserID, out var socket) || !ReferenceEquals(socket.OwnerSession, session)) return null;
@@ -283,7 +286,7 @@ namespace GenOnlineService
 			return socket;
 		}
 
-		internal static bool RemoveSessionData(UserSession session)
+		internal bool RemoveSessionData(UserSession session)
 		{
 			if (!m_dictUserSessions[session.GetSessionType()].TryRemove(new KeyValuePair<long, UserSession>(session.m_UserID, session)))
 				return false;
@@ -316,7 +319,7 @@ namespace GenOnlineService
 		}
 
 		/*
-		public static ChatSession? GetWebSocketForUser(Int64 userID)
+		public ChatSession? GetWebSocketForUser(Int64 userID)
 		{
 			if (m_dictSessions.TryGetValue(userID, out ChatSession? retVal))
 			{
@@ -330,7 +333,7 @@ namespace GenOnlineService
 		*/
 
 		// TODO_EFCORE: Just use a weakref to the websocket from the user session instead of lookups
-		public static RealtimeConnection? GetWebSocketForSession(UserSession session)
+		public RealtimeConnection? GetWebSocketForSession(UserSession session)
 		{
 			if (m_dictWebsockets[session.GetSessionType()].TryGetValue(session.m_UserID, out RealtimeConnection? retVal) && ReferenceEquals(retVal.OwnerSession, session))
 			{
@@ -343,7 +346,7 @@ namespace GenOnlineService
 		}
 
 
-		private static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, RealtimeConnection>> m_dictWebsockets = new()
+		private ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, RealtimeConnection>> m_dictWebsockets = new()
 		{
 			// Initialize everything ahead of time so we don't have to keep doing lookups to see if it exists
 			[EUserSessionType.GameClient] = new(),
@@ -351,7 +354,7 @@ namespace GenOnlineService
 			[EUserSessionType.ChatClient] = new(),
 		};
 
-		private static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> m_dictUserSessions = new()
+		private ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> m_dictUserSessions = new()
 		{
 			// Initialize everything ahead of time so we don't have to keep doing lookups to see if it exists
 			[EUserSessionType.GameClient] = new (),
@@ -359,17 +362,17 @@ namespace GenOnlineService
 			[EUserSessionType.ChatClient] = new (),
 		};
 
-		private static ConcurrentDictionary<Int64, SharedUserData> m_dictSharedUserData = new();
-		private static ConcurrentDictionary<Int64, string> m_dictMiddlewareIDs = new();
-		private static ConcurrentDictionary<string, Int64> m_dictMiddlewareIDOwners = new(StringComparer.Ordinal);
-		private static readonly object m_middlewareIDLock = new();
+		private ConcurrentDictionary<Int64, SharedUserData> m_dictSharedUserData = new();
+		private ConcurrentDictionary<Int64, string> m_dictMiddlewareIDs = new();
+		private ConcurrentDictionary<string, Int64> m_dictMiddlewareIDOwners = new(StringComparer.Ordinal);
+		private readonly object m_middlewareIDLock = new();
 
-		public static ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> GetUserDataCache()
+		public ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<Int64, UserSession>> GetUserDataCache()
 		{
 			return m_dictUserSessions;
 		}
 
-		public static SharedUserData? GetSharedDataForUser(string strDisplayName)
+		public SharedUserData? GetSharedDataForUser(string strDisplayName)
 		{
 			int hash = strDisplayName.LastIndexOf('#');
 			int tag = -1;
@@ -398,7 +401,7 @@ namespace GenOnlineService
 		}
 
 
-		public static SharedUserData? GetSharedDataForUser(Int64 userID)
+		public SharedUserData? GetSharedDataForUser(Int64 userID)
 		{
 			if (m_dictSharedUserData.TryGetValue(userID, out SharedUserData? retVal))
 			{
@@ -410,7 +413,7 @@ namespace GenOnlineService
 			}
 		}
 
-		public static UserSession? GetSessionFromUser(Int64 userID, EUserSessionType sessionType)
+		public UserSession? GetSessionFromUser(Int64 userID, EUserSessionType sessionType)
 		{
 			if (m_dictUserSessions[sessionType].TryGetValue(userID, out UserSession? retVal))
 			{
@@ -435,7 +438,7 @@ namespace GenOnlineService
 		// Outside a lobby a new login may set a new value.
 		// The caller must hold the user's membership gate so the in-lobby decision cannot race a join or leave.
 		// A middleware ID belongs to at most one user, and a holder without any session loses it to the next claimant.
-		public static EMiddlewareIDApplyResult ApplyMiddlewareIDForUser(Int64 userID, string strMiddlewareUserID, bool bInLobby)
+		public EMiddlewareIDApplyResult ApplyMiddlewareIDForUser(Int64 userID, string strMiddlewareUserID, bool bInLobby)
 		{
 			if (userID == -1 || String.IsNullOrEmpty(strMiddlewareUserID))
 			{
@@ -479,7 +482,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private static bool UserHasAnySession(Int64 userID)
+		private bool UserHasAnySession(Int64 userID)
 		{
 			foreach (var sessionsByType in m_dictUserSessions.Values)
 			{
@@ -492,7 +495,7 @@ namespace GenOnlineService
 			return false;
 		}
 
-		public static string GetMiddlewareIDForUser(Int64 userID)
+		public string GetMiddlewareIDForUser(Int64 userID)
 		{
 			if (userID != -1 && m_dictMiddlewareIDs.TryGetValue(userID, out string? strMiddlewareUserID))
 			{
@@ -502,7 +505,7 @@ namespace GenOnlineService
 			return String.Empty;
 		}
 
-		public static void ClearMiddlewareIDForUser(Int64 userID)
+		public void ClearMiddlewareIDForUser(Int64 userID)
 		{
 			lock (m_middlewareIDLock)
 			{
@@ -513,7 +516,7 @@ namespace GenOnlineService
 			}
 		}
 
-		public static List<UserSession> GetAllDataFromUser(Int64 userID)
+		public List<UserSession> GetAllDataFromUser(Int64 userID)
 		{
 			List<UserSession> lstRet = new();
 
@@ -528,7 +531,7 @@ namespace GenOnlineService
 			return lstRet;
 		}
 
-		public static async Task<int> DisconnectUser(Int64 userID, string closeCode, bool allowReconnect, ModerationNoticeEvent? notice = null, EUserSessionType? onlySessionType = null)
+		public async Task<int> DisconnectUser(Int64 userID, string closeCode, bool allowReconnect, ModerationNoticeEvent? notice = null, EUserSessionType? onlySessionType = null)
 		{
 			List<UserSession> userSessions = GetAllDataFromUser(userID);
 			int closed = 0;
@@ -560,7 +563,7 @@ namespace GenOnlineService
 		}
 
 		// Closes only the connections on this copy opened with that sign-in and destroys their sessions, the user's other sign-ins stay
-		public static async Task<int> DisconnectSignIn(string authorizationID, string closeCode)
+		public async Task<int> DisconnectSignIn(string authorizationID, string closeCode)
 		{
 			// sessions inside their reconnect grace have no connection but still belong to the sign-in
 			List<UserSession> matches = m_dictUserSessions.Values
@@ -587,7 +590,7 @@ namespace GenOnlineService
 			return matches.Count;
 		}
 
-		public static Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType)
+		public Task<bool> ClearDataFromUser(Int64 userID, EUserSessionType sessionType)
 		{
 			var session = GetSessionFromUser(userID, sessionType);
 			return ServiceLocator.Services.GetRequiredService<LobbyManager>().ClearSessionAsync(session);
@@ -595,7 +598,7 @@ namespace GenOnlineService
 
 
 		// Lobby list changes coalesce in LobbyListPublisher and flush from the lobby tick
-		internal static void FlushLobbyListUpdates()
+		internal void FlushLobbyListUpdates()
 		{
 			LobbyListPublisher.Flush(ServiceLocator.Services.GetRequiredService<LobbyManager>());
 		}
@@ -822,11 +825,6 @@ namespace GenOnlineService
 		}
 
 
-		public string GetMiddlewareID()
-		{
-			return WebSocketManager.GetMiddlewareIDForUser(m_UserID);
-		}
-
 		public EUserSessionType GetSessionType()
 		{
 			return m_sessionType;
@@ -908,9 +906,9 @@ namespace GenOnlineService
 			m_timeAbandoned = -1;
 		}
 
-		public bool IsAbandoned()
+		public bool IsAbandoned(SessionRegistry sessions)
 		{
-			RealtimeConnection? websocketForUser = WebSocketManager.GetWebSocketForSession(this);
+			RealtimeConnection? websocketForUser = sessions.GetWebSocketForSession(this);
 			return m_timeAbandoned != -1 && websocketForUser == null;
 		}
 
@@ -918,17 +916,6 @@ namespace GenOnlineService
 
 		// The session event that started this session, null when it was not written or the session was restored after a failover
 		public long? SessionEventID { get; set; }
-
-		public async Task<RealtimeConnection?> CloseWebsocket(string closeCode, bool allowReconnect)
-		{
-			RealtimeConnection? websocketForUser = WebSocketManager.GetWebSocketForSession(this);
-			if (websocketForUser != null)
-			{
-				await websocketForUser.CloseAsync(closeCode, allowReconnect);
-			}
-
-			return websocketForUser;
-		}
 
 		public bool NeedsCleanup()
 		{
@@ -1080,19 +1067,19 @@ namespace GenOnlineService
 			return false;
 		}
 
-		public async static Task SetUsedLoggedIn(Int64 userID, EUserSessionType sessionType)
+		public async static Task SetUsedLoggedIn(Int64 userID, EUserSessionType sessionType, SessionRegistry sessions)
 		{
 			s_log.LogInformation("StartSession deleting other sessions for user {UserId}", userID);
 
 			// kill any WS they had too, StartSession comes before WS connects
 			// disconnect any other sessions with this ID
-			UserSession? sess = GenOnlineService.WebSocketManager.GetSessionFromUser(userID, sessionType);
+			UserSession? sess = sessions.GetSessionFromUser(userID, sessionType);
 			if (sess != null)
 			{
 				s_log.LogInformation("Found duplicate session for user {UserId}", userID);
 
-				RealtimeConnection? oldWS = GenOnlineService.WebSocketManager.GetWebSocketForSession(sess);
-				await GenOnlineService.WebSocketManager.DeleteSession(userID, sessionType, oldWS, false, sess);
+				RealtimeConnection? oldWS = sessions.GetWebSocketForSession(sess);
+				await sessions.DeleteSession(userID, sessionType, oldWS, false, sess);
 			}
 		}
 	}
@@ -2311,85 +2298,4 @@ namespace GenOnlineService
 		SLOT_PLAYER
 	}
 
-	public static class UserPresence
-	{
-		public enum EPresencePriority
-		{
-			Highest = 2,
-			Middle = 1,
-			Lowest = 0
-		}
-
-		public static string DetermineUserStatusFromAllSessions(Int64 user_id, out bool IsOnline)
-		{
-			List<UserSession> lstUserSessions = WebSocketManager.GetAllDataFromUser(user_id);
-			IsOnline = false;
-
-			string strOverallPresence = "Offline";
-			UserPresence.EPresencePriority overallPriority = UserPresence.EPresencePriority.Lowest;
-
-			foreach (UserSession userData in lstUserSessions)
-			{
-				string strThisPresence = "Offline";
-				EPresencePriority thisPriority = EPresencePriority.Lowest;
-
-				if (userData == null)
-				{
-					continue;
-				}
-
-				IsOnline = true;
-
-				if (userData.currentLobbyID == -1)
-				{
-					thisPriority = EPresencePriority.Middle;
-					strThisPresence = "In Server List / Chat Room";
-				}
-				else
-				{
-					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
-					Lobby? plrLobby = lobbyManager.GetLobby(userData.currentLobbyID);
-
-					thisPriority = EPresencePriority.Highest;
-
-					if (plrLobby == null)
-					{
-						strThisPresence = "In A Lobby";
-					}
-					else
-					{
-						if (plrLobby.State == ELobbyState.GAME_SETUP)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Waiting on game setup", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.COUNTDOWN)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Match Starting", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.INGAME)
-						{
-							strThisPresence = String.Format("In lobby '{0}' -  Match In Progress", plrLobby.Name);
-						}
-						else if (plrLobby.State == ELobbyState.COMPLETE)
-						{
-							strThisPresence = String.Format("In lobby '{0}' - Game Just Finished", plrLobby.Name);
-						}
-						else
-						{
-							strThisPresence = String.Format("In lobby '{0}'", plrLobby.Name);
-						}
-					}
-				}
-
-				// higher than our current priority?
-				if (thisPriority > overallPriority)
-				{
-					strOverallPresence = strThisPresence;
-					overallPriority = thisPriority;
-				}
-			}
-
-			return strOverallPresence;
-		}
-	}
 }

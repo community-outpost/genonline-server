@@ -24,6 +24,8 @@ namespace GenOnlineService
 {
     public static class AppLog
     {
+        public static ILogger For(string category) => new DeferredLogger(category);
+
         public static ILogger For(Type category)
         {
             return new DeferredLogger(category.FullName ?? category.Name);

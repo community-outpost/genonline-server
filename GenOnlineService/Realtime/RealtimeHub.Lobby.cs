@@ -855,7 +855,7 @@ namespace GenOnlineService.Realtime
 
 			UInt16 playlistID = (UInt16)request.PlaylistId;
 			MatchmakingManager.ERegisterResult registered = await MatchmakingManager.RegisterPlayer(Session, playlistID, request.MapIndexes,
-				GameBuild.Of(build));
+				GameBuild.Of(build), m_sessions);
 
 			return registered switch
 			{

@@ -57,7 +57,7 @@ namespace GenOnlineService.Rest
 
 		// Searches first and writes the audit row with the number of accounts found; a failed audit write shows nothing.
 		// With raw (a device key search only) the answer also carries the value the client sent, after a device_reveal row
-		public static async Task<(Result<PortalInvestigation> Answer, bool HasNext)> SearchAsync(IDbContextFactory<AppDbContext> dbFactory, StaffEnrichment enrichment, Database.ModerationActor actor, IdentifierQuery query, OffsetPage page, CancellationToken cancellationToken = default, bool raw = false)
+		public static async Task<(Result<PortalInvestigation> Answer, bool HasNext)> SearchAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, StaffEnrichment enrichment, Database.ModerationActor actor, IdentifierQuery query, OffsetPage page, CancellationToken cancellationToken = default, bool raw = false)
 		{
 			if (query.Kind == IdentifierKinds.Country && (long)page.Page * page.PerPage > IdentifierSearch.MaximumCountryAccounts)
 			{
@@ -114,7 +114,7 @@ namespace GenOnlineService.Rest
 				Vendor = query.Kind == IdentifierKinds.Mac ? enrichment.Vendors.VendorOf(query.Value) : null,
 				Network = query.Kind == IdentifierKinds.Ip ? FactsOf(enrichment.Addresses.Lookup(query.Value)) : null,
 				RawValue = rawValue,
-				Accounts = await AccountsOf(db, found.Value.Accounts, userID => WebSocketManager.GetSharedDataForUser(userID) != null, DateTime.UtcNow, cancellationToken),
+				Accounts = await AccountsOf(db, found.Value.Accounts, userID => sessions.GetSharedDataForUser(userID) != null, DateTime.UtcNow, cancellationToken),
 				Matches = matches.Select(m => new PortalInvestigationMatch { MatchId = m.MatchID, StartedAt = m.StartedAt, PlayerId = m.UserID, Name = m.Name, Tag = PlayerTags.Of(m.NameTag) }).ToList()
 			}), found.Value.HasNext);
 		}
@@ -125,10 +125,12 @@ namespace GenOnlineService.Rest
 	public sealed class StaffInvestigationController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly SessionRegistry m_sessions;
 
-		public StaffInvestigationController(IDbContextFactory<AppDbContext> dbFactory)
+		public StaffInvestigationController(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions)
 		{
 			m_dbFactory = dbFactory;
+			m_sessions = sessions;
 		}
 
 		// ?kind=&value= (or &key= for a device of the inspection), offset paged; every search writes an audit row. &raw=true
@@ -157,7 +159,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Invalid("raw"));
 			}
 
-			(Result<PortalInvestigation> answer, bool hasNext) = await StaffInvestigation.SearchAsync(m_dbFactory, StaffEnrichment.Of(HttpContext.RequestServices), CallerActors.Of(User), query!, page, HttpContext.RequestAborted, raw);
+			(Result<PortalInvestigation> answer, bool hasNext) = await StaffInvestigation.SearchAsync(m_dbFactory, m_sessions, StaffEnrichment.Of(HttpContext.RequestServices), CallerActors.Of(User), query!, page, HttpContext.RequestAborted, raw);
 			if (answer.Ok)
 			{
 				Paging.WriteOffsetHeaders(HttpContext, page, hasNext);

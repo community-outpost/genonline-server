@@ -348,7 +348,7 @@ namespace GenOnlineService.Realtime
 			List<long> offline = new();
 			foreach (long userID in userIDs.Distinct())
 			{
-				SharedUserData? live = WebSocketManager.GetSharedDataForUser(userID);
+				SharedUserData? live = RealtimeOut.Sessions.GetSharedDataForUser(userID);
 				if (live != null)
 				{
 					names[userID] = (live.m_strDisplayName, live.m_NameTag);

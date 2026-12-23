@@ -50,14 +50,14 @@ namespace GenOnlineService
 		// Every copy sees the same role change on its own reload, so each sends only to its own connections
 		public static void PublishChanges(RoleCatalog beforeCatalog, IReadOnlyDictionary<Int64, HashSet<string>> before, RoleCatalog afterCatalog, IReadOnlyDictionary<Int64, HashSet<string>> after)
 		{
-			IEnumerable<Int64> online = WebSocketManager.GetUserDataCache().Values.SelectMany(sessions => sessions.Keys);
+			IEnumerable<Int64> online = RealtimeOut.Sessions.GetUserDataCache().Values.SelectMany(sessions => sessions.Keys);
 			foreach ((Int64 userID, IReadOnlyList<string> permissions) in Changes(beforeCatalog, before, afterCatalog, after, online))
 			{
 				// one user's failure never costs the others their update, the role maps are already swapped
 				try
 				{
 					PermissionsUpdateEvent update = new PermissionsUpdateEvent { Permissions = permissions };
-					foreach (UserSession session in WebSocketManager.GetAllDataFromUser(userID))
+					foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(userID))
 					{
 						RealtimeOut.Fire(RealtimeOut.Session(session).PermissionsUpdate(update));
 					}

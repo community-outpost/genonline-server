@@ -26,8 +26,8 @@ namespace GenOnlineService.Realtime
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionActions));
 
-		public const long MinimumDurationS = 60;
-		public const long MaximumDurationS = 315360000;
+		public const long MinimumDurationS = Database.Moderation.MinimumDurationS;
+		public const long MaximumDurationS = Database.Moderation.MaximumDurationS;
 
 		public static string PermissionFor(SanctionType type) => type switch
 		{
@@ -47,14 +47,7 @@ namespace GenOnlineService.Realtime
 		};
 
 		// A staff action through the REST API, such as these sanction endpoints and the staff rename
-		public static Database.ModerationActor ApiActorOf(Int64 userID, string? context = null) => new Database.ModerationActor
-		{
-			Kind = AuditActorKinds.User,
-			UserID = userID,
-			Name = $"user:{userID}",
-			Source = ModerationSources.Api,
-			Context = context
-		};
+		public static Database.ModerationActor ApiActorOf(Int64 userID, string? context = null) => Database.ModerationActor.Api(userID, context);
 
 		public static Task<Result<CreateSanctionResponse>> CreateAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target, CreateSanctionRequest request, Func<string, Task<Failure?>> requirePermission, LobbyManager? lobbyManager = null)
 		{
@@ -396,7 +389,7 @@ namespace GenOnlineService.Realtime
 		private static async Task<Result<CreateSanctionResponse>> KickAsActorAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 target, string? reason)
 		{
 			// without a backplane only this copy can hold the target, with one another copy may
-			if (WebSocketManager.GetSharedDataForUser(target) == null && !RealtimeControl.IsShared)
+			if (RealtimeOut.Sessions.GetSharedDataForUser(target) == null && !RealtimeControl.IsShared)
 			{
 				return await TargetOfflineAsync(dbFactory, target);
 			}

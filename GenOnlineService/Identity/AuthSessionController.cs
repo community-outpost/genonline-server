@@ -48,9 +48,11 @@ namespace GenOnlineService.Identity
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IOpenIddictAuthorizationManager m_authorizations;
 		private readonly IOpenIddictTokenManager m_tokens;
+		private readonly SessionRegistry m_sessions;
 
-		public AuthSessionController(IDbContextFactory<AppDbContext> dbFactory, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens)
+		public AuthSessionController(IDbContextFactory<AppDbContext> dbFactory, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorizations = authorizations;
 			m_tokens = tokens;
@@ -119,8 +121,8 @@ namespace GenOnlineService.Identity
 
 			(string Name, int Tag) name = await Database.DisplayNames.Get(db, userID) ?? (String.Empty, 0);
 
-			await SessionHelpers.SetUsedLoggedIn(userID, sessionType);
-			await WebSocketManager.ClearDataFromUser(userID, sessionType);
+			await SessionHelpers.SetUsedLoggedIn(userID, sessionType, m_sessions);
+			await m_sessions.ClearDataFromUser(userID, sessionType);
 			await GameSessions.RegisterAsync(db, userID, sessionType, new GameSessionRegistration(authorizationID, client.ClientID, client.Game, DateTime.UtcNow, body.ExeCrc, body.IniCrc, body.AnticheatID ?? -1));
 			if (sessionType == EUserSessionType.GameClient)
 			{
@@ -171,7 +173,7 @@ namespace GenOnlineService.Identity
 			{
 				await GameSessions.RemoveAsync(userID, sessionType);
 				await SessionRevocation.CloseRealtime(userID, sessionType);
-				await WebSocketManager.ClearDataFromUser(userID, sessionType);
+				await m_sessions.ClearDataFromUser(userID, sessionType);
 				return NoContent();
 			}
 

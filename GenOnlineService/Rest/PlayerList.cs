@@ -28,10 +28,10 @@ namespace GenOnlineService.Rest
 	public static class OnlinePlayers
 	{
 		// One member per connected user; with several sessions the game session names the client, then the launcher, then chat
-		public static IEnumerable<Member> Members()
+		public static IEnumerable<Member> Members(SessionRegistry registry)
 		{
 			EUserSessionType[] priority = [EUserSessionType.GameClient, EUserSessionType.GameLauncher, EUserSessionType.ChatClient];
-			var sessions = WebSocketManager.GetUserDataCache();
+			var sessions = registry.GetUserDataCache();
 			HashSet<long> seen = new();
 			foreach (EUserSessionType sessionType in priority)
 			{
@@ -41,7 +41,7 @@ namespace GenOnlineService.Rest
 				}
 				foreach (long userID in byUser.Keys)
 				{
-					SharedUserData? shared = WebSocketManager.GetSharedDataForUser(userID);
+					SharedUserData? shared = registry.GetSharedDataForUser(userID);
 					if (shared != null && shared.PresenceStatus != PresenceStatus.Invisible && seen.Add(userID))
 					{
 						yield return RealtimeMembers.Of(userID, shared.m_strDisplayName, RealtimeMembers.ClientOf(sessionType), shared.m_NameTag);
@@ -50,7 +50,7 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		// Where the player is, from every session they have: one in a lobby wins over one in the menus, as in UserPresence.
+		// Where the player is, from every session they have: one in a lobby wins over one in the menus.
 		// Null when the last session ended since the member was listed
 		public static OnlinePlayer? ViewOf(Member member, IReadOnlyList<UserSession> sessions, Func<long, Lobby?> lobbyOf)
 		{
@@ -75,7 +75,7 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		// A session still pointing at a lobby that is gone counts as in a lobby, as UserPresence does
+		// A session still pointing at a lobby that is gone counts as in a lobby
 		private static PlayerActivity ActivityOf(long lobbyID, Lobby? lobby)
 		{
 			if (lobbyID == -1)
@@ -100,15 +100,17 @@ namespace GenOnlineService.Rest
 			+ "Players who appear invisible are left out for every caller. The paging headers are `X-Total`, `X-Page`, `X-Per-Page`, `X-Next-Page` and `Link`.";
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly SessionRegistry m_sessions;
 		private readonly Func<long, Lobby?> m_lobbyOf;
 
-		public PlayerListController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager) : this(dbFactory, lobbyManager.GetLobby)
+		public PlayerListController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, SessionRegistry sessions) : this(dbFactory, lobbyManager.GetLobby, sessions)
 		{
 		}
 
-		internal PlayerListController(IDbContextFactory<AppDbContext> dbFactory, Func<long, Lobby?> lobbyOf)
+		internal PlayerListController(IDbContextFactory<AppDbContext> dbFactory, Func<long, Lobby?> lobbyOf, SessionRegistry sessions)
 		{
 			m_dbFactory = dbFactory;
+			m_sessions = sessions;
 			m_lobbyOf = lobbyOf;
 		}
 
@@ -147,7 +149,7 @@ namespace GenOnlineService.Rest
 		private IActionResult ListOnline(string? search, int? tag, OffsetPage page, bool withToken)
 		{
 			string? prefix = search == null ? null : NameNormalizer.Normalize(search);
-			List<Member> online = OnlinePlayers.Members()
+			List<Member> online = OnlinePlayers.Members(m_sessions)
 				.Where(member => prefix == null || (tag == null
 					? NameNormalizer.Normalize(member.Name).StartsWith(prefix, StringComparison.Ordinal)
 					: NameNormalizer.Normalize(member.Name) == prefix && member.Tag == Database.DisplayNames.FormatTag(tag.Value)))
@@ -163,7 +165,7 @@ namespace GenOnlineService.Rest
 			}
 			return RestResults.Ok(new OnlinePlayerListResponse
 			{
-				Players = shown.Select(member => OnlinePlayers.ViewOf(member, WebSocketManager.GetAllDataFromUser(member.Id), m_lobbyOf)).OfType<OnlinePlayer>().ToArray()
+				Players = shown.Select(member => OnlinePlayers.ViewOf(member, m_sessions.GetAllDataFromUser(member.Id), m_lobbyOf)).OfType<OnlinePlayer>().ToArray()
 			});
 		}
 

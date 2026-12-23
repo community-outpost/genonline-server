@@ -26,7 +26,7 @@ namespace GenOnlineService.Realtime
 		// their own connections, channels, lobby and friends, as disjoint groups so nobody hears it twice
 		public static IReadOnlyList<string> Audience(Int64 userID)
 		{
-			List<UserSession> own = WebSocketManager.GetAllDataFromUser(userID);
+			List<UserSession> own = RealtimeOut.Sessions.GetAllDataFromUser(userID);
 			HashSet<Int16> channels = own.Where(s => s.networkRoomID >= 0).Select(s => s.networkRoomID).ToHashSet();
 			HashSet<Int64> lobbies = own.Where(s => s.currentLobbyID != -1).Select(s => s.currentLobbyID).ToHashSet();
 
@@ -66,7 +66,7 @@ namespace GenOnlineService.Realtime
 		// Sends the member of a player of this copy to everyone who sees the name
 		public static void RefreshMember(Int64 userID)
 		{
-			SharedUserData? online = WebSocketManager.GetSharedDataForUser(userID);
+			SharedUserData? online = RealtimeOut.Sessions.GetSharedDataForUser(userID);
 			if (online != null)
 			{
 				RealtimeOut.Fire(PublishOne(new NameChange(userID, online.m_strDisplayName, online.m_NameTag, online.m_strDisplayName, online.m_NameTag)));
@@ -76,7 +76,7 @@ namespace GenOnlineService.Realtime
 		public static async Task PublishOne(NameChange change)
 		{
 			// a user with no session on this copy only changes the stored name, sessions read it when they open
-			SharedUserData? online = WebSocketManager.GetSharedDataForUser(change.UserID);
+			SharedUserData? online = RealtimeOut.Sessions.GetSharedDataForUser(change.UserID);
 			if (online != null)
 			{
 				online.m_strDisplayName = change.NewName;
@@ -86,7 +86,7 @@ namespace GenOnlineService.Realtime
 			try
 			{
 				IRealtimeClient audience = RealtimeOut.Groups(Audience(change.UserID));
-				foreach (UserSession session in WebSocketManager.GetAllDataFromUser(change.UserID))
+				foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(change.UserID))
 				{
 					await audience.MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(session) });
 				}

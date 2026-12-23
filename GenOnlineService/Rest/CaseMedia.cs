@@ -234,19 +234,6 @@ namespace GenOnlineService.Rest
 			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? RealtimeMembers.StaffOf(by, names) : null
 		};
 
-		public sealed record SignalState(long UserID, long? CaseID, bool Waiting);
-
-		// The owner, deciding case and review state of signals of one kind; a purged signal is missing
-		public static async Task<Dictionary<long, SignalState>> SignalStatesAsync(AppDbContext db, string kind, long[] ids, CancellationToken cancellationToken) => kind switch
-		{
-			CaseSignalKinds.Report => await db.PlayerReports.AsNoTracking().Where(r => ids.Contains(r.ID))
-				.ToDictionaryAsync(r => r.ID, r => new SignalState(r.ReportedUserID, r.CaseID, r.Status == PlayerReportStatuses.Open), cancellationToken),
-			CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => ids.Contains(m.ID))
-				.ToDictionaryAsync(m => m.ID, m => new SignalState(m.UserID, m.CaseID, m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending), cancellationToken),
-			_ => await Database.AntiCheatReviews.Rows(db, kind).Where(r => ids.Contains(r.ReportID))
-				.ToDictionaryAsync(r => r.ReportID, r => new SignalState(r.UserID, r.CaseID, r.ReviewedAt == null), cancellationToken)
-		};
-
 		// Every media of the player on signals of the kinds, newest first, with the state of its signal and case. The rows outlive the case
 		// close, the lift of the sanction and the purge of the signal row, until CaseMediaStore.PurgeExpired deletes them 90 days after what
 		// holds them ended.
@@ -260,10 +247,10 @@ namespace GenOnlineService.Rest
 			int total = await query.CountAsync(cancellationToken);
 			List<CaseMedia> rows = await query.OrderByDescending(m => m.AddedAt).ThenByDescending(m => m.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
 
-			Dictionary<(string, long), SignalState> signals = new();
+			Dictionary<(string, long), Database.CaseMediaStore.SignalState> signals = new();
 			foreach (IGrouping<string, CaseMedia> group in rows.Where(m => m.SignalKind != null).GroupBy(m => m.SignalKind!))
 			{
-				foreach ((long id, SignalState state) in await SignalStatesAsync(db, group.Key, group.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken))
+				foreach ((long id, Database.CaseMediaStore.SignalState state) in await Database.CaseMediaStore.SignalStatesAsync(db, group.Key, group.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken))
 				{
 					signals[(group.Key, id)] = state;
 				}
@@ -278,7 +265,7 @@ namespace GenOnlineService.Rest
 			List<PlayerMediaItem> items = new();
 			foreach (CaseMedia media in rows)
 			{
-				SignalState? signal = SignalOf(signals, media);
+				Database.CaseMediaStore.SignalState? signal = SignalOf(signals, media);
 				long? caseID = media.CaseID ?? signal?.CaseID;
 				CaseMediaContext context;
 				if (caseID is long id && cases.TryGetValue(id, out ModerationCase? decided))
@@ -305,7 +292,7 @@ namespace GenOnlineService.Rest
 			return (total, items);
 		}
 
-		private static SignalState? SignalOf(Dictionary<(string, long), SignalState> signals, CaseMedia media) =>
+		private static Database.CaseMediaStore.SignalState? SignalOf(Dictionary<(string, long), Database.CaseMediaStore.SignalState> signals, CaseMedia media) =>
 			media.SignalKind is string kind && media.SignalID is long id ? signals.GetValueOrDefault((kind, id)) : null;
 
 		public sealed record PlayerSignal
@@ -348,7 +335,7 @@ namespace GenOnlineService.Rest
 		private static async Task<long?> LockedCaseOfAsync(AppDbContext db, long userID, string signalKind, long signalID, CancellationToken cancellationToken)
 		{
 			await Database.Cases.LockPlayer(db, userID, cancellationToken);
-			return (await SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID)?.CaseID;
+			return (await Database.CaseMediaStore.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID)?.CaseID;
 		}
 
 		// Links a media of the player only to a signal of the player; the caller checked the permission for the signal kind
@@ -610,10 +597,10 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMediaActions.SignalState? signal = null;
+			Database.CaseMediaStore.SignalState? signal = null;
 			if (signalKind != null)
 			{
-				signal = (await CaseMediaActions.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID);
+				signal = (await Database.CaseMediaStore.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID);
 				if (signal == null || signal.UserID != userID)
 				{
 					return RestResults.NotFound("signal");
@@ -820,7 +807,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
 			}
 			long signalID = request.SignalId.Value;
-			CaseMediaActions.SignalState? signal = (await CaseMediaActions.SignalStatesAsync(db, request.SignalKind!, [signalID], cancellationToken)).GetValueOrDefault(signalID);
+			Database.CaseMediaStore.SignalState? signal = (await Database.CaseMediaStore.SignalStatesAsync(db, request.SignalKind!, [signalID], cancellationToken)).GetValueOrDefault(signalID);
 			if (signal == null || signal.UserID != media.UserID)
 			{
 				return RestResults.NotFound("signal");

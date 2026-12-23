@@ -1182,7 +1182,7 @@ namespace Database
 			if (!remaining.Any(m => m.Rank == GroupRank.Owner))
 			{
 				// the oldest officer, else the oldest member
-				long newOwner = GenOnlineService.Realtime.GroupRules.NextOwner(remaining.Select(m => (m.UserID, m.Rank, m.ID))) ?? remaining[0].UserID;
+				long newOwner = GenOnlineService.GroupRules.NextOwner(remaining.Select(m => (m.UserID, m.Rank, m.ID))) ?? remaining[0].UserID;
 				await db.ChatGroupMembers.Where(m => m.GroupID == groupId && m.UserID == newOwner).ExecuteUpdateAsync(s => s.SetProperty(m => m.Rank, GroupRank.Owner), cancellationToken);
 				await db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.OwnerID, newOwner), cancellationToken);
 			}

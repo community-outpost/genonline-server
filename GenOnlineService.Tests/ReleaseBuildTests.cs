@@ -79,7 +79,7 @@ namespace GenOnlineService.Tests
 		{
 			(ReleaseBuilds builds, FakeCdn cdn, _, _) = Create(ExeUrl);
 
-			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour);
+			Result<ReleaseBuildResponse> result = await builds.GetBuildAsync(ZeroHour);
 
 			Assert.True(result.Ok);
 			Assert.Equal(new ReleaseBuildResponse { Client = ZeroHour, FileName = "genonline_zerohour.exe", Size = Executable.Length, Crc = ExecutableCrc, Sha256 = ExecutableSha256 }, result.Data);
@@ -93,7 +93,7 @@ namespace GenOnlineService.Tests
 			byte[] archive = Zip(("readme.txt", "notes"u8.ToArray()), ("genonline_generals.exe", "MZ generals"u8.ToArray()), ("bin/GenOnline_ZeroHour.exe", Executable));
 			cdn.Answer = _ => File(archive);
 
-			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour);
+			Result<ReleaseBuildResponse> result = await builds.GetBuildAsync(ZeroHour);
 
 			Assert.True(result.Ok);
 			Assert.Equal("GenOnline_ZeroHour.exe", result.Data!.FileName);
@@ -108,7 +108,7 @@ namespace GenOnlineService.Tests
 			byte[] archive = Zip(("genonline_generals.exe", Executable));
 			cdn.Answer = _ => File(archive);
 
-			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour);
+			Result<ReleaseBuildResponse> result = await builds.GetBuildAsync(ZeroHour);
 
 			Assert.False(result.Ok);
 			Assert.Equal(RestCodes.ServiceUnavailable, result.Code);
@@ -120,7 +120,7 @@ namespace GenOnlineService.Tests
 			(ReleaseBuilds builds, FakeCdn cdn, _, _) = Create(ExeUrl);
 			cdn.Answer = _ => File("<html>Not found</html>"u8.ToArray());
 
-			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour);
+			Result<ReleaseBuildResponse> result = await builds.GetBuildAsync(ZeroHour);
 
 			Assert.False(result.Ok);
 			Assert.Equal(RestCodes.ServiceUnavailable, result.Code);
@@ -131,12 +131,12 @@ namespace GenOnlineService.Tests
 		{
 			(ReleaseBuilds builds, FakeCdn cdn, _, IConfigurationRoot config) = Create(ExeUrl);
 
-			Assert.True((await builds.GetAsync(ZeroHour)).Ok);
-			Assert.True((await builds.GetAsync(ZeroHour)).Ok);
+			Assert.True((await builds.GetBuildAsync(ZeroHour)).Ok);
+			Assert.True((await builds.GetBuildAsync(ZeroHour)).Ok);
 			Assert.Single(cdn.Requests);
 
 			config["ReleaseBuilds:" + ZeroHour] = "https://cdn.example.org/2026.12.0/genonline_zerohour.exe";
-			Assert.True((await builds.GetAsync(ZeroHour)).Ok);
+			Assert.True((await builds.GetBuildAsync(ZeroHour)).Ok);
 			Assert.Equal(2, cdn.Requests.Count);
 		}
 
@@ -146,13 +146,13 @@ namespace GenOnlineService.Tests
 			(ReleaseBuilds builds, FakeCdn cdn, Clock clock, _) = Create(ExeUrl);
 			cdn.Answer = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
 
-			Assert.Equal(RestCodes.ServiceUnavailable, (await builds.GetAsync(ZeroHour)).Code);
+			Assert.Equal(RestCodes.ServiceUnavailable, (await builds.GetBuildAsync(ZeroHour)).Code);
 			cdn.Answer = _ => File(Executable);
-			Assert.Equal(RestCodes.ServiceUnavailable, (await builds.GetAsync(ZeroHour)).Code);
+			Assert.Equal(RestCodes.ServiceUnavailable, (await builds.GetBuildAsync(ZeroHour)).Code);
 			Assert.Single(cdn.Requests);
 
 			clock.Now = Start + ReleaseBuilds.FailurePause;
-			Assert.True((await builds.GetAsync(ZeroHour)).Ok);
+			Assert.True((await builds.GetBuildAsync(ZeroHour)).Ok);
 			Assert.Equal(2, cdn.Requests.Count);
 		}
 
@@ -165,7 +165,7 @@ namespace GenOnlineService.Tests
 		{
 			(ReleaseBuilds builds, FakeCdn cdn, _, _) = Create(url);
 
-			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour);
+			Result<ReleaseBuildResponse> result = await builds.GetBuildAsync(ZeroHour);
 
 			Assert.Equal(ErrorCodes.NotFound, result.Code);
 			Assert.Empty(cdn.Requests);
@@ -177,9 +177,33 @@ namespace GenOnlineService.Tests
 			(ReleaseBuilds launcher, _, _, _) = Create(ExeUrl, Client(ZeroHour, ClientKinds.Launcher));
 			(ReleaseBuilds game, _, _, _) = Create(ExeUrl);
 
-			Assert.Equal(ErrorCodes.NotFound, (await launcher.GetAsync(ZeroHour)).Code);
-			Assert.Equal(ErrorCodes.NotFound, (await game.GetAsync("genonline_unknown")).Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await game.GetAsync(null)).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await launcher.GetBuildAsync(ZeroHour)).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await game.GetBuildAsync("genonline_unknown")).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await game.GetBuildAsync(null)).Code);
+		}
+
+		[Fact]
+		public async Task ABuildNamedByUrlHasNoManifestSoNoBinaryGetsIt()
+		{
+			(ReleaseBuilds builds, _, _, _) = Create(ExeUrl);
+
+			Assert.Equal(ErrorCodes.NotFound, (await builds.GetAsync(ZeroHour, ExecutableSha256)).Code);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData("")]
+		[InlineData("0d1e2f3a")]
+		[InlineData("zz1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e")]
+		[InlineData("0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e00")]
+		public async Task AMissingOrMalformedHashIsInvalid(string? sha256)
+		{
+			(ReleaseBuilds builds, FakeCdn cdn, _, _) = Create(ExeUrl);
+
+			Result<ReleaseBuildResponse> result = await builds.GetAsync(ZeroHour, sha256);
+
+			Assert.Equal(ErrorCodes.InvalidArgument, result.Code);
+			Assert.Empty(cdn.Requests);
 		}
 	}
 }

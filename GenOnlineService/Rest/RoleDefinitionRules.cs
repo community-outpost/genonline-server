@@ -20,8 +20,6 @@ using GenOnlineService.Realtime;
 
 namespace GenOnlineService.Rest
 {
-	public sealed record RoleChange(string Name, string DisplayName, string? Color, string? Description, int Position, IReadOnlySet<string> Permissions, string? Tag = null);
-
 	// The hierarchy rules of editing roles, as in Discord: a caller manages only roles below their own highest role, puts a role only
 	// below it, and adds or removes only permissions they hold themselves. Only an owner edits the owner role, which keeps its
 	// protected permissions and is never deleted, built-in roles stay, and owner, admin and everyone never move.

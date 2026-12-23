@@ -393,7 +393,7 @@ namespace GenOnlineService.Failover
 			string? skip = live == null ? "unreadable" : Lobby.SkipReasonOf(live);
 			try
 			{
-				Lobby? handed = skip == null ? Lobby.FromLive(live!) : null;
+				Lobby? handed = skip == null ? m_lobbies.LobbyFromLive(live!) : null;
 				if (handed != null && m_pendingLeaves.TryRemove(handed.LobbyID, out var leaves))
 				{
 					foreach ((long userID, bool voluntary) in leaves)

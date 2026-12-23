@@ -162,7 +162,7 @@ namespace GenOnlineService.Identity
 
 		private static bool IsConnectedHere(Int64 userID)
 		{
-			return WebSocketManager.GetAllDataFromUser(userID).Count > 0
+			return GenOnlineService.Realtime.RealtimeOut.Sessions.GetAllDataFromUser(userID).Count > 0
 				|| Enum.GetValues<EUserSessionType>().Any(type => type != EUserSessionType.None && GameSessions.Get(userID, type) != null);
 		}
 

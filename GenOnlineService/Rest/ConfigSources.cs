@@ -35,7 +35,7 @@ namespace GenOnlineService.Rest
 		private static readonly ILogger s_log = AppLog.For(typeof(ConfigSources));
 
 		// {0} is the number of players online
-		public static async Task<string?> ReadMotdAsync(IDbContextFactory<AppDbContext> dbFactory)
+		public static async Task<string?> ReadMotdAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions)
 		{
 			string? stored;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
@@ -48,7 +48,7 @@ namespace GenOnlineService.Rest
 				s_log.LogWarning("The motd setting is not a JSON string, no message of the day is sent");
 			}
 
-			return MotdFrom(stored, WebSocketManager.GetNumberOfUsersOnline());
+			return MotdFrom(stored, sessions.GetNumberOfUsersOnline());
 		}
 
 		public static string? MotdFrom(string? stored, int playersOnline) =>

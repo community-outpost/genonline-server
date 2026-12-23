@@ -34,7 +34,7 @@ public partial class LobbyManager
 		var previous = membershipConnections.GetSession(userID, sessionType);
 		if (!reconnect && previous != null) await DestroySessionAsync(previous);
 		if (reconnect && (previous == null || previous.IsRetired)) return null;
-		var installed = await WebSocketManager.InstallSession(db, sessionType, reconnect, userID, clientID,
+		var installed = await m_sessions.InstallSession(db, sessionType, reconnect, userID, clientID,
 			ipAddress, continent, country, latitude, longitude, transport, authorizationID, stats);
 		if (reconnect && previous != null) await InvalidateSessionMeshAsync(previous);
 		return installed;
@@ -47,12 +47,12 @@ public partial class LobbyManager
 		{
 			// Destroying must not depend on which socket is attached: a client reconnecting while a ban/kick/logout is
 			// flushing would otherwise keep a session that was meant to die. Only abandoning is bound to the socket instance.
-			if (IsCurrentSession(session) && (destroySession || ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), socket)))
+			if (IsCurrentSession(session) && (destroySession || ReferenceEquals(m_sessions.GetWebSocketForSession(session), socket)))
 			{
 				if (destroySession) await DestroySessionAsync(session);
 				else
 				{
-					WebSocketManager.DetachSocket(session);
+					m_sessions.DetachSocket(session);
 					await InvalidateSessionMeshAsync(session);
 					session.MarkAbandoned();
 					var lobby = GetLobby(session.currentLobbyID);
@@ -71,7 +71,7 @@ public partial class LobbyManager
 		if (session == null) return false;
 		using var membership = await AcquireMembershipGateAsync(session.m_UserID);
 		if (!IsCurrentSession(session)) return false;
-		if (expiredOnly && !WebSocketManager.ShouldStillClearAbandonedSession(session, session)) return false;
+		if (expiredOnly && !m_sessions.ShouldStillClearAbandonedSession(session, session)) return false;
 		await DestroySessionAsync(session, graceEnded: expiredOnly);
 		return true;
 	}
@@ -80,7 +80,7 @@ public partial class LobbyManager
 	// the other members. The in-lobby check, the write and the notify decision all happen under the user's membership
 	// gate (the one joins and leaves take), then the lobby gate: the documented acquisition order. The lobby callback
 	// only enqueues websocket sends and flips dirty flags, so it never re-enters either gate.
-	internal async Task<WebSocketManager.EMiddlewareIDApplyResult> ApplyMiddlewareIDAsync(long userID, EUserSessionType sessionType, string middlewareID)
+	internal async Task<SessionRegistry.EMiddlewareIDApplyResult> ApplyMiddlewareIDAsync(long userID, EUserSessionType sessionType, string middlewareID)
 	{
 		using var membership = await AcquireMembershipGateAsync(userID);
 		var session = membershipConnections.GetSession(userID, sessionType);
@@ -88,8 +88,8 @@ public partial class LobbyManager
 		// store the ID anyway (not in a lobby, nothing to notify) so the session that opens next picks it up.
 		bool live = session != null && !session.IsRetired;
 		bool inLobby = live && session!.currentLobbyID != -1;
-		var result = WebSocketManager.ApplyMiddlewareIDForUser(userID, middlewareID, inLobby);
-		if (result == WebSocketManager.EMiddlewareIDApplyResult.Changed && inLobby && session != null)
+		var result = m_sessions.ApplyMiddlewareIDForUser(userID, middlewareID, inLobby);
+		if (result == SessionRegistry.EMiddlewareIDApplyResult.Changed && inLobby && session != null)
 		{
 			var lobby = GetLobby(session.currentLobbyID);
 			if (lobby != null) await lobby.NotifyMemberMiddlewareIDResolved(userID);
@@ -131,10 +131,10 @@ public partial class LobbyManager
 			}
 			finally
 			{
-				var socket = WebSocketManager.DetachSocket(session);
+				var socket = m_sessions.DetachSocket(session);
 				try
 				{
-					WebSocketManager.RemoveSessionData(session);
+					m_sessions.RemoveSessionData(session);
 				}
 				finally
 				{
@@ -155,7 +155,7 @@ public partial class LobbyManager
 	internal async Task<long> StartMeshCheckAsync(UserSession session, RealtimeConnection socket)
 	{
 		using var membership = await AcquireMembershipGateAsync(session.m_UserID);
-		if (!IsCurrentSession(session) || session.IsRetired || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), socket)) return 0;
+		if (!IsCurrentSession(session) || session.IsRetired || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), socket)) return 0;
 		var lobby = GetLobby(session.currentLobbyID);
 		return lobby == null ? 0 : await lobby.StartMeshCheckAsync(session, socket);
 	}
@@ -163,7 +163,7 @@ public partial class LobbyManager
 	internal async Task StoreMeshResponseAsync(UserSession session, RealtimeConnection socket, MeshCheckResponseRequest response)
 	{
 		using var membership = await AcquireMembershipGateAsync(session.m_UserID);
-		if (!IsCurrentSession(session) || session.IsRetired || !ReferenceEquals(WebSocketManager.GetWebSocketForSession(session), socket)) return;
+		if (!IsCurrentSession(session) || session.IsRetired || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), socket)) return;
 		var lobby = GetLobby(session.currentLobbyID);
 		if (lobby != null) await lobby.StoreMeshResponseAsync(session, socket, response);
 	}

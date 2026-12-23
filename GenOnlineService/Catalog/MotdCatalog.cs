@@ -97,7 +97,7 @@ namespace GenOnlineService.Catalog
 		{
 			try
 			{
-				MotdUpdateEvent update = Build(template, WebSocketManager.GetNumberOfUsersOnline());
+				MotdUpdateEvent update = Build(template, RealtimeOut.Sessions.GetNumberOfUsersOnline());
 				foreach (UserSession session in RealtimeAudience.AllSessions())
 				{
 					if (RealtimeAudience.ConnectionOf(session) != null)

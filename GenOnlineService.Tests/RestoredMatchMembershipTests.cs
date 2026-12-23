@@ -27,12 +27,12 @@ namespace GenOnlineService.Tests
 		private const long Host = 97001;
 		private const long Guest = 97002;
 
-		private static readonly FieldInfo s_Sockets = typeof(WebSocketManager).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Static)!;
+		private static readonly FieldInfo s_Sockets = typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!;
 		private static readonly FieldInfo s_Hub = typeof(RealtimeOut).GetField("s_hub", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-		private readonly ConcurrentDictionary<long, UserSession> m_sessions = WebSocketManager.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
-		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(null)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(), null!, NullLogger<LobbyManager>.Instance);
+		private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
+		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
 		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
@@ -203,7 +203,7 @@ namespace GenOnlineService.Tests
 		private UserSession Queued(long userID, bool joined = false)
 		{
 			m_shared.Add(AgreementGateTests.Connected(userID, "Queued" + userID));
-			UserSession session = WebSocketManager.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
+			UserSession session = SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 			if (joined)
 			{
 				HubConnectionContext context = new HubConnectionContext(new DefaultConnectionContext($"restored-{userID}"), new HubConnectionContextOptions(), NullLoggerFactory.Instance);
@@ -234,7 +234,7 @@ namespace GenOnlineService.Tests
 
 			Assert.True(host.IsRegisteredForMatchmaking);
 			Assert.False(MatchmakingManager.HasRestoredTicket(Host));
-			Assert.False(await MatchmakingManager.ReattachRestoredTicketAsync(host));
+			Assert.False(await MatchmakingManager.ReattachRestoredTicketAsync(host, SessionRegistry.Shared));
 		}
 
 		[Fact]

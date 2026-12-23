@@ -298,7 +298,7 @@ namespace GenOnlineService.Realtime
 						return true;
 					}
 
-					List<UserSession> sessions = WebSocketManager.GetAllDataFromUser(userID);
+					List<UserSession> sessions = RealtimeOut.Sessions.GetAllDataFromUser(userID);
 					return sessions.Any(s => s.currentLobbyID != -1 && s.currentLobbyID == lobbyID)
 						|| (row.MatchID is Int64 matchID && matchID > 0 && sessions.Any(s => s.WasPlayerInMatch((UInt64)matchID, out _, out _, out _)));
 				}

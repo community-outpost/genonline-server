@@ -18,12 +18,12 @@
 
 namespace GenOnlineService;
 
-public sealed class LobbyMembershipConnections
+public sealed class LobbyMembershipConnections(SessionRegistry sessions)
 {
 	private static readonly ILogger s_log = AppLog.For(typeof(LobbyMembershipConnections));
 
 	public UserSession? GetSession(long userID, EUserSessionType sessionType) =>
-		WebSocketManager.GetSessionFromUser(userID, sessionType);
+		sessions.GetSessionFromUser(userID, sessionType);
 
 	public Task DeleteRelayCredentialsAsync(long userID) =>
 		TURNCredentialManager.DeleteCredentialsForUser(userID);

@@ -444,7 +444,7 @@ public class DiscordBot
 				CreateCooldown(command.ChannelId ?? 0, command.User);
 
 				string publicReply = sub.Name == "players"
-					? $"There are currently {GenOnlineService.WebSocketManager.GetNumberOfUsersOnline()} players online."
+					? $"There are currently {GenOnlineService.Realtime.RealtimeOut.Sessions.GetNumberOfUsersOnline()} players online."
 					: $"There are currently {ServiceLocator.Services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
 				await command.RespondAsync(publicReply, allowedMentions: AllowedMentions.None);
 				return;

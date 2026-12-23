@@ -123,7 +123,7 @@ namespace GenOnlineService.Tests
 		public async Task ALineGoesToTheChannelTheStaffMemberIsIn()
 		{
 			using IDisposable staff = AgreementGateTests.Connected(9001, "ArcticDolphin");
-			WebSocketManager.GetSessionFromUser(9001, EUserSessionType.GameClient)!.networkRoomID = 3;
+			SessionRegistry.Shared.GetSessionFromUser(9001, EUserSessionType.GameClient)!.networkRoomID = 3;
 
 			Assert.True(await SanctionNotice.AnnounceAsync(new SanctionPlace(SanctionPlaceKind.Channel, 3), 9001, "line", [], Record));
 
@@ -138,7 +138,7 @@ namespace GenOnlineService.Tests
 		public async Task NothingGoesToAChannelTheStaffMemberIsNotIn()
 		{
 			using IDisposable staff = AgreementGateTests.Connected(9002, "ArcticDolphin");
-			WebSocketManager.GetSessionFromUser(9002, EUserSessionType.GameClient)!.networkRoomID = 4;
+			SessionRegistry.Shared.GetSessionFromUser(9002, EUserSessionType.GameClient)!.networkRoomID = 4;
 
 			Assert.False(await SanctionNotice.AnnounceAsync(new SanctionPlace(SanctionPlaceKind.Channel, 3), 9002, "line", [], Record));
 			Assert.False(await SanctionNotice.AnnounceAsync(new SanctionPlace(SanctionPlaceKind.Channel, 3), Outsider, "line", [], Record));

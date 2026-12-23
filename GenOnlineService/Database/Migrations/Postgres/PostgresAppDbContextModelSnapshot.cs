@@ -21,6 +21,62 @@ namespace GenOnlineService.Migrations.Postgres
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ActivityRollup", b =>
+                {
+                    b.Property<string>("Game")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("game");
+
+                    b.Property<int>("IntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("interval_seconds");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("InMatchPeak")
+                        .HasColumnType("integer")
+                        .HasColumnName("in_match_peak");
+
+                    b.Property<long>("InMatchSum")
+                        .HasColumnType("bigint")
+                        .HasColumnName("in_match_sum");
+
+                    b.Property<int>("InQueuePeak")
+                        .HasColumnType("integer")
+                        .HasColumnName("in_queue_peak");
+
+                    b.Property<long>("InQueueSum")
+                        .HasColumnType("bigint")
+                        .HasColumnName("in_queue_sum");
+
+                    b.Property<int>("LobbiesPeak")
+                        .HasColumnType("integer")
+                        .HasColumnName("lobbies_peak");
+
+                    b.Property<long>("LobbiesSum")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lobbies_sum");
+
+                    b.Property<int>("PlayersPeak")
+                        .HasColumnType("integer")
+                        .HasColumnName("players_peak");
+
+                    b.Property<long>("PlayersSum")
+                        .HasColumnType("bigint")
+                        .HasColumnName("players_sum");
+
+                    b.Property<int>("Readings")
+                        .HasColumnType("integer")
+                        .HasColumnName("readings");
+
+                    b.HasKey("Game", "IntervalSeconds", "StartedAt");
+
+                    b.ToTable("activity_rollups", (string)null);
+                });
+
             modelBuilder.Entity("AnticheatEacFinding", b =>
                 {
                     b.Property<long>("ReportId")
@@ -1279,6 +1335,34 @@ namespace GenOnlineService.Migrations.Postgres
                         .HasDatabaseName("ux_discord_bot_links_discord_user_id");
 
                     b.ToTable("discord_bot_links", (string)null);
+                });
+
+            modelBuilder.Entity("FactionDay", b =>
+                {
+                    b.Property<string>("Game")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("game");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("Side")
+                        .HasColumnType("integer")
+                        .HasColumnName("side");
+
+                    b.Property<int>("Matches")
+                        .HasColumnType("integer")
+                        .HasColumnName("matches");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("integer")
+                        .HasColumnName("wins");
+
+                    b.HasKey("Game", "Day", "Side");
+
+                    b.ToTable("faction_days", (string)null);
                 });
 
             modelBuilder.Entity("FeedbackReport", b =>

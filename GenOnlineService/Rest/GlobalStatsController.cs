@@ -85,6 +85,13 @@ namespace GenOnlineService.Rest
 					.ToList()
 			};
 		}
+
+		public static IReadOnlyList<ActivityReading> ReadingsOf(int players, IReadOnlyCollection<Lobby> lobbies, IReadOnlyCollection<UserSession> queued)
+		{
+			return ClientGames.Rated
+				.Select(game => new ActivityReading(game, players, lobbies.Count, PlayersInMatch(lobbies, game), QueueOf(queued, [], game).Players))
+				.ToList();
+		}
 	}
 
 	// The launcher shows these before sign-in, so the route is anonymous
@@ -93,9 +100,11 @@ namespace GenOnlineService.Rest
 	public sealed class GlobalStatsController : ControllerBase
 	{
 		private readonly LobbyManager m_lobbyManager;
+		private readonly SessionRegistry m_sessions;
 
-		public GlobalStatsController(LobbyManager lobbyManager)
+		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_lobbyManager = lobbyManager;
 		}
 
@@ -115,7 +124,7 @@ namespace GenOnlineService.Rest
 
 			return RestResults.Ok(new GlobalStatsResponse
 			{
-				Players = WebSocketManager.GetNumberOfUsersOnline(),
+				Players = m_sessions.GetNumberOfUsersOnline(),
 				Lobbies = m_lobbyManager.GetNumLobbies(),
 				Factions = GlobalStats.FactionsOf(Database.FactionStats.Current(game!)),
 				PlayersInMatch = GlobalStats.PlayersInMatch(m_lobbyManager.GetLobbies(), game!),

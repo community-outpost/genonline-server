@@ -47,9 +47,13 @@ namespace GenOnlineService.Realtime
 		private static readonly IRealtimeClient s_nullClient = NullRealtimeClient.Create();
 		private static IHubContext<RealtimeHub, IRealtimeClient>? s_hub;
 
-		public static void Initialize(IHubContext<RealtimeHub, IRealtimeClient> hub)
+		// The sessions of this copy, for the static code that has no constructor to take them by; the host passes the container's registry at start
+		public static SessionRegistry Sessions { get; private set; } = SessionRegistry.Shared;
+
+		public static void Initialize(IHubContext<RealtimeHub, IRealtimeClient> hub, SessionRegistry? sessions = null)
 		{
 			s_hub = hub;
+			Sessions = sessions ?? Sessions;
 		}
 
 		public static IRealtimeClient All => s_hub?.Clients.All ?? s_nullClient;
@@ -82,7 +86,7 @@ namespace GenOnlineService.Realtime
 		public static IRealtimeClient Session(UserSession? session)
 		{
 			// the lookup only decides whether the session still owns a connection, delivery goes through the group
-			if (session == null || WebSocketManager.GetWebSocketForSession(session) == null)
+			if (session == null || Sessions.GetWebSocketForSession(session) == null)
 			{
 				return s_nullClient;
 			}
@@ -118,10 +122,10 @@ namespace GenOnlineService.Realtime
 			_ => ClientType.Game,
 		};
 
-		public static string NameOf(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID)?.m_strDisplayName ?? String.Empty;
+		public static string NameOf(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.m_strDisplayName ?? String.Empty;
 
 		// The tag of an online user; 0 when offline or not known
-		public static int TagOf(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID)?.m_NameTag ?? 0;
+		public static int TagOf(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.m_NameTag ?? 0;
 
 		// displayName and nameTag come from the database for users who may be offline; otherwise the online data is used
 		public static Member Of(Int64 userID, string? displayName = null, ClientType? client = null, int? nameTag = null, bool real = false)
@@ -156,7 +160,7 @@ namespace GenOnlineService.Realtime
 
 		public static PresenceStatus? VisibleStatusOf(Int64 userID)
 		{
-			PresenceStatus? status = WebSocketManager.GetSharedDataForUser(userID)?.PresenceStatus;
+			PresenceStatus? status = RealtimeOut.Sessions.GetSharedDataForUser(userID)?.PresenceStatus;
 			return status == PresenceStatus.Invisible ? null : status;
 		}
 	}

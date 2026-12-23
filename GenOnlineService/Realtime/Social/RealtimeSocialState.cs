@@ -23,9 +23,9 @@ namespace GenOnlineService.Realtime
 {
 	internal static class RealtimeAudience
 	{
-		public static IEnumerable<UserSession> AllSessions() => WebSocketManager.GetUserDataCache().Values.SelectMany(byUser => byUser.Values);
+		public static IEnumerable<UserSession> AllSessions() => RealtimeOut.Sessions.GetUserDataCache().Values.SelectMany(byUser => byUser.Values);
 
-		public static string? ConnectionOf(UserSession session) => WebSocketManager.GetWebSocketForSession(session)?.ConnectionId;
+		public static string? ConnectionOf(UserSession session) => RealtimeOut.Sessions.GetWebSocketForSession(session)?.ConnectionId;
 
 		// True when either user blocked the other, read from the online users only
 		public static bool BlockedEitherWay(Int64 userA, Int64 userB)
@@ -36,7 +36,7 @@ namespace GenOnlineService.Realtime
 
 	internal static class SocialState
 	{
-		public static UserSocialContainer? Of(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID)?.GetSocialContainer();
+		public static UserSocialContainer? Of(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.GetSocialContainer();
 
 		public static bool HasBlocked(Int64 userID, Int64 otherID) => Read(userID, c => c.Blocked.Contains(otherID));
 		public static bool HasFriend(Int64 userID, Int64 otherID) => Read(userID, c => c.Friends.Contains(otherID));
@@ -95,7 +95,7 @@ namespace GenOnlineService.Realtime
 		// What friends see, an invisible user looks exactly like an offline one
 		public static FriendPresenceEvent Of(Int64 userID) => ForFriends(Real(userID), StatusOf(userID));
 
-		public static PresenceStatus StatusOf(Int64 userID) => WebSocketManager.GetSharedDataForUser(userID)?.PresenceStatus ?? PresenceStatus.Online;
+		public static PresenceStatus StatusOf(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.PresenceStatus ?? PresenceStatus.Online;
 
 		public static bool TryParseStatus(string? value, out PresenceStatus status)
 		{
@@ -116,7 +116,7 @@ namespace GenOnlineService.Realtime
 
 		private static FriendPresenceEvent Real(Int64 userID)
 		{
-			List<UserSession> sessions = WebSocketManager.GetAllDataFromUser(userID);
+			List<UserSession> sessions = RealtimeOut.Sessions.GetAllDataFromUser(userID);
 			PresenceActivity activity = PresenceActivity.Offline;
 			Int64? channelID = null;
 			foreach (UserSession session in sessions)

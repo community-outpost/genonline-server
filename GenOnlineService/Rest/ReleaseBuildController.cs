@@ -34,12 +34,12 @@ namespace GenOnlineService.Rest
 			m_builds = builds;
 		}
 
-		[EndpointSummary("Gives the checksums of the executable of the Windows release of a game client.")]
+		[EndpointSummary("Gives the checksums of the executable of the Windows release of a game client to a binary registered for that release.")]
 		[ProducesResponseType<ReleaseBuildResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/release_build")]
 		public async Task<IActionResult> Get()
 		{
-			Result<ReleaseBuildResponse> result = await m_builds.GetAsync(Request.Query["client"].FirstOrDefault(), HttpContext.RequestAborted);
+			Result<ReleaseBuildResponse> result = await m_builds.GetAsync(Request.Query["client"].FirstOrDefault(), Request.Query["sha256"].FirstOrDefault(), HttpContext.RequestAborted);
 			return result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 		}
 	}

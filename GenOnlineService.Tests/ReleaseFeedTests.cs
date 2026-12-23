@@ -18,6 +18,9 @@ namespace GenOnlineService.Tests
 		private const string Base = "https://cdn.example.org/";
 		private const string Mirror = "https://mirror.example.org/";
 		private const string PointerKey = "v1/channels/live/zerohour.json";
+		private const string Mac = "darwin-aarch64";
+		private const string Linux = "linux-x86_64";
+		private const string Windows64 = "windows-x86_64";
 
 		private static readonly DateTime Start = new(2026, 12, 18, 20, 0, 0, DateTimeKind.Utc);
 		private static readonly byte[] Executable = Encoding.ASCII.GetBytes("MZ" + String.Concat(Enumerable.Repeat("Generals Online release build. ", 40)));
@@ -86,12 +89,14 @@ namespace GenOnlineService.Tests
 			public HttpStatusCode? Status;
 			public bool Timeout;
 			public TaskCompletionSource? Gate;
+			// Holds only this object behind the gate, when set
+			public string? GatedKey;
 
 			protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 			{
 				Uri uri = request.RequestUri!;
 				Requests.Add(uri.ToString());
-				if (Gate != null)
+				if (Gate != null && (GatedKey == null || uri.AbsolutePath.TrimStart('/') == GatedKey))
 				{
 					await Gate.Task;
 				}
@@ -131,6 +136,9 @@ namespace GenOnlineService.Tests
 				{
 					settings.Add(new("ReleaseFeed:base_urls:" + i, urls[i]));
 				}
+				settings.Add(new("ReleaseFeed:platforms:0", Mac));
+				settings.Add(new("ReleaseFeed:platforms:1", Linux));
+				settings.Add(new("ReleaseFeed:platforms:2", Windows64));
 				Config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
 				RegisteredClient client = new(1, ZeroHour, ClientKinds.Game, "zerohour", true, true, null, []);
 				Builds = new ReleaseBuilds(Config, new HttpClient(Bucket), Clock, id => id == client.ClientID ? client : null);
@@ -139,9 +147,9 @@ namespace GenOnlineService.Tests
 			// A request that returns at once, then lets the refresh it started finish, then returns what the refresh found
 			public async Task<Result<ReleaseBuildResponse>> GetAsync()
 			{
-				await Builds.GetAsync(ZeroHour);
+				await Builds.GetBuildAsync(ZeroHour);
 				await Builds.SettleAsync();
-				return await Builds.GetAsync(ZeroHour);
+				return await Builds.GetBuildAsync(ZeroHour);
 			}
 
 			public void Put(string key, byte[] bytes, Signer? signer = null)
@@ -165,6 +173,198 @@ namespace GenOnlineService.Tests
 				Put($"v1/releases/zerohour/{release}/manifest.json", manifest);
 				Put(PointerKey, Encoding.UTF8.GetBytes($"{{\"format\":1,\"release\":\"{release}\",\"manifest_sha256\":\"{Convert.ToHexString(SHA256.HashData(manifest))}\",\"sequence\":{sequence}{(expires != null ? $",\"expires\":\"{expires}\"" : "")}}}" + new string(' ', padding)));
 			}
+
+			// Publishes the client of another platform the way the launcher lays it out, in its platform folder with its own pointer
+			public void PublishPlatform(string platform, string release, ulong sequence, byte[] binary)
+			{
+				string file = platform == Windows64 ? ZeroHour + ".exe" : ZeroHour;
+				string sha256 = Convert.ToHexStringLower(SHA256.HashData(binary));
+				Bucket.Objects[StoreKey(binary)] = new ZstdSharp.Compressor().Wrap(binary).ToArray();
+				byte[] manifest = Encoding.UTF8.GetBytes($"{{\"format\":1,\"game\":\"zerohour\",\"release\":\"{release}\",\"files\":[{{\"path\":\"{file}\",\"sha256\":\"{sha256}\",\"size\":{binary.Length}}}]}}");
+				Put($"v1/releases/{platform}/zerohour/{release}/manifest.json", manifest);
+				Put($"v1/channels/live/{platform}/zerohour.json", Encoding.UTF8.GetBytes($"{{\"format\":1,\"release\":\"{release}\",\"manifest_sha256\":\"{Convert.ToHexString(SHA256.HashData(manifest))}\",\"sequence\":{sequence}}}"));
+			}
+		}
+
+		private static readonly byte[] MacBinary = Encoding.ASCII.GetBytes("Mach-O Generals Online release build");
+		private static readonly byte[] LinuxBinary = Encoding.ASCII.GetBytes("ELF Generals Online release build");
+
+		private static string Sha256Of(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+		[Fact]
+		public async Task TheBinaryOfAPlatformOnTheLiveReleaseGetsTheBuild()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			feed.PublishPlatform(Linux, "2026.12.5", 3, LinuxBinary);
+			await feed.GetAsync();
+
+			Result<ReleaseBuildResponse> mac = await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary));
+			Result<ReleaseBuildResponse> linux = await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary).ToUpperInvariant());
+
+			Assert.True(mac.Ok);
+			Assert.Equal(ExecutableCrc, mac.Data!.Crc);
+			Assert.True(linux.Ok);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(Executable))).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, new string('2', 64))).Code);
+		}
+
+		[Fact]
+		public async Task AWindowsBuildForAnotherProcessorGetsTheBuild()
+		{
+			byte[] binary = Encoding.ASCII.GetBytes("MZ Generals Online x64 release build");
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Windows64, "2026.12.5", 1, binary);
+			await feed.GetAsync();
+
+			Result<ReleaseBuildResponse> result = await feed.Builds.GetAsync(ZeroHour, Sha256Of(binary));
+
+			Assert.True(result.Ok);
+			Assert.Equal(ExecutableCrc, result.Data!.Crc);
+		}
+
+		[Fact]
+		public async Task APlatformThatIsNotConfiguredIsNotRead()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform("freebsd-x86_64", "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
+			Assert.Equal(0, feed.Bucket.Count("v1/channels/live/freebsd-x86_64/zerohour.json"));
+		}
+
+		[Fact]
+		public async Task APlatformBuildPublishedLaterIsPickedUpWithItsPointer()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			await feed.GetAsync();
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
+
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
+			await feed.GetAsync();
+
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+			Assert.Equal(1, feed.Bucket.Count(feed.StoreKey(Executable)));
+		}
+
+		[Fact]
+		public async Task APlatformBuildOfAnotherReleaseGetsNoBuildUntilWindowsMovesToIt()
+		{
+			byte[] next = Encoding.ASCII.GetBytes("MZ the next release");
+			byte[] nextMac = Encoding.ASCII.GetBytes("Mach-O the next release");
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+
+			feed.PublishPlatform(Mac, "2026.12.6", 2, nextMac);
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
+			await feed.GetAsync();
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(nextMac))).Code);
+
+			feed.Publish("2026.12.6", 7, next);
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh * 2;
+			await feed.GetAsync();
+			Result<ReleaseBuildResponse> result = await feed.Builds.GetAsync(ZeroHour, Sha256Of(nextMac));
+			Assert.True(result.Ok);
+			Assert.Equal(ReleaseBuilds.AddToCrc(0, next), result.Data!.Crc);
+		}
+
+		[Fact]
+		public async Task AnUnreadablePlatformKeepsItsBinaryAndTheWindowsBuild()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+
+			string platformPointer = $"v1/channels/live/{Mac}/zerohour.json";
+			feed.Put(platformPointer, feed.Bucket.Objects[platformPointer], new Signer());
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
+			Result<ReleaseBuildResponse> build = await feed.GetAsync();
+
+			Assert.True(build.Ok);
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+			Assert.Equal(2, feed.Bucket.Count(platformPointer));
+		}
+
+		[Fact]
+		public async Task AnOlderPlatformPointerIsRefused()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 4, MacBinary);
+			await feed.GetAsync();
+
+			feed.PublishPlatform(Mac, "2026.12.5", 3, LinuxBinary);
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
+			await feed.GetAsync();
+
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary))).Code);
+		}
+
+		[Fact]
+		public async Task ATurnedOffPlatformLosesItsBinary()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+
+			feed.Put($"v1/channels/live/{Mac}/zerohour.json", "{\"format\":2,\"disabled\":true,\"sequence\":2}"u8.ToArray());
+			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
+			await feed.GetAsync();
+
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
+		}
+
+		[Fact]
+		public async Task AStalledPlatformHoldsBackNeitherTheWindowsBuildNorTheOtherPlatforms()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			feed.PublishPlatform(Linux, "2026.12.5", 3, LinuxBinary);
+			feed.Bucket.GatedKey = $"v1/channels/live/{Linux}/zerohour.json";
+			feed.Bucket.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			Result<ReleaseBuildResponse> mac = await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary));
+			for (int i = 0; i < 500 && !mac.Ok; i++)
+			{
+				await Task.Delay(10);
+				mac = await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary));
+			}
+
+			Assert.True(mac.Ok);
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary))).Code);
+
+			feed.Bucket.Gate.SetResult();
+			await feed.Builds.SettleAsync();
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(LinuxBinary))).Ok);
+		}
+
+		[Fact]
+		public async Task ABuildNamedByUrlLaterGetsNoBinaryEvenWithTheSameExecutable()
+		{
+			Feed feed = new();
+			feed.Publish("2026.12.5", 6, Executable);
+			feed.PublishPlatform(Mac, "2026.12.5", 1, MacBinary);
+			await feed.GetAsync();
+			Assert.True((await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Ok);
+
+			feed.Bucket.Objects["pinned/genonline_zerohour.exe"] = Executable;
+			feed.Config["ReleaseBuilds:" + ZeroHour] = Base + "pinned/genonline_zerohour.exe";
+
+			Assert.Equal(ErrorCodes.NotFound, (await feed.Builds.GetAsync(ZeroHour, Sha256Of(MacBinary))).Code);
 		}
 
 		[Fact]
@@ -338,7 +538,7 @@ namespace GenOnlineService.Tests
 			feed.Publish("2026.12.5", 6, Executable);
 			feed.Bucket.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-			Task<Result<ReleaseBuildResponse>> first = feed.Builds.GetAsync(ZeroHour);
+			Task<Result<ReleaseBuildResponse>> first = feed.Builds.GetBuildAsync(ZeroHour);
 			Assert.Same(first, await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(5))));
 			Assert.Equal(RestCodes.ServiceUnavailable, first.Result.Code);
 
@@ -348,7 +548,7 @@ namespace GenOnlineService.Tests
 			feed.Bucket.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			feed.Bucket.Objects.Remove(PointerKey);
 			feed.Clock.Now = Start + ReleaseBuilds.PointerRefresh;
-			Task<Result<ReleaseBuildResponse>> second = feed.Builds.GetAsync(ZeroHour);
+			Task<Result<ReleaseBuildResponse>> second = feed.Builds.GetBuildAsync(ZeroHour);
 			Assert.Same(second, await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(5))));
 			Assert.Equal(ExecutableCrc, second.Result.Data!.Crc);
 			feed.Bucket.Gate.SetResult();

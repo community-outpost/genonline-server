@@ -50,7 +50,7 @@ namespace GenOnlineService.Realtime
 			// online users show their live name, users without a row no longer exist and are left out
 			Member? MemberOf(long userID)
 			{
-				SharedUserData? online = WebSocketManager.GetSharedDataForUser(userID);
+				SharedUserData? online = RealtimeOut.Sessions.GetSharedDataForUser(userID);
 				if (online != null)
 				{
 					return RealtimeMembers.Of(userID, online.m_strDisplayName, null, online.m_NameTag);

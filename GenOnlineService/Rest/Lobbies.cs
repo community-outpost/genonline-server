@@ -36,9 +36,11 @@ namespace GenOnlineService.Rest
 	public sealed class LobbiesController : ControllerBase
 	{
 		private readonly LobbyManager m_lobbyManager;
+		private readonly SessionRegistry m_sessions;
 
-		public LobbiesController(LobbyManager lobbyManager)
+		public LobbiesController(LobbyManager lobbyManager, SessionRegistry sessions)
 		{
+			m_sessions = sessions;
 			m_lobbyManager = lobbyManager;
 		}
 
@@ -70,11 +72,11 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(new LobbyListResponse { Lobbies = lobbies.OrderBy(lobby => lobby.Id).ToArray() });
 		}
 
-		private static UserSession? ViewerOf(System.Security.Claims.ClaimsPrincipal user)
+		private UserSession? ViewerOf(System.Security.Claims.ClaimsPrincipal user)
 		{
 			EUserSessionType sessionType = RealtimeClaims.SessionType(user);
 			long userID = RealtimeClaims.UserID(user);
-			return sessionType == EUserSessionType.None || userID == -1 ? null : WebSocketManager.GetSessionFromUser(userID, sessionType);
+			return sessionType == EUserSessionType.None || userID == -1 ? null : m_sessions.GetSessionFromUser(userID, sessionType);
 		}
 	}
 }

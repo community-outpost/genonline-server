@@ -1078,10 +1078,12 @@ namespace GenOnlineService
 			builder.Services.AddSingleton(sp => new LobbyIdAllocator(sp.GetRequiredService<ILobbyIdSource>()));
 			builder.Services.AddSingleton<IMatchIdWorkerStore, DatabaseMatchIdWorkerStore>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
+			builder.Services.AddSingleton(SessionRegistry.Shared);
 			builder.Services.AddSingleton<LobbyManager>();
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
+			builder.Services.AddSingleton<GenOnlineService.Rest.ReplayGenerations>();
 			// where staff uploads of case videos and screenshots go (CaseMedia:store), read once at start
 			builder.Services.AddSingleton(GenOnlineService.Rest.CaseMediaSettings.Read(builder.Configuration));
 			builder.Services.AddSingleton<GenOnlineService.Rest.ILinkedAccountProvider>(sp => new GenOnlineService.Rest.EosLinkedAccountProvider(sp.GetRequiredService<LobbyManager>(), sp.GetRequiredService<EpicSanctionsClient>()));
@@ -1295,9 +1297,10 @@ namespace GenOnlineService
 
 			var app = builder.Build();
 			ServiceLocator.Services = app.Services;
+			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
-			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
+			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
 			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
 			GenOnlineService.Realtime.ChatTranslator.Initialize(app.Configuration, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
@@ -1308,7 +1311,7 @@ namespace GenOnlineService
 			GenOnlineService.Failover.FailoverCoordinator? failover = null;
 			if (failoverSettings.Enabled)
 			{
-				GenOnlineService.Failover.RealtimeConnectionDrain drain = new();
+				GenOnlineService.Failover.RealtimeConnectionDrain drain = new(app.Services.GetRequiredService<SessionRegistry>());
 				failover = new GenOnlineService.Failover.FailoverCoordinator(failoverSettings, GenOnlineService.Failover.CopyIdentity.ID,
 					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()), drain);
 				GenOnlineService.Failover.RealtimeFailover.Install(failover);
@@ -1511,11 +1514,11 @@ namespace GenOnlineService
 			{
 				await RunObservedBackgroundJobAsync("service_cleanup", app.Logger, async () =>
 				{
-					await WebSocketManager.CheckForTimeouts();
+					await sessions.CheckForTimeouts();
 
 					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
 					int numLobbies = lobbyManager.GetNumLobbies();
-					AppMetrics.RecordServiceSnapshot(numLobbies, WebSocketManager.GetNumberOfUsersOnline());
+					AppMetrics.RecordServiceSnapshot(numLobbies, sessions.GetNumberOfUsersOnline());
 					await lobbyManager.Cleanup();
 
 				}, stopping);
@@ -1530,7 +1533,7 @@ namespace GenOnlineService
 				{
 					var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
 					await lobbyManager.Tick();
-					WebSocketManager.Tick();
+					sessions.Tick();
 				});
 			}
 
@@ -1542,7 +1545,7 @@ namespace GenOnlineService
             {
 				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
-					await MatchmakingManager.Tick();
+					await MatchmakingManager.Tick(sessions);
 				});
 			}
 
@@ -1594,6 +1597,38 @@ namespace GenOnlineService
 					}, stopping);
 				});
 			}
+
+			// The live counts are in the memory of the lease holder. Reading them every second catches the peaks; a crash loses
+			// the readings since the last write.
+			GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Activity reading timer failed", () =>
+			{
+				if (LeaseHolder())
+				{
+					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
+						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), MatchmakingManager.QueuedSessions()));
+				}
+				return Task.CompletedTask;
+			});
+
+			// Not only on the lease holder: a copy that handed over still writes its last readings
+			GenOnlineService.Service.SelfRestartingTimer.Start(10000, stopping, app.Logger, "Activity write timer failed", async () =>
+			{
+				await RunObservedBackgroundJobAsync("activity_write", app.Logger, async () =>
+				{
+					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
+					await Database.StatsHistory.Recorder.Write(db);
+				}, stopping);
+			});
+
+			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, stopping, app.Logger, "Faction days timer failed", async () =>
+			{
+				await RunObservedBackgroundJobAsync("stats_history", app.Logger, async () =>
+				{
+					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
+					await Database.StatsHistory.FillFactionDays(db, DateTime.UtcNow, stopping);
+					await Database.StatsHistory.Purge(db, DateTime.UtcNow, stopping);
+				}, stopping, leaseHolderOnly: true);
+			});
 
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(30000, stopping, app.Logger, "Match file check timer failed", async () =>
