@@ -110,7 +110,15 @@ namespace GenOnlineService.Realtime
 				message => RealtimeOut.Users(recipients).MessageCreate(message), () => groupMembers), null);
 		}
 
-		// limitKey is the object the channel rate limit and the slow mode of a room count on: the connection data of the author, or for staff who write from the portal without one an object of their own
+		// Staff who have written from the portal count on one object of their own from then on, in the game too, so the game and the portal are one budget and not two
+		// One entry per staff member who used the portal chat, until the service restarts
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, object> s_portalLimitKeys = new();
+
+		public static object PortalLimitKey(long user) => s_portalLimitKeys.GetOrAdd(user, _ => new object());
+
+		public static object LimitKey(long user, SharedUserData connection) => s_portalLimitKeys.TryGetValue(user, out object? key) ? key : connection;
+
+		// limitKey is the object the channel rate limit and the slow mode of a room count on: LimitKey for a connection and PortalLimitKey for the portal
 		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
 		{
 			bool channel = route.Kind == "channel";

@@ -29,6 +29,17 @@ public class LiveControlsRoomTests
 	}
 
 	[Fact]
+	public void TheGameCountsOnThePortalKeyOnceAStaffMemberWroteFromThePortal()
+	{
+		SharedUserData connection = Player(9105);
+		Assert.Same(connection, ChatSending.LimitKey(9105, connection));
+		object portal = ChatSending.PortalLimitKey(9105);
+		Assert.Same(portal, ChatSending.PortalLimitKey(9105));
+		Assert.Same(portal, ChatSending.LimitKey(9105, connection));
+		Assert.Same(portal, ChatSending.LimitKey(9105, Player(9105)));
+	}
+
+	[Fact]
 	public void ALockedRoomRefusesAPlayerAndASlowRoomAnswersLikeTheRateLimit()
 	{
 		Assert.Null(RealtimeHub.RoomRefusal(null, 9003, Player(9003), 0));

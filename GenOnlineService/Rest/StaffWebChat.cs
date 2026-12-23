@@ -45,9 +45,6 @@ namespace GenOnlineService.Rest
 		// A new group reaches the stream this late, which has to stay inside LiveLookBack. A group line is never sent on a membership older than the poll that found it
 		public static readonly TimeSpan GroupsReload = TimeSpan.FromSeconds(15);
 
-		// The rate limit and the slow mode of a staff member without a realtime connection count on an object of their own
-		private static readonly ConcurrentDictionary<long, object> s_limitKeys = new();
-
 		// When the stream of a chat log reader last ran and the message id its audit entry names, so a reconnect is not audited again
 		// shortcut: kept per service copy, so a reconnect that lands on another copy is audited once more
 		private static readonly ConcurrentDictionary<long, (DateTime At, long From)> s_viewing = new();
@@ -298,7 +295,7 @@ namespace GenOnlineService.Rest
 			{
 				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
-			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, (object?)sessions.GetSharedDataForUser(me) ?? s_limitKeys.GetOrAdd(me, _ => new object()));
+			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me));
 		}
 
 		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation)
