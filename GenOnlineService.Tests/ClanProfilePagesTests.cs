@@ -221,9 +221,9 @@ public class ClanProfilePagesProbeTests
 		Assert.Contains(AccountsText.Get("Clan.Invite.NoFriendsTitle"), mine.Body);
 
 		// invites go to friends only, and the form lists them
-		var dbFactory = new ProbeFactory(probe);
-		Assert.True((await SocialActions.SendFriendRequestAsync(dbFactory, founderID, friendID)).Ok);
-		Assert.True((await SocialActions.AcceptFriendRequestAsync(dbFactory, friendID, founderID)).Ok);
+		SocialService social = SocialServiceTests.Social(probe);
+		Assert.True((await social.SendFriendRequestAsync(founderID, friendID)).Ok);
+		Assert.True((await social.AcceptFriendRequestAsync(friendID, founderID)).Ok);
 		Assert.Contains($"<option value=\"{friendID}\">", (await founder.Get(AccountsController.ClanPath)).Body);
 		AnsweredWith(await Act(founder, "invite", ("user_id", friendID.ToString(CultureInfo.InvariantCulture))), "invited");
 
@@ -284,11 +284,11 @@ public class ClanProfilePagesProbeTests
 			Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, ownerID, "Sentinels", "SEN", "", 25);
 			clanID = created.Group!.Group.ID;
 		}
-		var dbFactory = new ProbeFactory(probe);
+		SocialService social = SocialServiceTests.Social(probe);
 		foreach (long friendID in new[] { firstID, secondID })
 		{
-			Assert.True((await SocialActions.SendFriendRequestAsync(dbFactory, ownerID, friendID)).Ok);
-			Assert.True((await SocialActions.AcceptFriendRequestAsync(dbFactory, friendID, ownerID)).Ok);
+			Assert.True((await social.SendFriendRequestAsync(ownerID, friendID)).Ok);
+			Assert.True((await social.AcceptFriendRequestAsync(friendID, ownerID)).Ok);
 			AnsweredWith(await Act(owner, "invite", ("user_id", friendID.ToString(CultureInfo.InvariantCulture))), "invited");
 		}
 

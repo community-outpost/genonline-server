@@ -19,18 +19,16 @@
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Api
 {
-
 	public sealed class SocialController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly SocialService m_social;
 
-		public SocialController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public SocialController(SocialService social, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_social = social;
 		}
 
 		[EndpointSummary("Lists the friends and pending friend requests of the caller.")]
@@ -38,8 +36,7 @@ namespace GenOnlineService.Api
 		[HttpGet("~/api/v1/me/friends")]
 		public async Task<IActionResult> GetFriends()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			SocialLists lists = await SocialActions.ListsAsync(db, Me);
+			SocialLists lists = await m_social.ListsAsync(Me);
 			return ApiResults.Ok(new FriendsResponse { Friends = lists.Friends, Incoming = lists.Incoming, Outgoing = lists.Outgoing });
 		}
 
@@ -48,8 +45,7 @@ namespace GenOnlineService.Api
 		[HttpGet("~/api/v1/me/blocks")]
 		public async Task<IActionResult> GetBlocks()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			SocialLists lists = await SocialActions.ListsAsync(db, Me);
+			SocialLists lists = await m_social.ListsAsync(Me);
 			return ApiResults.Ok(new BlocksResponse { Blocked = lists.Blocked });
 		}
 
@@ -64,32 +60,32 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SocialActions.SendFriendRequestAsync(m_dbFactory, Me, body?.UserId ?? 0));
+			return ApiResults.NoContent(await m_social.SendFriendRequestAsync(Me, body?.UserId ?? 0));
 		}
 
 		[EndpointSummary("Accepts a friend request.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPost("~/api/v1/me/friend_requests/{userID:long}/accept")]
-		public async Task<IActionResult> AcceptFriendRequest(long userID) => ApiResults.NoContent(await SocialActions.AcceptFriendRequestAsync(m_dbFactory, Me, userID));
+		public async Task<IActionResult> AcceptFriendRequest(long userID) => ApiResults.NoContent(await m_social.AcceptFriendRequestAsync(Me, userID));
 
 		[EndpointSummary("Declines or withdraws a friend request.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/me/friend_requests/{userID:long}")]
-		public async Task<IActionResult> DeleteFriendRequest(long userID) => ApiResults.NoContent(await SocialActions.DeleteFriendRequestAsync(m_dbFactory, Me, userID));
+		public async Task<IActionResult> DeleteFriendRequest(long userID) => ApiResults.NoContent(await m_social.DeleteFriendRequestAsync(Me, userID));
 
 		[EndpointSummary("Removes a friend.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/me/friends/{userID:long}")]
-		public async Task<IActionResult> RemoveFriend(long userID) => ApiResults.NoContent(await SocialActions.RemoveFriendAsync(m_dbFactory, Me, userID));
+		public async Task<IActionResult> RemoveFriend(long userID) => ApiResults.NoContent(await m_social.RemoveFriendAsync(Me, userID));
 
 		[EndpointSummary("Blocks a player.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPut("~/api/v1/me/blocks/{userID:long}")]
-		public async Task<IActionResult> Block(long userID) => ApiResults.NoContent(await SocialActions.BlockAsync(m_dbFactory, Me, userID));
+		public async Task<IActionResult> Block(long userID) => ApiResults.NoContent(await m_social.BlockAsync(Me, userID));
 
 		[EndpointSummary("Unblocks a player.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/me/blocks/{userID:long}")]
-		public async Task<IActionResult> Unblock(long userID) => ApiResults.NoContent(await SocialActions.UnblockAsync(m_dbFactory, Me, userID));
+		public async Task<IActionResult> Unblock(long userID) => ApiResults.NoContent(await m_social.UnblockAsync(Me, userID));
 	}
 }

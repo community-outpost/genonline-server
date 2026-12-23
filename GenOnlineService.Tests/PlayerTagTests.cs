@@ -111,7 +111,7 @@ public class PlayerTagTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		SocialLists lists = await SocialActions.ListsAsync(db, me);
+		SocialLists lists = await SocialServiceTests.Social(probe).ListsAsync(me);
 		Assert.Equal("0042", lists.Friends.Single(f => f.Id == friend).Tag);
 		Assert.Null(lists.Friends.Single(f => f.Id == untagged).Tag);
 		Assert.Equal("0007", Assert.Single(lists.Incoming).Tag);

@@ -171,12 +171,11 @@ namespace GenOnlineService.Identity
 			string signOut = FormStart(PortalSession.SignOutPath, AccountPath) + $"<button type=\"submit\">{PortalLook.Icon("log-out")}{WebUtility.HtmlEncode(T("SignOut"))}</button></form>";
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);
 
-			int requests;
+			int requests = await m_social.IncomingRequestCountAsync(user.ID);
 			int clanInvites;
 			bool integration;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				requests = await Database.Social.IncomingRequestCount(db, user.ID);
 				DateTime now = DateTime.UtcNow;
 				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await Database.GroupStore.OpenInviteCountOf(db, user.ID, now);
 				integration = await m_integrationMembers.IsLinkedAsync(db, user.ID);

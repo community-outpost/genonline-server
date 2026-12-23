@@ -64,14 +64,15 @@ namespace GenOnlineService.Identity
 		private readonly IntegrationSelfService m_integrations;
 		private readonly IntegrationMemberService m_integrationMembers;
 		private readonly IntegrationAdminService m_integrationClients;
-		// shortcut: for the clan, social, appeal and report pages, whose actions are still static and take the factory
+		private readonly SocialService m_social;
+		// shortcut: for the clan, integration, appeal and report pages, whose actions are still static and take the factory
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, IDbContextFactory<AppDbContext> dbFactory)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, IDbContextFactory<AppDbContext> dbFactory)
 		{
 			m_settings = settings;
 			m_sessions = sessions;
@@ -96,6 +97,7 @@ namespace GenOnlineService.Identity
 			m_integrations = integrations;
 			m_integrationMembers = integrationMembers;
 			m_integrationClients = integrationClients;
+			m_social = social;
 			m_dbFactory = dbFactory;
 		}
 

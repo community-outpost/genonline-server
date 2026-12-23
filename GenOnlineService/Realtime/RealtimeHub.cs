@@ -49,9 +49,11 @@ namespace GenOnlineService.Realtime
 		private readonly MatchmakingQueue m_matchmaking;
 		private readonly GameSessions m_gameSessions;
 		private readonly SignInRevocation m_endedSignIns;
+		private readonly SocialService m_social;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social)
 		{
+			m_social = social;
 			m_gameSessions = gameSessions;
 			m_endedSignIns = endedSignIns;
 			m_sanctions = sanctions;
