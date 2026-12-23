@@ -624,10 +624,10 @@ namespace Database
 				from m in db.ChatMessages.AsNoTracking()
 				where m.GroupID != null && groups.Contains(m.GroupID.Value) && m.SenderID != userId && m.DeletedAt == null && !excluded.Contains(m.SenderID)
 				join r in db.ChatReadMarkers.AsNoTracking().Where(r => r.UserID == userId)
-					on GroupConversationPrefix + m.GroupID.Value.ToString() equals r.Conversation into joined
+					on GroupConversationPrefix + m.GroupID!.Value.ToString() equals r.Conversation into joined
 				from r in joined.DefaultIfEmpty()
 				where r == null || m.ID > r.LastReadMessageID
-				group m by m.GroupID.Value into g
+				group m by m.GroupID!.Value into g
 				select new { Group = g.Key, Count = g.Count() })
 				.ToListAsync(cancellationToken);
 			return rows.ToDictionary(x => x.Group, x => x.Count);
