@@ -38,6 +38,9 @@ namespace GenOnlineService.Portal.Client
 		// Removals by line, as a history read from before one can still arrive after it
 		private readonly Dictionary<long, PortalWebChatLine> m_removed = [];
 
+		// Every line that came, as a reconnect can bring one again that a full conversation has dropped
+		private readonly HashSet<long> m_known = [];
+
 		// A reconnect starts this far back, as the host sends a line again when it changes. The lines known already are only replaced
 		public static readonly TimeSpan Overlap = TimeSpan.FromSeconds(25);
 
@@ -66,6 +69,9 @@ namespace GenOnlineService.Portal.Client
 
 		// True once the history of the conversation was read, after which live lines keep it complete
 		public bool IsLoaded(string conversation) => m_loaded.Contains(conversation);
+
+		// False while the host has a newer line of the conversation than the page
+		public bool IsCurrent(string conversation, DateTime? lastAt) => lastAt == null || Lines(conversation).Concat(m_removed.Values.Where(l => l.Line.Conversation == conversation)).Any(l => l.Line.CreatedAt >= lastAt);
 
 		// Counted once after each change, as the page asks for every room at every drawing
 		public int Flagged(string conversation)
@@ -116,7 +122,7 @@ namespace GenOnlineService.Portal.Client
 				return false;
 			}
 			lines.Insert(at, line);
-			return true;
+			return m_known.Add(line.Id);
 		}
 
 		// Drops the oldest lines of a long conversation, true when there were any. Never while someone reads back in it
@@ -269,6 +275,18 @@ namespace GenOnlineService.Portal.Client
 				m_items.RemoveAt(m_items.FindLastIndex(a => Rank(a.Severity) == mildest));
 			}
 			return alert;
+		}
+
+		// Leaves an alert only the text the reader may still see once its line is deleted. True when there was one
+		public bool Removed(PortalWebChatLine line)
+		{
+			int at = line.Line.Deleted ? m_items.FindIndex(a => a.LineId == line.Id) : -1;
+			if (at < 0)
+			{
+				return false;
+			}
+			m_items[at] = m_items[at] with { Text = line.Line.Text };
+			return true;
 		}
 
 		public void MarkRead(long? lineID = null) => m_items = m_items.Select(a => lineID == null || a.LineId == lineID ? a with { Read = true } : a).ToList();

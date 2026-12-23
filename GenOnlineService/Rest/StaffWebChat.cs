@@ -528,8 +528,8 @@ namespace GenOnlineService.Rest
 					lookBack = LiveLookBack;
 					start = read.Count > 0 ? read[^1].ID : start;
 					rows = changed.Concat(read).ToList();
-					// a member removed since the last reload gets no group line written after that
-					if (groupsAt != now && rows.Any(r => r.Kind == ChatMessageKinds.Group))
+					// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
+					if (groupsAt != now && rows.Any(r => r.Kind is ChatMessageKinds.Group or ChatMessageKinds.Direct))
 					{
 						await ReloadAsync();
 					}

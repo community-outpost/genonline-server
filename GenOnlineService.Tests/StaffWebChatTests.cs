@@ -182,6 +182,45 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public void ALineThatAFullRoomDroppedIsNotNewWhenItComesAgain()
+	{
+		var feed = new PortalWebChatFeed();
+		bool New(long id) => feed.Read("data: " + JsonSerializer.Serialize(Line(id), PortalJson.Options), s_now)!.Value.New;
+		Assert.All(Enumerable.Range(1, PortalWebChatFeed.Cap + 1), i => Assert.True(New(i)));
+		Assert.True(feed.Trim("channel:0"));
+		Assert.False(New(1));
+		Assert.True(New(PortalWebChatFeed.Cap + 2));
+	}
+
+	[Fact]
+	public void AConversationWaitsForTheNewestLineOfTheHostBeforeItIsRead()
+	{
+		var feed = new PortalWebChatFeed();
+		Assert.True(feed.IsCurrent("dm:4", null));
+		Assert.False(feed.IsCurrent("dm:4", s_now));
+		feed.Seed("dm:4", [Line(1, "dm:4")]);
+		DateTime at = feed.Lines("dm:4")[0].Line.CreatedAt;
+		Assert.True(feed.IsCurrent("dm:4", at));
+		Assert.False(feed.IsCurrent("dm:4", at.AddSeconds(1)));
+		// a line that was removed before it came is not shown and holds nothing up
+		PortalWebChatLine gone = Line(2, "dm:4", seconds: 5) with { Line = Line(2, "dm:4", seconds: 5).Line with { Deleted = true, Text = "" } };
+		feed.Read("data: " + JsonSerializer.Serialize(gone, PortalJson.Options), s_now);
+		Assert.True(feed.IsCurrent("dm:4", gone.Line.CreatedAt));
+	}
+
+	[Fact]
+	public void AnAlertLosesTheTextOfADeletedLine()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "high"), 1);
+		Assert.False(alerts.Removed(Line(1)));
+		PortalWebChatLine gone = Line(1) with { Line = Line(1).Line with { Deleted = true, Text = "" } };
+		Assert.True(alerts.Removed(gone));
+		Assert.Equal("", Assert.Single(alerts.Items).Text);
+		Assert.False(alerts.Removed(gone with { Line = gone.Line with { Id = 2 } }));
+	}
+
+	[Fact]
 	public void TheTimeAwayCountsFromTheLastNewsOfTheStream()
 	{
 		var feed = new PortalWebChatFeed();
@@ -599,6 +638,49 @@ public class StaffWebChatTests
 		Assert.Equal(1, written.Split("buenas noches").Length - 1);
 		Assert.Equal(1, written.Split("for the warden").Length - 1);
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ABlockHoldsForTheNextPrivateLineOfAnOpenStream(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		// a role that opens the portal without the permission that lifts blocks
+		await using AppDbContext db = probe.Open();
+		db.StoredRoles.Add(new StoredRole { Name = "clearer", DisplayName = "Clearer", Position = 1500 });
+		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "clearer", Permission = Permissions.ChatDeleteAny });
+		await db.SaveChangesAsync();
+		await StaffRoles.Reload(db);
+		(_, long clearer) = await Person(probe, "Clearer", "clearer");
+		(_, long plain) = await Person(probe, "Plain");
+		await StaffRoles.Reload(db);
+		Assert.True(Permissions.OpensPortalArea(StaffRoles.PermissionsOf(clearer)));
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		var context = new DefaultHttpContext();
+		var body = new MemoryStream();
+		context.Response.Body = body;
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = clearer, Name = "user:" + clearer, Source = ModerationSources.Api }, clearer, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		string Written() => Encoding.UTF8.GetString(body.ToArray());
+		async Task Until(string text)
+		{
+			while (!Written().Contains(text) && !stop.IsCancellationRequested)
+			{
+				await Task.Delay(50);
+			}
+			Assert.Contains(text, Written());
+		}
+		await Database.Chat.InsertDirectMessage(db, plain, clearer, ChatMessageTypes.Chat, "before the block");
+		await Until("before the block");
+		db.Blocks.Add(new UserBlock { UserId = clearer, BlockedUserId = plain, CreatedAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
+		await Database.Chat.InsertDirectMessage(db, plain, clearer, ChatMessageTypes.Chat, "after the block");
+		await Database.Chat.InsertChannelMessage(db, 0, clearer, ChatMessageTypes.Chat, "the end");
+		await Until("the end");
+		Assert.DoesNotContain("after the block", Written());
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 	}
 
 	[ProbeTheory]

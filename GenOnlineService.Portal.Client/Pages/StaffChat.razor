@@ -486,8 +486,8 @@
 
     private async Task MarkReadAsync()
     {
-        // a conversation that failed to load was not read, and on a phone an open side pane covers it
-        if (m_current is not string conversation || !m_feed.IsLoaded(conversation) || m_module == null || !await m_module.InvokeAsync<bool>("isVisible") || (m_side != null && await m_module.InvokeAsync<bool>("isNarrow")))
+        // a conversation that failed to load or waits for a newer line was not read, and on a phone an open side pane covers it
+        if (m_current is not string conversation || !m_feed.IsLoaded(conversation) || !m_feed.IsCurrent(conversation, Room?.LastAt) || m_module == null || !await m_module.InvokeAsync<bool>("isVisible") || (m_side != null && await m_module.InvokeAsync<bool>("isNarrow")))
         {
             return;
         }
@@ -832,6 +832,7 @@
                 {
                     SetUnread(conversation, n => n + 1);
                 }
+                alerted |= m_alerts.Removed(line);
                 if (m_alerts.Add(line, Me) is PortalWebChatAlert alert)
                 {
                     alerted = true;
