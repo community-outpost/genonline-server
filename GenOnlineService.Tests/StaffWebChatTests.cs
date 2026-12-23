@@ -189,6 +189,50 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public async Task TheRoomListFoldsAGroupAndKeepsItsCountsAndTheOnlineListGroupsByRole()
+	{
+		PortalWebChatRoom[] rooms =
+		[
+			new() { Conversation = "channel:1", Kind = PortalWebChatKinds.Channel, Name = "General" },
+			new() { Conversation = "lobby:7", Kind = PortalWebChatKinds.Lobby, Name = "Pros only", Detail = "Tournament Desert" },
+			new() { Conversation = "lobby:8", Kind = PortalWebChatKinds.Lobby, Name = "Noobs" }
+		];
+		using var services = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
+		await using var renderer = new Microsoft.AspNetCore.Components.Web.HtmlRenderer(services, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+		Task<string> Render<T>(Dictionary<string, object?> parameters) where T : Microsoft.AspNetCore.Components.IComponent =>
+			renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<T>(Microsoft.AspNetCore.Components.ParameterView.FromDictionary(parameters))).ToHtmlString());
+
+		Dictionary<string, object?> list = new()
+		{
+			["Rooms"] = rooms, ["Current"] = "lobby:8", ["Folded"] = new[] { "Lobbies" },
+			["Flagged"] = (Func<string, int>)(conversation => conversation == "lobby:7" ? 3 : 0), ["Unread"] = (Func<PortalWebChatRoom, int>)(room => room.Conversation == "channel:1" ? 2 : 0)
+		};
+		string folded = await Render<GenOnlineService.Portal.Client.Layout.StaffChatRoomList>(list);
+		// a folded group shows its open conversation only, and the flagged lines of the hidden ones on its title
+		Assert.Contains("data-room=\"channel:1\"", folded);
+		Assert.Contains("data-room=\"lobby:8\"", folded);
+		Assert.DoesNotContain("data-room=\"lobby:7\"", folded);
+		Assert.Contains("aria-expanded=\"false\"", folded);
+		Assert.Contains("go-chat-count-hits\" title=\"Flagged lines\">3<", folded);
+		Assert.Contains("go-chat-count-quiet\" title=\"Unread lines\">2<", folded);
+		Assert.DoesNotContain("Players", folded);
+
+		// a search opens the folded groups and lists the players it found
+		list["Search"] = "desert";
+		list["Found"] = new[] { new PortalPlayerRow { Id = 5, Name = "Desertfox", Online = true } };
+		string searched = await Render<GenOnlineService.Portal.Client.Layout.StaffChatRoomList>(list);
+		Assert.Contains("data-room=\"lobby:7\"", searched);
+		Assert.DoesNotContain("data-room=\"channel:1\"", searched);
+		Assert.Contains("data-testid=\"chat-found\"", searched);
+
+		var online = new PortalWebChatOnline { Members = [new() { Id = 1, Name = "Ann", Group = "staff", Badges = ["admin"] }, new() { Id = 2, Name = "Bob", Group = "players" }] };
+		string members = await Render<GenOnlineService.Portal.Client.Layout.StaffChatOnlineList>(new() { ["Online"] = online });
+		Assert.True(members.IndexOf("Staff (1)", StringComparison.Ordinal) is int staff and >= 0 && members.IndexOf("Players (1)", StringComparison.Ordinal) > staff, members);
+		Assert.Contains("data-role=\"staff\"", members);
+		Assert.Contains("No connected player has that name.", await Render<GenOnlineService.Portal.Client.Layout.StaffChatOnlineList>(new() { ["Online"] = online, ["Search"] = "zed" }));
+	}
+
+	[Fact]
 	public void SuspectedPhrasesAreWholeWordsAndTheirMarksFitTheText()
 	{
 		string text = "I  will   kill you, idiot";

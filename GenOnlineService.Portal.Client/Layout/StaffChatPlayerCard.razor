@@ -1,0 +1,130 @@
+@* A player in the side pane of the staff chat: the actions on them, their facts, sanctions and latest public lines *@
+@inject PortalApi Api
+<div class="go-chat-side-body" data-testid="chat-player">
+    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerPage(PlayerId)" data-testid="chat-player-page">
+        <LucideIcon Name="user" Class="bb:h-4 bb:w-4 bb:me-2" />
+        Open full profile
+    </BbButton>
+    @if (PlayerId != Me)
+    {
+        <div class="go-chat-actions">
+            <BbButton Size="ButtonSize.Small" OnClick="@(() => OnMessage.InvokeAsync())" data-testid="chat-message-player">Message</BbButton>
+            @if (Acts(PermissionNames.ModerationWarn))
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("warn"))">Warn</BbButton>
+            }
+            @if (Acts(PermissionNames.ModerationMute))
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("mute"))" data-testid="chat-mute-player">Mute</BbButton>
+            }
+            @if (Acts(PermissionNames.ModerationKick))
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("kick"))">Kick</BbButton>
+            }
+            @if (Acts(PermissionNames.ModerationBan))
+            {
+                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("ban"))">Ban</BbButton>
+            }
+        </div>
+    }
+    @if (Error != null)
+    {
+        <p role="alert">@PortalText.ChatError(Error)</p>
+    }
+    else if (Player == null)
+    {
+        <BbSkeleton Class="bb:h-4 bb:w-full" />
+    }
+    else
+    {
+        <dl class="go-chat-facts">
+            <dt>Player id</dt>
+            <dd>@Player.Id</dd>
+            <dt>Status</dt>
+            <dd>@(Player.Online ? "online" : "offline")@(Player.State == "active" ? "" : ", " + Player.State)</dd>
+            @if (Player.Roles.Count > 0)
+            {
+                <dt>Roles</dt>
+                <dd>@String.Join(", ", Player.Roles)</dd>
+            }
+            <dt>Rating</dt>
+            <dd>@Player.EloRating, @PortalText.Count(Player.Matches) matches</dd>
+            <dt>Joined</dt>
+            <dd><When Value="@Player.CreatedAt" /></dd>
+            <dt>Last sign-in</dt>
+            <dd><When Value="@Player.LastSignInAt" /></dd>
+        </dl>
+        <div class="bb:flex bb:flex-wrap bb:gap-4 bb:text-sm">
+            @if (Player.LobbyId is long lobby)
+            {
+                <a href="@PortalRoutes.LobbyPage(lobby)">Open lobby</a>
+            }
+            @if (Can(PermissionNames.ChatLogs))
+            {
+                <a href="@PortalRoutes.ChatLogsOfPlayer(Player.Id)">All chat</a>
+            }
+        </div>
+        <div>
+            <h3>Sanctions (@Player.Sanctions.Count)</h3>
+            @if (Player.Sanctions.Count == 0)
+            {
+                <p class="go-muted bb:text-sm">None.</p>
+            }
+            <ul class="go-chat-list">
+                @foreach (PortalSanction sanction in Player.Sanctions.OrderByDescending(s => s.CreatedAt).Take(5))
+                {
+                    <li><BbBadge Variant="@PortalBadges.OfSanction(sanction.Active)">@PortalWords.SanctionType(sanction.Type)</BbBadge> @sanction.Reason<small><When Value="@sanction.CreatedAt" />@(sanction.Active ? ", active" : "")</small></li>
+                }
+            </ul>
+        </div>
+        @if (Lines != null)
+        {
+            <div>
+                <h3>Latest public lines</h3>
+                @if (Lines.Count == 0)
+                {
+                    <p class="go-muted bb:text-sm">None.</p>
+                }
+                <ul class="go-chat-list">
+                    @foreach (PortalWebChatLine line in Lines)
+                    {
+                        <li><span dir="auto">@StaffChatLine.Marked(line.Line.Text, line.Hits)</span><small>@RoomName(line.Line.Conversation), <When Value="@line.Line.CreatedAt" /></small></li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter]
+    public long PlayerId { get; set; }
+
+    // Null while it loads
+    [Parameter]
+    public PortalPlayer? Player { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    // Null for a reader without the chat logs
+    [Parameter]
+    public IReadOnlyList<PortalWebChatLine>? Lines { get; set; }
+
+    // The name of a conversation
+    [Parameter, EditorRequired]
+    public Func<string, string> RoomName { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnMessage { get; set; }
+
+    // warn, mute, kick or ban
+    [Parameter]
+    public EventCallback<string> OnSanction { get; set; }
+
+    private long Me => Api.Session!.UserId;
+
+    private bool Can(string permission) => Api.Session!.Can(permission);
+
+    private bool Acts(string permission) => Can(permission);
+}
