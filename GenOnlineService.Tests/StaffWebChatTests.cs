@@ -238,6 +238,20 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public void AStoredAlertHoldsNoText()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "high"), 1);
+		Assert.False(String.IsNullOrEmpty(Assert.Single(alerts.Items).Text));
+		string stored = JsonSerializer.Serialize(alerts.Items, PortalJson.Options);
+		Assert.DoesNotContain("text", stored);
+		// a list stored with the text by an earlier version loads without it
+		alerts.Load(JsonSerializer.Deserialize<List<PortalWebChatAlert>>(stored.Replace("\"line_id\"", "\"text\":\"secret\",\"line_id\""), PortalJson.Options)!, s_now);
+		PortalWebChatAlert one = Assert.Single(alerts.Items);
+		Assert.Equal((1, null, "high"), (one.LineId, one.Text, one.Severity));
+	}
+
+	[Fact]
 	public void TheTimeAwayCountsFromTheLastNewsOfTheStream()
 	{
 		var feed = new PortalWebChatFeed();
@@ -712,7 +726,7 @@ public class StaffWebChatTests
 		(_, long other) = await Person(probe, "Other");
 		await using AppDbContext db = probe.Open();
 		ChatMessage seen = await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "seen");
-		await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "not seen yet");
+		ChatMessage newest = await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "not seen yet");
 		ChatMessage foreign = await Database.Chat.InsertDirectMessage(db, other, warden, ChatMessageTypes.Chat, "another chat");
 		string key = Database.Chat.DirectConversationKey(plain);
 
@@ -721,8 +735,22 @@ public class StaffWebChatTests
 		// a line of another chat moves nothing
 		Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, foreign.ID));
 		Assert.Equal(2, await Unread());
-		Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, seen.ID));
-		Assert.Equal(1, await Unread());
+		// the other devices clear their whole unread mark at the event, so it waits for the newest line
+		List<(string Target, string Method, object? Event)> sent = [];
+		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
+		try
+		{
+			Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, seen.ID));
+			Assert.Equal(1, await Unread());
+			Assert.Empty(sent);
+			Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, newest.ID));
+			Assert.Equal(0, await Unread());
+			Assert.Equal(nameof(IRealtimeClient.ReadMarker), Assert.Single(sent).Method);
+		}
+		finally
+		{
+			RealtimeOut.Initialize(null!);
+		}
 	}
 
 	[ProbeTheory]

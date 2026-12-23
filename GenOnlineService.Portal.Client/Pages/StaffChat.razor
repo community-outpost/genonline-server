@@ -336,6 +336,8 @@
         m_view = await m_module.InvokeAsync<IJSObjectReference>("attach", m_root, m_linesElement, m_self);
         m_settings = await StoredAsync<PortalWebChatSettings>(SettingsKey) ?? new PortalWebChatSettings();
         m_alerts.Load(await StoredAsync<List<PortalWebChatAlert>>(AlertsKey) ?? [], DateTime.UtcNow);
+        // drops the text that earlier versions stored, and the alerts that ran out
+        await StoreAsync(AlertsKey, m_alerts.Items);
         // the stream starts first, so no line falls between the history and the live lines
         _ = LiveAsync(m_closed.Token);
         _ = RefreshAsync(m_closed.Token);
@@ -492,7 +494,8 @@
             return;
         }
         bool unlisted = m_unlisted.Contains(conversation);
-        bool unread = unlisted || (Room?.Unread ?? 0) > 0;
+        // another conversation can be open by now
+        bool unread = unlisted || m_rooms?.Rooms.FirstOrDefault(r => r.Conversation == conversation)?.Unread > 0;
         SetUnread(conversation, _ => 0);
         if (unread && PortalWebChatText.IsPrivate(conversation) && m_feed.Newest(conversation) is long newest)
         {

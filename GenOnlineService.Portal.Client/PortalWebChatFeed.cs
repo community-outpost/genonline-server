@@ -19,6 +19,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Portal.Client
 {
@@ -198,7 +199,10 @@ namespace GenOnlineService.Portal.Client
 		public string Conversation { get; init; } = "";
 		public long PlayerId { get; init; }
 		public string Player { get; init; } = "";
-		public string Text { get; init; } = "";
+
+		// Never stored, as it can be a private message: null once the page was opened again, and empty for a deleted line
+		[JsonIgnore]
+		public string? Text { get; init; }
 		public string Kind { get; init; } = PortalWebChatHit.Filter;
 		public string Category { get; init; } = "";
 		public string Severity { get; init; } = "low";
@@ -207,7 +211,7 @@ namespace GenOnlineService.Portal.Client
 		public bool Read { get; init; }
 	}
 
-	// The flagged lines seen while the web chat was open, newest first and kept in the browser for a week
+	// The flagged lines seen while the web chat was open, newest first and kept in the browser for a week without their text
 	public sealed class PortalWebChatAlerts
 	{
 		public const int Cap = 200;

@@ -29,7 +29,7 @@ else
             <strong><bdi>@alert.Player</bdi></strong>@(alert.Times > 1 ? " ×" + alert.Times : "")
             <span class="go-muted">@(alert.Kind == PortalWebChatHit.Filter ? "chat filter" : "suspected"), @alert.Category</span>
             <br />
-            <span dir="auto">@(alert.Text.Length > 0 ? alert.Text : "Removed")</span>
+            <span dir="auto">@(alert.Text switch { null => "Open to read", "" => "Removed", _ => alert.Text })</span>
             <br />
             <small class="go-muted">@RoomName(alert.Conversation), <When Value="@alert.At" /></small>
         </button>

@@ -329,7 +329,12 @@ namespace GenOnlineService.Rest
 			}
 			if (await Database.Chat.SetReadMarker(db, me, key, messageID))
 			{
-				// the game and the chat client of the same person clear their unread mark too
+				// the game and the chat client of the same person clear their unread mark too. The event names no line, so it waits until nothing is unread
+				Dictionary<long, int> left = kind == "dm" ? await Database.Chat.GetUnreadDirect(db, me, [target]) : await Database.Chat.GetUnreadGroups(db, me, [target], await RealtimeHub.BlockedEitherWayAsync(db, me));
+				if (left.Count > 0)
+				{
+					return null;
+				}
 				await RealtimeOut.User(me).ReadMarker(new ReadMarkerEvent { ChannelId = key });
 			}
 			return null;
