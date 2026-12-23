@@ -902,6 +902,7 @@
             {
                 bool first = m_rooms == null;
                 await LoadRoomsAsync();
+                await RevealHeldAsync();
                 // an acknowledgement that failed is sent again while the conversation is open
                 await MarkReadAsync();
                 if (first && m_rooms != null)
@@ -917,6 +918,21 @@
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    // The stream does not send a held line again when the match ends, so its conversation is read again until the text is there
+    private async Task RevealHeldAsync()
+    {
+        foreach ((string conversation, long newest) in m_feed.Held())
+        {
+            if ((await AskAsync(Api.GetWebChatMessagesAsync(conversation, newest + 1, 100))).Value is PortalWebChatPage page)
+            {
+                foreach (PortalWebChatLine line in m_feed.Reveal(conversation, page.Messages))
+                {
+                    Arrived(line, false);
+                }
+            }
         }
     }
 

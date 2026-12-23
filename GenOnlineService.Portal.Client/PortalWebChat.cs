@@ -60,6 +60,9 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalWebChatLine
 	{
 		public PortalChatLogLine Line { get; init; } = new PortalChatLogLine();
+
+		// Without its text, as the reader is in a running match with the writer
+		public bool Held { get; init; }
 		public IReadOnlyList<string> Badges { get; init; } = [];
 		public IReadOnlyList<PortalWebChatHit> Hits { get; init; } = [];
 		public IReadOnlyList<PortalWebChatHit> TranslationHits { get; init; } = [];

@@ -69,31 +69,33 @@ namespace GenOnlineService.Rest
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
 
-		// The game never delivers a group line to the others in the running match of its writer, so the portal holds it back until the match is over
+		// The game never delivers a group line to the others in the running match of its writer, so the portal shows it without its text until the match is over
 		// shortcut: only the matches of this service copy count, as in the game
 		private static bool HeldInMatch(ChatMessage row, long me, LobbyManager? lobbies) =>
-			row.Kind == ChatMessageKinds.Group && row.SenderID != me && lobbies?.GetLobbies().Any(l => row.CreatedAt >= l.TimeCreated && l.InStartedMatchWith(me, row.SenderID)) == true;
+			row.Kind == ChatMessageKinds.Group && row.SenderID != me && lobbies?.GetLobbies().Any(l => row.CreatedAt >= l.TimeStarted && l.InStartedMatchWith(me, row.SenderID)) == true;
 
 		// What the history shows of a line the caller has access to: nothing a blocked player wrote, and a direct conversation with a blocked player only when staff are in it
-		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked, LobbyManager? lobbies) => row.Kind switch
+		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
 		{
 			ChatMessageKinds.Channel => logs || !blocked.Contains(row.SenderID),
 			ChatMessageKinds.Lobby or ChatMessageKinds.Match => logs,
 			ChatMessageKinds.Direct => (row.SenderID == me ? row.RecipientID ?? 0 : row.SenderID) is long other && (!blocked.Contains(other) || RealtimeHub.IsStaffConversation(me, other)),
-			_ => !blocked.Contains(row.SenderID) && !HeldInMatch(row, me, lobbies)
+			_ => !blocked.Contains(row.SenderID)
 		};
 
-		// A deleted line keeps its text only in the public chat and only for staff who may read the chat logs
-		public static PortalWebChatLine LineOf(ChatMessage row, long me, bool logs, IReadOnlyDictionary<long, (string Name, int Tag)> names)
+		// A deleted line keeps its text only in the public chat and only for staff who may read the chat logs, and a held line has none yet
+		public static PortalWebChatLine LineOf(ChatMessage row, long me, bool logs, IReadOnlyDictionary<long, (string Name, int Tag)> names, LobbyManager? lobbies)
 		{
 			PortalChatLogLine line = StaffChatLogs.LineOf(row, names) with { Conversation = RealtimeHub.ConversationIDOf(row, me) };
-			if (row.DeletedAt != null && !(logs && IsPublic(row)))
+			bool held = row.DeletedAt == null && HeldInMatch(row, me, lobbies);
+			if (held || (row.DeletedAt != null && !(logs && IsPublic(row))))
 			{
 				line = line with { Text = "", Translation = null };
 			}
 			return new PortalWebChatLine
 			{
 				Line = line,
+				Held = held,
 				Badges = RealtimeMembers.DisplayTagsOf(row.SenderID, real: true).Badges,
 				Hits = StaffChatHits.Of(line.Text),
 				TranslationHits = StaffChatHits.Of(line.Translation)
@@ -255,12 +257,12 @@ namespace GenOnlineService.Rest
 				{
 					page = blocked.Contains(id) && !RealtimeHub.IsStaffConversation(me, id) ? new Database.ChatPage([], false) : await Database.Chat.GetDirectHistory(db, me, id, filter.BeforeID, limit, cancellationToken);
 				}
-				rows = page.Messages.Where(m => !HeldInMatch(m, me, lobbies)).OrderByDescending(m => m.ID).ToList();
+				rows = page.Messages.OrderByDescending(m => m.ID).ToList();
 				more = page.HasMore;
 			}
 
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
-			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names)).ToList(), HasMore = more }, null);
+			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names, lobbies)).ToList(), HasMore = more }, null);
 		}
 
 		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, ILogger log, long me, PortalWebChatSend? request)
@@ -349,7 +351,7 @@ namespace GenOnlineService.Rest
 			bool logs = ReadsLogs(me);
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			ChatMessage? row = await Database.Chat.GetMessage(db, messageID);
-			bool readable = row != null && row.DeletedAt == null && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me), lobbies) && row.Kind switch
+			bool readable = row != null && row.DeletedAt == null && !HeldInMatch(row, me, lobbies) && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me)) && row.Kind switch
 			{
 				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(db, row.GroupID ?? -1, me),
 				ChatMessageKinds.Direct => row.SenderID == me || row.RecipientID == me,
@@ -379,7 +381,7 @@ namespace GenOnlineService.Rest
 				row.Translation = text;
 			}
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, [row!.SenderID]);
-			return (LineOf(row, me, logs, names), null);
+			return (LineOf(row, me, logs, names, lobbies), null);
 		}
 
 		public static async Task<(string? Text, Failure? Failure)> TextAsync(ChatTranslator? translator, long me, string text, string target, CancellationToken cancellationToken, bool labelled = false)
@@ -552,7 +554,7 @@ namespace GenOnlineService.Rest
 					{
 						await ReloadAsync();
 					}
-					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked, lobbies)).ToList();
+					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
 					names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
 				}
 				foreach (ChatMessage row in rows)
@@ -563,7 +565,7 @@ namespace GenOnlineService.Rest
 						return;
 					}
 					sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
-					await response.WriteAsync(EventOf(LineOf(row, me, logs, names)), cancellationToken);
+					await response.WriteAsync(EventOf(LineOf(row, me, logs, names, lobbies)), cancellationToken);
 				}
 				if (rows.Count > 0 || now - quietSince >= StaffChatLogs.LiveHeartbeat)
 				{

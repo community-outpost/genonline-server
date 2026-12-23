@@ -96,6 +96,22 @@ namespace GenOnlineService.Portal.Client
 			}
 		}
 
+		// The conversations with held lines, each with its newest held line
+		public List<(string Conversation, long Newest)> Held() =>
+			m_rooms.Where(r => r.Value.Any(l => l.Held)).Select(r => (r.Key, r.Value.Last(l => l.Held).Id)).ToList();
+
+		// Fills in the held lines that a newer read of the conversation brings with their text, and answers those
+		public List<PortalWebChatLine> Reveal(string conversation, IEnumerable<PortalWebChatLine> read)
+		{
+			HashSet<long> held = Lines(conversation).Where(l => l.Held).Select(l => l.Id).ToHashSet();
+			List<PortalWebChatLine> revealed = read.Where(l => !l.Held && held.Contains(l.Id)).ToList();
+			foreach (PortalWebChatLine line in revealed)
+			{
+				Put(conversation, line);
+			}
+			return revealed;
+		}
+
 		// Adds or replaces a line, true when it was not known. A copy from before a line was translated or deleted can arrive after that news and never takes either away
 		public bool Put(string conversation, PortalWebChatLine line)
 		{
@@ -117,7 +133,8 @@ namespace GenOnlineService.Portal.Client
 				{
 					lines[at - 1] = line;
 				}
-				else if (!known.Line.Deleted)
+				// a held copy never takes away a text that came since
+				else if (!known.Line.Deleted && !line.Held)
 				{
 					lines[at - 1] = line.Line.Translation == null && known.Line.Translation != null
 						? line with { Line = line.Line with { Translation = known.Line.Translation }, TranslationHits = known.TranslationHits }

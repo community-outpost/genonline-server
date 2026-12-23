@@ -854,6 +854,9 @@ public class StaffWebChatTests
 		long group = (await Database.Chat.CreateGroup(db, warden, "Friends", [rival, outsider])).Group.ID;
 		ChatMessage before = await Database.Chat.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "before the match");
 		await db.ChatMessages.Where(m => m.ID == before.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddHours(-1)));
+		// written while both were in the lobby, before its match started
+		await Database.Chat.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "in the lobby");
+		DateTime started = DateTime.UtcNow;
 
 		var lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
 		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(new LobbyLive
@@ -863,6 +866,7 @@ public class StaffWebChatTests
 			State = (int)state,
 			Type = (int)ELobbyType.CustomGame,
 			CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+			StartedAt = started,
 			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
 			{
 				SlotIndex = index,
@@ -874,11 +878,10 @@ public class StaffWebChatTests
 		Match(ELobbyState.INGAME);
 
 		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
-		async Task<IEnumerable<string>> History()
-		{
-			var read = await StaffWebChat.HistoryAsync(new ProbeFactory(probe), lobbies, actor, warden, Database.Chat.GroupConversationKey(group), null, null, null);
-			return read.Page!.Messages.Select(m => m.Line.Text);
-		}
+		string conversation = Database.Chat.GroupConversationKey(group);
+		async Task<PortalWebChatPage> Page(string? beforeID = null, string? limit = null) =>
+			(await StaffWebChat.HistoryAsync(new ProbeFactory(probe), lobbies, actor, warden, conversation, null, beforeID, limit)).Page!;
+		async Task<IEnumerable<string>> History() => (await Page()).Messages.Select(m => m.Held ? "(held)" + m.Line.Text : m.Line.Text);
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
@@ -897,13 +900,24 @@ public class StaffWebChatTests
 		await Database.Chat.InsertGroupMessage(db, group, outsider, ChatMessageTypes.Chat, "from outside");
 		await Until("from outside");
 		Assert.DoesNotContain("their base", Written());
-		Assert.Equal(["from outside", "before the match"], await History());
+		Assert.Equal(["from outside", "(held)", "in the lobby", "before the match"], await History());
+		// a page of nothing but held lines still leads to the older ones
+		PortalWebChatPage onlyHeld = await Page($"{held.ID + 1}", "1");
+		Assert.Equal((held.ID, true, true), (Assert.Single(onlyHeld.Messages).Id, onlyHeld.Messages[0].Held, onlyHeld.HasMore));
+		var feed = new PortalWebChatFeed();
+		feed.Seed(conversation, (await Page()).Messages);
+		Assert.Equal([(conversation, held.ID)], feed.Held());
+		Assert.Empty(feed.Reveal(conversation, onlyHeld.Messages));
 		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), lobbies, null, actor, warden, held.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
 		Match(ELobbyState.COMPLETE);
-		await Until("their base is left");
-		Assert.Equal(["from outside", "their base is left", "before the match"], await History());
+		Assert.Equal(["from outside", "their base is left", "in the lobby", "before the match"], await History());
+		// the page fills the text in, however long the match took, and an older copy does not take it away
+		Assert.Equal("their base is left", Assert.Single(feed.Reveal(conversation, (await Page($"{held.ID + 1}", "100")).Messages)).Line.Text);
+		Assert.Empty(feed.Held());
+		feed.Put(conversation, onlyHeld.Messages[0]);
+		Assert.Equal(["before the match", "in the lobby", "their base is left", "from outside"], feed.Lines(conversation).Select(l => l.Line.Text));
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 	}

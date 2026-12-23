@@ -93,7 +93,21 @@ namespace GenOnlineService
 		public Int64 LobbyID { get; private set; } = -1;
 		public Int64 Owner { get; private set; } = -1;
 		public string Name { get; private set; } = "";
-		public ELobbyState State { get; private set; } = ELobbyState.UNKNOWN;
+		public ELobbyState State
+		{
+			get;
+			private set
+			{
+				if (value == ELobbyState.INGAME && field != ELobbyState.INGAME)
+				{
+					TimeStarted = DateTime.UtcNow;
+				}
+				field = value;
+			}
+		} = ELobbyState.UNKNOWN;
+
+		// When the newest match of this lobby started, null before the first
+		public DateTime? TimeStarted { get; private set; }
 		public string MapName { get; private set; } = "";
 		public string MapPath { get; private set; } = "";
 

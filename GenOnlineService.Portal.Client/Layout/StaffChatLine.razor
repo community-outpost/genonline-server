@@ -17,6 +17,10 @@
         {
             <em>Removed</em>
         }
+        else if (line.Held)
+        {
+            <em>Hidden until your match with this player ends</em>
+        }
         else
         {
             @Marked(line.Line.Text, line.Hits)
@@ -38,7 +42,7 @@
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnMention.InvokeAsync())">Mention</BbButton>
             }
-            @if (CanTranslate && line.Line.Translation == null && !line.Line.Deleted)
+            @if (CanTranslate && line.Line.Translation == null && !line.Line.Deleted && !line.Held)
             {
                 <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnTranslate.InvokeAsync())" Disabled="@Busy" data-testid="chat-translate">Translate</BbButton>
             }

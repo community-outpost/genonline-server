@@ -133,6 +133,7 @@ namespace GenOnlineService
 				MapOfficial = IsMapOfficial,
 				MatchId = MatchID,
 				CreatedAt = TimeCreated,
+				StartedAt = TimeStarted,
 				VanillaTeams = IsVanillaTeamsOnly,
 				StartingCash = StartingCash,
 				LimitSuperweapons = IsLimitSuperweapons,
@@ -243,6 +244,7 @@ namespace GenOnlineService
 			lobby.IsMapOfficial = live.MapOfficial;
 			lobby.MatchID = live.MatchId;
 			lobby.TimeCreated = live.CreatedAt;
+			lobby.TimeStarted = live.StartedAt ?? (lobby.State == ELobbyState.INGAME ? live.CreatedAt : null);
 			lobby.IsVanillaTeamsOnly = live.VanillaTeams;
 			lobby.StartingCash = live.StartingCash;
 			lobby.IsLimitSuperweapons = live.LimitSuperweapons;
