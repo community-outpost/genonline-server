@@ -1277,13 +1277,14 @@ namespace Database
 		// The same whole seconds as the staff match list shows
 		private static long DurationOf(MatchFeedRow row) => (long)(row.FinishedAt!.Value - row.StartedAt).TotalSeconds;
 
-		public static async Task FinalizeAndScheduleExternalPublication(
+		// Returns the rating of each player before and after the match, empty when this call did not rate it
+		public static async Task<List<(long UserId, int Before, int After)>> FinalizeAndScheduleExternalPublication(
 			AppDbContext db,
 			GenOnlineService.Lobby lobby,
 			CancellationToken cancellationToken = default)
 		{
 			if (lobby.MatchID == 0)
-				return;
+				return [];
 
 			var match = await db.Matches.AsNoTracking().Where(m => m.Id == (long)lobby.MatchID).Select(m => new { m.HasAi, m.StartedAt, m.FinishedAt }).FirstOrDefaultAsync(cancellationToken);
 			bool hasAi = match?.HasAi ?? false;
@@ -1294,7 +1295,7 @@ namespace Database
 				await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
 				s_log.LogInformation("Match {MatchId} lobby {LobbyId}: the game never ran, so the match has no result and is neither rated nor published",
 					lobby.MatchID, lobby.LobbyID);
-				return;
+				return [];
 			}
 			// Read committed: under a snapshot the database refuses an upsert of a stats row another finishing match committed after it
 			await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
@@ -1317,8 +1318,9 @@ namespace Database
 			// Only the call that finished the match rates it, so a repeated call never counts it twice
 			if (RatesLocally(lobby.Game, hasAi) && finishedNow)
 			{
-				await UpdateLeaderboardAndElo(db, lobby);
+				return await UpdateLeaderboardAndElo(db, lobby);
 			}
+			return [];
 		}
 
 		// The external leaderboard does not take a game yet, so Generals is rated here and never published. A match with an
@@ -1654,10 +1656,11 @@ namespace Database
 			return found;
 		}
 
-		public static async Task UpdateLeaderboardAndElo(AppDbContext db, GenOnlineService.Lobby lobby)
+		public static async Task<List<(long UserId, int Before, int After)>> UpdateLeaderboardAndElo(AppDbContext db, GenOnlineService.Lobby lobby)
 		{
+			List<(long UserId, int Before, int After)> changes = [];
 			if (lobby.LobbyType != ELobbyType.QuickMatch)
-				return;
+				return changes;
 
 			try
 			{
@@ -1666,20 +1669,21 @@ namespace Database
 					.ToList();
 
 				if (members.Count == 0)
-					return;
+					return changes;
 
 				string game = ClientGames.RatedOf(lobby.Game);
 				// Only a 1v1 match changes ratings and leaderboards
 				if (!Elo.IsOneVsOne(members))
-					return;
+					return changes;
 
-				GenOnlineService.Realtime.RatingChangeEvent.Publish((long)lobby.MatchID, game, await UpdateCurrentEloAsync(db, game, members));
+				changes = await UpdateCurrentEloAsync(db, game, members);
 				await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
 			}
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "UpdateLeaderboardAndElo failed");
 			}
+			return changes;
 		}
 
 		// The rating of each player before and after the match

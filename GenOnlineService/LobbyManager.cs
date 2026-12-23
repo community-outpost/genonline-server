@@ -3041,6 +3041,12 @@ public async Task FinalizeACChecks()
 			return lstLobbies;
 		}
 
+		internal static async Task FinalizeMatch(AppDbContext db, Lobby lobby)
+		{
+			var changes = await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+			Realtime.RatingChangeEvent.Publish((long)lobby.MatchID, ClientGames.RatedOf(lobby.Game), changes);
+		}
+
 		public async Task<bool> DeleteLobby(Lobby lobby)
 		{
 			try
@@ -3056,7 +3062,7 @@ public async Task FinalizeACChecks()
 				await lobby.FinalizeGate.WaitAsync();
 				try
 				{
-					await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+					await FinalizeMatch(db, lobby);
 				}
 				finally
 				{
@@ -3106,7 +3112,7 @@ public async Task FinalizeACChecks()
 					// settled by who left first, which only the lobby's deletion knows
 					if (lobby.MatchID == matchID && await Database.MatchHistory.IsDecidedByReports(db, (long)matchID))
 					{
-						await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+						await FinalizeMatch(db, lobby);
 					}
 				}
 				finally

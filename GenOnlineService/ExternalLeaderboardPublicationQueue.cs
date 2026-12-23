@@ -201,7 +201,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private async Task ApplyRatingsResponse(
+		internal async Task ApplyRatingsResponse(
 			MatchHistory_Entry matchEntry,
 			string responseBody,
 			CancellationToken stoppingToken)
