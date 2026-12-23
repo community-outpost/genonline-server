@@ -235,6 +235,8 @@
     private string? m_loadError;
     private bool m_loadingOlder;
     private Task m_opening = Task.CompletedTask;
+    // opened private chats the list left out, whose unread count is not known
+    private readonly HashSet<string> m_unlisted = [];
     private readonly Queue<(PortalWebChatLine Line, bool New)> m_arrived = [];
     private bool m_receiving;
     private bool m_lost;
@@ -444,6 +446,7 @@
         m_loadError = null;
         if (Room == null && conversation.StartsWith("dm:", StringComparison.Ordinal))
         {
+            m_unlisted.Add(conversation);
             if (!m_names.ContainsKey(conversation) && (await AskAsync(Api.GetPlayerAsync(IdOf(conversation)))).Value is PortalPlayer player)
             {
                 m_names[conversation] = player.FullName;
@@ -488,13 +491,20 @@
         {
             return;
         }
-        bool unread = (Room?.Unread ?? 0) > 0;
+        bool unlisted = m_unlisted.Contains(conversation);
+        bool unread = unlisted || (Room?.Unread ?? 0) > 0;
         SetUnread(conversation, _ => 0);
         if (unread && PortalWebChatText.IsPrivate(conversation))
         {
             try
             {
-                await Api.ReadWebChatAsync(conversation);
+                PortalOutcome read = await Api.ReadWebChatAsync(conversation);
+                if (unlisted && read.Ok)
+                {
+                    m_unlisted.Remove(conversation);
+                    // only the host knows how many of the total were in it
+                    await LoadRoomsAsync();
+                }
             }
             catch (Exception ex) when (IsLost(ex))
             {
@@ -738,7 +748,7 @@
             silence.CancelAfter(Silence);
             try
             {
-                error = await Api.StreamWebChatAsync(m_feed.ResumeAfter(DateTime.UtcNow), text =>
+                error = await Api.StreamWebChatAsync(m_feed.ResumeAfter(DateTime.UtcNow), m_feed.AwaySeconds(DateTime.UtcNow), text =>
                 {
                     heard = true;
                     silence.CancelAfter(Silence);

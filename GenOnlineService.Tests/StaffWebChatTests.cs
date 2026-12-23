@@ -168,6 +168,34 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public void ARemovalHeardBeforeItsHistoryArrivesIsKept()
+	{
+		var feed = new PortalWebChatFeed();
+		PortalWebChatLine gone = Line(5) with { Line = Line(5).Line with { Deleted = true, Text = "" } };
+		(PortalWebChatLine Line, bool New)? read = feed.Read("data: " + JsonSerializer.Serialize(gone, PortalJson.Options), s_now);
+		Assert.False(read!.Value.New);
+		Assert.Empty(feed.Lines("channel:0"));
+		// this answer was read from the database before the removal
+		feed.Seed("channel:0", [Line(4), Line(5)]);
+		Assert.Equal([false, true], feed.Lines("channel:0").Select(l => l.Line.Deleted));
+		Assert.Equal("", feed.Lines("channel:0")[1].Line.Text);
+	}
+
+	[Fact]
+	public void TheTimeAwayCountsFromTheLastNewsOfTheStream()
+	{
+		var feed = new PortalWebChatFeed();
+		Assert.Equal(0, feed.AwaySeconds(s_now));
+		Assert.Equal(30, feed.AwaySeconds(s_now.AddSeconds(30)));
+		feed.Read(": ping", s_now.AddSeconds(40));
+		// a stream that broke right after it opened has not caught up
+		feed.Read("id: 7", s_now.AddSeconds(50));
+		feed.Read("", s_now.AddSeconds(50));
+		Assert.Equal(20, feed.AwaySeconds(s_now.AddSeconds(60)));
+		Assert.Equal(0, feed.AwaySeconds(s_now));
+	}
+
+	[Fact]
 	public void TheBellCountsOnlyWhatTheUserSelected()
 	{
 		var alerts = new PortalWebChatAlerts();
@@ -500,7 +528,7 @@ public class StaffWebChatTests
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
 		context.Response.Body = body;
-		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, old.ID, context.Response, TimeProvider.System, stop.Token);
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, old.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
 		string Written() => Encoding.UTF8.GetString(body.ToArray());
 		async Task Until(Func<string, bool> done)
 		{
@@ -560,5 +588,56 @@ public class StaffWebChatTests
 		Assert.Equal(1, written.Split("buenas noches").Length - 1);
 		Assert.Equal(1, written.Split("for the warden").Length - 1);
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AReconnectBringsEveryRemovalAndAGrantIsAuditedBeforeItsLines(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		Assert.False(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
+
+		// a cleared room of more lines than one batch, a minute before the page is back
+		int cleared = StaffChatLogs.LiveBatch + 20;
+		DateTime now = DateTime.UtcNow;
+		db.ChatMessages.AddRange(Enumerable.Range(0, cleared).Select(i => new ChatMessage { Kind = ChatMessageKinds.Channel, ChannelID = 0, SenderID = plain, Type = ChatMessageTypes.Chat, Content = "spam", CreatedAt = now.AddHours(-1), DeletedAt = now.AddMinutes(-1) }));
+		await db.SaveChangesAsync();
+		long last = (await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "still here")).ID;
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
+		(Task Stream, Func<string> Written) Open(TimeSpan away)
+		{
+			var context = new DefaultHttpContext();
+			var body = new MemoryStream();
+			context.Response.Body = body;
+			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), actor, warden, last, away, context.Response, TimeProvider.System, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
+		}
+		async Task Until(Func<bool> done)
+		{
+			while (!done() && !stop.IsCancellationRequested)
+			{
+				await Task.Delay(50);
+			}
+			Assert.True(done());
+		}
+		(Task stream, Func<string> written) = Open(TimeSpan.FromSeconds(90));
+		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared);
+
+		Task<int> Views() => db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
+		Assert.Equal(0, await Views());
+		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Admin);
+		await StaffRoles.Reload(db);
+		Assert.True(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
+		await Database.Chat.InsertLobbyMessage(db, 880002, null, plain, ChatMessageTypes.Chat, "lobby talk");
+		await Until(() => written().Contains("lobby talk"));
+		Assert.Equal(1, await Views());
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 	}
 }

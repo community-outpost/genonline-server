@@ -42,6 +42,9 @@ namespace GenOnlineService.Rest
 		// A translation or a deletion this soon after a line reaches the open pages
 		public static readonly TimeSpan LiveLookBack = TimeSpan.FromSeconds(20);
 
+		// A page that was cut off for longer than this misses the removals from before it
+		public static readonly TimeSpan AwayMax = TimeSpan.FromDays(7);
+
 		// A new group reaches the stream this late, which has to stay inside LiveLookBack. A group line is never sent on a membership older than the poll that found it
 		public static readonly TimeSpan GroupsReload = TimeSpan.FromSeconds(15);
 
@@ -433,25 +436,30 @@ namespace GenOnlineService.Rest
 
 		public static string EventOf(PortalWebChatLine line) => "id: " + line.Id.ToString(CultureInfo.InvariantCulture) + "\ndata: " + JsonSerializer.Serialize(line, ApiResults.Json) + "\n\n";
 
-		// New lines of everything the caller may read, from the database, so the lines of every service copy arrive. A line is sent again when it got a translation or was deleted
-		public static async Task StreamAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long me, long? afterID, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
+		// New lines of everything the caller may read, from the database, so the lines of every service copy arrive. A line is sent again when it got a translation or was deleted,
+		// also when that happened in the time the page was away before this stream
+		public static async Task StreamAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long me, long? afterID, TimeSpan away, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
 		{
 			long start;
-			// null while the caller reads no chat logs; a permission gained while the stream runs is audited by the next stream
+			// null until the caller reads chat logs, which a permission gained while the stream runs can start too
 			long? viewingFrom = null;
+			async Task AuditViewingAsync(AppDbContext db)
+			{
+				DateTime opened = time.GetUtcNow().UtcDateTime;
+				viewingFrom = ViewingFrom(me, start, opened);
+				if (viewingFrom == null)
+				{
+					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start });
+					viewingFrom = start;
+				}
+				Viewing(me, viewingFrom.Value, opened);
+			}
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
 				start = afterID ?? await Database.Chat.LastMessageId(db, cancellationToken);
 				if (ReadsLogs(me))
 				{
-					DateTime opened = time.GetUtcNow().UtcDateTime;
-					viewingFrom = ViewingFrom(me, start, opened);
-					if (viewingFrom == null)
-					{
-						await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start });
-						viewingFrom = start;
-					}
-					Viewing(me, viewingFrom.Value, opened);
+					await AuditViewingAsync(db);
 				}
 			}
 
@@ -469,6 +477,8 @@ namespace GenOnlineService.Rest
 			DateTime groupsAt = DateTime.MinValue;
 			long[] groups = [];
 			HashSet<long> blocked = [];
+			// only the first look goes back over the time the page was away
+			TimeSpan lookBack = LiveLookBack + away;
 			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused
@@ -486,6 +496,10 @@ namespace GenOnlineService.Rest
 				Dictionary<long, (string Name, int Tag)> names;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 				{
+					if (logs && viewingFrom == null)
+					{
+						await AuditViewingAsync(db);
+					}
 					async Task ReloadAsync()
 					{
 						groups = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
@@ -497,11 +511,21 @@ namespace GenOnlineService.Rest
 						await ReloadAsync();
 					}
 					// the cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over
-					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken);
+					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					// behind the cursor: what changed since this stream sent it, what the page may have read as history before it was translated or deleted,
 					// and what the cursor passed while a new group was not loaded yet
-					List<ChatMessage> changed = (await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, now - LiveLookBack, StaffChatLogs.LiveBatch, cancellationToken))
-						.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList();
+					// shortcut: a cleared room is read again at every look for LiveLookBack, keep a cursor on the deletion time if clears get large
+					List<ChatMessage> changed = [];
+					List<ChatMessage> page;
+					long pageAfter = 0;
+					do
+					{
+						page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, now - lookBack, StaffChatLogs.LiveBatch, pageAfter, cancellationToken);
+						changed.AddRange(page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null));
+						pageAfter = page.Count > 0 ? page[^1].ID : pageAfter;
+					}
+					while (page.Count == StaffChatLogs.LiveBatch);
+					lookBack = LiveLookBack;
 					start = read.Count > 0 ? read[^1].ID : start;
 					rows = changed.Concat(read).ToList();
 					// a member removed since the last reload gets no group line written after that
@@ -680,9 +704,19 @@ namespace GenOnlineService.Rest
 				}
 				after = parsed;
 			}
+			// how long the page heard nothing, as a duration, so its clock does not matter
+			TimeSpan away = TimeSpan.Zero;
+			if (Text("away_s") is string awayText)
+			{
+				if (!long.TryParse(awayText, NumberStyles.None, CultureInfo.InvariantCulture, out long seconds))
+				{
+					return RestResults.Invalid("away_s");
+				}
+				away = TimeSpan.FromSeconds(Math.Min(seconds, (long)StaffWebChat.AwayMax.TotalSeconds));
+			}
 			try
 			{
-				await StaffWebChat.StreamAsync(m_dbFactory, CallerActors.Of(User), me, after, Response, TimeProvider.System, HttpContext.RequestAborted);
+				await StaffWebChat.StreamAsync(m_dbFactory, CallerActors.Of(User), me, after, away, Response, TimeProvider.System, HttpContext.RequestAborted);
 			}
 			catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
 			{

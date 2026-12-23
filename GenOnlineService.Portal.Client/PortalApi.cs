@@ -475,8 +475,8 @@ namespace GenOnlineService.Portal.Client
 		public Task<PortalAnswer<PortalWebChatTranslation>> TranslateWebChatTextAsync(string text, string target) =>
 			SendForAsync<PortalWebChatTranslation>(HttpMethod.Post, PortalRoutes.WebChat + "/translate", new PortalWebChatTranslate { Text = text, Target = target });
 
-		public Task<string?> StreamWebChatAsync(long? afterID, Action<string> onLine, CancellationToken cancellationToken) =>
-			StreamLinesAsync(PortalRoutes.WebChat + "/live" + (afterID is long after ? "?after_id=" + after.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""), onLine, cancellationToken);
+		public Task<string?> StreamWebChatAsync(long? afterID, long awaySeconds, Action<string> onLine, CancellationToken cancellationToken) =>
+			StreamLinesAsync(PortalRoutes.WebChat + "/live?away_s=" + awaySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + (afterID is long after ? "&after_id=" + after.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""), onLine, cancellationToken);
 
 		// Each line goes to onLine until the host ends the stream; answers the error that stopped it
 		public Task<string?> StreamLiveCountsAsync(Action<string> onLine, CancellationToken cancellationToken) => StreamLinesAsync(PortalRoutes.Overview + "/live", onLine, cancellationToken);

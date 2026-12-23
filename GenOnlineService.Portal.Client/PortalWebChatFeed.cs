@@ -33,6 +33,10 @@ namespace GenOnlineService.Portal.Client
 		private readonly Dictionary<string, int> m_flagged = [];
 		private readonly List<(DateTime At, long Id)> m_passed = [];
 		private long? m_event;
+		private DateTime? m_heardAt;
+
+		// Removals by line, as a history read from before one can still arrive after it
+		private readonly Dictionary<long, PortalWebChatLine> m_removed = [];
 
 		// A reconnect starts this far back, as the host sends a line again when it changes. The lines known already are only replaced
 		public static readonly TimeSpan Overlap = TimeSpan.FromSeconds(25);
@@ -48,6 +52,13 @@ namespace GenOnlineService.Portal.Client
 				return m_rooms.Values.SelectMany(l => l).Where(l => utcNow - l.Line.CreatedAt < TimeSpan.FromMinutes(5)).Max(l => (long?)l.Id);
 			}
 			return (m_passed.FindLast(p => utcNow - p.At >= Overlap) is { Id: > 0 } old ? old : m_passed[0]).Id;
+		}
+
+		// The seconds since the stream last brought a line or a sign of life, which a new stream looks back over for removals. The id a stream opens with is no news yet
+		public long AwaySeconds(DateTime utcNow)
+		{
+			m_heardAt ??= utcNow;
+			return Math.Max(0, (long)Math.Ceiling((utcNow - m_heardAt.Value).TotalSeconds));
 		}
 
 		public IReadOnlyList<PortalWebChatLine> Lines(string conversation) => m_rooms.GetValueOrDefault(conversation) ?? [];
@@ -82,6 +93,7 @@ namespace GenOnlineService.Portal.Client
 				m_rooms[conversation] = lines = [];
 			}
 			m_flagged.Remove(conversation);
+			line = line.Line.Deleted ? line : m_removed.GetValueOrDefault(line.Id, line);
 			int at = lines.Count;
 			while (at > 0 && lines[at - 1].Id > line.Id)
 			{
@@ -145,13 +157,21 @@ namespace GenOnlineService.Portal.Client
 				m_event = null;
 				return null;
 			}
+			if (!text.StartsWith("id: ", StringComparison.Ordinal))
+			{
+				m_heardAt = utcNow;
+			}
 			if (text.StartsWith("id: ", StringComparison.Ordinal) && long.TryParse(text.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out long id))
 			{
 				m_event = id;
 			}
 			else if (text.StartsWith("data: ", StringComparison.Ordinal) && JsonSerializer.Deserialize<PortalWebChatLine>(text.AsSpan(6), PortalJson.Options) is PortalWebChatLine line)
 			{
-				// the removal of an old line that is not loaded changes nothing here
+				if (line.Line.Deleted)
+				{
+					m_removed[line.Id] = line;
+				}
+				// the removal of an old line that is not loaded shows nothing here
 				return (line, (!line.Line.Deleted || Lines(line.Line.Conversation).Any(l => l.Id == line.Id)) && Put(line.Line.Conversation, line));
 			}
 			return null;
