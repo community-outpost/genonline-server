@@ -114,7 +114,8 @@ namespace GenOnlineService.Realtime
 		// One entry per staff member who used the portal chat, until the service restarts
 		private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, object> s_portalLimitKeys = new();
 
-		public static object PortalLimitKey(long user) => s_portalLimitKeys.GetOrAdd(user, _ => new object());
+		// The first line from the portal takes over the game connection as the object when there is one, with what was counted on it
+		public static object PortalLimitKey(long user, SharedUserData? connection) => s_portalLimitKeys.GetOrAdd(user, _ => connection ?? new object());
 
 		public static object LimitKey(long user, SharedUserData connection) => s_portalLimitKeys.TryGetValue(user, out object? key) ? key : connection;
 

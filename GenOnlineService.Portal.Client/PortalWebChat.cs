@@ -105,6 +105,9 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalWebChatRooms
 	{
 		public IReadOnlyList<PortalWebChatRoom> Rooms { get; init; } = [];
+
+		// The number of the sidebar: staff groups and direct messages, those the list leaves out too
+		public int Unread { get; init; }
 		public bool CanTranslate { get; init; }
 		public bool Muted { get; init; }
 

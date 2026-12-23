@@ -33,10 +33,16 @@ public class LiveControlsRoomTests
 	{
 		SharedUserData connection = Player(9105);
 		Assert.Same(connection, ChatSending.LimitKey(9105, connection));
-		object portal = ChatSending.PortalLimitKey(9105);
-		Assert.Same(portal, ChatSending.PortalLimitKey(9105));
+		// what the game counted before the first line from the portal still counts
+		object portal = ChatSending.PortalLimitKey(9105, connection);
+		Assert.Same(connection, portal);
+		Assert.Same(portal, ChatSending.PortalLimitKey(9105, null));
+		Assert.Same(portal, ChatSending.PortalLimitKey(9105, Player(9105)));
 		Assert.Same(portal, ChatSending.LimitKey(9105, connection));
 		Assert.Same(portal, ChatSending.LimitKey(9105, Player(9105)));
+
+		object offline = ChatSending.PortalLimitKey(9106, null);
+		Assert.Same(offline, ChatSending.LimitKey(9106, Player(9106)));
 	}
 
 	[Fact]

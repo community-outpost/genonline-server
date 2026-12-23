@@ -395,13 +395,15 @@
         }
     }
 
-    private void ShareUnread() => Shell?.SetUnreadChat(m_rooms?.Rooms.Where(r => r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => r.Unread) ?? 0);
+    private void ShareUnread() => Shell?.SetUnreadChat(m_rooms?.Unread ?? 0);
 
     private void SetUnread(string conversation, Func<int, int> change)
     {
         if (PortalWebChatText.IsPrivate(conversation) && m_rooms != null)
         {
-            m_rooms = m_rooms with { Rooms = m_rooms.Rooms.Select(r => r.Conversation == conversation ? r with { Unread = change(r.Unread) } : r).ToList() };
+            // the total also holds conversations the list leaves out, so it moves by the difference
+            int more = m_rooms.Rooms.Where(r => r.Conversation == conversation && r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => change(r.Unread) - r.Unread);
+            m_rooms = m_rooms with { Unread = Math.Max(0, m_rooms.Unread + more), Rooms = m_rooms.Rooms.Select(r => r.Conversation == conversation ? r with { Unread = change(r.Unread) } : r).ToList() };
             ShareUnread();
         }
         else
@@ -575,6 +577,11 @@
         }
         m_openLine = 0;
         m_feed.Put(line.Line.Conversation, answer.Value);
+        // somebody deleted the line while the translator worked
+        if (m_feed.Lines(line.Line.Conversation).Any(l => l.Id == line.Id && l.Line.Deleted))
+        {
+            return;
+        }
         // the translation of a private line never comes on the stream, so its hits alert from here
         Arrived(answer.Value, false);
         if (answer.Value.Line.Translation == null)

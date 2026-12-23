@@ -49,7 +49,7 @@
                 </div>
             }
             <div class="go-chat-write">
-                <textarea class="go-chat-field" rows="1" data-composer="true" @ref="m_composer" placeholder="@("Message " + RoomName)" aria-label="@("Message " + RoomName)" enterkeyhint="send" autocomplete="off" @bind="m_draft" @bind:event="oninput" data-testid="chat-input"></textarea>
+                <textarea class="go-chat-field" rows="1" data-composer="true" @ref="m_composer" placeholder="@("Message " + RoomName)" aria-label="@("Message " + RoomName)" enterkeyhint="send" autocomplete="off" @bind="m_draft" @bind:event="oninput" @bind:after="@(() => m_preview = null)" data-testid="chat-input"></textarea>
                 @if (Rooms?.CanTranslate == true)
                 {
                     <button type="button" class="go-chat-icon" aria-label="Translate before sending" title="Translate before sending" aria-pressed="@Bool(m_translateOpen)" @onclick="@(() => { m_translateOpen = !m_translateOpen; m_preview = null; })" data-testid="chat-languages">
@@ -125,6 +125,7 @@
     private string? m_sendError;
     private DateTime m_waitUntil;
     private bool m_translateOpen;
+    // The translation of the draft as it stands, gone once the draft changes
     private string? m_preview;
     private bool m_busy;
     private bool m_disposed;
@@ -154,6 +155,7 @@
     public async Task MentionAsync(string name)
     {
         m_draft = (m_draft.TrimEnd() + " @" + name + " ").TrimStart();
+        m_preview = null;
         StateHasChanged();
         await m_composer.FocusAsync();
     }

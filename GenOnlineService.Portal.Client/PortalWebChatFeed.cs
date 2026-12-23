@@ -70,16 +70,11 @@ namespace GenOnlineService.Portal.Client
 			m_loaded.Add(conversation);
 			foreach (PortalWebChatLine line in lines)
 			{
-				// history read before a line was translated or deleted can arrive after that news, and never takes either away
-				PortalChatLogLine? known = Lines(conversation).FirstOrDefault(l => l.Id == line.Id)?.Line;
-				if (known == null || line.Line.Deleted || !(known.Deleted || (known.Translation != null && line.Line.Translation == null)))
-				{
-					Put(conversation, line);
-				}
+				Put(conversation, line);
 			}
 		}
 
-		// Adds or replaces a line, true when it was not known
+		// Adds or replaces a line, true when it was not known. A copy from before a line was translated or deleted can arrive after that news and never takes either away
 		public bool Put(string conversation, PortalWebChatLine line)
 		{
 			if (!m_rooms.TryGetValue(conversation, out List<PortalWebChatLine>? lines))
@@ -94,7 +89,17 @@ namespace GenOnlineService.Portal.Client
 			}
 			if (at > 0 && lines[at - 1].Id == line.Id)
 			{
-				lines[at - 1] = line;
+				PortalWebChatLine known = lines[at - 1];
+				if (line.Line.Deleted)
+				{
+					lines[at - 1] = line;
+				}
+				else if (!known.Line.Deleted)
+				{
+					lines[at - 1] = line.Line.Translation == null && known.Line.Translation != null
+						? line with { Line = line.Line with { Translation = known.Line.Translation }, TranslationHits = known.TranslationHits }
+						: line;
+				}
 				return false;
 			}
 			lines.Insert(at, line);

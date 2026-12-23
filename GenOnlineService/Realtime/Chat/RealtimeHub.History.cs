@@ -27,7 +27,7 @@ namespace GenOnlineService.Realtime
 	{
 		private const int DefaultHistorySize = 50;
 		private const int LobbyHistorySize = 50;
-		private const int DirectConversationsMax = 50;
+		internal const int DirectConversationsMax = 50;
 
 		// under 64 KB with room for the event envelope
 		private const int HistoryEventBudget = 64 * 1024 - 512;

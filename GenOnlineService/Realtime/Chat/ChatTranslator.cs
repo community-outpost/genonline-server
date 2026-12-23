@@ -229,14 +229,15 @@ namespace GenOnlineService.Realtime
 		public static bool IsFailure(Exception ex) => ex is HttpRequestException or TaskCanceledException or JsonException;
 
 		// For staff asking for one line: ignores the pause and throws what IsFailure names, so the caller can say the call failed
-		public async Task<TranslatedText?> TranslateNowAsync(string text, CancellationToken cancellationToken = default, string target = TargetLanguage)
+		// A draft is sent as it comes back, so it is translated however short it is and cached by its exact text, as the case of a link matters
+		public async Task<TranslatedText?> TranslateNowAsync(string text, CancellationToken cancellationToken = default, string target = TargetLanguage, bool draft = false)
 		{
 			// Slang, names, links and numbers alone give a translator nothing to work with, so such a line costs no call
-			if (!ChatGlossary.WorthTranslating(text))
+			if (draft ? ChatGlossary.Core(text).Length == 0 : !ChatGlossary.WorthTranslating(text))
 			{
 				return null;
 			}
-			string key = target + " " + CacheKey(text);
+			string key = draft ? "draft " + target + " " + text : target + " " + CacheKey(text);
 			if (TryCached(key, out TranslatedText? cached))
 			{
 				return cached;

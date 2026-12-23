@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using GenOnlineService.Portal.Client;
+using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -144,6 +145,26 @@ public class PortalWebChatFeedTests
 		feed.Put("channel:0", Line(8));
 		feed.Seed("channel:0", [Changed(8, "later"), Changed(7, deleted: true), Line(6), Line(5), Line(4)]);
 		Assert.Equal([(4, null, false), (5, "hello", false), (6, null, true), (7, null, true), (8, "later", false)], feed.Lines("channel:0").Select(l => (l.Id, l.Line.Translation, l.Line.Deleted)));
+	}
+
+	[Fact]
+	public void ALineSentAgainKeepsItsTranslationAndARemovalIsFinal()
+	{
+		var feed = new PortalWebChatFeed();
+		PortalWebChatLine translated = Line(5) with { Line = Line(5).Line with { Translation = "i will find you" }, TranslationHits = Line(5, severity: "high").Hits };
+		feed.Put("channel:0", translated);
+		// a reconnect replays the line without the translation, which the host does not store for a private line
+		Assert.False(feed.Put("channel:0", Line(5)));
+		PortalWebChatLine kept = Assert.Single(feed.Lines("channel:0"));
+		Assert.Equal("i will find you", kept.Line.Translation);
+		Assert.NotEmpty(kept.TranslationHits);
+
+		feed.Put("channel:0", Line(5) with { Line = Line(5).Line with { Deleted = true, Text = "" } });
+		// the answer of a translation that was asked for before the removal
+		feed.Put("channel:0", translated);
+		PortalWebChatLine removed = Assert.Single(feed.Lines("channel:0"));
+		Assert.Equal((true, "", null), (removed.Line.Deleted, removed.Line.Text, removed.Line.Translation));
+		Assert.Empty(removed.TranslationHits);
 	}
 
 	[Fact]
@@ -422,6 +443,32 @@ public class StaffWebChatTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheRoomsCarryTheWholeUnreadNumberOfTheSidebar(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Admin);
+		(_, long plain) = await Person(probe, "Plain");
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		await RoomCatalog.ReloadAsync(db);
+		await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "the oldest one");
+		async Task<PortalWebChatRooms> Rooms() => await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, warden, DateTime.UtcNow, CancellationToken.None);
+		Assert.Equal(1, (await Rooms()).Unread);
+
+		// newer conversations push it off the list, and it still waits for an answer
+		for (int i = 0; i < RealtimeHub.DirectConversationsMax; i++)
+		{
+			await Database.Chat.InsertDirectMessage(db, 770000 + i, warden, ChatMessageTypes.Chat, "newer");
+		}
+		PortalWebChatRooms full = await Rooms();
+		Assert.DoesNotContain(full.Rooms, r => r.Conversation == Database.Chat.DirectConversationKey(plain));
+		Assert.Equal(RealtimeHub.DirectConversationsMax + 1, full.Unread);
+		Assert.Equal(await StaffWebChat.UnreadAsync(db, warden), full.Unread);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheLiveStreamSendsOwnConversationsOnlyAndALineAgainOnceItChanges(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
@@ -449,7 +496,7 @@ public class StaffWebChatTests
 		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
-		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
 		context.Response.Body = body;
@@ -490,6 +537,18 @@ public class StaffWebChatTests
 			await db.ChatMessages.Where(m => m.ID == line.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddMinutes(-10)).SetProperty(m => m.DeletedAt, DateTime.UtcNow));
 		}
 		await Until(w => w.Contains("\"deleted\":true"));
+		// however many lines were written since: this one is far behind the newest
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.Database.ExecuteSqlRawAsync("SELECT setval(pg_get_serial_sequence('chat_messages', 'id'), (SELECT max(id) + 20000 FROM chat_messages))");
+			await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "much later");
+		}
+		await Until(w => w.Contains("much later"));
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.ChatMessages.Where(m => m.ID == old.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddDays(-1)).SetProperty(m => m.DeletedAt, DateTime.UtcNow));
+		}
+		await Until(w => w.Split("\"deleted\":true").Length == 3);
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 

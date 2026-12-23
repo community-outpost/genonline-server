@@ -129,7 +129,9 @@ namespace GenOnlineService.Rest
 			}
 
 			Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
-			return new PortalWebChatRooms { Rooms = rooms, CanTranslate = ChatTranslator.Current != null, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
+			// the list ends after the newest conversations, the badge counts them all
+			int unread = direct.Count < RealtimeHub.DirectConversationsMax ? rooms.Where(r => r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => r.Unread) : await UnreadAsync(db, me, cancellationToken);
+			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, CanTranslate = ChatTranslator.Current != null, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
 		}
 
 		// The badge of the sidebar: direct messages and staff groups, the conversations somebody waits for an answer in
@@ -298,7 +300,7 @@ namespace GenOnlineService.Rest
 			{
 				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
-			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me));
+			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
 		}
 
 		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation)
@@ -372,7 +374,7 @@ namespace GenOnlineService.Rest
 			}
 			try
 			{
-				ChatTranslator.TranslatedText? translated = await translator.TranslateNowAsync(text, cancellationToken, target);
+				ChatTranslator.TranslatedText? translated = await translator.TranslateNowAsync(text, cancellationToken, target, draft: !labelled);
 				return (labelled && translated != null ? ChatTranslator.Labelled(translated) : translated?.Text, null);
 			}
 			catch (Exception ex) when (ChatTranslator.IsFailure(ex) && !cancellationToken.IsCancellationRequested)
