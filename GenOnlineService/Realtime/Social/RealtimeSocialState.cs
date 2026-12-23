@@ -218,11 +218,11 @@ namespace GenOnlineService.Realtime
 	{
 		public static readonly RoomSlowMode Rooms = new();
 
-		private readonly ConditionalWeakTable<SharedUserData, Dictionary<long, long>> m_lastSent = new();
+		private readonly ConditionalWeakTable<object, Dictionary<long, long>> m_lastSent = new();
 
-		public bool TryConsume(SharedUserData user, long roomID, int intervalS, out long retryAfterMs) => TryConsume(user, roomID, intervalS, Environment.TickCount64, out retryAfterMs);
+		public bool TryConsume(object user, long roomID, int intervalS, out long retryAfterMs) => TryConsume(user, roomID, intervalS, Environment.TickCount64, out retryAfterMs);
 
-		internal bool TryConsume(SharedUserData user, long roomID, int intervalS, long now, out long retryAfterMs)
+		internal bool TryConsume(object user, long roomID, int intervalS, long now, out long retryAfterMs)
 		{
 			Dictionary<long, long> rooms = m_lastSent.GetValue(user, _ => new Dictionary<long, long>());
 			lock (rooms)

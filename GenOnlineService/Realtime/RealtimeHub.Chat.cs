@@ -169,7 +169,7 @@ namespace GenOnlineService.Realtime
 					break;
 				}
 			}
-			return await ChatSending.SendAsync(m_dbFactory, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, authorData, authorData);
+			return await ChatSending.SendAsync(m_dbFactory, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, authorData);
 		}
 
 		private partial async Task RestoreChannelAsync(UserSession session)
@@ -353,7 +353,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Staff run a locked or slow room, so its rules hold for players only. A slow room answers like the channel rate limit.
-		internal static Failure? RoomRefusal(RoomCatalogEntry? room, Int64 author, SharedUserData authorData, long now)
+		internal static Failure? RoomRefusal(RoomCatalogEntry? room, Int64 author, object limitKey, long now)
 		{
 			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(author)))
 			{
@@ -363,7 +363,7 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Fail(ErrorCodes.ChatRoomLocked);
 			}
-			return RoomSlowMode.Rooms.TryConsume(authorData, room.ID, room.SlowModeS, now, out long retryAfterMs)
+			return RoomSlowMode.Rooms.TryConsume(limitKey, room.ID, room.SlowModeS, now, out long retryAfterMs)
 				? null
 				: Result.Fail(ErrorCodes.ChatRateLimited, new { RetryAfterMs = retryAfterMs });
 		}

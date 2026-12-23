@@ -110,8 +110,8 @@ namespace GenOnlineService.Realtime
 				message => RealtimeOut.Users(recipients).MessageCreate(message), () => groupMembers), null);
 		}
 
-		// authorData is null for staff who write from the portal without a realtime connection, and limitKey is the object the channel rate limit counts on
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, SharedUserData? authorData, object limitKey)
+		// limitKey is the object the channel rate limit and the slow mode of a room count on: the connection data of the author, or for staff who write from the portal without one an object of their own
+		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
 		{
 			bool channel = route.Kind == "channel";
 			Sanction? mute;
@@ -125,8 +125,7 @@ namespace GenOnlineService.Realtime
 				return RealtimeHub.MutedFailure(mute);
 			}
 
-			// staff skip the rules of a locked or slow room, so an author without a connection has none to check
-			if (channel && authorData != null && RealtimeHub.RoomRefusal(RoomCatalog.Of(route.TargetID), author, authorData, Environment.TickCount64) is Failure roomRefused)
+			if (channel && RealtimeHub.RoomRefusal(RoomCatalog.Of(route.TargetID), author, limitKey, Environment.TickCount64) is Failure roomRefused)
 			{
 				return roomRefused;
 			}

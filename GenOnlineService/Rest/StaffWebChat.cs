@@ -47,7 +47,7 @@ namespace GenOnlineService.Rest
 
 		private static readonly HashSet<string> s_staffBadges = new(["owner", "admin", "staff", "developer", "head_admin", "headadmin", "support"], StringComparer.OrdinalIgnoreCase);
 
-		// The rate limit of a staff member without a realtime connection counts on an object of their own
+		// The rate limit and the slow mode of a staff member without a realtime connection count on an object of their own
 		private static readonly ConcurrentDictionary<long, object> s_limitKeys = new();
 
 		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
@@ -237,7 +237,7 @@ namespace GenOnlineService.Rest
 			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names)).ToList(), HasMore = more }, null);
 		}
 
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, ILogger log, long me, PortalWebChatSend? request)
+		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, ILogger log, long me, PortalWebChatSend? request)
 		{
 			string content = request?.Content?.Trim() ?? String.Empty;
 			if (content.Length == 0)
@@ -255,7 +255,7 @@ namespace GenOnlineService.Rest
 			}
 
 			// staff who play a match right now keep the rule of their game client: no private line to anyone in the same match
-			Lobby? lobby = WebSocketManager.GetSessionFromUser(me, EUserSessionType.GameClient) is UserSession game && game.currentLobbyID != -1 ? lobbies?.GetLobby(game.currentLobbyID) : null;
+			Lobby? lobby = sessions.GetSessionFromUser(me, EUserSessionType.GameClient) is UserSession game && game.currentLobbyID != -1 ? lobbies?.GetLobby(game.currentLobbyID) : null;
 			ChatRoute? route;
 			Failure? failure = null;
 			if (kind == "channel")
@@ -285,8 +285,7 @@ namespace GenOnlineService.Rest
 			{
 				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
-			SharedUserData? online = WebSocketManager.GetSharedDataForUser(me);
-			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, online, online ?? s_limitKeys.GetOrAdd(me, _ => new object()));
+			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, (object?)sessions.GetSharedDataForUser(me) ?? s_limitKeys.GetOrAdd(me, _ => new object()));
 		}
 
 		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation)
@@ -376,7 +375,7 @@ namespace GenOnlineService.Rest
 			: badges.Contains("caster", StringComparer.OrdinalIgnoreCase) ? "casters"
 			: "players";
 
-		public static async Task<PortalWebChatOnline> OnlineAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, long me, CancellationToken cancellationToken = default)
+		public static async Task<PortalWebChatOnline> OnlineAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, long me, CancellationToken cancellationToken = default)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			HashSet<long> friends = await Database.Social.GetFriends(db, me);
@@ -393,7 +392,7 @@ namespace GenOnlineService.Rest
 			}
 			return new PortalWebChatOnline
 			{
-				Members = OnlinePlayers.Members().Where(m => m.Id != me).Select(m =>
+				Members = OnlinePlayers.Members(sessions).Where(m => m.Id != me).Select(m =>
 				{
 					Lobby? lobby = seats.GetValueOrDefault(m.Id);
 					bool match = lobby?.State == ELobbyState.INGAME;
@@ -520,10 +519,12 @@ namespace GenOnlineService.Rest
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
+		private readonly SessionRegistry m_sessions;
 		private readonly ILogger<StaffWebChatController> m_log;
 
-		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, ILogger<StaffWebChatController> log)
+		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, ILogger<StaffWebChatController> log)
 		{
+			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 			m_log = log;
@@ -569,7 +570,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_log, me, body);
+			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_sessions, m_log, me, body);
 			return sent.Ok ? RestResults.Ok(new PortalWebChatSent { MessageId = sent.Data!.MessageId }) : RestResults.Fail(sent.Code!, sent.Params);
 		}
 
@@ -628,7 +629,7 @@ namespace GenOnlineService.Rest
 		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/webchat/online")]
 		public async Task<IActionResult> Online() =>
-			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.OnlineAsync(m_dbFactory, Lobbies, me, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
+			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.OnlineAsync(m_dbFactory, Lobbies, m_sessions, me, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
 
 		[EndpointSummary("Streams the new lines of the staff web chat as server-sent events.")]
 		[Produces("text/event-stream")]

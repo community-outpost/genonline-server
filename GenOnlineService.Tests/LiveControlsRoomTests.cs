@@ -34,6 +34,11 @@ public class LiveControlsRoomTests
 		Assert.Null(RealtimeHub.RoomRefusal(null, 9003, Player(9003), 0));
 		Assert.Null(RealtimeHub.RoomRefusal(Room(), 9003, Player(9003), 0));
 		Assert.Equal(ErrorCodes.ChatRoomLocked, RealtimeHub.RoomRefusal(Room(locked: true), 9003, Player(9003), 0)?.Code);
+		// a portal sender without a connection counts on an object of their own
+		object portal = new();
+		Assert.Equal(ErrorCodes.ChatRoomLocked, RealtimeHub.RoomRefusal(Room(locked: true), 9003, portal, 0)?.Code);
+		Assert.Null(RealtimeHub.RoomRefusal(Room(slowModeS: 10), 9003, portal, 0));
+		Assert.Equal(ErrorCodes.ChatRateLimited, RealtimeHub.RoomRefusal(Room(slowModeS: 10), 9003, portal, 1_000)?.Code);
 
 		SharedUserData player = Player(9004);
 		Assert.Null(RealtimeHub.RoomRefusal(Room(slowModeS: 10), 9004, player, 0));
