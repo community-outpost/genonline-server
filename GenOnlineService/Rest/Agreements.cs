@@ -21,7 +21,6 @@ using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rest
 {
@@ -59,13 +58,13 @@ namespace GenOnlineService.Rest
 
 	public sealed class AgreementsController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly AgreementService m_agreements;
 		private readonly AgreementsSettings m_settings;
 
-		public AgreementsController(IDbContextFactory<AppDbContext> dbFactory, AccountsSettings accounts, IAuthorizationService authorization) : base(authorization)
+		public AgreementsController(AgreementService agreements, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
-			m_settings = accounts.Agreements;
+			m_agreements = agreements;
+			m_settings = agreements.Settings;
 		}
 
 		[AllowSignInCookie]
@@ -74,7 +73,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/me/agreements")]
 		public async Task<IActionResult> Get()
 		{
-			return ApiResults.Ok(await StateAsync(m_dbFactory, m_settings, Me, HttpContext.RequestAborted));
+			return ApiResults.Ok(await StateAsync(Me, HttpContext.RequestAborted));
 		}
 
 		[AllowSignInCookie]
@@ -101,28 +100,22 @@ namespace GenOnlineService.Rest
 				return ApiResults.Fail(Result.Invalid("version"));
 			}
 
-			await Agreements.AcceptAsync(m_dbFactory, m_settings, Me, document.Name, document.Version!, ModerationSources.Api);
+			await m_agreements.AcceptAsync(Me, document.Name, document.Version!, ModerationSources.Api);
 			return NoContent();
 		}
 
-		public static async Task<AgreementsResponse> StateAsync(IDbContextFactory<AppDbContext> dbFactory, AgreementsSettings settings, Int64 userID, CancellationToken cancellationToken = default)
+		private async Task<AgreementsResponse> StateAsync(Int64 userID, CancellationToken cancellationToken)
 		{
-			if (!settings.Any)
+			if (!m_settings.Any)
 			{
-				return new AgreementsResponse { PrivacyUrl = settings.PrivacyUrl };
+				return new AgreementsResponse { PrivacyUrl = m_settings.PrivacyUrl };
 			}
 
-			Dictionary<string, UserAgreement> latest;
-			IReadOnlyList<AgreementDocument> owed;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
-			{
-				latest = await Agreements.LatestAsync(db, userID, cancellationToken);
-				owed = await Agreements.OwedAsync(db, settings, userID, cancellationToken);
-			}
+			(Dictionary<string, UserAgreement> latest, IReadOnlyList<AgreementDocument> owed) = await m_agreements.StateAsync(userID, cancellationToken);
 
 			return new AgreementsResponse
 			{
-				Documents = settings.Required.Select(d => new AgreementDocumentState
+				Documents = m_settings.Required.Select(d => new AgreementDocumentState
 				{
 					Document = d.Name,
 					Version = d.Version!,
@@ -131,7 +124,7 @@ namespace GenOnlineService.Rest
 					Agreed = latest.TryGetValue(d.Name, out UserAgreement? agreed) ? new AgreedVersion { Version = agreed.Version, AgreedAt = agreed.AgreedAt } : null,
 					Owed = owed.Contains(d)
 				}).ToList(),
-				PrivacyUrl = settings.PrivacyUrl,
+				PrivacyUrl = m_settings.PrivacyUrl,
 				Owed = owed.Select(d => d.Name).ToList()
 			};
 		}

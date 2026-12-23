@@ -257,7 +257,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// The account with its sessions, ratings and sanctions, nothing here is personal data beyond the public profile
-		public static async Task<Result<PortalPlayer>> GetAsync(IDbContextFactory<AppDbContext> dbFactory, long userID, CancellationToken cancellationToken = default, AgreementsSettings? agreements = null)
+		public static async Task<Result<PortalPlayer>> GetAsync(IDbContextFactory<AppDbContext> dbFactory, long userID, CancellationToken cancellationToken = default, AgreementService? agreements = null)
 		{
 			User? user;
 			Dictionary<string, EloData> ratings;
@@ -282,7 +282,7 @@ namespace GenOnlineService.Rest
 				lifts = (await Database.Moderation.LiftedOf(db, userID, cancellationToken))
 					.ToDictionary(s => s.ID, s => (s.LiftedByKind, s.LiftedByID, String.IsNullOrEmpty(s.LiftReason) ? null : s.LiftReason));
 				lifters = await Database.DisplayNames.GetBulk(db, lifts.Values.Where(l => l.Kind == AuditActorKinds.User && l.By != null).Select(l => l.By!.Value).ToHashSet());
-				agreed = await Agreements.LatestAsync(db, userID, cancellationToken);
+				agreed = agreements == null ? [] : await agreements.LatestAsync(db, userID, cancellationToken);
 				makers = await SanctionMakersAsync(db, userID, cancellationToken);
 				edits = await SanctionEditsAsync(db, userID, cancellationToken);
 				offences = await Database.Offences.TitlesByID(db, cancellationToken);
@@ -316,7 +316,7 @@ namespace GenOnlineService.Rest
 				LastSignInAt = user.LastSignInAt,
 				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
 				Online = RealtimeOut.Sessions.GetSharedDataForUser(userID) != null,
-				Agreements = (agreements?.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
+				Agreements = (agreements?.Settings.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
 					Document = d.Name,
 					Version = d.Version!,
@@ -528,15 +528,15 @@ namespace GenOnlineService.Rest
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
 
-		private readonly AccountsSettings m_accounts;
+		private readonly AgreementService m_agreements;
 		private readonly SessionRegistry m_sessions;
 
-		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccountsSettings accounts, SessionRegistry sessions)
+		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AgreementService agreements, SessionRegistry sessions)
 		{
 			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
-			m_accounts = accounts;
+			m_agreements = agreements;
 		}
 
 		[AllowSignInCookie]
@@ -577,7 +577,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/players/{userID:long}/staff_view")]
 		public async Task<IActionResult> StaffView(long userID)
 		{
-			Result<PortalPlayer> player = await StaffPlayerActions.GetAsync(m_dbFactory, userID, HttpContext.RequestAborted, m_accounts.Agreements);
+			Result<PortalPlayer> player = await StaffPlayerActions.GetAsync(m_dbFactory, userID, HttpContext.RequestAborted, m_agreements);
 			if (player.Ok)
 			{
 				bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;

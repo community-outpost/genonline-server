@@ -19,9 +19,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Identity
@@ -45,15 +43,15 @@ namespace GenOnlineService.Identity
 	{
 		private const int MaximumDeviceValueLength = 256;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly GameSessionService m_gameSessions;
 		private readonly IOpenIddictAuthorizationManager m_authorizations;
 		private readonly IOpenIddictTokenManager m_tokens;
 		private readonly SessionRegistry m_sessions;
 
-		public AuthSessionController(IDbContextFactory<AppDbContext> dbFactory, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, SessionRegistry sessions)
+		public AuthSessionController(GameSessionService gameSessions, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, SessionRegistry sessions)
 		{
 			m_sessions = sessions;
-			m_dbFactory = dbFactory;
+			m_gameSessions = gameSessions;
 			m_authorizations = authorizations;
 			m_tokens = tokens;
 		}
@@ -107,42 +105,17 @@ namespace GenOnlineService.Identity
 			}
 
 			string ipAddress = IPHelpers.NormalizeIP(HttpContext.Connection.RemoteIpAddress?.ToString());
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-
-			long? machineID = null;
-			if (sessionType == EUserSessionType.GameClient)
+			(PlayBan? evasionBan, string name, int tag) = await m_gameSessions.RegisterAsync(userID, sessionType, client, authorizationID, body, ipAddress);
+			if (evasionBan != null)
 			{
-				machineID = await Database.UserDevices.RegisterUserDevice(db, userID, body.MachineGuid ?? "NONE", body.MacAddress ?? "NONE", body.VolumeSerial ?? "NONE", ipAddress);
-				if (await EvasionCheck.CheckAsync(userID, ipAddress) is PlayBan evasionBan)
-				{
-					return EvasionCheck.Refusal(evasionBan);
-				}
+				return EvasionCheck.Refusal(evasionBan);
 			}
-
-			(string Name, int Tag) name = await Database.DisplayNames.Get(db, userID) ?? (String.Empty, 0);
-
-			await SessionHelpers.SetUsedLoggedIn(userID, sessionType, m_sessions);
-			await m_sessions.ClearDataFromUser(userID, sessionType);
-			await GameSessions.RegisterAsync(db, userID, sessionType, new GameSessionRegistration(authorizationID, client.ClientID, client.Game, DateTime.UtcNow, body.ExeCrc, body.IniCrc, body.AnticheatID ?? -1));
-			if (sessionType == EUserSessionType.GameClient)
-			{
-				await Database.GameSessionStore.SetMachine(db, userID, sessionType, authorizationID, machineID);
-
-				// staff review the finding, the player is not told, and an open finding with the same text is not raised again
-				if (AntiCheatDataRules.Finding(client.Game, body.ContentHashes, body.DataArchives) is string finding
-					&& !await Database.AntiCheat.HasOpenDeviceFinding(db, userID, finding))
-				{
-					await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, 0, finding);
-				}
-			}
-			AppMetrics.RecordAuthentication("session", client.ClientID, "success");
-			GenOnlineService.Rules.RuleRunner.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.GameSession, userID, ipAddress, (GenOnlineService.Rules.RuleEventFields.Client, client.ClientID)));
 
 			return Ok(new
 			{
 				user_id = userID,
-				display_name = name.Name,
-				name_tag = Database.DisplayNames.FormatTag(name.Tag),
+				display_name = name,
+				name_tag = Database.DisplayNames.FormatTag(tag),
 				session_type = sessionType.ToString(),
 				ws_url = $"{(Request.IsHttps ? "wss" : "ws")}://{Request.Host}{Request.PathBase}{GenOnlineService.Realtime.RealtimeHub.Path}"
 			});
@@ -203,27 +176,10 @@ namespace GenOnlineService.Identity
 		[RequirePermission(Permissions.UsersRevoke)]
 		public async Task<IActionResult> RevokeSessions(Int64 id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (!await Database.Users.Exists(db, id))
+			if (await m_gameSessions.RevokeAllAsync(id, ApiTokenPrincipals.TokenID(User), User.Identity?.Name ?? "token") is not int revoked)
 			{
 				return NotFound(Problem("not_found", new { what = "user" }));
 			}
-
-			int revoked = await SessionRevocation.RevokeUser(id, false, "revoke_sessions");
-
-			Database.Moderation.AddAuditRow(db, new AuditLogEntry
-			{
-				CreatedAt = DateTime.UtcNow,
-				ActorKind = AuditActorKinds.ServiceAccount,
-				ActorID = ApiTokenPrincipals.TokenID(User),
-				Actor = User.Identity?.Name ?? "token",
-				Action = "revoke_sessions",
-				TargetKind = AuditTargetKinds.User,
-				TargetID = id,
-				Source = "api",
-				Details = JsonSerializer.Serialize(new { authorizations = revoked })
-			});
-			await db.SaveChangesAsync();
 
 			return Ok(new { revoked_authorizations = revoked });
 		}

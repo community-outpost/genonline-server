@@ -46,6 +46,7 @@ namespace GenOnlineService.Identity
 		private readonly UpstreamAccounts m_upstream;
 		private readonly PasswordAccounts m_passwords;
 		private readonly Names.PlayerNames m_names;
+		private readonly AgreementService m_agreements;
 		private readonly IOpenIddictApplicationManager m_applications;
 		private readonly IOpenIddictAuthorizationManager m_authorizations;
 		private readonly AccountMail m_mail;
@@ -55,7 +56,7 @@ namespace GenOnlineService.Identity
 		private readonly SignUpLimiter m_signUpLimiter;
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
-			PasswordAccounts passwords, Names.PlayerNames names, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
+			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions)
 		{
 			m_settings = settings;
@@ -65,6 +66,7 @@ namespace GenOnlineService.Identity
 			m_upstream = upstream;
 			m_passwords = passwords;
 			m_names = names;
+			m_agreements = agreements;
 			m_applications = applications;
 			m_authorizations = authorizations;
 			m_mail = mail;
@@ -888,7 +890,7 @@ namespace GenOnlineService.Identity
 		}
 
 		private Task<IReadOnlyList<AgreementDocument>> OwedAgreements(Int64 userID)
-			=> Agreements.OwedAsync(HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>(), m_settings.Agreements, userID, HttpContext.RequestAborted);
+			=> m_agreements.OwedAsync(userID, HttpContext.RequestAborted);
 
 		private bool HasLiveGameConnection(Int64 userID) => m_sessions.GetSharedDataForUser(userID) != null;
 

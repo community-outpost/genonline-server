@@ -48,13 +48,11 @@ namespace GenOnlineService.Identity
 		{
 			foreach (AgreementDocument document in AgreementSettings.Required)
 			{
-				await Agreements.AcceptAsync(DbFactory, AgreementSettings, userID, document.Name, document.Version!, AgreementSource);
+				await m_agreements.AcceptAsync(userID, document.Name, document.Version!, AgreementSource);
 			}
 		}
 
 		private AgreementsSettings AgreementSettings => m_settings.Agreements;
-
-		private IDbContextFactory<AppDbContext> DbFactory => HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 		[HttpGet("~" + AgreementsPath)]
 		public async Task<IActionResult> AgreementsPage([FromQuery(Name = ReturnUrlField)] string? returnUrl, [FromQuery(Name = AgreementStepField)] string? step,
@@ -114,7 +112,7 @@ namespace GenOnlineService.Identity
 				{
 					return LocalRedirect(TermsStepUrl(target, rulesOwed.Version!));
 				}
-				await Agreements.AcceptAsync(DbFactory, AgreementSettings, user.ID, rulesOwed.Name, rulesOwed.Version!, AgreementSource);
+				await m_agreements.AcceptAsync(user.ID, rulesOwed.Name, rulesOwed.Version!, AgreementSource);
 				return LocalRedirect(target);
 			}
 
@@ -129,20 +127,15 @@ namespace GenOnlineService.Identity
 
 			if (rulesOwed != null)
 			{
-				await Agreements.AcceptAsync(DbFactory, AgreementSettings, user.ID, rulesOwed.Name, rulesOwed.Version!, AgreementSource);
+				await m_agreements.AcceptAsync(user.ID, rulesOwed.Name, rulesOwed.Version!, AgreementSource);
 			}
-			await Agreements.AcceptAsync(DbFactory, AgreementSettings, user.ID, termsOwed.Name, termsOwed.Version!, AgreementSource);
+			await m_agreements.AcceptAsync(user.ID, termsOwed.Name, termsOwed.Version!, AgreementSource);
 			return LocalRedirect(target);
 		}
 
 		private async Task<string> ChangedNotice(Int64 userID, AgreementDocument document, string withDate, string withoutDate)
 		{
-			bool earlier;
-			await using (AppDbContext db = await DbFactory.CreateDbContextAsync(HttpContext.RequestAborted))
-			{
-				earlier = (await Agreements.LatestAsync(db, userID, HttpContext.RequestAborted)).ContainsKey(document.Name);
-			}
-			if (!earlier)
+			if (!await m_agreements.HasAgreedToAnyVersionAsync(userID, document.Name, HttpContext.RequestAborted))
 			{
 				return String.Empty;
 			}
@@ -167,7 +160,7 @@ namespace GenOnlineService.Identity
 		{
 			var body = new StringBuilder();
 			body.Append(await ChangedNotice(userID, rules, "Agreements.RulesChanged", "Agreements.RulesChangedNoDate"));
-			foreach ((string id, int items) in Agreements.RuleCards)
+			foreach ((string id, int items) in AgreementService.RuleCards)
 			{
 				body.Append(CultureInfo.InvariantCulture, $"<section class=\"gp-rule-group\"><h2 class=\"gp-rule-title\">{PortalLook.Icon(RuleIcon(id))}<span>{WebUtility.HtmlEncode(T($"Rules.{id}.Title"))}</span></h2>");
 				body.Append(CultureInfo.InvariantCulture, $"<p class=\"gp-plain\">{WebUtility.HtmlEncode(T($"Rules.{id}.Intro"))}</p>");

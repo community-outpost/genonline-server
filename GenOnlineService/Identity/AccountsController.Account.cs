@@ -213,13 +213,7 @@ namespace GenOnlineService.Identity
 
 		private async Task<string> AgreementsCard(Int64 userID)
 		{
-			Dictionary<string, UserAgreement> latest;
-			IReadOnlyList<AgreementDocument> owed;
-			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
-			{
-				latest = await Agreements.LatestAsync(db, userID);
-				owed = await Agreements.OwedAsync(db, m_settings.Agreements, userID);
-			}
+			(Dictionary<string, UserAgreement> latest, IReadOnlyList<AgreementDocument> owed) = await m_agreements.StateAsync(userID);
 
 			var rows = new StringBuilder();
 			foreach (AgreementDocument document in m_settings.Agreements.Required)
