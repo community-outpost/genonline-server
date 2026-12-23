@@ -41,10 +41,14 @@ namespace GenOnlineService.Identity
 
 		private static readonly ILogger s_log = AppLog.For(typeof(UpstreamAccounts));
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly UserRepository m_accounts;
+		private readonly Names.DisplayNameRepository m_names;
 
-		public UpstreamAccounts(IDbContextFactory<AppDbContext> dbFactory)
+		public UpstreamAccounts(IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, Names.DisplayNameRepository names)
 		{
 			m_dbFactory = dbFactory;
+			m_accounts = accounts;
+			m_names = names;
 		}
 
 		// visitorId: the browser fingerprint the sign-in page left, carried through the provider; recorded before the evasion check reads it
@@ -85,8 +89,8 @@ namespace GenOnlineService.Identity
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
 
-			UserIdentity? identity = await Database.Users.GetIdentityTracked(db, provider.Name, subject);
-			User? user = identity == null ? null : await Database.Users.GetTracked(db, identity.UserID);
+			UserIdentity? identity = await m_accounts.GetIdentityTracked(db, provider.Name, subject);
+			User? user = identity == null ? null : await m_accounts.GetTracked(db, identity.UserID);
 
 			if (user == null)
 			{
@@ -116,8 +120,8 @@ namespace GenOnlineService.Identity
 					};
 					for (int attempt = 1; ; attempt++)
 					{
-						await Database.DisplayNames.AssignNewUser(db, user, attempt);
-						Database.Users.Add(db, user);
+						await m_names.AssignNewUser(db, user, attempt);
+						m_accounts.Add(db, user);
 						try
 						{
 							await db.SaveChangesAsync();
@@ -133,7 +137,7 @@ namespace GenOnlineService.Identity
 				}
 
 				identity = new UserIdentity { UserID = user.ID, Provider = provider.Name, ExternUid = subject, CreatedAt = now };
-				Database.Users.AddIdentity(db, identity);
+				m_accounts.AddIdentity(db, identity);
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -205,15 +209,15 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		private static async Task<User?> FindByVerifiedEmail(AppDbContext db, UpstreamProviderSettings provider, ClaimsPrincipal external)
+		private async Task<User?> FindByVerifiedEmail(AppDbContext db, UpstreamProviderSettings provider, ClaimsPrincipal external)
 		{
 			string? email = external.GetClaim(OpenIddictConstants.Claims.Email);
 			if (provider.AutoLinkVerifiedEmail && !String.IsNullOrEmpty(email)
 				&& String.Equals(external.GetClaim(OpenIddictConstants.Claims.EmailVerified), "true", StringComparison.OrdinalIgnoreCase))
 			{
 				string normalized = NameNormalizer.Normalize(email);
-				User? byEmail = await Database.Users.GetTrackedByEmail(db, normalized);
-				if (byEmail != null && !await Database.Users.HasIdentity(db, byEmail.ID, provider.Name))
+				User? byEmail = await m_accounts.GetTrackedByEmail(db, normalized);
+				if (byEmail != null && !await m_accounts.HasIdentity(db, byEmail.ID, provider.Name))
 				{
 					return byEmail;
 				}

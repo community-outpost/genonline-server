@@ -47,17 +47,21 @@ namespace GenOnlineService.Identity
 		public const string PasswordMethod = "password";
 
 		private static readonly ILogger s_log = AppLog.For(typeof(PasswordAccounts));
+		private readonly AccountsSettings m_accountsSettings;
 		private readonly PasswordSignInSettings m_settings;
 		private readonly UserManager<User> m_users;
 		private readonly SignInManager<User> m_signIn;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly UserRepository m_accounts;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory)
+		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts)
 		{
+			m_accountsSettings = settings;
 			m_settings = settings.Password;
 			m_users = users;
 			m_signIn = signIn;
 			m_dbFactory = dbFactory;
+			m_accounts = accounts;
 		}
 
 		// Whether a role of the user holds a permission that needs a second factor. Read from the database, not the few-second cache, so a
@@ -148,7 +152,7 @@ namespace GenOnlineService.Identity
 		{
 			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Database.Users.SetLastSignIn(db, user.ID, now);
+			await m_accounts.SetLastSignIn(db, user.ID, now);
 			user.LastSignInAt = now;
 		}
 
@@ -166,7 +170,7 @@ namespace GenOnlineService.Identity
 			DateTime now = DateTime.UtcNow;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var transaction = await db.Database.BeginTransactionAsync();
-			int updated = await Database.Users.SetPassword(db, userID, stamp, passwordHash, now);
+			int updated = await m_accounts.SetPassword(db, userID, stamp, passwordHash, now);
 			if (updated == 0)
 			{
 				return false;
@@ -213,10 +217,12 @@ namespace GenOnlineService.Identity
 		public const string DuplicateEmail = nameof(IdentityErrorDescriber.DuplicateEmail);
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly UserRepository m_accounts;
 
-		public GoUserValidator(IDbContextFactory<AppDbContext> dbFactory)
+		public GoUserValidator(IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts)
 		{
 			m_dbFactory = dbFactory;
+			m_accounts = accounts;
 		}
 
 		public async Task<IdentityResult> ValidateAsync(UserManager<User> manager, User user)
@@ -228,13 +234,13 @@ namespace GenOnlineService.Identity
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			string normalized = NameNormalizer.Normalize(user.Email);
-			string? stored = user.ID == 0 ? null : await Database.Users.NormalizedEmailOf(db, user.ID);
+			string? stored = user.ID == 0 ? null : await m_accounts.NormalizedEmailOf(db, user.ID);
 			if (user.ID != 0 && String.Equals(stored, normalized, StringComparison.Ordinal))
 			{
 				return IdentityResult.Success;
 			}
 
-			if (await Database.Users.AddressHeldByOther(db, normalized, user.ID))
+			if (await m_accounts.AddressHeldByOther(db, normalized, user.ID))
 			{
 				return IdentityResult.Failed(new IdentityError { Code = DuplicateEmail, Description = "This email address is already used by another account." });
 			}

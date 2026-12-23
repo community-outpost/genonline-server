@@ -111,7 +111,7 @@ namespace GenOnlineService
 			return new Arguments(command, userID, fromStdin, reason, confirmed, discord, clear);
 		}
 
-		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(),
+		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
 			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()));
 
 		private static string CliActor()
@@ -171,7 +171,7 @@ namespace GenOnlineService
 				if (parsed.Command == "name-reset")
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory()).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository()).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");

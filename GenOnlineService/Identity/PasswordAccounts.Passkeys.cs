@@ -56,5 +56,19 @@ namespace GenOnlineService.Identity
 			s_log.LogInformation("Created user {UserId} from a passkey sign-up", user.ID);
 			return new PasswordAccountResult(user, null);
 		}
+
+		// A passkey sign-up exists before its first passkey, and such an account gets no tokens until it has a way back in.
+		public Task<bool> HasSignInMethod(User user)
+			=> CanRemovePasskey(user, Array.Empty<byte>());
+
+		// Whether the account could still sign in with what it has left after losing one passkey.
+		public async Task<bool> CanRemovePasskey(User user, byte[] credentialId)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			List<string> providers = m_accountsSettings.EnabledProviders.Select(p => p.Name).ToList();
+			int identities = await m_accounts.IdentityCount(db, user.ID, providers);
+			int others = m_accountsSettings.On() ? await m_accounts.OtherPasskeyCount(db, user.ID, credentialId) : 0;
+			return Passkeys.OtherMethodRemains(user.PasswordHash != null && m_settings.Enabled, identities, others);
+		}
 	}
 }

@@ -27,10 +27,12 @@ namespace GenOnlineService.Names
 	public sealed class PlayerNames
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly DisplayNameRepository m_names;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names)
 		{
 			m_dbFactory = dbFactory;
+			m_names = names;
 		}
 
 		public async Task<Result<Empty>> RenameSelfAsync(Int64 me, string? requested)
@@ -49,7 +51,7 @@ namespace GenOnlineService.Names
 		internal async Task<Result<Empty>> KeepImportedNameAsync(long userId)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (!await Database.DisplayNames.KeepImportedName(db, userId))
+			if (!await m_names.KeepImportedName(db, userId))
 				return Result.Fail(ErrorCodes.NameReserved);
 			await AccessControl.NameChosen(userId);
 			return Result.Success();
@@ -74,7 +76,7 @@ namespace GenOnlineService.Names
 			try
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				(found, change) = await Database.DisplayNames.Choose(db, me, name, $"user:{me}");
+				(found, change) = await m_names.Choose(db, me, name, $"user:{me}");
 			}
 			catch (NameTagsExhaustedException)
 			{
@@ -113,7 +115,7 @@ namespace GenOnlineService.Names
 			(string Name, int Tag)? before;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				before = await Database.DisplayNames.Get(db, target);
+				before = await m_names.Get(db, target);
 			}
 			if (before == null)
 			{
@@ -126,7 +128,7 @@ namespace GenOnlineService.Names
 			if (result.Ok && renamed)
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				(string Name, int Tag)? after = await Database.DisplayNames.Get(db, target);
+				(string Name, int Tag)? after = await m_names.Get(db, target);
 				await Database.Moderation.LogAction(db, actor, ModerationActions.Rename, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
 				{
 					from = Database.DisplayNames.Format(before.Value.Name, before.Value.Tag),
@@ -150,7 +152,7 @@ namespace GenOnlineService.Names
 			NameChange? change;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				change = await Database.DisplayNames.ResetName(db, target, actor.Name);
+				change = await m_names.ResetName(db, target, actor.Name);
 				if (change == null)
 				{
 					return Result.NotFound("user");
@@ -226,7 +228,7 @@ namespace GenOnlineService.Names
 			NameChange? change;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				(outcome, change) = await Database.DisplayNames.Rename(db, userID, name, changedBy);
+				(outcome, change) = await m_names.Rename(db, userID, name, changedBy);
 			}
 
 			switch (outcome)

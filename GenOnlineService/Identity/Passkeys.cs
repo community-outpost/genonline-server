@@ -68,19 +68,5 @@ namespace GenOnlineService.Identity
 
 		public static bool OtherMethodRemains(bool passwordUsable, int enabledIdentities, int otherPasskeys)
 			=> passwordUsable || enabledIdentities > 0 || otherPasskeys > 0;
-
-		// A passkey sign-up exists before its first passkey, and such an account gets no tokens until it has a way back in.
-		public static Task<bool> HasSignInMethod(AccountsSettings settings, IDbContextFactory<AppDbContext> dbFactory, User user)
-			=> CanRemove(settings, dbFactory, user, Array.Empty<byte>());
-
-		// Whether the account could still sign in with what it has left after losing one passkey.
-		public static async Task<bool> CanRemove(AccountsSettings settings, IDbContextFactory<AppDbContext> dbFactory, User user, byte[] credentialId)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			List<string> providers = settings.EnabledProviders.Select(p => p.Name).ToList();
-			int identities = await Database.Users.IdentityCount(db, user.ID, providers);
-			int others = settings.On() ? await Database.Users.OtherPasskeyCount(db, user.ID, credentialId) : 0;
-			return OtherMethodRemains(user.PasswordHash != null && settings.Password.Enabled, identities, others);
-		}
 	}
 }

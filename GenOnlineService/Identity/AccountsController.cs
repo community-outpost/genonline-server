@@ -935,7 +935,7 @@ namespace GenOnlineService.Identity
 				return LocalRedirect(ConfirmationPendingUrl(AuthorizeAgain()));
 			}
 
-			if (!await Passkeys.HasSignInMethod(m_settings, DbFactory, user))
+			if (!await m_passwords.HasSignInMethod(user))
 			{
 				if (request.HasPromptValue(PromptValues.None))
 				{

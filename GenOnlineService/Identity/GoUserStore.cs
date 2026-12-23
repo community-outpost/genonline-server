@@ -29,14 +29,19 @@ namespace GenOnlineService.Identity
 		IUserEmailStore<User>, IUserLockoutStore<User>, IUserTwoFactorStore<User>, IUserAuthenticatorKeyStore<User>, IUserTwoFactorRecoveryCodeStore<User>, IUserPasskeyStore<User>
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly UserRepository m_accounts;
+		private readonly Names.DisplayNameRepository m_names;
 		private readonly IDataProtector m_authenticatorKeys;
 		// where the case videos and screenshots are, which an erasure deletes; null in a host without them
 		private readonly GenOnlineService.Rest.CaseMediaSettings? m_caseMedia;
 		private readonly AccountSupportService m_support;
 
-		public GoUserStore(IDbContextFactory<AppDbContext> dbFactory, IDataProtectionProvider dataProtection, AccountSupportService support, GenOnlineService.Rest.CaseMediaSettings? caseMedia = null)
+		public GoUserStore(IDbContextFactory<AppDbContext> dbFactory, IDataProtectionProvider dataProtection, AccountSupportService support, UserRepository accounts,
+			Names.DisplayNameRepository names, GenOnlineService.Rest.CaseMediaSettings? caseMedia = null)
 		{
 			m_dbFactory = dbFactory;
+			m_accounts = accounts;
+			m_names = names;
 			m_support = support;
 			m_authenticatorKeys = dataProtection.CreateProtector("GenOnline.Identity.AuthenticatorKey");
 			m_caseMedia = caseMedia;
@@ -89,14 +94,14 @@ namespace GenOnlineService.Identity
 
 			// in one transaction with the checks, so a refused sign-up leaves nothing behind
 			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-			if (await Database.Users.AddressHeldByOther(db, user.EmailNormalized, user.ID, cancellationToken))
+			if (await m_accounts.AddressHeldByOther(db, user.EmailNormalized, user.ID, cancellationToken))
 			{
 				await transaction.RollbackAsync(cancellationToken);
 				return DuplicateAddress();
 			}
 			for (int attempt = 1; ; attempt++)
 			{
-				await Database.DisplayNames.AssignNewUser(db, user, attempt);
+				await m_names.AssignNewUser(db, user, attempt);
 				db.Users.Add(user);
 				try
 				{
@@ -109,7 +114,7 @@ namespace GenOnlineService.Identity
 					// The check runs on its own connection, so it sees the other sign-up's commit whatever this context's transaction saw.
 					db.Entry(user).State = EntityState.Detached;
 					await using AppDbContext fresh = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-					if (await Database.Users.AddressHeldByOther(fresh, user.EmailNormalized, user.ID, cancellationToken))
+					if (await m_accounts.AddressHeldByOther(fresh, user.EmailNormalized, user.ID, cancellationToken))
 					{
 						await transaction.RollbackAsync(cancellationToken);
 						return DuplicateAddress();
@@ -160,7 +165,7 @@ namespace GenOnlineService.Identity
 			}
 
 			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-			if (await Database.Users.AddressHeldByOther(db, user.EmailNormalized, user.ID, cancellationToken))
+			if (await m_accounts.AddressHeldByOther(db, user.EmailNormalized, user.ID, cancellationToken))
 			{
 				await transaction.RollbackAsync(cancellationToken);
 				return DuplicateAddress();
