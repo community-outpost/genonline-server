@@ -126,10 +126,14 @@ namespace GenOnlineService.Rest
 		// The badge of the sidebar: direct messages and staff groups, the conversations somebody waits for an answer in
 		public static async Task<int> UnreadAsync(AppDbContext db, long me, CancellationToken cancellationToken = default)
 		{
+			// every open portal page asks this every few seconds, so it only counts: no group members, no last lines, no names
 			HashSet<long> blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
-			long[] staff = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Where(g => g.Group.Kind == GroupKind.Staff).Select(g => g.Group.ID).ToArray();
-			return (await Database.Chat.GetGroupConversations(db, me, staff, blocked, cancellationToken)).Sum(c => c.Unread)
-				+ (await RealtimeHub.ListedDirectConversationsAsync(db, me, blocked)).Sum(d => d.Unread);
+			long[] staff = await Database.Chat.GetStaffGroupIdsOf(db, me, StaffRoles.RolesOf(me), cancellationToken);
+			Dictionary<long, int> direct = await Database.Chat.GetUnreadDirect(db, me, null, cancellationToken);
+			// as the list of conversations: with staff, or with a friend who is not blocked
+			HashSet<long> friends = direct.Keys.All(other => RealtimeHub.IsStaffConversation(me, other)) ? [] : await Database.Social.GetFriends(db, me);
+			return (await Database.Chat.GetUnreadGroups(db, me, staff, blocked, cancellationToken)).Values.Sum()
+				+ direct.Where(d => RealtimeHub.IsStaffConversation(me, d.Key) || (friends.Contains(d.Key) && !blocked.Contains(d.Key))).Sum(d => d.Value);
 		}
 
 		// The live lobbies of this copy with the people in them, then the lobbies and matches that chatted lately

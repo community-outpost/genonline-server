@@ -333,6 +333,35 @@ public class StaffWebChatTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task GroupsCountTheirUnreadLinesAndNameTheirLastOne(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long me) = await Person(probe, "Reader");
+		(_, long friend) = await Person(probe, "Friend");
+		(_, long blocked) = await Person(probe, "Blocked");
+		await using AppDbContext db = probe.Open();
+		long busy = (await Database.Chat.CreateGroup(db, me, "Busy", [friend, blocked])).Group.ID;
+		long unreadOnly = (await Database.Chat.CreateGroup(db, me, "Unread", [friend])).Group.ID;
+		long quiet = (await Database.Chat.CreateGroup(db, me, "Quiet", [friend])).Group.ID;
+		ChatMessage read = await Database.Chat.InsertGroupMessage(db, busy, friend, ChatMessageTypes.Chat, "read");
+		await Database.Chat.SetReadMarker(db, me, Database.Chat.GroupConversationKey(busy), read.ID);
+		await Database.Chat.InsertGroupMessage(db, busy, me, ChatMessageTypes.Chat, "mine");
+		ChatMessage removed = await Database.Chat.InsertGroupMessage(db, busy, friend, ChatMessageTypes.Chat, "removed");
+		await db.ChatMessages.Where(m => m.ID == removed.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, DateTime.UtcNow));
+		ChatMessage last = await Database.Chat.InsertGroupMessage(db, busy, friend, ChatMessageTypes.Chat, "unread");
+		await Database.Chat.InsertGroupMessage(db, busy, blocked, ChatMessageTypes.Chat, "hidden");
+		await Database.Chat.InsertGroupMessage(db, unreadOnly, friend, ChatMessageTypes.Chat, "one");
+		ChatMessage two = await Database.Chat.InsertGroupMessage(db, unreadOnly, friend, ChatMessageTypes.Chat, "two");
+
+		List<Database.GroupConversation> found = await Database.Chat.GetGroupConversations(db, me, [busy, unreadOnly, quiet], [blocked]);
+		Assert.Equal([(busy, 1, (long?)last.ID), (unreadOnly, 2, two.ID), (quiet, 0, null)], found.Select(c => (c.GroupID, c.Unread, c.Last?.ID)));
+		Assert.Equal(2, (await Database.Chat.GetGroupConversations(db, me, [busy], null)).Single().Unread);
+		Assert.Empty(await Database.Chat.GetGroupConversations(db, me, [], [blocked]));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheLiveStreamSendsOwnConversationsOnlyAndALineAgainOnceItChanges(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
