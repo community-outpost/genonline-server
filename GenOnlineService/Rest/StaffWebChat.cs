@@ -306,11 +306,15 @@ namespace GenOnlineService.Rest
 			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
 		}
 
-		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation)
+		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation, long messageID)
 		{
 			if (!RealtimeHub.TryParseChannel(conversation, out string kind, out long target) || kind is not ("dm" or "group") || target <= 0)
 			{
 				return Result.Invalid("conversation");
+			}
+			if (messageID <= 0)
+			{
+				return Result.Invalid("message_id");
 			}
 			string key = kind == "dm" ? Database.Chat.DirectConversationKey(target) : Database.Chat.GroupConversationKey(target);
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
@@ -318,7 +322,7 @@ namespace GenOnlineService.Rest
 			{
 				return Result.Fail(ErrorCodes.GroupNotMember);
 			}
-			if (await Database.Chat.MarkConversationRead(db, me, key))
+			if (await Database.Chat.SetReadMarker(db, me, key, messageID))
 			{
 				// the game and the chat client of the same person clear their unread mark too
 				await RealtimeOut.User(me).ReadMarker(new ReadMarkerEvent { ChannelId = key });
@@ -538,6 +542,11 @@ namespace GenOnlineService.Rest
 				}
 				foreach (ChatMessage row in rows)
 				{
+					// the permission can go while a long batch is read and written, and the page then connects again without it
+					if (logs && !ReadsLogs(me))
+					{
+						return;
+					}
 					sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
 					await response.WriteAsync(EventOf(LineOf(row, me, logs, names)), cancellationToken);
 				}
@@ -628,7 +637,7 @@ namespace GenOnlineService.Rest
 			return sent.Ok ? RestResults.Ok(new PortalWebChatSent { MessageId = sent.Data!.MessageId }) : RestResults.Fail(sent.Code!, sent.Params);
 		}
 
-		[EndpointSummary("Marks a direct or group conversation read for the caller.")]
+		[EndpointSummary("Marks a direct or group conversation read for the caller up to one of its lines.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[RequireStaffArea]
 		[HttpPost("~/api/v1/admin/webchat/read")]
@@ -638,7 +647,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			return await StaffWebChat.ReadAsync(m_dbFactory, me, body?.Conversation) is Failure failure ? RestResults.Fail(failure) : NoContent();
+			return await StaffWebChat.ReadAsync(m_dbFactory, me, body?.Conversation, body?.MessageId ?? 0) is Failure failure ? RestResults.Fail(failure) : NoContent();
 		}
 
 		[EndpointSummary("Translates one line the caller may read to English.")]

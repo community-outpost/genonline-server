@@ -155,6 +155,10 @@ namespace GenOnlineService.Portal.Client
 	public sealed record PortalWebChatRead
 	{
 		public string? Conversation { get; init; }
+
+		// The newest line the page has, as a later one was not seen yet
+		[JsonPropertyName("message_id")]
+		public long MessageId { get; init; }
 	}
 
 	public sealed record PortalWebChatTranslate

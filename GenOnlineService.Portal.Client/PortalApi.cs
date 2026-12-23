@@ -468,7 +468,7 @@ namespace GenOnlineService.Portal.Client
 			}
 		}
 
-		public Task<PortalOutcome> ReadWebChatAsync(string conversation) => SendAsync(HttpMethod.Post, PortalRoutes.WebChat + "/read", new PortalWebChatRead { Conversation = conversation });
+		public Task<PortalOutcome> ReadWebChatAsync(string conversation, long messageId) => SendAsync(HttpMethod.Post, PortalRoutes.WebChat + "/read", new PortalWebChatRead { Conversation = conversation, MessageId = messageId });
 
 		public Task<PortalAnswer<PortalWebChatLine>> TranslateWebChatLineAsync(long id) => SendForAsync<PortalWebChatLine>(HttpMethod.Post, $"{PortalRoutes.WebChat}/messages/{id}/translate", new { });
 

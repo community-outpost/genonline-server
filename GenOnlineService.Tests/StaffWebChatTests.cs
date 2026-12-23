@@ -206,6 +206,21 @@ public class PortalWebChatFeedTests
 		PortalWebChatLine gone = Line(2, "dm:4", seconds: 5) with { Line = Line(2, "dm:4", seconds: 5).Line with { Deleted = true, Text = "" } };
 		feed.Read("data: " + JsonSerializer.Serialize(gone, PortalJson.Options), s_now);
 		Assert.True(feed.IsCurrent("dm:4", gone.Line.CreatedAt));
+		Assert.Equal((2, null), (feed.Newest("dm:4"), feed.Newest("dm:5")));
+	}
+
+	[Fact]
+	public void AWorseHitOfTheOtherKindReplacesTheAlertOfItsLine()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "low", kind: PortalWebChatHit.Suspected), 1);
+		alerts.MarkRead();
+		alerts.Add(Line(1, severity: "high"), 1);
+		PortalWebChatAlert one = Assert.Single(alerts.Items);
+		Assert.Equal((PortalWebChatHit.Filter, "high", 1, false), (one.Kind, one.Severity, one.Times, one.Read));
+		// a list stored with two alerts of one line loads with the worse one
+		alerts.Load([one with { Severity = "low" }, one], s_now);
+		Assert.Equal("high", Assert.Single(alerts.Items).Severity);
 	}
 
 	[Fact]
@@ -374,7 +389,7 @@ public class StaffWebChatTests
 		(AdminBrowser admin, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
 		(AdminBrowser player, long plain) = await Person(probe, "Plain");
 		(_, long other) = await Person(probe, "Other");
-		long staffGroup, foreignGroup, foreignLine;
+		long staffGroup, foreignGroup, foreignLine, helpLine;
 		int room;
 		await using (AppDbContext db = probe.Open())
 		{
@@ -387,7 +402,7 @@ public class StaffWebChatTests
 			foreignGroup = (await Database.Chat.CreateGroup(db, plain, "Friends", [other])).Group.ID;
 			await Database.Chat.InsertGroupMessage(db, foreignGroup, plain, ChatMessageTypes.Chat, "between friends");
 			foreignLine = (await Database.Chat.InsertDirectMessage(db, plain, other, ChatMessageTypes.Chat, "between players")).ID;
-			await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "help me please");
+			helpLine = (await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "help me please")).ID;
 			await Database.Chat.InsertChannelMessage(db, room, plain, ChatMessageTypes.Chat, "i will kill you");
 			await Database.Chat.InsertLobbyMessage(db, 880001, null, plain, ChatMessageTypes.Chat, "lobby talk");
 		}
@@ -435,7 +450,7 @@ public class StaffWebChatTests
 		// a direct message is read by both sides, writing to a stranger is audited, and reading clears the unread mark
 		Assert.Equal(["help me please"], Texts(await moderator.Get(Base + "/messages?conversation=dm:" + plain)));
 		Assert.Equal(200, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "dm:" + plain, content = " what is wrong? " }, csrf)).Status);
-		Assert.Equal(204, (await moderator.SendJson("POST", Base + "/read", new { conversation = "dm:" + plain }, csrf)).Status);
+		Assert.Equal(204, (await moderator.SendJson("POST", Base + "/read", new { conversation = "dm:" + plain, message_id = helpLine }, csrf)).Status);
 		Assert.Equal(["what is wrong?", "help me please"], Texts(await moderator.Get(Base + "/messages?conversation=dm:" + plain)));
 
 		Assert.Equal(200, (await admin.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = "hello team" }, adminCsrf)).Status);
@@ -638,6 +653,74 @@ public class StaffWebChatTests
 		Assert.Equal(1, written.Split("buenas noches").Length - 1);
 		Assert.Equal(1, written.Split("for the warden").Length - 1);
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
+	}
+
+	// Runs a step once a text was written
+	private sealed class HookedBody(string text, Func<Task> step) : MemoryStream
+	{
+		private bool m_done;
+
+		public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+		{
+			await base.WriteAsync(buffer, cancellationToken);
+			if (!m_done && Encoding.UTF8.GetString(ToArray()).Contains(text))
+			{
+				m_done = true;
+				await step();
+			}
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheStreamStopsInsideABatchOnceTheLogPermissionIsGone(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
+		(_, long plain) = await Person(probe, "Plain");
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		await Database.Chat.InsertLobbyMessage(db, 880003, null, plain, ChatMessageTypes.Chat, "first lobby line");
+		await Database.Chat.InsertLobbyMessage(db, 880003, null, plain, ChatMessageTypes.Chat, "second lobby line");
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+		var context = new DefaultHttpContext();
+		var body = new HookedBody("first lobby line", async () =>
+		{
+			await using AppDbContext other = probe.Open();
+			await other.UserRoles.Where(r => r.UserID == chief).ExecuteDeleteAsync();
+			await StaffRoles.Reload(other);
+		});
+		context.Response.Body = body;
+		await StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api }, chief, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		string written = Encoding.UTF8.GetString(body.ToArray());
+		Assert.Contains("first lobby line", written);
+		Assert.DoesNotContain("second lobby line", written);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AChatIsReadOnlyUpToTheLineThePageHas(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		(_, long other) = await Person(probe, "Other");
+		await using AppDbContext db = probe.Open();
+		ChatMessage seen = await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "seen");
+		await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "not seen yet");
+		ChatMessage foreign = await Database.Chat.InsertDirectMessage(db, other, warden, ChatMessageTypes.Chat, "another chat");
+		string key = Database.Chat.DirectConversationKey(plain);
+
+		async Task<int> Unread() => (await Database.Chat.GetUnreadDirect(db, warden, [plain])).GetValueOrDefault(plain);
+		Assert.NotNull(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, 0));
+		// a line of another chat moves nothing
+		Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, foreign.ID));
+		Assert.Equal(2, await Unread());
+		Assert.Null(await StaffWebChat.ReadAsync(new ProbeFactory(probe), warden, key, seen.ID));
+		Assert.Equal(1, await Unread());
 	}
 
 	[ProbeTheory]

@@ -494,11 +494,11 @@
         bool unlisted = m_unlisted.Contains(conversation);
         bool unread = unlisted || (Room?.Unread ?? 0) > 0;
         SetUnread(conversation, _ => 0);
-        if (unread && PortalWebChatText.IsPrivate(conversation))
+        if (unread && PortalWebChatText.IsPrivate(conversation) && m_feed.Newest(conversation) is long newest)
         {
             try
             {
-                PortalOutcome read = await Api.ReadWebChatAsync(conversation);
+                PortalOutcome read = await Api.ReadWebChatAsync(conversation, newest);
                 if (unlisted && read.Ok)
                 {
                     m_unlisted.Remove(conversation);

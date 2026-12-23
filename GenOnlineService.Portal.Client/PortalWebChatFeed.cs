@@ -73,6 +73,9 @@ namespace GenOnlineService.Portal.Client
 		// False while the host has a newer line of the conversation than the page
 		public bool IsCurrent(string conversation, DateTime? lastAt) => lastAt == null || Lines(conversation).Concat(m_removed.Values.Where(l => l.Line.Conversation == conversation)).Any(l => l.Line.CreatedAt >= lastAt);
 
+		// The newest line of the conversation that came, removed ones too, null before the first
+		public long? Newest(string conversation) => Lines(conversation).Concat(m_removed.Values.Where(l => l.Line.Conversation == conversation)).Max(l => (long?)l.Id);
+
 		// Counted once after each change, as the page asks for every room at every drawing
 		public int Flagged(string conversation)
 		{
@@ -229,7 +232,7 @@ namespace GenOnlineService.Portal.Client
 
 		public void Load(IEnumerable<PortalWebChatAlert> items, DateTime utcNow)
 		{
-			m_items = items.Where(a => utcNow - a.At < Kept).OrderByDescending(a => a.At).Take(Cap).ToList();
+			m_items = items.Where(a => utcNow - a.At < Kept).OrderByDescending(a => a.At).ThenByDescending(a => Rank(a.Severity)).DistinctBy(a => a.LineId).Take(Cap).ToList();
 			foreach (PortalWebChatAlert item in m_items)
 			{
 				m_seen[item.LineId] = Rank(item.Severity);
@@ -258,7 +261,9 @@ namespace GenOnlineService.Portal.Client
 				Severity = hit.Severity,
 				At = line.Line.CreatedAt
 			};
-			int same = m_items.FindIndex(a => a.PlayerId == alert.PlayerId && a.Kind == alert.Kind && a.Conversation == alert.Conversation && (alert.At - a.At).Duration() <= Repeat);
+			// a line has one alert, also when the worse hit is of the other kind
+			int same = m_items.FindIndex(a => a.LineId == line.Id);
+			same = same >= 0 ? same : m_items.FindIndex(a => a.PlayerId == alert.PlayerId && a.Kind == alert.Kind && a.Conversation == alert.Conversation && (alert.At - a.At).Duration() <= Repeat);
 			if (same >= 0)
 			{
 				PortalWebChatAlert before = m_items[same];
