@@ -331,6 +331,22 @@ public class StaffWebChatTests
 		Assert.Equal(403, (await admin.SendJson("POST", Base + "/messages", new { conversation = "group:" + staffGroup, content = "still here" }, adminCsrf)).Status);
 	}
 
+	[Fact]
+	public void AReconnectOfTheLiveStreamIsNotAuditedAgain()
+	{
+		const long reader = 990_000_033;
+		DateTime now = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+		Assert.Null(StaffWebChat.ViewingFrom(reader, 500, now));
+		StaffWebChat.Viewing(reader, 500, now);
+
+		Assert.Equal(500, StaffWebChat.ViewingFrom(reader, 500, now.AddSeconds(30)));
+		Assert.Equal(500, StaffWebChat.ViewingFrom(reader, 620, now.AddSeconds(30)));
+		// further back than the audit entry says, or after the page was away, it is a new viewing
+		Assert.Null(StaffWebChat.ViewingFrom(reader, 499, now.AddSeconds(30)));
+		Assert.Null(StaffWebChat.ViewingFrom(reader, 620, now + StaffWebChat.ViewingGap));
+		Assert.Null(StaffWebChat.ViewingFrom(reader + 1, 620, now.AddSeconds(30)));
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task GroupsCountTheirUnreadLinesAndNameTheirLastOne(string provider)

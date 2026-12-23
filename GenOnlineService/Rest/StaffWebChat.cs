@@ -50,6 +50,17 @@ namespace GenOnlineService.Rest
 		// The rate limit and the slow mode of a staff member without a realtime connection count on an object of their own
 		private static readonly ConcurrentDictionary<long, object> s_limitKeys = new();
 
+		// When the stream of a chat log reader last ran and the message id its audit entry names, so a reconnect is not audited again
+		// shortcut: kept per service copy, so a reconnect that lands on another copy is audited once more
+		private static readonly ConcurrentDictionary<long, (DateTime At, long From)> s_viewing = new();
+		internal static readonly TimeSpan ViewingGap = TimeSpan.FromMinutes(1);
+
+		// The message id the audited viewing of this reader started at, or null when this stream starts a new one: after a gap, or from further back than the entry says
+		internal static long? ViewingFrom(long me, long start, DateTime now) =>
+			s_viewing.TryGetValue(me, out (DateTime At, long From) viewing) && now - viewing.At < ViewingGap && start >= viewing.From ? viewing.From : null;
+
+		internal static void Viewing(long me, long from, DateTime now) => s_viewing[me] = (now, from);
+
 		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
@@ -424,12 +435,21 @@ namespace GenOnlineService.Rest
 		public static async Task StreamAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long me, long? afterID, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
 		{
 			long start;
+			// null while the caller reads no chat logs; a permission gained while the stream runs is audited by the next stream
+			long? viewingFrom = null;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
 				start = afterID ?? await Database.Chat.LastMessageId(db, cancellationToken);
 				if (ReadsLogs(me))
 				{
-					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start });
+					DateTime opened = time.GetUtcNow().UtcDateTime;
+					viewingFrom = ViewingFrom(me, start, opened);
+					if (viewingFrom == null)
+					{
+						await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start });
+						viewingFrom = start;
+					}
+					Viewing(me, viewingFrom.Value, opened);
 				}
 			}
 
@@ -456,6 +476,10 @@ namespace GenOnlineService.Rest
 				}
 				bool logs = ReadsLogs(me);
 				DateTime now = time.GetUtcNow().UtcDateTime;
+				if (viewingFrom is long from)
+				{
+					Viewing(me, from, now);
+				}
 				List<ChatMessage> rows;
 				Dictionary<long, (string Name, int Tag)> names;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
