@@ -54,7 +54,8 @@ namespace GenOnlineService.Portal.Client
 			return (m_passed.FindLast(p => utcNow - p.At >= Overlap) is { Id: > 0 } old ? old : m_passed[0]).Id;
 		}
 
-		// The seconds since the stream last brought a line or a sign of life, which a new stream looks back over for removals. The id a stream opens with is no news yet
+		// The seconds since the stream last brought a new line or a sign of life, which a new stream looks back over for removals.
+		// The id a stream opens with and the changes of older lines that follow do not count, as the stream can break before the last of them
 		public long AwaySeconds(DateTime utcNow)
 		{
 			m_heardAt ??= utcNow;
@@ -157,7 +158,7 @@ namespace GenOnlineService.Portal.Client
 				m_event = null;
 				return null;
 			}
-			if (!text.StartsWith("id: ", StringComparison.Ordinal))
+			if (text.StartsWith(':'))
 			{
 				m_heardAt = utcNow;
 			}
@@ -167,6 +168,10 @@ namespace GenOnlineService.Portal.Client
 			}
 			else if (text.StartsWith("data: ", StringComparison.Ordinal) && JsonSerializer.Deserialize<PortalWebChatLine>(text.AsSpan(6), PortalJson.Options) is PortalWebChatLine line)
 			{
+				if (line.Id > (LastId ?? -1))
+				{
+					m_heardAt = utcNow;
+				}
 				if (line.Line.Deleted)
 				{
 					m_removed[line.Id] = line;

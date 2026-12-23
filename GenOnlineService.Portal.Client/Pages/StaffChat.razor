@@ -486,8 +486,8 @@
 
     private async Task MarkReadAsync()
     {
-        // on a phone an open side pane covers the conversation
-        if (m_current is not string conversation || m_module == null || !await m_module.InvokeAsync<bool>("isVisible") || (m_side != null && await m_module.InvokeAsync<bool>("isNarrow")))
+        // a conversation that failed to load was not read, and on a phone an open side pane covers it
+        if (m_current is not string conversation || !m_feed.IsLoaded(conversation) || m_module == null || !await m_module.InvokeAsync<bool>("isVisible") || (m_side != null && await m_module.InvokeAsync<bool>("isNarrow")))
         {
             return;
         }

@@ -192,6 +192,17 @@ public class PortalWebChatFeedTests
 		feed.Read("id: 7", s_now.AddSeconds(50));
 		feed.Read("", s_now.AddSeconds(50));
 		Assert.Equal(20, feed.AwaySeconds(s_now.AddSeconds(60)));
+		void Event(PortalWebChatLine line, int seconds)
+		{
+			feed.Read("id: " + line.Id, s_now.AddSeconds(seconds));
+			feed.Read("data: " + JsonSerializer.Serialize(line, PortalJson.Options), s_now.AddSeconds(seconds));
+			feed.Read("", s_now.AddSeconds(seconds));
+		}
+		// nor has one that broke among the removals it missed, only a new line comes after all of them
+		Event(Line(5) with { Line = Line(5).Line with { Deleted = true, Text = "" } }, 55);
+		Assert.Equal(20, feed.AwaySeconds(s_now.AddSeconds(60)));
+		Event(Line(8), 58);
+		Assert.Equal(2, feed.AwaySeconds(s_now.AddSeconds(60)));
 		Assert.Equal(0, feed.AwaySeconds(s_now));
 	}
 
