@@ -825,6 +825,8 @@
             }
             bool visible = await m_module!.InvokeAsync<bool>("isVisible");
             (bool alerted, bool beep, bool current, bool unknown) = (false, false, false, false);
+            // the unread counts change once at the end, as each change draws the whole page
+            Dictionary<string, int> unread = [];
             while (m_arrived.TryDequeue(out (PortalWebChatLine Line, bool New) arrived))
             {
                 (PortalWebChatLine line, bool isNew) = arrived;
@@ -833,7 +835,7 @@
                 // the count of a private chat that was just read from the host holds this line already
                 if (isNew && line.Line.Sender.Id != Me && !(PortalWebChatText.IsPrivate(conversation) && line.Line.CreatedAt <= room?.LastAt))
                 {
-                    SetUnread(conversation, n => n + 1);
+                    unread[conversation] = unread.GetValueOrDefault(conversation) + 1;
                 }
                 alerted |= m_alerts.Removed(line);
                 if (m_alerts.Add(line, Me) is PortalWebChatAlert alert)
@@ -854,6 +856,10 @@
                 {
                     Trim(conversation);
                 }
+            }
+            foreach ((string conversation, int added) in unread)
+            {
+                SetUnread(conversation, n => n + added);
             }
             if (alerted)
             {
