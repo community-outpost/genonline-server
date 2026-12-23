@@ -696,6 +696,9 @@ public class StaffWebChatTests
 		(_, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
 		(_, long plain) = await Person(probe, "Plain");
 		await using AppDbContext db = probe.Open();
+		// a moderator still opens the portal, so only the lost chat logs end the stream
+		db.UserRoles.Add(new UserRole { UserID = chief, Role = StaffRoles.Moderator, Source = AuthoritySources.Local, GrantedAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
 		await StaffRoles.Reload(db);
 		await Database.Chat.InsertLobbyMessage(db, 880003, null, plain, ChatMessageTypes.Chat, "first lobby line");
 		await Database.Chat.InsertLobbyMessage(db, 880003, null, plain, ChatMessageTypes.Chat, "second lobby line");
@@ -705,8 +708,9 @@ public class StaffWebChatTests
 		var body = new HookedBody("first lobby line", async () =>
 		{
 			await using AppDbContext other = probe.Open();
-			await other.UserRoles.Where(r => r.UserID == chief).ExecuteDeleteAsync();
+			await other.UserRoles.Where(r => r.UserID == chief && r.Role == StaffRoles.Admin).ExecuteDeleteAsync();
 			await StaffRoles.Reload(other);
+			Assert.True(Permissions.OpensPortalArea(StaffRoles.PermissionsOf(chief)));
 		});
 		context.Response.Body = body;
 		await StaffWebChat.StreamAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api }, chief, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);

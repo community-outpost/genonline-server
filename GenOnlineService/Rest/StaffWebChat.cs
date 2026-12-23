@@ -502,8 +502,8 @@ namespace GenOnlineService.Rest
 			TimeSpan lookBack = LiveLookBack + away;
 			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
-				// a role taken away closes the stream at once, and the reconnect is refused
-				if (!Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)))
+				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
+				if (!Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || !Failover.RealtimeFailover.Serving)
 				{
 					return;
 				}
