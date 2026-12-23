@@ -28,13 +28,20 @@ namespace GenOnlineService.Rest
 	[AllowAnonymous]
 	public sealed class ChatFilterController : ControllerBase
 	{
+		private readonly TextRuleService m_rules;
+
+		public ChatFilterController(TextRuleService rules)
+		{
+			m_rules = rules;
+		}
+
 		[EndpointSummary("Reads the chat filter list; If-None-Match with the ETag answers 304.")]
 		[ProducesResponseType<ChatFilterList>(StatusCodes.Status200OK)]
 		[ProducesResponseType(StatusCodes.Status304NotModified)]
 		[HttpGet("~/api/v1/chat/filter")]
 		public IActionResult Get()
 		{
-			TextRuleSet set = TextChecks.Current;
+			TextRuleSet set = m_rules.Current;
 			ChatFilterList list = set.ChatFilter;
 			Response.Headers[HeaderNames.ETag] = list.Etag;
 			Response.Headers[HeaderNames.CacheControl] = "public, max-age=300";

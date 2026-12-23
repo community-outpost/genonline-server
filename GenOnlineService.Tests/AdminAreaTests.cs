@@ -85,6 +85,7 @@ internal sealed class AdminBrowser
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
 		services.AddIntegrations();
 		services.AddAccountSupport();
+		GenOnlineService.TextRules.TextRuleWiring.AddTextRules(services);
 		services.AddSingleton(accounts);
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);

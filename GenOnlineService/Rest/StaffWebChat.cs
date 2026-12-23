@@ -290,7 +290,7 @@ namespace GenOnlineService.Rest
 			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names, lobbies)).ToList(), HasMore = more }, null);
 		}
 
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, ILogger log, long me, PortalWebChatSend? request)
+		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, TextRules.TextRuleSet textRules, ILogger log, long me, PortalWebChatSend? request)
 		{
 			string content = request?.Content?.Trim() ?? String.Empty;
 			if (content.Length == 0)
@@ -338,7 +338,7 @@ namespace GenOnlineService.Rest
 			{
 				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
-			return await ChatSending.SendAsync(dbFactory, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
+			return await ChatSending.SendAsync(dbFactory, textRules, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
 		}
 
 		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation, long messageID)
@@ -638,10 +638,12 @@ namespace GenOnlineService.Rest
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
 		private readonly SessionRegistry m_sessions;
+		private readonly TextRules.TextRuleService m_textRules;
 		private readonly ILogger<StaffWebChatController> m_log;
 
-		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, ILogger<StaffWebChatController> log)
+		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, TextRules.TextRuleService textRules, ILogger<StaffWebChatController> log)
 		{
+			m_textRules = textRules;
 			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
@@ -688,7 +690,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_sessions, m_log, me, body);
+			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_sessions, m_textRules.Current, m_log, me, body);
 			return sent.Ok ? RestResults.Ok(new PortalWebChatSent { MessageId = sent.Data!.MessageId }) : RestResults.Fail(sent.Code!, sent.Params);
 		}
 

@@ -121,7 +121,7 @@ namespace GenOnlineService.Realtime
 		public static object LimitKey(long user, SharedUserData connection) => s_portalLimitKeys.TryGetValue(user, out object? key) ? key : connection;
 
 		// limitKey is the object the channel rate limit and the slow mode of a room count on: LimitKey for a connection and PortalLimitKey for the portal
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
+		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, TextRules.TextRuleSet textRules, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
 		{
 			bool channel = route.Kind == "channel";
 			Sanction? mute;
@@ -147,7 +147,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// the text rules may block the message, the text itself is stored and delivered as written
-			if (TextRules.TextChecks.ChatRefusal(content, author) is Failure refused)
+			if (textRules.ChatRefusal(content, author) is Failure refused)
 			{
 				return refused;
 			}

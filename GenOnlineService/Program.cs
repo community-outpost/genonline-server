@@ -1083,6 +1083,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
+			GenOnlineService.TextRules.TextRuleWiring.AddTextRules(builder.Services);
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
 			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();
@@ -1306,6 +1307,7 @@ namespace GenOnlineService
 			ServiceLocator.Services = app.Services;
 			GameSessions.Shared = app.Services.GetRequiredService<GameSessions>();
 			AccessControl.Shared = app.Services.GetRequiredService<AccessControl>();
+			GenOnlineService.TextRules.TextRuleService.Shared = app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>();
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
@@ -1841,10 +1843,7 @@ namespace GenOnlineService
 
 					await RunObservedBackgroundJobAsync("text_rules_reload", app.Logger, async () =>
 					{
-						using var scope = app.Services.CreateScope();
-						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.TextRules.TextChecks.ReloadAsync(db);
+						await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().ReloadAsync();
 					}, stopping);
 
 				});
@@ -1872,8 +1871,8 @@ namespace GenOnlineService
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);
 
-				await GenOnlineService.TextRules.TextChecks.SeedAsync(db);
-				await GenOnlineService.TextRules.TextChecks.ReloadAsync(db);
+				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().SeedAsync();
+				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().ReloadAsync();
 
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Flags, GenOnlineService.Flags.FlagCatalog.Reload);
 

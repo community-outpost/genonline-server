@@ -22,11 +22,81 @@ using System.Text;
 
 namespace GenOnlineService.TextRules
 {
-	// This copy rebuilds at once, the other copies on their next reload.
-	public static class TextRulesAdmin
+	// The current text rules and the staff changes to them. Word lists and rules live in the database: this copy rebuilds at once after a
+	// change, the other copies on their 5 s reload when text_rules.revision changes.
+	public sealed class TextRuleService
 	{
-		public const int ListLimit = 1000;
 		public const int TestTextMaxLength = 512;
+
+		private static readonly ILogger s_log = AppLog.For(typeof(TextRuleService));
+		private static readonly Lazy<TextRuleSet> s_defaults = new(() => new TextRuleSet(TextRuleSeeds.Terms().Select(TextChecks.Info), TextRuleSeeds.Exceptions().Select(TextChecks.Info), String.Empty));
+
+		// shortcut: the rules TextChecks hands to static callers, goes with TextChecks.Current
+		public static TextRuleService? Shared { get; set; }
+
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly TextRuleRepository m_rules;
+		private readonly SemaphoreSlim m_reload = new(1, 1);
+		private volatile TextRuleSet? m_current;
+
+		public TextRuleService(IDbContextFactory<AppDbContext> dbFactory, TextRuleRepository rules)
+		{
+			m_dbFactory = dbFactory;
+			m_rules = rules;
+		}
+
+		// The seeded words with the default table, until the database is read and where there is none
+		public static TextRuleSet Defaults => s_defaults.Value;
+
+		public TextRuleSet Current => m_current ?? Defaults;
+
+		public async Task<bool> SeedAsync()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_rules.SeedAsync(db);
+		}
+
+		public async Task ReloadAsync()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			await ReloadAsync(db);
+		}
+
+		private async Task ReloadAsync(AppDbContext db)
+		{
+			await m_reload.WaitAsync();
+			try
+			{
+				string? revision = await m_rules.RevisionAsync(db);
+				if (revision == null)
+				{
+					m_current = null;
+					return;
+				}
+				if (m_current != null && m_current.Revision == revision)
+				{
+					return;
+				}
+
+				(List<TextRuleTerm> terms, List<TextRuleException> exceptions, string? stored) = await m_rules.LoadAsync(db);
+				(TextDecisionTable? table, string? error) = TextDecisionTable.Parse(stored);
+				if (stored != null && table == null)
+				{
+					s_log.LogError("The stored text decision table is invalid ({Error}); the default table applies", error);
+				}
+
+				string filterBefore = Current.ChatFilter.Revision;
+				m_current = new TextRuleSet(terms.Select(TextChecks.Info), exceptions.Select(TextChecks.Info), revision, table);
+				if (m_current.ChatFilter.Revision != filterBefore)
+				{
+					ChatFilterList.Publish(m_current.ChatFilter.Revision);
+				}
+			}
+			finally
+			{
+				m_reload.Release();
+			}
+		}
 
 		public static string? CleanTerm(string? term)
 		{
@@ -40,28 +110,17 @@ namespace GenOnlineService.TextRules
 			return ChatFilterList.IsClean(ChatFilterList.ExportText(text, TextMatchModes.Word)) ? text : null;
 		}
 
-		public static async Task<List<TextRuleTerm>> Terms(AppDbContext db, string? query, string? language, string? category, string? severity)
+		public async Task<List<TextRuleTerm>> TermsAsync(string? query, string? language, string? category, string? severity)
 		{
-			IQueryable<TextRuleTerm> rows = db.TextRuleTerms.AsNoTracking();
-			if (!String.IsNullOrWhiteSpace(language))
-			{
-				rows = rows.Where(t => t.Language == language);
-			}
-			if (!String.IsNullOrWhiteSpace(category))
-			{
-				rows = rows.Where(t => t.Category == category);
-			}
-			if (!String.IsNullOrWhiteSpace(severity))
-			{
-				rows = rows.Where(t => t.Severity == severity);
-			}
-			List<TextRuleTerm> terms = await rows.OrderBy(t => t.Language).ThenBy(t => t.Term).ToListAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			List<TextRuleTerm> terms = await m_rules.TermsAsync(db, language, category, severity);
 			string? needle = CleanTerm(query);
 			return needle == null ? terms : terms.Where(t => t.Term.Contains(needle, StringComparison.Ordinal)).ToList();
 		}
 
-		public static async Task<Result<TextRuleTerm>> AddTerm(AppDbContext db, Database.ModerationActor actor, TextTermRequest request)
+		public async Task<Result<TextRuleTerm>> AddTermAsync(Database.ModerationActor actor, TextTermRequest request)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			var term = new TextRuleTerm { Source = TextRuleSources.Staff };
 			if (Apply(term, request, true) is Failure invalid)
 			{
@@ -69,13 +128,14 @@ namespace GenOnlineService.TextRules
 			}
 			term.UpdatedBy = actor.Name;
 			term.UpdatedAt = DateTime.UtcNow;
-			db.TextRuleTerms.Add(term);
+			db.Add(term);
 			return await SaveAsync(db, actor, TextRuleAudit.TermAdd, () => Details(term), term);
 		}
 
-		public static async Task<Result<TextRuleTerm>> UpdateTerm(AppDbContext db, Database.ModerationActor actor, Int64 id, TextTermRequest request)
+		public async Task<Result<TextRuleTerm>> UpdateTermAsync(Database.ModerationActor actor, Int64 id, TextTermRequest request)
 		{
-			TextRuleTerm? term = await db.TextRuleTerms.AsTracking().FirstOrDefaultAsync(t => t.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			TextRuleTerm? term = await m_rules.TermForUpdateAsync(db, id);
 			if (term == null)
 			{
 				return Result.NotFound("term");
@@ -90,23 +150,28 @@ namespace GenOnlineService.TextRules
 			return await SaveAsync(db, actor, TextRuleAudit.TermUpdate, () => new { from = before, to = Details(term) }, term);
 		}
 
-		public static async Task<Result<Empty>> RemoveTerm(AppDbContext db, Database.ModerationActor actor, Int64 id)
+		public async Task<Result<Empty>> RemoveTermAsync(Database.ModerationActor actor, Int64 id)
 		{
-			TextRuleTerm? term = await db.TextRuleTerms.AsTracking().FirstOrDefaultAsync(t => t.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			TextRuleTerm? term = await m_rules.TermForUpdateAsync(db, id);
 			if (term == null)
 			{
 				return Result.NotFound("term");
 			}
-			db.TextRuleTerms.Remove(term);
+			db.Remove(term);
 			Result<TextRuleTerm> saved = await SaveAsync(db, actor, TextRuleAudit.TermRemove, () => Details(term), term);
 			return saved.Ok ? Result.Success() : new Failure(saved.Code!, saved.Params!);
 		}
 
-		public static async Task<List<TextRuleException>> Exceptions(AppDbContext db) =>
-			await db.TextRuleExceptions.AsNoTracking().OrderBy(e => e.Language).ThenBy(e => e.Term).ToListAsync();
-
-		public static async Task<Result<TextRuleException>> AddException(AppDbContext db, Database.ModerationActor actor, TextExceptionRequest request)
+		public async Task<List<TextRuleException>> ExceptionsAsync()
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_rules.ExceptionsAsync(db);
+		}
+
+		public async Task<Result<TextRuleException>> AddExceptionAsync(Database.ModerationActor actor, TextExceptionRequest request)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			string? term = CleanTerm(request.Term);
 			if (term == null)
 			{
@@ -117,40 +182,40 @@ namespace GenOnlineService.TextRules
 				return Result.Invalid("language");
 			}
 			var exception = new TextRuleException { Term = term, Language = request.Language!, Source = TextRuleSources.Staff, UpdatedBy = actor.Name, UpdatedAt = DateTime.UtcNow };
-			db.TextRuleExceptions.Add(exception);
+			db.Add(exception);
 			return await SaveAsync(db, actor, TextRuleAudit.ExceptionAdd, () => new { id = exception.ID, term = exception.Term, language = exception.Language }, exception);
 		}
 
-		public static async Task<Result<Empty>> RemoveException(AppDbContext db, Database.ModerationActor actor, Int64 id)
+		public async Task<Result<Empty>> RemoveExceptionAsync(Database.ModerationActor actor, Int64 id)
 		{
-			TextRuleException? exception = await db.TextRuleExceptions.AsTracking().FirstOrDefaultAsync(e => e.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			TextRuleException? exception = await m_rules.ExceptionForUpdateAsync(db, id);
 			if (exception == null)
 			{
 				return Result.NotFound("exception");
 			}
-			db.TextRuleExceptions.Remove(exception);
+			db.Remove(exception);
 			Result<TextRuleException> saved = await SaveAsync(db, actor, TextRuleAudit.ExceptionRemove, () => new { id = exception.ID, term = exception.Term, language = exception.Language }, exception);
 			return saved.Ok ? Result.Success() : new Failure(saved.Code!, saved.Params!);
 		}
 
-		public static async Task<ApplicationSetting?> Table(AppDbContext db) =>
-			await db.ApplicationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == TextDecisionTable.SettingKey);
+		public async Task<ApplicationSetting?> TableAsync()
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_rules.TableAsync(db);
+		}
 
 		// The reason of a refusal is in params.reason
-		public static async Task<Result<ApplicationSetting>> SaveTable(AppDbContext db, Database.ModerationActor actor, string json)
+		public async Task<Result<ApplicationSetting>> SaveTableAsync(Database.ModerationActor actor, string json)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			(TextDecisionTable? table, string? error) = TextDecisionTable.Parse(json);
 			if (table == null)
 			{
 				return Result.Fail(ErrorCodes.InvalidArgument, new { Field = "table", Reason = error });
 			}
 			string stored = TextDecisionTable.Serialize(table);
-			ApplicationSetting? row = await db.ApplicationSettings.AsTracking().FirstOrDefaultAsync(s => s.Key == TextDecisionTable.SettingKey);
-			if (row == null)
-			{
-				row = new ApplicationSetting { Key = TextDecisionTable.SettingKey };
-				db.ApplicationSettings.Add(row);
-			}
+			ApplicationSetting row = await m_rules.TableForUpdateAsync(db);
 			string? previous = row.Value == "null" ? null : row.Value;
 			row.Value = stored;
 			row.UpdatedBy = actor.Name;
@@ -206,25 +271,22 @@ namespace GenOnlineService.TextRules
 			return allowed.Contains(requested, StringComparer.Ordinal) ? requested : null;
 		}
 
-		// The change, the revision and the audit row in one save, then this copy rebuilds; a taken word is a conflict
-		private static async Task<Result<T>> SaveAsync<T>(AppDbContext db, Database.ModerationActor actor, string action, Func<object> details, T value) where T : class
+		// Saves the change, then this copy rebuilds; a taken word is a conflict
+		private async Task<Result<T>> SaveAsync<T>(AppDbContext db, Database.ModerationActor actor, string action, Func<object> details, T value) where T : class
 		{
-			await TextChecks.TouchAsync(db, actor.Name);
-			try
+			if (!await m_rules.SaveAsync(db, actor, action, details))
 			{
-				// the audit row needs the id the first save gives a new word, a failed audit write undoes the change
-				await using var transaction = await db.Database.BeginTransactionAsync();
-				await db.SaveChangesAsync();
-				await Database.Moderation.AddAuditEntry(db, actor, action, TextRuleAudit.TargetKind, null, null, details());
-				await transaction.CommitAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				db.ChangeTracker.Clear();
 				return Result.Fail(RestCodes.Conflict, new { What = "term" });
 			}
-			await TextChecks.ReloadAsync(db);
+			await ReloadAsync(db);
 			return Result.Success(value);
 		}
+	}
+
+	public static class TextRuleWiring
+	{
+		public static IServiceCollection AddTextRules(this IServiceCollection services) => services
+			.AddSingleton<TextRuleRepository>()
+			.AddSingleton<TextRuleService>();
 	}
 }

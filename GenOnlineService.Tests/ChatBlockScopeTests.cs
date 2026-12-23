@@ -40,7 +40,7 @@ public class ChatBlockScopeTests
 	[InlineData("kkk lobby", "slur")]
 	public void LobbyNameRefusalsKeepTheirCategory(string name, string category)
 	{
-		Failure refusal = TextChecks.LobbyNameRefusal(name)!.Value;
+		Failure refusal = TextChecks.Current.LobbyNameRefusal(name)!.Value;
 		Assert.Equal(ErrorCodes.NameReserved, refusal.Code);
 		Assert.Equal("{\"category\":\"" + category + "\"}", Json(refusal.Params));
 	}
@@ -49,7 +49,7 @@ public class ChatBlockScopeTests
 	public void FlagWordsStillRefuseDisplayNamesAndNotLobbyNames()
 	{
 		Assert.NotNull(TextChecks.NameRefusal("shitlord"));
-		Assert.Null(TextChecks.LobbyNameRefusal("shit lobby"));
+		Assert.Null(TextChecks.Current.LobbyNameRefusal("shit lobby"));
 	}
 
 	// Chat
@@ -60,13 +60,13 @@ public class ChatBlockScopeTests
 	[InlineData("cunt")]
 	public void SexualAndProfanityBlockWordsNoLongerRefuseChat(string text)
 	{
-		Assert.Null(TextChecks.ChatRefusal(text));
+		Assert.Null(TextChecks.Current.ChatRefusal(text));
 	}
 
 	[Fact]
 	public void AnExtremeBlockWordRefusesChatWithTheExtremeCategory()
 	{
-		Failure refusal = TextChecks.ChatRefusal("join the kkk")!.Value;
+		Failure refusal = TextChecks.Current.ChatRefusal("join the kkk")!.Value;
 		Assert.Equal(TextChecks.ChatBlocked, refusal.Code);
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
 	}
@@ -74,10 +74,10 @@ public class ChatBlockScopeTests
 	[Fact]
 	public void AnExtremeFlagWordRefusesChatToo()
 	{
-		Failure refusal = TextChecks.ChatRefusal("nazi") ?? throw new Xunit.Sdk.XunitException("nazi was not refused");
+		Failure refusal = TextChecks.Current.ChatRefusal("nazi") ?? throw new Xunit.Sdk.XunitException("nazi was not refused");
 		Assert.Equal(TextChecks.ChatBlocked, refusal.Code);
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
-		Assert.Null(TextChecks.ChatRefusal("the nazis lost"));
+		Assert.Null(TextChecks.Current.ChatRefusal("the nazis lost"));
 	}
 
 	[Fact]
@@ -89,8 +89,8 @@ public class ChatBlockScopeTests
 	[Fact]
 	public void TheRussianSlurMatchesOnlyTheWholeWord()
 	{
-		Assert.NotNull(TextChecks.ChatRefusal("хохол"));
-		Assert.Null(TextChecks.ChatRefusal("хохолок"));
+		Assert.NotNull(TextChecks.Current.ChatRefusal("хохол"));
+		Assert.Null(TextChecks.Current.ChatRefusal("хохолок"));
 	}
 
 	[Fact]
