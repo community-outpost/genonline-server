@@ -166,11 +166,9 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (await Database.PublicPlayers.Get(db, userID) == null)
-			{
-				return RestResults.NotFound("user");
-			}
-			return RestResults.Ok(PlayerStatsResponse.Of(await Database.UserStats.GetPlayerStats(db, userID, game!)));
+			// The stored rating: asking the external leaderboard also saves it, and parallel reads of one player then queue on that row
+			Dictionary<long, PlayerStats> found = await Database.UserStats.GetPlayerStatsBulk(db, [userID], game!);
+			return found.TryGetValue(userID, out PlayerStats? stats) ? RestResults.Ok(PlayerStatsResponse.Of(stats)) : RestResults.NotFound("user");
 		}
 	}
 
