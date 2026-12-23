@@ -45,6 +45,9 @@ namespace GenOnlineService.Rest
 		// A new group reaches the stream this late, which has to stay inside LiveLookBack. A group line is never sent on a membership older than the poll that found it
 		public static readonly TimeSpan GroupsReload = TimeSpan.FromSeconds(15);
 
+		// The sign-in cookie holds the session, so the service never hears of a sign-out: the stream ends this soon, and the page opens it again with the cookie it has then
+		public static readonly TimeSpan LiveDuration = TimeSpan.FromMinutes(1);
+
 		// When the stream of a chat log reader last ran and the message id its audit entry names, so a reconnect is not audited again
 		// shortcut: kept per service copy, so a reconnect that lands on another copy is audited once more
 		private static readonly ConcurrentDictionary<long, (DateTime At, long From)> s_viewing = new();
@@ -459,7 +462,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (DateTime At, string? Translation, bool Deleted)> sent = [];
 			// the page has the lines up to here from the history or from an earlier stream
 			long floor = start;
-			DateTime end = time.GetUtcNow().UtcDateTime + StaffChatLogs.LiveDuration;
+			DateTime end = time.GetUtcNow().UtcDateTime + LiveDuration;
 			DateTime quietSince = time.GetUtcNow().UtcDateTime;
 			DateTime groupsAt = DateTime.MinValue;
 			long[] groups = [];
