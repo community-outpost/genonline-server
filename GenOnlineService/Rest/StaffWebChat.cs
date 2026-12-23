@@ -45,8 +45,6 @@ namespace GenOnlineService.Rest
 		// A new group reaches the stream this late, which has to stay inside LiveLookBack. A group line is never sent on a membership older than the poll that found it
 		public static readonly TimeSpan GroupsReload = TimeSpan.FromSeconds(15);
 
-		private static readonly HashSet<string> s_staffBadges = new(["owner", "admin", "staff", "developer", "head_admin", "headadmin", "support"], StringComparer.OrdinalIgnoreCase);
-
 		// The rate limit and the slow mode of a staff member without a realtime connection count on an object of their own
 		private static readonly ConcurrentDictionary<long, object> s_limitKeys = new();
 
@@ -384,11 +382,13 @@ namespace GenOnlineService.Rest
 		}
 
 		public static string GroupOf(bool friend, IReadOnlyCollection<string> badges) =>
-			friend ? "friends"
-			: badges.Any(s_staffBadges.Contains) ? "staff"
-			: badges.Contains("moderator", StringComparer.OrdinalIgnoreCase) ? "moderators"
-			: badges.Contains("caster", StringComparer.OrdinalIgnoreCase) ? "casters"
-			: "players";
+			friend ? "friends" : PortalWebChatText.Role(badges) switch
+			{
+				"staff" => "staff",
+				"moderator" => "moderators",
+				"caster" => "casters",
+				_ => "players"
+			};
 
 		public static async Task<PortalWebChatOnline> OnlineAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, SessionRegistry sessions, long me, CancellationToken cancellationToken = default)
 		{

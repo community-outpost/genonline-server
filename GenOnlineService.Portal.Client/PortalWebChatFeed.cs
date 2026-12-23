@@ -322,10 +322,13 @@ namespace GenOnlineService.Portal.Client
 			_ => "online"
 		};
 
+		private static readonly HashSet<string> s_staffBadges = new(["owner", "admin", "staff", "developer", "head_admin", "headadmin", "support"], StringComparer.OrdinalIgnoreCase);
+
+		// The one rule for the role a set of badges stands for: the page colours names by it and the host groups the online list by it
 		public static string Role(IReadOnlyCollection<string> badges) =>
-			badges.Any(b => b is "owner" or "admin" or "staff" or "developer" or "head_admin" or "headadmin" or "support") ? "staff"
-			: badges.Contains("moderator") ? "moderator"
-			: badges.Contains("caster") ? "caster"
+			badges.Any(s_staffBadges.Contains) ? "staff"
+			: badges.Contains("moderator", StringComparer.OrdinalIgnoreCase) ? "moderator"
+			: badges.Contains("caster", StringComparer.OrdinalIgnoreCase) ? "caster"
 			: "player";
 
 		// The text cut at its marks, for a page to wrap each marked part
