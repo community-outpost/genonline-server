@@ -57,8 +57,6 @@ namespace GenOnlineService.Identity
 		private static readonly HashSet<string> s_friendsAnswers = new(StringComparer.Ordinal) { "sent", "accepted", "declined", "cancelled", "removed", "blocked", "neutral", "full", "self", "gone", "toomany" };
 		private static readonly HashSet<string> s_blockedAnswers = new(StringComparer.Ordinal) { "blocked", "unblocked", "neutral", "self", "gone", "toomany" };
 
-		private IDbContextFactory<AppDbContext> Db => HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>();
-
 		private async Task<(User? User, IActionResult? Redirect)> SocialUser(string page)
 		{
 			User? user = await CookieUser();
@@ -97,7 +95,7 @@ namespace GenOnlineService.Identity
 
 		private async Task<long?> FindPlayer(string? text)
 		{
-			await using AppDbContext db = await Db.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await SocialPlayers.FindAsync(db, text);
 		}
 
@@ -141,26 +139,26 @@ namespace GenOnlineService.Identity
 			{
 				return "self";
 			}
-			Result<Empty> result = await SocialActions.SendFriendRequestAsync(Db, user.ID, target.Value);
+			Result<Empty> result = await SocialActions.SendFriendRequestAsync(m_dbFactory, user.ID, target.Value);
 			return result.Ok ? "sent" : result.Code == ErrorCodes.SocialFriendListFull ? "full" : "neutral";
 		});
 
 		[HttpPost("~" + FriendsPath + "/accept")]
-		public Task<IActionResult> FriendsAccept([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.AcceptFriendRequestAsync(Db, user.ID, target), "accepted"));
+		public Task<IActionResult> FriendsAccept([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.AcceptFriendRequestAsync(m_dbFactory, user.ID, target), "accepted"));
 
 		[HttpPost("~" + FriendsPath + "/decline")]
-		public Task<IActionResult> FriendsDecline([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(Db, user.ID, target), "declined"));
+		public Task<IActionResult> FriendsDecline([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(m_dbFactory, user.ID, target), "declined"));
 
 		[HttpPost("~" + FriendsPath + "/cancel")]
-		public Task<IActionResult> FriendsCancel([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(Db, user.ID, target), "cancelled"));
+		public Task<IActionResult> FriendsCancel([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(m_dbFactory, user.ID, target), "cancelled"));
 
 		[HttpPost("~" + FriendsPath + "/remove")]
-		public Task<IActionResult> FriendsRemove([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.RemoveFriendAsync(Db, user.ID, target), "removed"));
+		public Task<IActionResult> FriendsRemove([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.RemoveFriendAsync(m_dbFactory, user.ID, target), "removed"));
 
 		// Shares the add limit: it takes any id, so otherwise it would answer whether a player with that id exists.
 		[HttpPost("~" + FriendsPath + "/block")]
 		public Task<IActionResult> FriendsBlock([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user =>
-			SocialTryConsume(user) ? SocialRow(id, target => SocialActions.BlockAsync(Db, user.ID, target), "blocked", refused: "neutral") : Task.FromResult("toomany"));
+			SocialTryConsume(user) ? SocialRow(id, target => SocialActions.BlockAsync(m_dbFactory, user.ID, target), "blocked", refused: "neutral") : Task.FromResult("toomany"));
 
 		private string PresenceOf(FriendMember friend)
 		{
@@ -185,7 +183,7 @@ namespace GenOnlineService.Identity
 			Dictionary<long, (string Name, int Tag)> names;
 			Dictionary<long, DateTime> incomingAt;
 			Dictionary<long, DateTime> outgoingAt;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				lists = await SocialActions.ListsAsync(db, user.ID);
 				// the friends of the Friends event carry no tag
@@ -262,11 +260,11 @@ namespace GenOnlineService.Identity
 			{
 				return "self";
 			}
-			return (await SocialActions.BlockAsync(Db, user.ID, target.Value)).Ok ? "blocked" : "neutral";
+			return (await SocialActions.BlockAsync(m_dbFactory, user.ID, target.Value)).Ok ? "blocked" : "neutral";
 		});
 
 		[HttpPost("~" + BlockedPath + "/remove")]
-		public Task<IActionResult> BlockedRemove([FromForm(Name = UserField)] string? id) => SocialPost(BlockedPath, user => SocialRow(id, target => SocialActions.UnblockAsync(Db, user.ID, target), "unblocked"));
+		public Task<IActionResult> BlockedRemove([FromForm(Name = UserField)] string? id) => SocialPost(BlockedPath, user => SocialRow(id, target => SocialActions.UnblockAsync(m_dbFactory, user.ID, target), "unblocked"));
 
 		private async Task<ContentResult> BlockedView(int status, User user, string? code)
 		{
@@ -274,7 +272,7 @@ namespace GenOnlineService.Identity
 			SocialLists lists;
 			Dictionary<long, (string Name, int Tag)> names;
 			Dictionary<long, DateTime> blockedAt;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				lists = await SocialActions.ListsAsync(db, user.ID);
 				names = await Database.DisplayNames.GetBulk(db, lists.Blocked.Select(m => m.Id).ToList());

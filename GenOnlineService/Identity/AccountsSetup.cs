@@ -94,6 +94,9 @@ namespace GenOnlineService.Identity
 
 		public static OpenIddictBuilder AddOpenIddictCore(this IServiceCollection services)
 		{
+			// the token and authorization managers end the game sessions of what they revoke
+			services.AddSessionAccess();
+
 			// OpenIddict stores modify the entities they read, so their context tracks changes
 			services.AddScoped<AppDbContext>(sp =>
 			{

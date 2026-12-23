@@ -60,7 +60,8 @@ internal sealed class AccountsBrowser
 	public AccountsBrowser(ProbeDatabase probe, Dictionary<string, string?> settings, Action<IServiceCollection>? configure = null)
 	{
 		Dictionary<string, string?> values = new(settings) { ["Accounts:ephemeral_keys"] = "true", ["Core:enforce_https"] = "false" };
-		AccountsSettings accounts = AccountsSettings.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+		AccountsSettings accounts = AccountsSettings.Read(configuration);
 		Settings = accounts;
 
 		ServiceCollection services = new();
@@ -69,6 +70,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton(diagnostics);
 		services.AddSingleton<System.Diagnostics.DiagnosticSource>(diagnostics);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		services.AddSingleton(configuration);
 		services.AddIntegrations();
 		services.AddAccountSupport();
 		configure?.Invoke(services);
@@ -196,5 +198,5 @@ internal static class ProbeServices
 {
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe));
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared);
 }

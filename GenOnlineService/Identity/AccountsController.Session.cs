@@ -55,7 +55,7 @@ namespace GenOnlineService.Identity
 		private const string SignOutTicketField = "ticket";
 
 		// one process serves both hosts, so the portal can vouch for a sign-out to the login host without an ID token to keep
-		private ITimeLimitedDataProtector SignOutTickets => HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("go_session_sign_out").ToTimeLimitedDataProtector();
+		private ITimeLimitedDataProtector SignOutTickets => m_protection.CreateProtector("go_session_sign_out").ToTimeLimitedDataProtector();
 
 		// Also on one host, so the pages link here whatever the hosts are
 		[HttpGet("~" + PortalSession.SignInPath)]

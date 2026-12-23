@@ -51,6 +51,13 @@ namespace GenOnlineService.Identity
 			m_names = names;
 		}
 
+		// The provider sign-ins of a user, oldest first
+		public async Task<List<UserIdentity>> LinkedTo(Int64 userID)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_accounts.IdentitiesOldestFirst(db, userID);
+		}
+
 		// visitorId: the browser fingerprint the sign-in page left, carried through the provider; recorded before the evasion check reads it
 		public async Task<UpstreamSignInResult> SignIn(UpstreamProviderSettings provider, ClaimsPrincipal external, string? visitorId = null)
 		{

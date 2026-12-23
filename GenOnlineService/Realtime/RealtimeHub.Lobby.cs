@@ -180,7 +180,7 @@ namespace GenOnlineService.Realtime
 			if (request.Settings.StartingCash < 0) return Result.Invalid("settings.starting_cash");
 			if (CameraHeightFailure(request.Settings.MaxCameraHeight) is Failure badHeight) return badHeight;
 
-			GameSessionRegistration? build = GameSessions.Get(UserID, EUserSessionType.GameClient);
+			GameSessionRegistration? build = m_gameSessions.Get(UserID, EUserSessionType.GameClient);
 			if (build == null)
 			{
 				return Result.Fail(ErrorCodes.SessionNotRegistered);
@@ -241,7 +241,7 @@ namespace GenOnlineService.Realtime
 			if (request.Password != null && !IsValidText(request.Password, LobbyPasswordMaxLength)) return Result.Invalid("password");
 			if (request.PreferredPort < 0 || request.PreferredPort > UInt16.MaxValue) return Result.Invalid("preferred_port");
 
-			GameSessionRegistration? build = GameSessions.Get(UserID, EUserSessionType.GameClient);
+			GameSessionRegistration? build = m_gameSessions.Get(UserID, EUserSessionType.GameClient);
 			if (build == null)
 			{
 				return Result.Fail(ErrorCodes.SessionNotRegistered);
@@ -738,7 +738,7 @@ namespace GenOnlineService.Realtime
 				names = await NamesAsync(db, [UserID]);
 			}
 			// an invisible friend gets no invite and looks offline, as to every friend
-			if (GameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || RealtimePresence.StatusOf(request.UserId) == PresenceStatus.Invisible)
+			if (m_gameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || RealtimePresence.StatusOf(request.UserId) == PresenceStatus.Invisible)
 			{
 				return Result.Fail(ErrorCodes.LobbyInviteOffline);
 			}
@@ -836,7 +836,7 @@ namespace GenOnlineService.Realtime
 				return Result.Fail(ErrorCodes.MatchmakingInvalidPlaylist, new { PlaylistId = request.PlaylistId });
 			}
 
-			GameSessionRegistration? build = GameSessions.Get(UserID, EUserSessionType.GameClient);
+			GameSessionRegistration? build = m_gameSessions.Get(UserID, EUserSessionType.GameClient);
 			if (build == null)
 			{
 				return Result.Fail(ErrorCodes.SessionNotRegistered);

@@ -142,8 +142,6 @@ public class AccountSupportTests
 		await using (AppDbContext db = probe.Open())
 		{
 			await ClientRegistry.Reload(db);
-			// user ids repeat between probe databases, so a ban an earlier test left in the process-wide cache would hit this player
-			await AccessControl.Reload(db);
 		}
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}
@@ -240,10 +238,8 @@ public class AccountSupportTests
 		if (probe == null) return;
 		(AdminBrowser game, User player) = await GamePlayerAsync(probe, "Runner");
 		(string access, string refresh) = await SignedInGame(game);
-		// the revocation and the lobby cleanup still find their services process-wide; this collection runs alone
-		IServiceProvider previousServices = ServiceLocator.Services;
+		// the lobby cleanup still finds its manager on the process-wide registry; this collection runs alone
 		LobbyManager previousLobbies = SessionRegistry.Shared.Lobbies;
-		ServiceLocator.Services = game.Services;
 		SessionRegistry.Shared.Lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared);
 		try
 		{
@@ -267,7 +263,6 @@ public class AccountSupportTests
 		}
 		finally
 		{
-			ServiceLocator.Services = previousServices;
 			SessionRegistry.Shared.Lobbies = previousLobbies;
 		}
 	}

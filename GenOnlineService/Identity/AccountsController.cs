@@ -16,9 +16,11 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Rest;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -54,10 +56,22 @@ namespace GenOnlineService.Identity
 		private readonly AccountSocialLimiter m_socialLimiter;
 		private readonly SignUpCaptcha m_captcha;
 		private readonly SignUpLimiter m_signUpLimiter;
+		private readonly SessionRevocation m_revocation;
+		private readonly AccessControl m_access;
+		private readonly IAntiforgery m_antiforgery;
+		private readonly IDataProtectionProvider m_protection;
+		private readonly IConfiguration m_configuration;
+		private readonly IntegrationSelfService m_integrations;
+		private readonly IntegrationMemberService m_integrationMembers;
+		private readonly IntegrationAdminService m_integrationClients;
+		// shortcut: for the clan, social, appeal and report pages, whose actions are still static and take the factory
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
-			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions)
+			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
+			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, IDbContextFactory<AppDbContext> dbFactory)
 		{
 			m_settings = settings;
 			m_sessions = sessions;
@@ -74,6 +88,15 @@ namespace GenOnlineService.Identity
 			m_socialLimiter = socialLimiter;
 			m_captcha = captcha;
 			m_signUpLimiter = signUpLimiter;
+			m_revocation = revocation;
+			m_access = access;
+			m_antiforgery = antiforgery;
+			m_protection = protection;
+			m_configuration = configuration;
+			m_integrations = integrations;
+			m_integrationMembers = integrationMembers;
+			m_integrationClients = integrationClients;
+			m_dbFactory = dbFactory;
 		}
 
 		// no return address, or a foreign one: nothing serves /
@@ -183,14 +206,14 @@ namespace GenOnlineService.Identity
 
 		private string PostForm(string action, string css)
 		{
-			AntiforgeryTokenSet tokens = HttpContext.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(HttpContext);
+			AntiforgeryTokenSet tokens = m_antiforgery.GetAndStoreTokens(HttpContext);
 			Response.Headers["X-Frame-Options"] = "DENY";
 			Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'";
 			Response.Headers.CacheControl = "no-store";
 			return $"<form method=\"post\" action=\"{WebUtility.HtmlEncode(action)}\" class=\"{WebUtility.HtmlEncode(css)}\">{Hidden(tokens.FormFieldName!, tokens.RequestToken)}";
 		}
 
-		private Task<bool> ValidForm() => HttpContext.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(HttpContext);
+		private Task<bool> ValidForm() => m_antiforgery.IsRequestValidAsync(HttpContext);
 
 		private ContentResult Expired() => DeadEnd(400, "Expired.Title", "Expired.Body", "clock");
 
@@ -727,7 +750,7 @@ namespace GenOnlineService.Identity
 		// A player whose name staff reset learns why before choosing a new one, a new account has no reset to explain
 		private async Task<string?> NameResetNotice(Int64 userID)
 		{
-			await using AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			AuditLogEntry? reset = await Database.Moderation.NameResetEntry(db, userID);
 			if (reset == null)
 			{
@@ -1035,7 +1058,7 @@ namespace GenOnlineService.Identity
 			}
 
 			// a play ban ends the game clients' sessions; the website keeps working so the player can appeal
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && AccessControl.GetPlayBan(user.ID) != null)
+			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && m_access.GetPlayBan(user.ID) != null)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The account is banned from playing."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
@@ -1093,7 +1116,7 @@ namespace GenOnlineService.Identity
 		// The integration whose app it is, for the consent page: the display name is the app's own choice, the integration name is staff's
 		private async Task<string?> IntegrationNameOf(string clientID)
 		{
-			await using AppDbContext db = await Db.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await ClientStore.IntegrationNameOf(db, clientID);
 		}
 
@@ -1111,11 +1134,10 @@ namespace GenOnlineService.Identity
 
 			// the antiforgery token is bound to the signed-in user, so a page fetched for one account cannot approve for another
 			HttpContext.User = cookieUser;
-			var antiforgery = HttpContext.RequestServices.GetRequiredService<IAntiforgery>();
 
 			if (HttpMethods.IsPost(Request.Method) && Request.HasFormContentType && Request.Form.ContainsKey(ConsentField))
 			{
-				if (!await antiforgery.IsRequestValidAsync(HttpContext))
+				if (!await m_antiforgery.IsRequestValidAsync(HttpContext))
 				{
 					return DeadEnd(400, "Expired.Title", "Consent.Expired", "clock");
 				}
@@ -1125,7 +1147,7 @@ namespace GenOnlineService.Identity
 					: Forbid(Error(Errors.AccessDenied, "The user declined."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
 
-			AntiforgeryTokenSet tokens = antiforgery.GetAndStoreTokens(HttpContext);
+			AntiforgeryTokenSet tokens = m_antiforgery.GetAndStoreTokens(HttpContext);
 			IEnumerable<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>> parameters = Request.HasFormContentType ? Request.Form : Request.Query;
 
 			var form = new System.Text.StringBuilder();

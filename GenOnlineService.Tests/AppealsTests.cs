@@ -118,7 +118,7 @@ public class AppealsProbeTests
 		new(new OneContextFactory(probe)) { ControllerContext = new ControllerContext { HttpContext = ContextOf(caller, body) } };
 
 	private static StaffAppealsController StaffSide(ProbeDatabase probe, object? body, params string[] permissions) =>
-		new(new OneContextFactory(probe), new Grants(permissions)) { ControllerContext = new ControllerContext { HttpContext = ContextOf(Reviewer, body) } };
+		new(new OneContextFactory(probe), new Grants(permissions), GenOnlineService.Identity.AccessControl.Shared) { ControllerContext = new ControllerContext { HttpContext = ContextOf(Reviewer, body) } };
 
 	private static (int Status, JsonElement Body) Read(IActionResult result)
 	{

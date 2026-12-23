@@ -18,6 +18,7 @@
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -25,7 +26,7 @@ namespace GenOnlineService.Identity
 {
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
-	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService)
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -110,7 +111,7 @@ namespace GenOnlineService.Identity
 			}
 			if (live)
 			{
-				await SessionRevocation.RevokeUser(userID, false, reason);
+				await revocation.RevokeUser(userID, false, reason);
 			}
 		}
 
@@ -266,7 +267,7 @@ namespace GenOnlineService.Identity
 			await EndLive(db, userID, live, tokens, "account erased");
 			if (live)
 			{
-				await AccessControl.RevokeInactiveUser(db, userID, UserStates.Deactivated);
+				await access.RevokeInactiveUser(db, userID, UserStates.Deactivated);
 				await StaffRoles.Reload(db);
 			}
 
@@ -307,6 +308,18 @@ namespace GenOnlineService.Identity
 			.AddSingleton<Names.DisplayNameRepository>()
 			.AddSingleton<AccountSupportService>()
 			.AddSingleton<AgreementService>()
-			.AddSingleton<GameSessionService>();
+			.AddSingleton<GameSessionService>()
+			.AddSessionAccess();
+
+		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three
+		public static IServiceCollection AddSessionAccess(this IServiceCollection services)
+		{
+			services.TryAddSingleton<UserRepository>();
+			services.TryAddSingleton<GameSessions>();
+			services.TryAddSingleton<SessionRevocation>();
+			services.TryAddSingleton<SignInRevocation>();
+			services.TryAddSingleton<AccessControl>();
+			return services;
+		}
 	}
 }

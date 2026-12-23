@@ -140,11 +140,7 @@ namespace GenOnlineService.Identity
 
 			// ids of linked providers stay private
 			var linked = new StringBuilder();
-			List<UserIdentity> identities;
-			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
-			{
-				identities = await Database.Users.IdentitiesOldestFirst(db, user.ID);
-			}
+			List<UserIdentity> identities = await m_upstream.LinkedTo(user.ID);
 			if (identities.Count == 0)
 			{
 				linked.Append(PortalLook.Text(WebUtility.HtmlEncode(T("Account.Linked.None"))));
@@ -178,12 +174,12 @@ namespace GenOnlineService.Identity
 			int requests;
 			int clanInvites;
 			bool integration;
-			await using (AppDbContext db = await HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				requests = await Database.Social.IncomingRequestCount(db, user.ID);
 				DateTime now = DateTime.UtcNow;
 				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await Database.GroupStore.OpenInviteCountOf(db, user.ID, now);
-				integration = await IntegrationMembers.IsLinkedAsync(db, user.ID);
+				integration = await m_integrationMembers.IsLinkedAsync(db, user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };
 

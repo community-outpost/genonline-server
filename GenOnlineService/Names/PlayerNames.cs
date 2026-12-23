@@ -28,11 +28,15 @@ namespace GenOnlineService.Names
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly DisplayNameRepository m_names;
+		private readonly SessionRevocation m_revocation;
+		private readonly AccessControl m_access;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, SessionRevocation revocation, AccessControl access)
 		{
 			m_dbFactory = dbFactory;
 			m_names = names;
+			m_revocation = revocation;
+			m_access = access;
 		}
 
 		public async Task<Result<Empty>> RenameSelfAsync(Int64 me, string? requested)
@@ -53,7 +57,7 @@ namespace GenOnlineService.Names
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (!await m_names.KeepImportedName(db, userId))
 				return Result.Fail(ErrorCodes.NameReserved);
-			await AccessControl.NameChosen(userId);
+			await m_access.NameChosen(userId);
 			return Result.Success();
 		}
 
@@ -87,7 +91,7 @@ namespace GenOnlineService.Names
 			{
 				return Result.NotFound("user");
 			}
-			await AccessControl.NameChosen(me);
+			await m_access.NameChosen(me);
 			if (change != null)
 			{
 				await RealtimeNames.PublishOne(change);
@@ -173,7 +177,7 @@ namespace GenOnlineService.Names
 			if (live)
 			{
 				await RealtimeNames.PublishOne(change);
-				await SessionRevocation.RevokeUser(target, false, "name reset", notice: ResetNotice(reason));
+				await m_revocation.RevokeUser(target, false, "name reset", notice: ResetNotice(reason));
 			}
 			return Result.Success();
 		}
@@ -242,7 +246,7 @@ namespace GenOnlineService.Names
 			}
 
 			// any new name settles one the player owed
-			await AccessControl.NameChosen(userID);
+			await m_access.NameChosen(userID);
 			await RealtimeNames.PublishOne(change!);
 			return (Result.Success(), true);
 		}

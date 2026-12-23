@@ -46,11 +46,13 @@ namespace GenOnlineService.Identity
 		private readonly GameSessionService m_gameSessions;
 		private readonly IOpenIddictAuthorizationManager m_authorizations;
 		private readonly IOpenIddictTokenManager m_tokens;
-		private readonly SessionRegistry m_sessions;
+		private readonly GameSessions m_registrations;
+		private readonly SignInRevocation m_signIns;
 
-		public AuthSessionController(GameSessionService gameSessions, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, SessionRegistry sessions)
+		public AuthSessionController(GameSessionService gameSessions, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, GameSessions registrations, SignInRevocation signIns)
 		{
-			m_sessions = sessions;
+			m_registrations = registrations;
+			m_signIns = signIns;
 			m_gameSessions = gameSessions;
 			m_authorizations = authorizations;
 			m_tokens = tokens;
@@ -144,14 +146,12 @@ namespace GenOnlineService.Identity
 			// only this sign-in ends, another install of the same session type keeps its session
 			if (String.IsNullOrEmpty(authorizationID))
 			{
-				await GameSessions.RemoveAsync(userID, sessionType);
-				await SessionRevocation.CloseRealtime(userID, sessionType);
-				await m_sessions.ClearDataFromUser(userID, sessionType);
+				await m_gameSessions.EndAsync(userID, sessionType);
 				return NoContent();
 			}
 
 			// the registration goes first and the revocation before the close, so a connection still opening is refused when it checks again
-			await GameSessions.RemoveSignInAsync(authorizationID);
+			await m_registrations.RemoveSignInAsync(authorizationID);
 			try
 			{
 				object? authorization = await m_authorizations.FindByIdAsync(authorizationID);
@@ -163,7 +163,7 @@ namespace GenOnlineService.Identity
 			}
 			finally
 			{
-				await SignInRevocation.EndAsync(authorizationID);
+				await m_signIns.EndAsync(authorizationID);
 			}
 
 			return NoContent();

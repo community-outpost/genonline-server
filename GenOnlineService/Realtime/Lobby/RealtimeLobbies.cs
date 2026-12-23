@@ -178,7 +178,7 @@ namespace GenOnlineService.Realtime
 				Color = member.Color,
 				Team = member.Team < 0 ? null : member.Team,
 				StartPosition = member.StartingPosition,
-				MutedUntil = human ? AccessControl.GetMute(member.UserID) : null,
+				MutedUntil = human ? AccessControl.Shared.GetMute(member.UserID) : null,
 				ObserverChatEveryone = human && StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
 			};
 		}

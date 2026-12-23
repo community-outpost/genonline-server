@@ -250,7 +250,7 @@ namespace GenOnlineService.Identity
 			{
 				return ResetLinkInvalid();
 			}
-			await SessionRevocation.RevokeUser(HttpContext.RequestServices, user.ID, false, "password reset");
+			await m_revocation.RevokeUser(user.ID, false, "password reset");
 			AppMetrics.RecordAuthentication("password_reset", "password", "success");
 			return Page(200, T("Reset.Done.Title"),
 				PortalLook.Text(WebUtility.HtmlEncode(T("Reset.Done.Body")))

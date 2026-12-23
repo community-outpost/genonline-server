@@ -69,16 +69,17 @@ namespace GenOnlineService.Realtime
 					if (sessionType == EUserSessionType.GameClient)
 					{
 						// the stored registration, so a client registered on another copy (a handover) or before a restart connects here too
+						GameSessions gameSessions = context.RequestServices.GetRequiredService<GameSessions>();
 						GameSessionRegistration? registration;
 						try
 						{
 							await using AppDbContext db = await context.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(context.RequestAborted);
-							registration = await GameSessions.LoadAsync(db, userID, sessionType, context.RequestAborted);
+							registration = await gameSessions.LoadAsync(db, userID, sessionType, context.RequestAborted);
 						}
 						catch (Exception ex) when (!context.RequestAborted.IsCancellationRequested)
 						{
 							s_log.LogError(ex, "Reading the game session of user {UserId} failed, using this copy's cached one", userID);
-							registration = GameSessions.Get(userID, sessionType);
+							registration = gameSessions.Get(userID, sessionType);
 						}
 						if (registration == null || registration.AuthorizationID != RealtimeClaims.AuthorizationID(context.User))
 						{

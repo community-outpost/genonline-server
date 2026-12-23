@@ -56,7 +56,7 @@ namespace GenOnlineService.Identity
 				return await AppealsView(400, user, "text", sanctionID, text);
 			}
 			AppealOutcome outcome;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				(outcome, _) = await Database.Appeals.Open(db, user.ID, sanctionID, trimmed, DateTime.UtcNow);
 			}
@@ -72,7 +72,7 @@ namespace GenOnlineService.Identity
 		private async Task<ContentResult> AppealsView(int status, User user, string? code, long typedFor, string? typed)
 		{
 			MySanctionsResponse mine;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				mine = await MeAppealsController.SanctionsOf(db, user.ID, DateTime.UtcNow);
 			}

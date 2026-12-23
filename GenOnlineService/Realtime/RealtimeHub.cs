@@ -47,9 +47,13 @@ namespace GenOnlineService.Realtime
 		private readonly EpicSanctionsClient m_sanctions;
 		private readonly SessionRegistry m_sessions;
 		private readonly MatchmakingQueue m_matchmaking;
+		private readonly GameSessions m_gameSessions;
+		private readonly SignInRevocation m_endedSignIns;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns)
 		{
+			m_gameSessions = gameSessions;
+			m_endedSignIns = endedSignIns;
 			m_sanctions = sanctions;
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
@@ -172,12 +176,12 @@ namespace GenOnlineService.Realtime
 			try
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(Context.ConnectionAborted);
-				return await GameSessions.LoadAsync(db, userID, sessionType, Context.ConnectionAborted);
+				return await m_gameSessions.LoadAsync(db, userID, sessionType, Context.ConnectionAborted);
 			}
 			catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
 			{
 				m_log.LogError(ex, "Reading the game session of user {UserId} failed, using this copy's cached one", userID);
-				return GameSessions.Get(userID, sessionType);
+				return m_gameSessions.Get(userID, sessionType);
 			}
 		}
 
@@ -186,14 +190,14 @@ namespace GenOnlineService.Realtime
 			string? authorizationID = RealtimeClaims.AuthorizationID(user);
 			if (sessionType == EUserSessionType.GameClient)
 			{
-				GameSessionRegistration? registration = GameSessions.Get(userID, sessionType);
+				GameSessionRegistration? registration = m_gameSessions.Get(userID, sessionType);
 				if (registration == null || registration.AuthorizationID != authorizationID)
 				{
 					return false;
 				}
 			}
 
-			if (String.IsNullOrEmpty(authorizationID) || SignInRevocation.HasEnded(authorizationID))
+			if (String.IsNullOrEmpty(authorizationID) || m_endedSignIns.HasEnded(authorizationID))
 			{
 				return false;
 			}

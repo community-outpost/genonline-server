@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 		// A measured count, not a target: the mentions of ServiceLocator.Services left in the service, in static classes and
 		// in lobbies, which the container does not build. New code takes what it needs by its constructor; lower the number
 		// as callers move.
-		private const int LocatorUsesLeft = 31;
+		private const int LocatorUsesLeft = 29;
 
 		[Fact]
 		public void NoNewCodeReadsTheServiceLocator()
@@ -45,6 +45,22 @@ namespace GenOnlineService.Tests
 
 			Assert.True(uses <= LocatorUsesLeft, $"{uses} uses of ServiceLocator.Services, {LocatorUsesLeft} allowed: take the service by the constructor");
 			Assert.True(uses == LocatorUsesLeft, $"{uses} uses of ServiceLocator.Services are left: lower LocatorUsesLeft to {uses}");
+		}
+
+		[Fact]
+		public void TheAccountPagesTakeTheirServicesByTheConstructor()
+		{
+			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
+			{
+				dir = dir.Parent;
+			}
+			Assert.NotNull(dir);
+
+			string[] files = Directory.GetFiles(Path.Combine(dir!.FullName, "GenOnlineService", "Identity"), "AccountsController*.cs");
+			Assert.NotEmpty(files);
+			string[] lookups = files.Where(file => File.ReadAllText(file).Contains("RequestServices", StringComparison.Ordinal)).Select(Path.GetFileName).ToArray()!;
+			Assert.True(lookups.Length == 0, "A service is looked up per request in " + String.Join(", ", lookups));
 		}
 	}
 }

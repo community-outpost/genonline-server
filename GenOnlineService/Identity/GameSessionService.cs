@@ -22,7 +22,8 @@ using System.Text.Json;
 namespace GenOnlineService.Identity
 {
 	// Starts the game session of a sign-in, and ends every session of a user for staff
-	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions)
+	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions,
+		GameSessions registrations, SessionRevocation revocation)
 	{
 		// The caller has checked the sign-in, the client and the body. A ban means the session was refused and nothing was registered
 		public async Task<(PlayBan? Ban, string Name, int Tag)> RegisterAsync(Int64 userID, EUserSessionType sessionType, RegisteredClient client, string authorizationID, AuthSessionRequest body, string ipAddress)
@@ -43,7 +44,7 @@ namespace GenOnlineService.Identity
 
 			await SessionHelpers.SetUsedLoggedIn(userID, sessionType, sessions);
 			await sessions.ClearDataFromUser(userID, sessionType);
-			await GameSessions.RegisterAsync(db, userID, sessionType, new GameSessionRegistration(authorizationID, client.ClientID, client.Game, DateTime.UtcNow, body.ExeCrc, body.IniCrc, body.AnticheatID ?? -1));
+			await registrations.RegisterAsync(db, userID, sessionType, new GameSessionRegistration(authorizationID, client.ClientID, client.Game, DateTime.UtcNow, body.ExeCrc, body.IniCrc, body.AnticheatID ?? -1));
 			if (sessionType == EUserSessionType.GameClient)
 			{
 				await Database.GameSessionStore.SetMachine(db, userID, sessionType, authorizationID, machineID);
@@ -61,6 +62,14 @@ namespace GenOnlineService.Identity
 			return (null, name.Name, name.Tag);
 		}
 
+		// The session of one type, whichever sign-in registered it
+		public async Task EndAsync(Int64 userID, EUserSessionType sessionType)
+		{
+			await registrations.RemoveAsync(userID, sessionType);
+			await SessionRevocation.CloseRealtime(userID, sessionType);
+			await sessions.ClearDataFromUser(userID, sessionType);
+		}
+
 		// How many sign-ins it revoked, or null for an unknown user
 		public async Task<int?> RevokeAllAsync(Int64 userID, Int64? tokenID, string tokenName)
 		{
@@ -70,7 +79,7 @@ namespace GenOnlineService.Identity
 				return null;
 			}
 
-			int revoked = await SessionRevocation.RevokeUser(userID, false, "revoke_sessions");
+			int revoked = await revocation.RevokeUser(userID, false, "revoke_sessions");
 
 			Database.Moderation.AddAuditRow(db, new AuditLogEntry
 			{

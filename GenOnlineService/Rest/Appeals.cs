@@ -202,8 +202,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
-		public StaffAppealsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		private readonly AccessControl m_access;
+
+		public StaffAppealsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccessControl access) : base(authorization)
 		{
+			m_access = access;
 			m_dbFactory = dbFactory;
 		}
 
@@ -336,7 +339,7 @@ namespace GenOnlineService.Rest
 			if (sanction.Type == SanctionTypes.Ban && status != AppealStatuses.Upheld)
 			{
 				// lets the player connect again without waiting for the reload tick
-				await AccessControl.Reload(db);
+				await m_access.Reload(db);
 			}
 
 			Appeal decided = (await Database.Appeals.Get(db, appealID, HttpContext.RequestAborted))!;
