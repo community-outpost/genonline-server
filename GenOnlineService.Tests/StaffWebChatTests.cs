@@ -1,10 +1,12 @@
 using System.Text;
 using System.Text.Json;
+using GenOnlineService.Failover;
 using GenOnlineService.Portal.Client;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -586,14 +588,14 @@ public class StaffWebChatTests
 			old = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "buenas noches");
 		}
 		// the history hides the group line of a blocked member, so nobody translates it either
-		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
 		context.Response.Body = body;
-		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, old.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, old.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
 		string Written() => Encoding.UTF8.GetString(body.ToArray());
 		async Task Until(Func<string, bool> done)
 		{
@@ -693,7 +695,7 @@ public class StaffWebChatTests
 			await StaffRoles.Reload(other);
 		});
 		context.Response.Body = body;
-		await StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api }, chief, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		await StaffWebChat.StreamAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api }, chief, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
 		string written = Encoding.UTF8.GetString(body.ToArray());
 		Assert.Contains("first lobby line", written);
 		Assert.DoesNotContain("second lobby line", written);
@@ -744,7 +746,7 @@ public class StaffWebChatTests
 		var context = new DefaultHttpContext();
 		var body = new MemoryStream();
 		context.Response.Body = body;
-		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = clearer, Name = "user:" + clearer, Source = ModerationSources.Api }, clearer, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = clearer, Name = "user:" + clearer, Source = ModerationSources.Api }, clearer, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
 		string Written() => Encoding.UTF8.GetString(body.ToArray());
 		async Task Until(string text)
 		{
@@ -762,6 +764,74 @@ public class StaffWebChatTests
 		await Database.Chat.InsertChannelMessage(db, 0, clearer, ChatMessageTypes.Chat, "the end");
 		await Until("the end");
 		Assert.DoesNotContain("after the block", Written());
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AGroupLineWaitsUntilTheMatchWithItsWriterIsOver(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(_, long warden) = await Person(probe, "Warden", "moderator");
+		(_, long rival) = await Person(probe, "Rival");
+		(_, long outsider) = await Person(probe, "Outsider");
+		await StaffRoles.Reload(db);
+		long group = (await Database.Chat.CreateGroup(db, warden, "Friends", [rival, outsider])).Group.ID;
+		ChatMessage before = await Database.Chat.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "before the match");
+		await db.ChatMessages.Where(m => m.ID == before.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddHours(-1)));
+
+		var lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
+		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(new LobbyLive
+		{
+			Id = 97110,
+			Owner = warden,
+			State = (int)state,
+			Type = (int)ELobbyType.CustomGame,
+			CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
+			{
+				SlotIndex = index,
+				SlotState = (int)(index < 2 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_OPEN),
+				UserId = index == 0 ? warden : index == 1 ? rival : -1,
+				Side = -1
+			}).ToList()
+		}), 60_000));
+		Match(ELobbyState.INGAME);
+
+		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
+		async Task<IEnumerable<string>> History()
+		{
+			var read = await StaffWebChat.HistoryAsync(new ProbeFactory(probe), lobbies, actor, warden, Database.Chat.GroupConversationKey(group), null, null, null);
+			return read.Page!.Messages.Select(m => m.Line.Text);
+		}
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		var context = new DefaultHttpContext();
+		var body = new MemoryStream();
+		context.Response.Body = body;
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), lobbies, actor, warden, before.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		string Written() => Encoding.UTF8.GetString(body.ToArray());
+		async Task Until(string text)
+		{
+			while (!Written().Contains(text) && !stop.IsCancellationRequested)
+			{
+				await Task.Delay(50);
+			}
+			Assert.Contains(text, Written());
+		}
+		ChatMessage held = await Database.Chat.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "their base is left");
+		await Database.Chat.InsertGroupMessage(db, group, outsider, ChatMessageTypes.Chat, "from outside");
+		await Until("from outside");
+		Assert.DoesNotContain("their base", Written());
+		Assert.Equal(["from outside", "before the match"], await History());
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), lobbies, null, actor, warden, held.ID);
+		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
+
+		Match(ELobbyState.COMPLETE);
+		await Until("their base is left");
+		Assert.Equal(["from outside", "their base is left", "before the match"], await History());
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 	}
@@ -792,7 +862,7 @@ public class StaffWebChatTests
 			var context = new DefaultHttpContext();
 			var body = new MemoryStream();
 			context.Response.Body = body;
-			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), actor, warden, last, away, context.Response, TimeProvider.System, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
+			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, away, context.Response, TimeProvider.System, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
 		}
 		async Task Until(Func<bool> done)
 		{

@@ -66,13 +66,18 @@ namespace GenOnlineService.Rest
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
 
+		// The game never delivers a group line to the others in the running match of its writer, so the portal holds it back until the match is over
+		// shortcut: only the matches of this service copy count, as in the game
+		private static bool HeldInMatch(ChatMessage row, long me, LobbyManager? lobbies) =>
+			row.Kind == ChatMessageKinds.Group && row.SenderID != me && lobbies?.GetLobbies().Any(l => row.CreatedAt >= l.TimeCreated && l.InStartedMatchWith(me, row.SenderID)) == true;
+
 		// What the history shows of a line the caller has access to: nothing a blocked player wrote, and a direct conversation with a blocked player only when staff are in it
-		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
+		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked, LobbyManager? lobbies) => row.Kind switch
 		{
 			ChatMessageKinds.Channel => logs || !blocked.Contains(row.SenderID),
 			ChatMessageKinds.Lobby or ChatMessageKinds.Match => logs,
 			ChatMessageKinds.Direct => (row.SenderID == me ? row.RecipientID ?? 0 : row.SenderID) is long other && (!blocked.Contains(other) || RealtimeHub.IsStaffConversation(me, other)),
-			_ => !blocked.Contains(row.SenderID)
+			_ => !blocked.Contains(row.SenderID) && !HeldInMatch(row, me, lobbies)
 		};
 
 		// A deleted line keeps its text only in the public chat and only for staff who may read the chat logs
@@ -187,7 +192,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// One conversation, or with chat.logs the public lines of one player. Reads of the chat log are audited as on the chat log page
-		public static async Task<(PortalWebChatPage? Page, Failure? Failure)> HistoryAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long me, string? conversation, string? userID, string? beforeID, string? limitText, CancellationToken cancellationToken = default)
+		public static async Task<(PortalWebChatPage? Page, Failure? Failure)> HistoryAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Database.ModerationActor actor, long me, string? conversation, string? userID, string? beforeID, string? limitText, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
 			bool own = conversation != null && (conversation.StartsWith(Database.Chat.GroupConversationPrefix, StringComparison.Ordinal) || conversation.StartsWith(Database.Chat.DirectConversationPrefix, StringComparison.Ordinal));
@@ -247,7 +252,7 @@ namespace GenOnlineService.Rest
 				{
 					page = blocked.Contains(id) && !RealtimeHub.IsStaffConversation(me, id) ? new Database.ChatPage([], false) : await Database.Chat.GetDirectHistory(db, me, id, filter.BeforeID, limit, cancellationToken);
 				}
-				rows = page.Messages.OrderByDescending(m => m.ID).ToList();
+				rows = page.Messages.Where(m => !HeldInMatch(m, me, lobbies)).OrderByDescending(m => m.ID).ToList();
 				more = page.HasMore;
 			}
 
@@ -331,12 +336,12 @@ namespace GenOnlineService.Rest
 		}
 
 		// A private line is translated for the reader only and the translation is not kept
-		public static async Task<(PortalWebChatLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, ChatTranslator? translator, Database.ModerationActor actor, long me, long messageID, CancellationToken cancellationToken = default)
+		public static async Task<(PortalWebChatLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, ChatTranslator? translator, Database.ModerationActor actor, long me, long messageID, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			ChatMessage? row = await Database.Chat.GetMessage(db, messageID);
-			bool readable = row != null && row.DeletedAt == null && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me)) && row.Kind switch
+			bool readable = row != null && row.DeletedAt == null && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me), lobbies) && row.Kind switch
 			{
 				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(db, row.GroupID ?? -1, me),
 				ChatMessageKinds.Direct => row.SenderID == me || row.RecipientID == me,
@@ -442,7 +447,7 @@ namespace GenOnlineService.Rest
 
 		// New lines of everything the caller may read, from the database, so the lines of every service copy arrive. A line is sent again when it got a translation or was deleted,
 		// also when that happened in the time the page was away before this stream
-		public static async Task StreamAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long me, long? afterID, TimeSpan away, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
+		public static async Task StreamAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Database.ModerationActor actor, long me, long? afterID, TimeSpan away, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
 		{
 			long start;
 			// null until the caller reads chat logs, which a permission gained while the stream runs can start too
@@ -537,7 +542,7 @@ namespace GenOnlineService.Rest
 					{
 						await ReloadAsync();
 					}
-					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
+					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked, lobbies)).ToList();
 					names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
 				}
 				foreach (ChatMessage row in rows)
@@ -619,7 +624,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			(PortalWebChatPage? page, Failure? failure) = await StaffWebChat.HistoryAsync(m_dbFactory, CallerActors.Of(User), me, Text("conversation"), Text("user_id"), Text("before_id"), Text("limit"), HttpContext.RequestAborted);
+			(PortalWebChatPage? page, Failure? failure) = await StaffWebChat.HistoryAsync(m_dbFactory, Lobbies, CallerActors.Of(User), me, Text("conversation"), Text("user_id"), Text("before_id"), Text("limit"), HttpContext.RequestAborted);
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(page!);
 		}
 
@@ -660,7 +665,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			(PortalWebChatLine? line, Failure? failure) = await StaffWebChat.TranslateAsync(m_dbFactory, ChatTranslator.Current, CallerActors.Of(User), me, id, HttpContext.RequestAborted);
+			(PortalWebChatLine? line, Failure? failure) = await StaffWebChat.TranslateAsync(m_dbFactory, Lobbies, ChatTranslator.Current, CallerActors.Of(User), me, id, HttpContext.RequestAborted);
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(line!);
 		}
 
@@ -725,7 +730,7 @@ namespace GenOnlineService.Rest
 			}
 			try
 			{
-				await StaffWebChat.StreamAsync(m_dbFactory, CallerActors.Of(User), me, after, away, Response, TimeProvider.System, HttpContext.RequestAborted);
+				await StaffWebChat.StreamAsync(m_dbFactory, Lobbies, CallerActors.Of(User), me, after, away, Response, TimeProvider.System, HttpContext.RequestAborted);
 			}
 			catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
 			{
