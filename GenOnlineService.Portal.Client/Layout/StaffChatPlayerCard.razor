@@ -1,5 +1,6 @@
 @* A player in the side pane of the staff chat: the actions on them, their facts, sanctions and latest public lines *@
 @inject PortalApi Api
+@using static GenOnlineService.Portal.Client.PortalWebChatCalls
 <div class="go-chat-side-body" data-testid="chat-player">
     <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerPage(PlayerId)" data-testid="chat-player-page">
         <LucideIcon Name="user" Class="bb:h-4 bb:w-4 bb:me-2" />
@@ -100,17 +101,6 @@
     [Parameter]
     public long PlayerId { get; set; }
 
-    // Null while it loads
-    [Parameter]
-    public PortalPlayer? Player { get; set; }
-
-    [Parameter]
-    public string? Error { get; set; }
-
-    // Null for a reader without the chat logs
-    [Parameter]
-    public IReadOnlyList<PortalWebChatLine>? Lines { get; set; }
-
     // The name of a conversation
     [Parameter, EditorRequired]
     public Func<string, string> RoomName { get; set; } = default!;
@@ -122,7 +112,25 @@
     [Parameter]
     public EventCallback<string> OnSanction { get; set; }
 
+    // Null while it loads
+    private PortalPlayer? Player { get; set; }
+
+    private string? Error { get; set; }
+
+    // Null for a reader without the chat logs
+    private IReadOnlyList<PortalWebChatLine>? Lines { get; set; }
+
     private long Me => Api.Session!.UserId;
+
+    // The page makes a new card for every player it opens, so this reads once
+    protected override async Task OnInitializedAsync()
+    {
+        Task<PortalAnswer<PortalPlayer>> about = AskAsync(Api.GetPlayerAsync(PlayerId));
+        Task<PortalAnswer<PortalWebChatPage>>? lines = Can(PermissionNames.ChatLogs) ? AskAsync(Api.GetWebChatPlayerLinesAsync(PlayerId, 10)) : null;
+        PortalAnswer<PortalPlayer> answer = await about;
+        IReadOnlyList<PortalWebChatLine>? read = lines == null ? null : (await lines).Value?.Messages;
+        (Player, Error, Lines) = (answer.Value, answer.Error, read);
+    }
 
     private bool Can(string permission) => Api.Session!.Can(permission);
 

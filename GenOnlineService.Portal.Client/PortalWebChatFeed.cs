@@ -269,6 +269,25 @@ namespace GenOnlineService.Portal.Client
 		public long RetryAfterMs => Failure?.Params is JsonElement { ValueKind: JsonValueKind.Object } details && details.TryGetProperty("retry_after_ms", out JsonElement wait) && wait.TryGetInt64(out long ms) ? ms : 0;
 	}
 
+	// The calls of the staff chat page and its parts
+	public static class PortalWebChatCalls
+	{
+		// A dropped connection and an answer that is cut off count as an error like any other
+		public static async Task<PortalAnswer<T>> AskAsync<T>(Task<PortalAnswer<T>> call) where T : class
+		{
+			try
+			{
+				return await call;
+			}
+			catch (Exception ex) when (IsLost(ex))
+			{
+				return new PortalAnswer<T>(null, "service.unavailable");
+			}
+		}
+
+		public static bool IsLost(Exception ex) => ex is HttpRequestException or OperationCanceledException or IOException or System.Text.Json.JsonException;
+	}
+
 	public static class PortalWebChatText
 	{
 		public static readonly IReadOnlyList<(string Title, string[] Kinds)> RoomGroups =

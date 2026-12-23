@@ -4,6 +4,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 @inject ToastService Toasts
+@using static GenOnlineService.Portal.Client.PortalWebChatCalls
 
 <PageTitle>Staff chat · Generals Online</PageTitle>
 
@@ -132,80 +133,8 @@
                 Latest lines
             </button>
         </div>
-        @if (m_current != null)
-        {
-            <div class="go-chat-composer">
-                @if (Room?.CanPost == false || (Room == null && PortalWebChatText.KindOf(m_current) is PortalWebChatKinds.Lobby or PortalWebChatKinds.Match))
-                {
-                    <p class="go-chat-hint">@(PortalWebChatText.KindOf(m_current) == PortalWebChatKinds.Match ? "Match chat comes from the players' games, so nobody can post here from outside." : "Only the players in a lobby can post in it.")</p>
-                    @if (Room?.Players.Any(p => p.Id != Me) == true)
-                    {
-                        <div class="go-chat-actions">
-                            @foreach (PortalWebChatPlayer player in Room.Players.Where(p => p.Id != Me))
-                            {
-                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => MessagePlayer(player.Id, player.FullName))">Message @player.FullName</BbButton>
-                            }
-                        </div>
-                    }
-                }
-                else if (m_rooms?.Muted == true)
-                {
-                    <p class="go-chat-hint go-chat-hint-bad" role="alert">@(m_rooms.MutedUntil is DateTime until ? $"You are muted until {PortalText.Date(until)} UTC." : "You are muted.")</p>
-                }
-                else
-                {
-                    @if (m_translateOpen)
-                    {
-                        <div class="go-chat-preview" data-testid="chat-preview">
-                            <div class="bb:flex bb:items-center bb:gap-2">
-                                <BbNativeSelect TValue="string" Id="chat-language" Value="@m_settings.Language" ValueChanged="LanguageAsync" Class="bb:w-full" aria-label="Translate to">
-                                    @foreach ((string language, string name) in PortalWebChatLanguages.All)
-                                    {
-                                        <option value="@language">@name</option>
-                                    }
-                                </BbNativeSelect>
-                                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="PreviewAsync" Loading="@m_busy" Disabled="@(m_draft.Trim().Length == 0)" data-testid="chat-preview-go">Translate</BbButton>
-                            </div>
-                            @if (m_preview != null)
-                            {
-                                <span dir="auto" data-testid="chat-preview-text">@m_preview</span>
-                                <div class="bb:flex bb:items-center bb:gap-2">
-                                    <BbButton Size="ButtonSize.Small" OnClick="@(() => SendAsync(m_preview))" Disabled="@(m_sending || m_preview.Length > MaxLength || Waiting > 0)" data-testid="chat-preview-send">Send translation</BbButton>
-                                    <span class="@(m_preview.Length > MaxLength ? "go-chat-hint-bad" : "go-muted")">@m_preview.Length/@MaxLength</span>
-                                </div>
-                            }
-                        </div>
-                    }
-                    <div class="go-chat-write">
-                        <textarea class="go-chat-field" rows="1" data-composer="true" @ref="m_composer" placeholder="@("Message " + RoomName)" aria-label="@("Message " + RoomName)" enterkeyhint="send" autocomplete="off" @bind="m_draft" @bind:event="oninput" data-testid="chat-input"></textarea>
-                        @if (m_rooms?.CanTranslate == true)
-                        {
-                            <button type="button" class="go-chat-icon" aria-label="Translate before sending" title="Translate before sending" aria-pressed="@Bool(m_translateOpen)" @onclick="@(() => { m_translateOpen = !m_translateOpen; m_preview = null; })" data-testid="chat-languages">
-                                <LucideIcon Name="languages" Class="bb:h-4 bb:w-4" />
-                            </button>
-                        }
-                        <BbButton OnClick="@(() => SendAsync(m_draft))" Disabled="@(!CanSend)" AriaLabel="Send" data-testid="chat-send">
-                            <LucideIcon Name="send" Class="bb:h-4 bb:w-4" />
-                        </BbButton>
-                    </div>
-                    <div class="go-chat-hint">
-                        @if (Waiting > 0)
-                        {
-                            <span class="go-chat-hint-bad">Too fast. Wait @Waiting s.</span>
-                        }
-                        else if (m_sendError != null)
-                        {
-                            <span class="go-chat-hint-bad" role="alert" data-testid="chat-error">@m_sendError</span>
-                        }
-                        else
-                        {
-                            <span>Posting as <bdi>@Api.Session!.FullName</bdi></span>
-                        }
-                        <span class="@(m_draft.Trim().Length > MaxLength ? "go-chat-hint-bad" : "")">@m_draft.Trim().Length/@MaxLength</span>
-                    </div>
-                }
-            </div>
-        }
+        <StaffChatComposer @ref="m_composerPart" Conversation="@m_current" Room="Room" RoomName="@RoomName" RoomNameOf="NameOfRoom" Rooms="m_rooms" Language="@m_settings.Language"
+                           OnLanguage="@((string language) => SetAsync(m_settings with { Language = language }))" OnMessagePlayer="@((PortalWebChatPlayer player) => MessagePlayer(player.Id, player.FullName))" OnSent="ToEndAsync" OnMuted="LoadRoomsAsync" />
     </div>
 
     @if (m_side != null)
@@ -238,7 +167,7 @@
                         <StaffChatSettings Settings="m_settings" OnChange="SetAsync" OnNotify="NotifyAsync" />
                         break;
                     case "player":
-                        <StaffChatPlayerCard PlayerId="m_playerID" Player="m_player" Error="@m_playerError" Lines="m_playerLines" RoomName="NameOfRoom"
+                        <StaffChatPlayerCard @key="m_playerOpened" PlayerId="m_playerID" RoomName="NameOfRoom"
                                              OnMessage="@(() => MessagePlayer(m_playerID, m_playerName))" OnSanction="@((string action) => Sanction(action, m_playerID, m_playerName, m_playerLine))" />
                         break;
                 }
@@ -287,12 +216,11 @@
     private readonly HashSet<string> m_more = [];
     private readonly Dictionary<string, int> m_unread = [];
     private readonly Dictionary<string, string> m_names = [];
-    private readonly Dictionary<string, string> m_drafts = [];
     private readonly CancellationTokenSource m_closed = new();
 
     private ElementReference m_root;
     private ElementReference m_linesElement;
-    private ElementReference m_composer;
+    private StaffChatComposer? m_composerPart;
     private IJSObjectReference? m_module;
     private IJSObjectReference? m_view;
     private DotNetObjectReference<StaffChat>? m_self;
@@ -318,13 +246,6 @@
     private bool m_flaggedOnly;
     private long m_openLine;
 
-    private string m_draft = "";
-    private bool m_sending;
-    private string? m_sendError;
-    private DateTime m_waitUntil;
-    private bool m_translateOpen;
-    private string? m_preview;
-
     private string? m_side;
     private PortalWebChatOnline? m_online;
     private string? m_onlineError;
@@ -334,9 +255,7 @@
     private long m_playerID;
     private string m_playerName = "";
     private PortalChatLogLine? m_playerLine;
-    private PortalPlayer? m_player;
-    private string? m_playerError;
-    private IReadOnlyList<PortalWebChatLine>? m_playerLines;
+    private int m_playerOpened;
 
     private PortalWebChatLine? m_deleting;
     private string? m_sanctionAction;
@@ -347,9 +266,6 @@
     private bool m_sanctionOpen;
 
     private long Me => Api.Session!.UserId;
-    private int MaxLength => m_rooms?.MaxLength ?? 140;
-    private int Waiting => Math.Max(0, (int)Math.Ceiling((m_waitUntil - DateTime.UtcNow).TotalSeconds));
-    private bool CanSend => !m_sending && Waiting == 0 && m_draft.Trim().Length is int length && length > 0 && length <= MaxLength;
     private PortalWebChatRoom? Room => m_rooms?.Rooms.FirstOrDefault(r => r.Conversation == m_current);
     private string RoomName => m_current == null ? "" : NameOfRoom(m_current);
 
@@ -358,21 +274,6 @@
     private bool Can(string permission) => Api.Session!.Can(permission);
 
     private string SearchTerm => m_roomSearch?.Trim() ?? "";
-
-    // A dropped connection and an answer that is cut off count as an error like any other
-    private static async Task<PortalAnswer<T>> AskAsync<T>(Task<PortalAnswer<T>> call) where T : class
-    {
-        try
-        {
-            return await call;
-        }
-        catch (Exception ex) when (IsLost(ex))
-        {
-            return new PortalAnswer<T>(null, "service.unavailable");
-        }
-    }
-
-    private static bool IsLost(Exception ex) => ex is HttpRequestException or OperationCanceledException or IOException or System.Text.Json.JsonException;
 
     private static string Bool(bool value) => value ? "true" : "false";
 
@@ -480,7 +381,7 @@
         {
             m_unread.Remove(over);
             m_more.Remove(over);
-            m_drafts.Remove(over);
+            m_composerPart?.Forget(over);
         }
         ShareUnread();
     }
@@ -525,12 +426,11 @@
         }
         if (m_current != null)
         {
-            m_drafts[m_current] = m_draft;
             Trim(m_current);
         }
+        // the composer keeps the draft of each conversation and starts clean in the new one
         m_current = wanted;
-        m_draft = wanted == null ? "" : m_drafts.GetValueOrDefault(wanted, "");
-        (m_loadError, m_sendError, m_preview, m_translateOpen, m_openLine, m_flaggedOnly, m_filter, m_filterOpen) = (null, null, null, false, 0, false, null, false);
+        (m_loadError, m_openLine, m_flaggedOnly, m_filter, m_filterOpen) = (null, 0, false, null, false);
         if (wanted != null)
         {
             await (m_opening = LoadConversationAsync(wanted));
@@ -644,10 +544,9 @@
     [JSInvokable]
     public async Task SendFromKeyboard()
     {
-        if (CanSend)
+        if (m_composerPart != null)
         {
-            await SendAsync(m_draft);
-            StateHasChanged();
+            await m_composerPart.SendFromKeyboardAsync();
         }
     }
 
@@ -658,101 +557,10 @@
         StateHasChanged();
     }
 
-    private async Task SendAsync(string text)
-    {
-        string conversation = m_current!;
-        string draft = m_draft;
-        m_sending = true;
-        m_sendError = null;
-        StateHasChanged();
-        PortalWebChatOutcome outcome;
-        try
-        {
-            outcome = await Api.SendWebChatAsync(conversation, text.Trim().ReplaceLineEndings(" "));
-        }
-        catch (Exception ex) when (IsLost(ex))
-        {
-            // it may have arrived, so nothing is sent again without the user
-            outcome = new PortalWebChatOutcome(null, new PortalError { Error = "chat.no_answer" });
-        }
-        finally
-        {
-            m_sending = false;
-        }
-        if (outcome.Sent != null)
-        {
-            // the line itself arrives on the stream; what was typed meanwhile stays
-            if (m_current == conversation)
-            {
-                m_draft = m_draft == draft ? "" : m_draft;
-                (m_preview, m_translateOpen) = (null, false);
-                await ToEndAsync();
-            }
-            else if (m_drafts.GetValueOrDefault(conversation) == draft)
-            {
-                m_drafts.Remove(conversation);
-            }
-            return;
-        }
-        if (outcome.RetryAfterMs > 0)
-        {
-            m_waitUntil = DateTime.UtcNow.AddMilliseconds(outcome.RetryAfterMs);
-            _ = CountDownAsync();
-            return;
-        }
-        if (m_current == conversation)
-        {
-            m_sendError = PortalText.ChatError(outcome.Failure?.Error);
-        }
-        else
-        {
-            Toasts.Error(PortalText.ChatError(outcome.Failure?.Error), "Not sent to " + NameOfRoom(conversation));
-        }
-        if (outcome.Failure?.Error == "chat.muted")
-        {
-            await LoadRoomsAsync();
-        }
-    }
-
-    private async Task CountDownAsync()
-    {
-        while (Waiting > 0 && !m_closed.IsCancellationRequested)
-        {
-            StateHasChanged();
-            await Task.Delay(500);
-        }
-        StateHasChanged();
-    }
-
-    private async Task PreviewAsync()
-    {
-        (string? conversation, string draft, string language) = (m_current, m_draft, m_settings.Language);
-        m_busy = true;
-        PortalAnswer<PortalWebChatTranslation> answer = await AskAsync(Api.TranslateWebChatTextAsync(draft.Trim(), language));
-        m_busy = false;
-        // never the text of another conversation, draft or language
-        if ((m_current, m_draft, m_settings.Language) != (conversation, draft, language))
-        {
-            return;
-        }
-        m_preview = answer.Value?.Text;
-        if (answer.Value == null)
-        {
-            Toasts.Error(PortalText.ChatError(answer.Error));
-        }
-    }
-
-    private async Task LanguageAsync(string? language)
-    {
-        m_preview = null;
-        await SetAsync(m_settings with { Language = language ?? "es" });
-    }
-
     private async Task MentionAsync(PortalWebChatLine line)
     {
-        m_draft = (m_draft.TrimEnd() + " @" + NameOf(line) + " ").TrimStart();
         m_openLine = 0;
-        await m_composer.FocusAsync();
+        await m_composerPart!.MentionAsync(NameOf(line));
     }
 
     private async Task TranslateLineAsync(PortalWebChatLine line)
@@ -828,18 +636,11 @@
         GoTo(conversation);
     }
 
-    private async Task OpenPlayerAsync(long player, string name, PortalChatLogLine? line)
+    private Task OpenPlayerAsync(long player, string name, PortalChatLogLine? line)
     {
-        (m_side, m_playerID, m_playerName, m_playerLine, m_player, m_playerError, m_playerLines) = ("player", player, name, line, null, null, null);
-        StateHasChanged();
-        Task<PortalAnswer<PortalPlayer>> about = AskAsync(Api.GetPlayerAsync(player));
-        Task<PortalAnswer<PortalWebChatPage>>? lines = Can(PermissionNames.ChatLogs) ? AskAsync(Api.GetWebChatPlayerLinesAsync(player, 10)) : null;
-        PortalAnswer<PortalPlayer> answer = await about;
-        IReadOnlyList<PortalWebChatLine>? read = lines == null ? null : (await lines).Value?.Messages;
-        if (m_playerID == player)
-        {
-            (m_player, m_playerError, m_playerLines) = (answer.Value, answer.Error, read);
-        }
+        // a new card each time, so it reads the player again
+        (m_side, m_playerID, m_playerName, m_playerLine, m_playerOpened) = ("player", player, name, line, m_playerOpened + 1);
+        return Task.CompletedTask;
     }
 
     private async Task ToggleSide(string side)
