@@ -75,7 +75,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private async Task<int> PublishPendingMatches(CancellationToken stoppingToken)
+		internal async Task<int> PublishPendingMatches(CancellationToken stoppingToken)
 		{
 			// Every service instance runs this worker. Each match is claimed before it is sent, so only one instance sends it.
 			List<Database.ExternalPublicationWorkItem> pending;
@@ -160,10 +160,10 @@ namespace GenOnlineService
 				if (matchEntry == null)
 					throw new InvalidOperationException($"MatchHistory entry not found for match ID {item.MatchId}.");
 
-				// The external leaderboard takes Zero Hour matches only, so any other match queued by an older release is dropped
+				// A match of a game that the external leaderboard no longer rates is dropped
 				if (!Database.MatchHistory.PublishesExternally(matchEntry.game, hasAi: false))
 				{
-					_logger.LogInformation("Match {MatchId} is not a Zero Hour match and is not published to the external leaderboard", item.MatchId);
+					_logger.LogInformation("Match {MatchId} of game {Game} is not published to the external leaderboard, which does not rate that game", item.MatchId, matchEntry.game);
 					await using AppDbContext skipDb = await _dbFactory.CreateDbContextAsync(stoppingToken);
 					await Database.MatchHistory.MarkExternalPublicationSucceeded(skipDb, (ulong)item.MatchId, item.Attempt, stoppingToken);
 					return;
@@ -172,7 +172,10 @@ namespace GenOnlineService
 				string responseBody = await ExternalLeaderboardsClient.PostMatchResultAsync(matchEntry, tags, stoppingToken);
 				try
 				{
-					await ApplyRatingsResponse(matchEntry, responseBody, stoppingToken);
+					if (matchEntry.game == ClientGames.ZeroHour)
+						await ApplyRatingsResponse(matchEntry, responseBody, stoppingToken);
+					else
+						await RefreshRatings(matchEntry, stoppingToken);
 				}
 				catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
 				{
@@ -198,6 +201,17 @@ namespace GenOnlineService
 			{
 				_logger.LogWarning(ex, "Failed to publish match {MatchId} to the external leaderboard on attempt {Attempt}", item.MatchId, item.Attempt);
 				await RecordFailure(item, ex, stoppingToken);
+			}
+		}
+
+		// The ingest answer does not name its league, so the rating of any game but Zero Hour is read from that game's own address
+		private async Task RefreshRatings(MatchHistory_Entry matchEntry, CancellationToken stoppingToken)
+		{
+			await using AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken);
+			foreach (long userId in matchEntry.members.Where(member => member?.user_id > 0).Select(member => member!.Value.user_id))
+			{
+				stoppingToken.ThrowIfCancellationRequested();
+				await Database.Users.GetELOData(db, userId, matchEntry.game!);
 			}
 		}
 

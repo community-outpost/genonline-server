@@ -51,6 +51,17 @@ namespace GenOnlineService
 
         public static bool IsConfigured() => IsConfigured(Program.g_Config);
 
+        // Each game has its own rating address, because its league is part of it: GetUrls:<game>. Zero Hour falls back to
+        // GetUrl. A game without an address is not rated by the external leaderboard.
+        internal static string? GetUrlOf(IConfiguration? config, string game)
+        {
+            IConfigurationSection? section = config?.GetSection("ExternalLeaderboards");
+            string? url = section?["GetUrls:" + game];
+            return string.IsNullOrEmpty(url) && game == ClientGames.ZeroHour ? section?["GetUrl"] : url;
+        }
+
+        public static bool Rates(string game) => !string.IsNullOrEmpty(GetUrlOf(Program.g_Config, game));
+
         private static void GetExternalLeaderboardsPostConfig(IConfiguration? config, out string postUrl, out string postToken)
         {
             IConfigurationSection configSection = GetExternalLeaderboardsConfigSection(config);
@@ -68,15 +79,15 @@ namespace GenOnlineService
             postToken = sectionPostToken;
         }
 
-        private static void GetExternalLeaderboardsConfig(out string getUrl, out string getToken)
+        private static void GetExternalLeaderboardsConfig(string game, out string getUrl, out string getToken)
         {
             IConfigurationSection configSection = GetExternalLeaderboardsConfigSection(Program.g_Config);
 
-            string? sectionGetUrl = configSection.GetValue<string>("GetUrl");
+            string? sectionGetUrl = GetUrlOf(Program.g_Config, game);
             string? sectionGetToken = configSection.GetValue<string>("GetToken");
 
             if (string.IsNullOrEmpty(sectionGetUrl))
-                throw new Exception("ExternalLeaderboards GetUrl missing in config");
+                throw new Exception($"ExternalLeaderboards GetUrls:{game} missing in config");
 
             if (string.IsNullOrEmpty(sectionGetToken))
                 throw new Exception("ExternalLeaderboards GetToken missing in config");
@@ -221,14 +232,14 @@ namespace GenOnlineService
 
         internal static readonly TimeSpan EloLookupTimeout = TimeSpan.FromSeconds(3);
 
-        public static async Task<EloData?> GetEloFromApi(long playerId)
+        public static async Task<EloData?> GetEloFromApi(long playerId, string game)
         {
-            if (!IsConfigured())
+            if (!IsConfigured() || (game != ClientGames.ZeroHour && !Rates(game)))
                 return null;
 
             try
             {
-                GetExternalLeaderboardsConfig(out string getUrl, out string getToken);
+                GetExternalLeaderboardsConfig(game, out string getUrl, out string getToken);
 
                 string requestUrl = getUrl.Replace("{playerId}", playerId.ToString());
 

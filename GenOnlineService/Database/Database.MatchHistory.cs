@@ -1389,9 +1389,9 @@ namespace Database
 			}
 		}
 
-		// The external leaderboard does not take a game yet, so Generals is rated here and never published. A match with an
+		// A game goes to the external leaderboard once it has a rating address there; until then Generals is rated here. A match with an
 		// AI goes to neither: it says nothing about how its players rank against each other
-		public static bool PublishesExternally(string? game, bool hasAi) => !hasAi && game == ClientGames.ZeroHour;
+		public static bool PublishesExternally(string? game, bool hasAi) => !hasAi && game != null && (game == ClientGames.ZeroHour || GenOnlineService.ExternalLeaderboardsClient.Rates(game));
 
 		public static bool RatesLocally(string game, bool hasAi) => !hasAi && game == ClientGames.Generals;
 
@@ -1743,7 +1743,8 @@ namespace Database
 			if (!Elo.IsOneVsOne(members))
 				return [];
 
-			var changes = await UpdateCurrentEloAsync(db, game, members);
+			// The day, month and year standings are not read from the external leaderboard, so they are always kept here
+			List<(long UserId, int Before, int After)> changes = GenOnlineService.ExternalLeaderboardsClient.Rates(game) ? [] : await UpdateCurrentEloAsync(db, game, members);
 			await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
 			return changes;
 		}

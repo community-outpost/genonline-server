@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -24,6 +25,23 @@ public class ExternalPlayerRatingTests
 	{
 		Assert.Null(ExternalLeaderboardsClient.ReadPlayerRating(WithoutLeague, 90));
 		Assert.Null(ExternalLeaderboardsClient.ReadPlayerRating(WithLeague, 91));
+	}
+
+	[Theory]
+	[InlineData("zerohour", null, null, "old")]
+	[InlineData("zerohour", "", null, "old")]
+	[InlineData("zerohour", "zh", null, "zh")]
+	[InlineData("generals", null, "gen", "gen")]
+	[InlineData("generals", "zh", null, null)]
+	public void EachGameHasItsOwnRatingAddressAndZeroHourFallsBackToTheOldSetting(string game, string? zeroHour, string? generals, string? expected)
+	{
+		IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			["ExternalLeaderboards:GetUrl"] = "old",
+			["ExternalLeaderboards:GetUrls:zerohour"] = zeroHour,
+			["ExternalLeaderboards:GetUrls:generals"] = generals
+		}).Build();
+		Assert.Equal(expected, ExternalLeaderboardsClient.GetUrlOf(config, game));
 	}
 
 	// The old path answered the same shape without stats, so the parser still reads it
