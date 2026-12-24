@@ -17,7 +17,6 @@
 */
 
 using System.Globalization;
-using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -179,27 +178,12 @@ namespace GenOnlineService.Identity
 			return new ErasureResult(true, false, banned, matches);
 		}
 
-		private static async Task<int> RemoveNameFromMatches(AppDbContext db, Int64 userID, CancellationToken cancellationToken)
-		{
-			var rows = await db.MatchPlayers.AsNoTracking()
-				.Where(p => p.UserId == userID && p.Details != null)
-				.Select(p => new { p.MatchId, p.Slot, p.Details })
-				.ToListAsync(cancellationToken);
-
-			int renamed = 0;
-			foreach (var row in rows)
-			{
-				if (JsonNode.Parse(row.Details!) is not JsonObject details)
-				{
-					continue;
-				}
-				details["display_name"] = String.Empty;
-				string json = details.ToJsonString();
-				renamed += await db.MatchPlayers.Where(p => p.MatchId == row.MatchId && p.Slot == row.Slot)
-					.ExecuteUpdateAsync(s => s.SetProperty(p => p.Details, json), cancellationToken);
-			}
-			return renamed;
-		}
+		// One statement on the stored value: it waits for a match writer that holds the row and keeps what that writer saved
+		private static Task<int> RemoveNameFromMatches(AppDbContext db, Int64 userID, CancellationToken cancellationToken) =>
+			db.Database.ExecuteSqlAsync($$"""
+				UPDATE match_players SET details = jsonb_set(details, '{display_name}', '""')
+				WHERE user_id = {{userID}} AND jsonb_typeof(details) = 'object'
+				""", cancellationToken);
 
 		private static async Task HoldForBan(AppDbContext db, Int64 userID, string? email, DateTime now, CancellationToken cancellationToken)
 		{

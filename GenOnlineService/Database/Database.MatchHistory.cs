@@ -505,10 +505,12 @@ namespace Database
 			return entries;
 		}
 
-		private static async Task<MatchPlayer?> GetPlayer(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
+		// Details is saved as a whole, so every writer reads it through here inside a transaction: the row stays locked until the
+		// commit and no other writer's change (a report, a file, an erased name) is overwritten
+		private static async Task<MatchPlayer?> LockPlayerRow(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
 		{
-			return await db.MatchPlayers.AsTracking()
-				.FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
+			return (await db.MatchPlayers.FromSql($"SELECT * FROM match_players WHERE match_id = {matchId} AND slot = {(short)slotIndex} FOR UPDATE")
+				.AsTracking().ToListAsync(cancellationToken)).SingleOrDefault();
 		}
 
 		// The duration is stored only by a player report, so a missing one marks the first report even after the server decided the winner
@@ -539,7 +541,8 @@ namespace Database
 
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, (long)matchId, slotIndex);
+				await using var transaction = await db.Database.BeginTransactionAsync();
+				MatchPlayer? player = await LockPlayerRow(db, (long)matchId, slotIndex);
 				if (player == null)
 					return false;
 
@@ -560,6 +563,8 @@ namespace Database
 				player.Details = WriteDetails(details);
 
 				await db.SaveChangesAsync();
+				// before the match row is touched: FinishMatch locks the match first and its players second
+				await transaction.CommitAsync();
 
 				if (desynced)
 				{
@@ -1534,7 +1539,8 @@ namespace Database
 
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, (long)matchId, slotIndex);
+				await using var transaction = await db.Database.BeginTransactionAsync();
+				MatchPlayer? player = await LockPlayerRow(db, (long)matchId, slotIndex);
 				if (player == null)
 					return;
 
@@ -1553,6 +1559,7 @@ namespace Database
 
 				player.Details = WriteDetails(details);
 				await db.SaveChangesAsync();
+				await transaction.CommitAsync();
 			}
 			finally
 			{
@@ -1582,7 +1589,8 @@ namespace Database
 		{
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, matchId, slotIndex, cancellationToken);
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				MatchPlayer? player = await LockPlayerRow(db, matchId, slotIndex, cancellationToken);
 				if (player == null)
 					return;
 
@@ -1594,6 +1602,7 @@ namespace Database
 				details.metadata![index] = updated;
 				player.Details = WriteDetails(details);
 				await db.SaveChangesAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
 			}
 			finally
 			{

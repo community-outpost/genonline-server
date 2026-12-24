@@ -75,6 +75,80 @@ public class AccountErasureTests
 		return new Seeded(id, otherID);
 	}
 
+	public static TheoryData<string, bool> Writers()
+	{
+		var data = new TheoryData<string, bool>();
+		foreach (string writer in new[] { "outcome", "attach", "file" })
+		{
+			data.Add(writer, true);
+			data.Add(writer, false);
+		}
+		return data;
+	}
+
+	// Another connection holds the match row until both writers wait for it in the wanted order, so neither sees what the other
+	// saves unless it reads the row under the lock
+	[ProbeTheory]
+	[MemberData(nameof(Writers))]
+	public async Task AnErasureAndAMatchWriterKeepEachOthersChange(string writer, bool erasureFirst)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create("postgres");
+		if (probe == null) return;
+		long erased = (await Seed(probe, banned: false)).Erased;
+
+		async Task EraseIt()
+		{
+			await using AppDbContext db = probe.Open();
+			ErasureResult result = await AccountErasure.Erase(db, erased, Operator, null, live: false, caseMediaStore: null);
+			Assert.Equal(1, result.MatchesRenamed);
+		}
+		async Task WriteIt()
+		{
+			await using AppDbContext db = probe.Open();
+			await (writer switch
+			{
+				"outcome" => Database.MatchHistory.CommitPlayerOutcome(db, 0, (ulong)MatchID, 2, 0, 0, 0, 99, 0, 0, 0, true, false, 600),
+				"attach" => Database.MatchHistory.AttachMatchHistoryMetadata(db, (ulong)MatchID, 0, "new.rep", "replays/new.rep", EMetadataFileType.FILE_TYPE_REPLAY, DateTime.UtcNow),
+				_ => Database.MatchHistory.SetFile(db, MatchID, 0, new MemberMetadataModel { file_name = "new.rep" })
+			});
+		}
+
+		await using AppDbContext holder = probe.Open();
+		await using var held = await holder.Database.BeginTransactionAsync();
+		await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM match_players WHERE match_id = {MatchID} FOR UPDATE");
+
+		Task first = erasureFirst ? EraseIt() : WriteIt();
+		await UntilWaiting(probe, 1, first);
+		Task second = erasureFirst ? WriteIt() : EraseIt();
+		await UntilWaiting(probe, 2, first, second);
+		await held.RollbackAsync();
+		await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+		await using AppDbContext read = probe.Open();
+		List<MatchPlayer> players = await read.MatchPlayers.Where(p => p.MatchId == MatchID).OrderBy(p => p.Slot).ToListAsync();
+		MatchPlayerDetails details = Database.MatchHistory.ReadDetails(players[0].Details);
+		Assert.Equal("", details.display_name);
+		Assert.Equal(writer == "outcome" ? 99 : 12, details.units_built);
+		Assert.Equal(writer switch { "outcome" => ["a.jpg"], "attach" => ["a.jpg", "new.rep"], _ => new[] { "new.rep" } }, details.metadata.Select(f => f.file_name));
+		Assert.Equal("Friend", Database.MatchHistory.ReadDetails(players[1].Details).display_name);
+	}
+
+	private static async Task UntilWaiting(ProbeDatabase probe, int count, params Task[] writers)
+	{
+		await using AppDbContext db = probe.Open();
+		for (DateTime end = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < end; await Task.Delay(20))
+		{
+			int waiting = await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync();
+			if (waiting == count) return;
+			foreach (Task done in writers.Where(w => w.IsCompleted))
+			{
+				await done;
+				Assert.Fail("a writer did not wait for the match row");
+			}
+		}
+		Assert.Fail($"{count} writers never waited for the match row");
+	}
+
 	// two erasures of one account at the same time: one erases and audits, the other finds it already erased
 	// a live player cannot take a name that reads as an erased account's, look-alikes included
 	[Fact]
