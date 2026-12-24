@@ -259,6 +259,10 @@ namespace GenOnlineService.OpenApi
 			{
 				lines.Add("Callers: a `gopat-` token of a service account; its permission is never part of a staff role" + cookie + ".");
 			}
+			else if (!PersonalAccessToken)
+			{
+				lines.Add("Callers: an access token; a `gopat-` token is refused.");
+			}
 			else
 			{
 				lines.Add("Callers: an access token or a `gopat-` personal access token" + cookie + ".");
