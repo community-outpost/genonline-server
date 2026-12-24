@@ -531,13 +531,11 @@ namespace Database
 			}
 		}
 
-		// False when the rating was not saved
-		public static async Task<bool> SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
+		public static async Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
 		{
 			try
 			{
 				await PlayerRatings.Save(db, userId, game, newEloData, cancellationToken);
-				return true;
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -546,7 +544,6 @@ namespace Database
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "SaveELOData failed");
-				return false;
 			}
 		}
 

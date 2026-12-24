@@ -91,52 +91,57 @@ public class RatingChangeTests
 		Assert.Equal(1540, (await Database.PlayerRatings.GetBulk(check, [winner], ClientGames.ZeroHour))[winner].Rating);
 	}
 
-	// A base rating in place of a failed read would overwrite the stored rating, and the period standings still count the match
+	// The finish rolls back with the ratings, so the next finish rates the match once
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task AFailedRatingReadLeavesTheGeneralsRatingsAloneAndSendsNothing(string provider)
+	public async Task AFailedRatingLeavesTheMatchUnfinishedAndTheRetryRatesIt(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
-
 		Lobby lobby = FinishedLobby(ClientGames.Generals);
-		await using (AppDbContext seed = probe.Open())
-		{
-			foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(lobby.TimeCreated.ToUniversalTime()))
-			{
-				seed.LeaderboardEntries.Add(new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = winner, Points = 1000 });
-				seed.LeaderboardEntries.Add(new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = loser, Points = 1000 });
-			}
-			await seed.SaveChangesAsync();
-		}
+		await SeedStandings(probe, lobby, winner, loser);
 
 		Assert.Empty(await Recorded(async () =>
 		{
 			await using AppDbContext db = new FailingReadFactory(probe).CreateDbContext();
-			await LobbyManager.FinalizeMatch(db, lobby);
+			await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(db, lobby));
 		}, winner, loser));
+		Assert.Equal((false, 0, 1500, 1400), await State(probe, winner, loser));
 
-		await using AppDbContext check = probe.Open();
-		List<LeaderboardEntry> standings = await check.LeaderboardEntries.ToListAsync();
-		Assert.Equal(6, standings.Count);
-		Assert.All(standings, entry => Assert.Equal(entry.UserId == winner ? (1, 0) : (0, 1), (entry.Wins, entry.Losses)));
-		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(check, [winner, loser], ClientGames.Generals);
-		Assert.Equal((1500, 1400), (stored[winner].Rating, stored[loser].Rating));
+		await using AppDbContext retry = probe.Open();
+		Assert.Equal([(winner, Change(ClientGames.Generals, 1500, 1511)), (loser, Change(ClientGames.Generals, 1400, 1389))],
+			await Recorded(() => LobbyManager.FinalizeMatch(retry, lobby), winner, loser));
+		Assert.Equal((true, 6, 1511, 1389), await State(probe, winner, loser));
 	}
 
+	// One refused save undoes the rating of the other player too, and a failure that stays does not keep the match open
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
-	public async Task OnlyAPlayerWhoseRatingWasSavedIsSentAChange(string provider)
+	public async Task ARatingThatKeepsFailingFinishesTheMatchUnrated(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
-		await using AppDbContext db = probe.Open();
-		await db.Database.ExecuteSqlRawAsync("ALTER TABLE player_ratings ADD CONSTRAINT refuse_loser CHECK (user_id <> " + loser + ") NOT VALID");
+		Lobby lobby = FinishedLobby(ClientGames.Generals);
+		await SeedStandings(probe, lobby, winner, loser);
+		await using (AppDbContext db = probe.Open())
+		{
+			await db.Database.ExecuteSqlRawAsync("ALTER TABLE player_ratings ADD CONSTRAINT refuse_loser CHECK (user_id <> " + loser + ") NOT VALID");
+		}
 
-		Assert.Equal([(winner, Change(ClientGames.Generals, 1500, 1511))],
-			await Recorded(() => LobbyManager.FinalizeMatch(db, FinishedLobby(ClientGames.Generals)), winner, loser));
+		Assert.Empty(await Recorded(async () =>
+		{
+			for (int attempt = 1; attempt < Database.MatchHistory.MaxRatingAttempts; ++attempt)
+			{
+				await using AppDbContext db = probe.Open();
+				await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(db, lobby));
+			}
+			Assert.Equal((false, 0, 1500, 1400), await State(probe, winner, loser));
+			await using AppDbContext last = probe.Open();
+			await LobbyManager.FinalizeMatch(last, lobby);
+		}, winner, loser));
+		Assert.Equal((true, 0, 1500, 1400), await State(probe, winner, loser));
 	}
 
 	[ProbeTheory]
@@ -156,6 +161,24 @@ public class RatingChangeTests
 	}
 
 	private const long MatchId = 77;
+
+	private static async Task SeedStandings(ProbeDatabase probe, Lobby lobby, params long[] users)
+	{
+		await using AppDbContext db = probe.Open();
+		foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(lobby.TimeCreated.ToUniversalTime()))
+		{
+			db.LeaderboardEntries.AddRange(users.Select(user => new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = user, Points = 1000 }));
+		}
+		await db.SaveChangesAsync();
+	}
+
+	// Counted is the number of standings that hold the match
+	private static async Task<(bool Finished, int Counted, int Winner, int Loser)> State(ProbeDatabase probe, long winner, long loser)
+	{
+		await using AppDbContext db = probe.Open();
+		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(db, [winner, loser], ClientGames.Generals);
+		return (await db.Matches.AnyAsync(m => m.Id == MatchId && m.FinishedAt != null), await db.LeaderboardEntries.CountAsync(e => e.Wins + e.Losses == 1), stored[winner].Rating, stored[loser].Rating);
+	}
 
 	private static ExternalLeaderboardPublicationWorker Worker(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry());
