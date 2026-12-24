@@ -92,18 +92,20 @@ public class MeMatchesTests
 	}
 
 	[Fact]
-	public void OpenSlotsAreLeftOutAndAnAiAndARemovedAccountHaveNoUser()
+	public void OpenSlotsAreLeftOutAndAnAiHasNoUser()
 	{
 		MyMatchResponse match = Of(
 			Slot(0, Me, MatchResults.Win, "Me"),
 			Slot(1, null, null, state: EPlayerType.SLOT_OPEN),
 			Slot(2, null, null, state: EPlayerType.SLOT_CLOSED),
 			Slot(3, null, MatchResults.Loss, "Hard AI", state: EPlayerType.SLOT_BRUTAL_AI),
-			Slot(4, null, MatchResults.Loss));
+			Slot(4, null, MatchResults.Loss, "Not imported"),
+			// an erased account keeps its id
+			Slot(5, Foe, MatchResults.Loss));
 
-		Assert.Equal(["Me", "Hard AI", ""], match.Players.Select(player => player.Name));
-		Assert.Equal([false, true, false], match.Players.Select(player => player.Ai));
-		Assert.Equal([Me, null, null], match.Players.Select(player => player.UserId));
+		Assert.Equal(["Me", "Hard AI", "Not imported", ""], match.Players.Select(player => player.Name));
+		Assert.Equal([false, true, false, false], match.Players.Select(player => player.Ai));
+		Assert.Equal([Me, null, null, Foe], match.Players.Select(player => player.UserId));
 	}
 
 	[Fact]

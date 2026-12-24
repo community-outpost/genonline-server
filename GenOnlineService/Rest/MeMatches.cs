@@ -17,15 +17,20 @@
 */
 
 using GenOnlineService.Api;
+using GenOnlineService.Identity;
+using GenOnlineService.OpenApi;
 using GenOnlineService.Realtime;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
 {
 	public enum MyMatchResult { Win, Loss }
 
-	// One player or AI of the match. user_id is left out for an AI and a removed account, whose name is empty.
-	// name is the one the player had in the match, tag is the account's current tag
+	// One player or AI of the match. name is the one the player had in the match, empty once their account is erased;
+	// tag is the account's current tag. user_id is left out for an AI and a user that was not imported
 	public sealed record MyMatchPlayer
 	{
 		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -111,5 +116,73 @@ namespace GenOnlineService.Rest
 				MatchResults.Loss => MyMatchResult.Loss,
 				_ => null
 			};
+	}
+
+	[ApiFixture("get-me-matches.response")]
+	public sealed record MyMatchesResponse
+	{
+		public IReadOnlyList<MyMatchResponse> Matches { get; init; } = [];
+
+		// Left out on the last page
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public string? NextCursor { get; init; }
+	}
+
+	[ApiController]
+	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName)]
+	public sealed class MeMatchesController : ControllerBase
+	{
+		public const int MaxPerPage = 50;
+
+		private static readonly MatchFeedFilter s_noFilter = new MatchFeedFilter();
+
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+
+		public MeMatchesController(IDbContextFactory<AppDbContext> dbFactory)
+		{
+			m_dbFactory = dbFactory;
+		}
+
+		[EndpointSummary("Lists the finished matches of the caller, newest finished first.")]
+		[EndpointDescription("Pages by cursor: send `next_cursor` as `cursor` until it is left out. No total is counted.\n\n"
+			+ "`side`, `result`, `duration_s` and `desynced` of a match are those of the caller. `result` is left out for an observer (side 1 or -2) and for a match without a stored result, which is not a loss.\n\n"
+			+ "A 400 names its reason: `invalid_cursor` (also a cursor of another player), `invalid_argument` or `unknown_parameter`.")]
+		[ProducesResponseType<MyMatchesResponse>(StatusCodes.Status200OK)]
+		[ApiQueryParameter("cursor", "string", "`next_cursor` of an earlier page, up to 512 characters.")]
+		[ApiQueryParameter("per_page", "integer", "Matches per page, 20 by default.", Minimum = 1, Maximum = MaxPerPage)]
+		[HttpGet("~/api/v1/me/matches")]
+		public async Task<IActionResult> List()
+		{
+			if (Request.Query.Keys.FirstOrDefault(name => name != MatchFeedArgs.Cursor && name != MatchFeedArgs.PerPage) is string unknown)
+			{
+				return RestResults.Fail(MatchFeedCodes.UnknownParameter, new { Parameter = unknown });
+			}
+
+			long me = RealtimeClaims.UserID(User);
+			(MatchFeedRequest? request, Failure? failure) = MatchFeedArgs.Read(Request.Query, me);
+			if (failure != null)
+			{
+				return RestResults.Fail(failure.Value);
+			}
+			MatchFeedQuery query = request!.Query;
+			if (query.PerPage > MaxPerPage)
+			{
+				return RestResults.Invalid(MatchFeedArgs.PerPage);
+			}
+			// A cursor is not signed: one with filters would scan the whole history of the caller past any budget
+			if (query.Sort != MatchFeedSort.FinishedAt || !query.Descending || query.Backward || query.Filter.Players.Count != 1 || query.Filter with { Players = s_noFilter.Players } != s_noFilter)
+			{
+				return RestResults.Fail(MatchFeedCodes.InvalidCursor);
+			}
+
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
+			MatchFeedPage page = await Database.MatchHistory.GetMatchFeed(db, query, HttpContext.RequestAborted);
+			IReadOnlyDictionary<long, int> tags = await MatchesController.TagsOf(db, page.Matches.SelectMany(MatchResponse.UserIdsOf));
+			return RestResults.Ok(new MyMatchesResponse
+			{
+				Matches = page.Matches.Select(entry => MyMatchResponse.Of(entry, tags, me)).ToArray(),
+				NextCursor = page.Next is MatchFeedKey next ? MatchFeedArgs.Encode(query, next, false) : null
+			});
+		}
 	}
 }

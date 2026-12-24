@@ -92,7 +92,7 @@ public class AccountSupportTests
 		await db.SaveChangesAsync();
 	}
 
-	private static async Task<Dictionary<string, string>> ServiceToken(ProbeDatabase probe, string permission)
+	internal static async Task<Dictionary<string, string>> ServiceToken(ProbeDatabase probe, string permission)
 	{
 		string token = ApiTokenFormat.Generate();
 		await using AppDbContext db = probe.Open();
@@ -127,7 +127,7 @@ public class AccountSupportTests
 
 	private const string Verifier = "a-code-verifier-long-enough-for-pkce-0123456789-abcdefghij";
 
-	private static async Task<(AdminBrowser Game, User User)> GamePlayerAsync(ProbeDatabase probe, string name)
+	internal static async Task<(AdminBrowser Game, User User)> GamePlayerAsync(ProbeDatabase probe, string name)
 	{
 		var game = new AdminBrowser(probe, s_gameClient);
 		await game.SeedClients();
@@ -140,7 +140,7 @@ public class AccountSupportTests
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}
 
-	private static async Task<(string Access, string Refresh)> GameSignIn(AdminBrowser game)
+	internal static async Task<(string Access, string Refresh)> GameSignIn(AdminBrowser game)
 	{
 		string challenge = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(Verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 		PageResponse authorized = await game.Get($"/oauth/authorize?client_id=genonline_zerohour&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback&scope=openid%20offline_access%20game&state=s&code_challenge={challenge}&code_challenge_method=S256");
