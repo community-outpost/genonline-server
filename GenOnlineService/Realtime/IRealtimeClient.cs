@@ -67,6 +67,7 @@ namespace GenOnlineService.Realtime
 		Task MatchSetupProgress(MatchSetupProgressEvent e);
 		Task MatchStart(LobbyIdEvent e);
 		Task MatchRequeue(MatchRequeueEvent e);
+		Task RatingChange(RatingChangeEvent e);
 
 		Task Friends(FriendsEvent e);
 		Task FriendRequestReceived(FriendRequestReceivedEvent e);
