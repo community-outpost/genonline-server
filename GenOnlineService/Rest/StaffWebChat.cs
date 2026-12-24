@@ -287,8 +287,8 @@ namespace GenOnlineService.Rest
 				return Result.Invalid("conversation");
 			}
 
-			// staff who play a match right now keep the rule of their game client: no private line to anyone in the same match
-			Lobby? lobby = sessions.GetSessionFromUser(me, EUserSessionType.GameClient) is UserSession game && game.currentLobbyID != -1 ? lobbies?.GetLobby(game.currentLobbyID) : null;
+			// staff who play a match right now keep the rule of their game client: no private line to anyone in the same match, also while their game is not connected
+			Lobby? lobby = lobbies?.GetLobbies().FirstOrDefault(l => l.InStartedMatchWith(me, me));
 			ChatRoute? route;
 			Failure? failure = null;
 			if (kind == "channel")

@@ -945,6 +945,31 @@ public class StaffWebChatTests
 		Assert.Equal(["before the match", "in the lobby", "their base is left", "from outside"], feed.Lines(conversation).Select(l => l.Line.Text));
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+
+		// the game of the staff member is not connected, and a line from the portal still does not reach the others in the match
+		List<(string Group, string Method, object? Event)> sent = [];
+		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
+		try
+		{
+			async Task<(string? Refused, string To)> Send(string to)
+			{
+				sent.Clear();
+				Result<SendMessageData> result = await StaffWebChat.SendAsync(new ProbeFactory(probe), lobbies, SessionRegistry.Shared, NullLogger.Instance, warden, new PortalWebChatSend { Conversation = to, Content = "hello" });
+				return (result.Code, String.Join(";", sent.Where(e => e.Method == nameof(IRealtimeClient.MessageCreate)).Select(e => e.Group)));
+			}
+			string To(params long[] users) => String.Join(",", users.Select(RealtimeGroups.User));
+			string direct = Database.Chat.DirectConversationKey(rival);
+			Match(ELobbyState.INGAME);
+			Assert.Equal((ErrorCodes.ChatSameMatch, ""), await Send(direct));
+			Assert.Equal((null, To(warden, outsider)), await Send(conversation));
+			Match(ELobbyState.COMPLETE);
+			Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
+			Assert.Equal((null, To(warden, rival, outsider)), await Send(conversation));
+		}
+		finally
+		{
+			RealtimeOut.Initialize(null!);
+		}
 	}
 
 	[ProbeTheory]
