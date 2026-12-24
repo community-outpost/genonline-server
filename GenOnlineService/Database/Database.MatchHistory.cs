@@ -506,10 +506,12 @@ namespace Database
 			return entries;
 		}
 
-		private static async Task<MatchPlayer?> GetPlayer(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
+		// Details is saved as a whole, so every writer reads it through here inside a transaction: the row stays locked until the
+		// commit and no other writer's change (a report, a file, an erased name) is overwritten
+		private static async Task<MatchPlayer?> LockPlayerRow(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
 		{
-			return await db.MatchPlayers.AsTracking()
-				.FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
+			return (await db.MatchPlayers.FromSql($"SELECT * FROM match_players WHERE match_id = {matchId} AND slot = {(short)slotIndex} FOR UPDATE")
+				.AsTracking().ToListAsync(cancellationToken)).SingleOrDefault();
 		}
 
 		// The duration is stored only by a player report, so a missing one marks the first report even after the server decided the winner
@@ -540,7 +542,8 @@ namespace Database
 
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, (long)matchId, slotIndex);
+				await using var transaction = await db.Database.BeginTransactionAsync();
+				MatchPlayer? player = await LockPlayerRow(db, (long)matchId, slotIndex);
 				if (player == null)
 					return false;
 
@@ -561,6 +564,8 @@ namespace Database
 				player.Details = WriteDetails(details);
 
 				await db.SaveChangesAsync();
+				// before the match row is touched: FinishMatch locks the match first and its players second
+				await transaction.CommitAsync();
 
 				if (desynced)
 				{
@@ -629,6 +634,32 @@ namespace Database
 			_ => String.Empty
 		};
 
+		private static readonly TimeSpan s_accountLockWait = TimeSpan.FromSeconds(2);
+
+		// The players a new match stores without name and session: erased, or their account still locked after the wait, maybe by an
+		// erasure. An erasure changes the account row before it blanks the names in the matches, so while these locks are held it
+		// waits and then finds the new match. A locked row is skipped and tried again, never waited for, so a match start cannot deadlock.
+		private static async Task<HashSet<long>> LockAccounts(AppDbContext db, List<long> userIDs)
+		{
+			HashSet<long> unlocked = (await db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID)).Select(u => u.ID).ToListAsync()).ToHashSet();
+			long started = Environment.TickCount64;
+			while (true)
+			{
+				unlocked.ExceptWith(await db.Database.SqlQuery<long>($"SELECT id AS \"Value\" FROM users WHERE id = ANY ({unlocked.ToArray()}) FOR SHARE SKIP LOCKED").ToListAsync());
+				if (unlocked.Count == 0 || Environment.TickCount64 - started >= s_accountLockWait.TotalMilliseconds)
+				{
+					break;
+				}
+				await Task.Delay(50);
+			}
+			if (unlocked.Count > 0)
+			{
+				s_log.LogWarning("{Count} accounts stayed locked at a match start, their players are stored without a name", unlocked.Count);
+			}
+			unlocked.UnionWith(await db.ErasedAccounts.AsNoTracking().Where(e => userIDs.Contains(e.UserID)).Select(e => e.UserID).ToListAsync());
+			return unlocked;
+		}
+
 		// The id comes from the match id generator (MatchIds.cs), 0 means no match history was written
 		public static async Task<ulong> CreatePlaceholderMatchHistory(
 			AppDbContext db,
@@ -666,9 +697,13 @@ namespace Database
 
 				Dictionary<int, int> playersPerTeam = new();
 
+				List<long> userIDs = lobby.Members.Where(m => m.UserID > 0).Select(m => m.UserID).ToList();
+				await using var transaction = await db.Database.BeginTransactionAsync();
+				HashSet<long> erased = await LockAccounts(db, userIDs);
+
 				// an event the retention already purged would fail the whole insert
 				Dictionary<long, long> startedEvents = new();
-				foreach (var member in lobby.Members.Where(m => m.UserID > 0))
+				foreach (var member in lobby.Members.Where(m => m.UserID > 0 && !erased.Contains(m.UserID)))
 				{
 					if (lobby.Sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient)?.SessionEventID is long eventID)
 					{
@@ -679,7 +714,6 @@ namespace Database
 				HashSet<long> existingEvents = (await db.SessionEvents.AsNoTracking().Where(e => eventIDs.Contains(e.ID)).Select(e => e.ID).ToListAsync()).ToHashSet();
 
 				// The stored registration is read so a lobby on any service copy records what each player registered
-				List<long> userIDs = lobby.Members.Where(m => m.UserID > 0).Select(m => m.UserID).ToList();
 				Dictionary<long, GameSessionRow> registrations = await db.GameSessions.AsNoTracking()
 					.Where(r => userIDs.Contains(r.UserID) && r.SessionType == (int)EUserSessionType.GameClient)
 					.ToDictionaryAsync(r => r.UserID);
@@ -693,7 +727,7 @@ namespace Database
 					GameSessionRow? registration = member.UserID > 0 ? registrations.GetValueOrDefault(member.UserID) : null;
 					var details = new MatchPlayerDetails
 					{
-						display_name = IsAi(member.SlotState) ? AiName(member.SlotState) : member.DisplayName,
+						display_name = IsAi(member.SlotState) ? AiName(member.SlotState) : erased.Contains(member.UserID) ? String.Empty : member.DisplayName,
 						slot_state = member.SlotState,
 						startpos = member.StartingPosition
 					};
@@ -723,6 +757,7 @@ namespace Database
 
 				db.Matches.Add(match);
 				await db.SaveChangesAsync();
+				await transaction.CommitAsync();
 
 				ulong id = (ulong)match.Id;
 				await lobby.SetMatchID(id);
@@ -1563,7 +1598,8 @@ namespace Database
 
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, (long)matchId, slotIndex);
+				await using var transaction = await db.Database.BeginTransactionAsync();
+				MatchPlayer? player = await LockPlayerRow(db, (long)matchId, slotIndex);
 				if (player == null)
 					return;
 
@@ -1582,6 +1618,7 @@ namespace Database
 
 				player.Details = WriteDetails(details);
 				await db.SaveChangesAsync();
+				await transaction.CommitAsync();
 			}
 			finally
 			{
@@ -1611,7 +1648,8 @@ namespace Database
 		{
 			try
 			{
-				MatchPlayer? player = await GetPlayer(db, matchId, slotIndex, cancellationToken);
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				MatchPlayer? player = await LockPlayerRow(db, matchId, slotIndex, cancellationToken);
 				if (player == null)
 					return;
 
@@ -1623,6 +1661,7 @@ namespace Database
 				details.metadata![index] = updated;
 				player.Details = WriteDetails(details);
 				await db.SaveChangesAsync(cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
 			}
 			finally
 			{
