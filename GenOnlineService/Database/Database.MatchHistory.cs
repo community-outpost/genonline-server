@@ -1676,7 +1676,15 @@ namespace Database
 				if (!Elo.IsOneVsOne(members))
 					return changes;
 
-				changes = await UpdateCurrentEloAsync(db, game, members);
+				try
+				{
+					changes = await UpdateCurrentEloAsync(db, game, members);
+				}
+				catch (Exception ex)
+				{
+					// The period standings do not depend on the current rating, so they still count the match
+					s_log.LogError(ex, "Match {MatchId}: the current ratings could not be updated", lobby.MatchID);
+				}
 				await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
 			}
 			catch (Exception ex)

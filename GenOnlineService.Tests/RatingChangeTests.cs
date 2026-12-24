@@ -91,7 +91,7 @@ public class RatingChangeTests
 		Assert.Equal(1540, (await Database.PlayerRatings.GetBulk(check, [winner], ClientGames.ZeroHour))[winner].Rating);
 	}
 
-	// A base rating in place of a failed read would overwrite the stored rating
+	// A base rating in place of a failed read would overwrite the stored rating, and the period standings still count the match
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AFailedRatingReadLeavesTheGeneralsRatingsAloneAndSendsNothing(string provider)
@@ -100,13 +100,27 @@ public class RatingChangeTests
 		if (probe == null) return;
 		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
 
+		Lobby lobby = FinishedLobby(ClientGames.Generals);
+		await using (AppDbContext seed = probe.Open())
+		{
+			foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(lobby.TimeCreated.ToUniversalTime()))
+			{
+				seed.LeaderboardEntries.Add(new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = winner, Points = 1000 });
+				seed.LeaderboardEntries.Add(new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = loser, Points = 1000 });
+			}
+			await seed.SaveChangesAsync();
+		}
+
 		Assert.Empty(await Recorded(async () =>
 		{
 			await using AppDbContext db = new FailingReadFactory(probe).CreateDbContext();
-			await LobbyManager.FinalizeMatch(db, FinishedLobby(ClientGames.Generals));
+			await LobbyManager.FinalizeMatch(db, lobby);
 		}, winner, loser));
 
 		await using AppDbContext check = probe.Open();
+		List<LeaderboardEntry> standings = await check.LeaderboardEntries.ToListAsync();
+		Assert.Equal(6, standings.Count);
+		Assert.All(standings, entry => Assert.Equal(entry.UserId == winner ? (1, 0) : (0, 1), (entry.Wins, entry.Losses)));
 		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(check, [winner, loser], ClientGames.Generals);
 		Assert.Equal((1500, 1400), (stored[winner].Rating, stored[loser].Rating));
 	}
