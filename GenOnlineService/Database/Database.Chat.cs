@@ -623,17 +623,15 @@ namespace Database
 			}
 			long[] groups = groupIds.ToArray();
 			long[] excluded = excludeSenderIds?.ToArray() ?? [];
-			var rows = await (
-				from m in db.ChatMessages.AsNoTracking()
-				where m.GroupID != null && groups.Contains(m.GroupID.Value) && m.SenderID != userId && m.DeletedAt == null && !excluded.Contains(m.SenderID)
-				join r in db.ChatReadMarkers.AsNoTracking().Where(r => r.UserID == userId)
-					on GroupConversationPrefix + m.GroupID!.Value.ToString() equals r.Conversation into joined
-				from r in joined.DefaultIfEmpty()
-				where r == null || m.ID > r.LastReadMessageID
-				group m by m.GroupID!.Value into g
-				select new { Group = g.Key, Count = g.Count() })
-				.ToListAsync(cancellationToken);
-			return rows.ToDictionary(x => x.Group, x => x.Count);
+			// counted per group, so the index on group and id starts at the read marker and the read lines are never visited
+			var rows = await db.ChatGroups.AsNoTracking().Where(g => groups.Contains(g.ID)).Select(g => new
+			{
+				Group = g.ID,
+				Count = db.ChatMessages.Count(m => m.GroupID == g.ID
+					&& m.ID > db.ChatReadMarkers.Where(r => r.UserID == userId && r.Conversation == GroupConversationPrefix + g.ID.ToString()).Select(r => r.LastReadMessageID).FirstOrDefault()
+					&& m.SenderID != userId && m.DeletedAt == null && !excluded.Contains(m.SenderID))
+			}).ToListAsync(cancellationToken);
+			return rows.Where(x => x.Count > 0).ToDictionary(x => x.Group, x => x.Count);
 		}
 
 		// The staff groups the user is in, as a member or by a linked role
@@ -1232,8 +1230,9 @@ namespace Database
 			// three queries however many groups there are
 			long[] groups = groupIds.ToArray();
 			long[] excluded = excludeSenderIds?.ToArray() ?? [];
-			List<long> lastIds = await db.ChatMessages.AsNoTracking().Where(m => m.GroupID != null && groups.Contains(m.GroupID.Value) && !excluded.Contains(m.SenderID))
-				.GroupBy(m => m.GroupID!.Value).Select(g => g.Max(m => m.ID)).ToListAsync(cancellationToken);
+			// the newest line of each group from the end of its index
+			List<long> lastIds = await db.ChatGroups.AsNoTracking().Where(g => groups.Contains(g.ID))
+				.Select(g => db.ChatMessages.Where(m => m.GroupID == g.ID && !excluded.Contains(m.SenderID)).OrderByDescending(m => m.ID).Select(m => m.ID).FirstOrDefault()).ToListAsync(cancellationToken);
 			Dictionary<long, ChatMessage> last = await db.ChatMessages.AsNoTracking().Where(m => lastIds.Contains(m.ID)).ToDictionaryAsync(m => m.GroupID!.Value, cancellationToken);
 			Dictionary<long, int> unread = await GetUnreadGroups(db, userId, groups, excluded, cancellationToken);
 			return groups.Select(id => new GroupConversation(id, unread.GetValueOrDefault(id), last.GetValueOrDefault(id))).ToList();
