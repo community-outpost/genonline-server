@@ -1,0 +1,39 @@
+@* The settings of the staff chat, which stay on the device *@
+@inject PortalApi Api
+<div class="go-chat-side-body">
+    <label class="go-chat-switch">Show translations under lines<BbSwitch Checked="@Settings.ShowTranslations" CheckedChanged="@((bool on) => OnChange.InvokeAsync(Settings with { ShowTranslations = on }))" /></label>
+    <label class="go-chat-switch">Browser notification for alerts<BbSwitch Checked="@Settings.Notify" CheckedChanged="@((bool on) => OnNotify.InvokeAsync(on))" /></label>
+    <label class="go-chat-switch">Sound for alerts<BbSwitch Checked="@Settings.Sound" CheckedChanged="@((bool on) => OnChange.InvokeAsync(Settings with { Sound = on }))" /></label>
+    <label class="go-chat-switch">Only when this page is in the background<BbSwitch Checked="@Settings.OnlyHidden" CheckedChanged="@((bool on) => OnChange.InvokeAsync(Settings with { OnlyHidden = on }))" /></label>
+    <div class="bb:space-y-2">
+        <BbLabel For="notify-severity">Lowest severity to notify for</BbLabel>
+        <BbNativeSelect TValue="string" Id="notify-severity" Value="@Settings.Severity" ValueChanged="@((string? level) => OnChange.InvokeAsync(Settings with { Severity = level ?? "medium" }))" Class="bb:w-full">
+            <option value="low">Low: strict filter words, insults</option>
+            <option value="medium">Medium: threats, extremism, sexual words</option>
+            <option value="high">High: slurs</option>
+        </BbNativeSelect>
+    </div>
+    <p class="bb:text-sm go-muted">Red marks a word of the chat filter. Gold marks a phrase that may be abuse, which is only a hint. These settings stay on this device.</p>
+    @if (Can(PermissionNames.AnnouncementsSend))
+    {
+        <a href="@PortalRoutes.AnnouncementsPage">Send an announcement</a>
+    }
+    @if (Can(PermissionNames.ChatLogs))
+    {
+        <a href="@PortalRoutes.ChatLogsPage">Search the chat logs</a>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalWebChatSettings Settings { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<PortalWebChatSettings> OnChange { get; set; }
+
+    // Browser notifications need the reader's permission, so the page turns them on
+    [Parameter]
+    public EventCallback<bool> OnNotify { get; set; }
+
+    private bool Can(string permission) => Api.Session!.Can(permission);
+}

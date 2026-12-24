@@ -1,0 +1,64 @@
+@* The alerts of the staff chat with their filters *@
+<div class="go-chat-side-body">
+    <div class="bb:flex bb:gap-2">
+        <BbNativeSelect TValue="string" Id="alert-kind" Value="@Settings.AlertKind" ValueChanged="@((string? kind) => OnSettings.InvokeAsync(Settings with { AlertKind = kind ?? "" }))" Class="bb:w-full" aria-label="Kind of alert">
+            <option value="">All kinds</option>
+            <option value="@PortalWebChatHit.Filter">Chat filter</option>
+            <option value="@PortalWebChatHit.Suspected">Suspected</option>
+        </BbNativeSelect>
+        <BbNativeSelect TValue="string" Id="alert-severity" Value="@Settings.AlertSeverity" ValueChanged="@((string? level) => OnSettings.InvokeAsync(Settings with { AlertSeverity = level ?? "low" }))" Class="bb:w-full" aria-label="Lowest severity">
+            <option value="low">Low and up</option>
+            <option value="medium">Medium and up</option>
+            <option value="high">High only</option>
+        </BbNativeSelect>
+    </div>
+    <div class="bb:flex bb:gap-2">
+        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnRead.InvokeAsync())" Disabled="@(Alerts.Items.All(a => a.Read))">Mark all read</BbButton>
+        <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnClear.InvokeAsync())" Disabled="@(Alerts.Items.Count == 0)">Clear</BbButton>
+    </div>
+</div>
+@if (ListedAlerts().Count == 0)
+{
+    <p class="go-chat-note">No alerts. Flagged lines show up here while this page is open.</p>
+}
+else
+{
+    @foreach (PortalWebChatAlert alert in ListedAlerts())
+    {
+        <button @key="alert.LineId" type="button" class="go-chat-alert" data-severity="@alert.Severity" data-unread="@(alert.Read ? null : "true")" @onclick="@(() => OnOpen.InvokeAsync(alert))" data-testid="chat-alert">
+            <strong><bdi>@alert.Player</bdi></strong>@(alert.Times > 1 ? " ×" + alert.Times : "")
+            <span class="go-muted">@(alert.Kind == PortalWebChatHit.Filter ? "chat filter" : "suspected"), @alert.Category</span>
+            <br />
+            <span dir="auto">@(alert.Text switch { null => "Open to read", "" => "Removed", _ => alert.Text })</span>
+            <br />
+            <small class="go-muted">@RoomName(alert.Conversation), <When Value="@alert.At" /></small>
+        </button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalWebChatAlerts Alerts { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public PortalWebChatSettings Settings { get; set; } = default!;
+
+    // The name of a conversation
+    [Parameter, EditorRequired]
+    public Func<string, string> RoomName { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<PortalWebChatSettings> OnSettings { get; set; }
+
+    // Marks every alert read
+    [Parameter]
+    public EventCallback OnRead { get; set; }
+
+    [Parameter]
+    public EventCallback OnClear { get; set; }
+
+    [Parameter]
+    public EventCallback<PortalWebChatAlert> OnOpen { get; set; }
+
+    private List<PortalWebChatAlert> ListedAlerts() => Alerts.Listed(Settings).ToList();
+}

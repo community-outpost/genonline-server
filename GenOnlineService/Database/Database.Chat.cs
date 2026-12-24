@@ -203,6 +203,9 @@ public class ChatMessageConfiguration : IEntityTypeConfiguration<ChatMessage>
 
 		builder.HasIndex(e => e.CreatedAt).HasDatabaseName("ix_chat_messages_created_at");
 
+		// The live staff chat looks for fresh removals every second, however old the line is
+		builder.HasIndex(e => e.DeletedAt).HasDatabaseName("ix_chat_messages_deleted_at").HasFilter("deleted_at IS NOT NULL");
+
 		builder.Property(e => e.ID).HasColumnName("id").ValueGeneratedOnAdd();
 		builder.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
 		builder.Property(e => e.ChannelID).HasColumnName("channel_id");
@@ -577,23 +580,7 @@ namespace Database
 				.ToDictionaryAsync(m => m.ID, cancellationToken);
 
 			long[] senders = selected.Where(kv => lastIncoming.ContainsKey(kv.Key)).Select(kv => kv.Key).ToArray();
-			Dictionary<long, int> unreadBySender = new();
-
-			if (senders.Length > 0)
-			{
-				var unreadRows = await (
-					from m in db.ChatMessages.AsNoTracking()
-					where m.RecipientID == userId && m.DeletedAt == null && senders.Contains(m.SenderID)
-					join r in db.ChatReadMarkers.AsNoTracking().Where(r => r.UserID == userId)
-						on DirectConversationPrefix + m.SenderID.ToString() equals r.Conversation into joined
-					from r in joined.DefaultIfEmpty()
-					where r == null || m.ID > r.LastReadMessageID
-					group m by m.SenderID into g
-					select new { Sender = g.Key, Count = g.Count() })
-					.ToListAsync(cancellationToken);
-
-				unreadBySender = unreadRows.ToDictionary(x => x.Sender, x => x.Count);
-			}
+			Dictionary<long, int> unreadBySender = senders.Length > 0 ? await GetUnreadDirect(db, userId, senders, cancellationToken) : new();
 
 			List<DirectConversation> result = new(selected.Count);
 			foreach (var (other, lastId) in selected)
@@ -605,6 +592,54 @@ namespace Database
 			}
 
 			return result;
+		}
+
+		// The unread direct lines to the user by sender, of the given senders or of everyone
+		public static async Task<Dictionary<long, int>> GetUnreadDirect(AppDbContext db, long userId, long[]? senders = null, CancellationToken cancellationToken = default)
+		{
+			IQueryable<ChatMessage> received = db.ChatMessages.AsNoTracking().Where(m => m.RecipientID == userId && m.DeletedAt == null);
+			if (senders != null)
+			{
+				received = received.Where(m => senders.Contains(m.SenderID));
+			}
+			var rows = await (
+				from m in received
+				join r in db.ChatReadMarkers.AsNoTracking().Where(r => r.UserID == userId)
+					on DirectConversationPrefix + m.SenderID.ToString() equals r.Conversation into joined
+				from r in joined.DefaultIfEmpty()
+				where r == null || m.ID > r.LastReadMessageID
+				group m by m.SenderID into g
+				select new { Sender = g.Key, Count = g.Count() })
+				.ToListAsync(cancellationToken);
+			return rows.ToDictionary(x => x.Sender, x => x.Count);
+		}
+
+		// The unread lines of the user by group, in one query for all groups: after their read marker, not their own and not deleted
+		public static async Task<Dictionary<long, int>> GetUnreadGroups(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default)
+		{
+			if (groupIds.Count == 0)
+			{
+				return new();
+			}
+			long[] groups = groupIds.ToArray();
+			long[] excluded = excludeSenderIds?.ToArray() ?? [];
+			// counted per group, so the index on group and id starts at the read marker and the read lines are never visited
+			var rows = await db.ChatGroups.AsNoTracking().Where(g => groups.Contains(g.ID)).Select(g => new
+			{
+				Group = g.ID,
+				Count = db.ChatMessages.Count(m => m.GroupID == g.ID
+					&& m.ID > db.ChatReadMarkers.Where(r => r.UserID == userId && r.Conversation == GroupConversationPrefix + g.ID.ToString()).Select(r => r.LastReadMessageID).FirstOrDefault()
+					&& m.SenderID != userId && m.DeletedAt == null && !excluded.Contains(m.SenderID))
+			}).ToListAsync(cancellationToken);
+			return rows.Where(x => x.Count > 0).ToDictionary(x => x.Group, x => x.Count);
+		}
+
+		// The staff groups the user is in, as a member or by a linked role
+		public static async Task<long[]> GetStaffGroupIdsOf(AppDbContext db, long userId, IReadOnlyCollection<string> userRoles, CancellationToken cancellationToken = default)
+		{
+			string[] roles = userRoles.ToArray();
+			return await db.ChatGroups.AsNoTracking().Where(g => g.Kind == GroupKind.Staff
+				&& (db.ChatGroupMembers.Any(m => m.GroupID == g.ID && m.UserID == userId) || db.ChatGroupRoles.Any(r => r.GroupID == g.ID && roles.Contains(r.Role)))).Select(g => g.ID).ToArrayAsync(cancellationToken);
 		}
 
 		public static async Task<Dictionary<string, long>> GetReadMarkers(AppDbContext db, long userId, string? conversationPrefix = null, CancellationToken cancellationToken = default)
@@ -872,6 +907,21 @@ namespace Database
 			{
 				query = query.Where(m => m.CreatedAt >= start);
 			}
+			return await query.OrderBy(m => m.ID).Take(limit).ToListAsync(cancellationToken);
+		}
+
+		// The lines the web chat of one staff member shows: the public rooms, their own groups and direct messages and, with the chat logs, every lobby and match.
+		// Without since the lines after afterId, with it the lines up to afterId that were written or deleted from then on, which may have changed since they were read. Those come in pages, each after the last id of the one before
+		public static async Task<List<ChatMessage>> GetStaffFeedAfter(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, bool games, long afterId, DateTime? since, int limit, long pageAfter = 0, CancellationToken cancellationToken = default)
+		{
+			long[] groups = groupIds.ToArray();
+			IQueryable<ChatMessage> query = db.ChatMessages.AsNoTracking().Where(m => m.Kind == ChatMessageKinds.Channel
+				|| (m.Kind == ChatMessageKinds.Direct && (m.SenderID == userId || m.RecipientID == userId))
+				|| (m.Kind == ChatMessageKinds.Group && m.GroupID != null && groups.Contains(m.GroupID.Value))
+				|| (games && (m.Kind == ChatMessageKinds.Lobby || m.Kind == ChatMessageKinds.Match)));
+			query = since is DateTime start
+				? query.Where(m => m.ID > pageAfter && m.ID <= afterId && (m.CreatedAt >= start || m.DeletedAt >= start))
+				: query.Where(m => m.ID > afterId);
 			return await query.OrderBy(m => m.ID).Take(limit).ToListAsync(cancellationToken);
 		}
 
@@ -1173,22 +1223,19 @@ namespace Database
 
 		public static async Task<List<GroupConversation>> GetGroupConversations(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default)
 		{
-			Dictionary<string, long> markers = await GetReadMarkers(db, userId, GroupConversationPrefix, cancellationToken);
-			List<GroupConversation> result = new(groupIds.Count);
-			foreach (long groupId in groupIds)
+			if (groupIds.Count == 0)
 			{
-				IQueryable<ChatMessage> visible = VisibleGroupMessages(db, groupId, excludeSenderIds);
-				ChatMessage? last = await visible.OrderByDescending(m => m.ID).FirstOrDefaultAsync(cancellationToken);
-
-				int unread = 0;
-				if (last != null)
-				{
-					long readUpTo = markers.GetValueOrDefault(GroupConversationKey(groupId));
-					unread = await visible.CountAsync(m => m.ID > readUpTo && m.SenderID != userId && m.DeletedAt == null, cancellationToken);
-				}
-				result.Add(new GroupConversation(groupId, unread, last));
+				return new();
 			}
-			return result;
+			// three queries however many groups there are
+			long[] groups = groupIds.ToArray();
+			long[] excluded = excludeSenderIds?.ToArray() ?? [];
+			// the newest line of each group from the end of its index
+			List<long> lastIds = await db.ChatGroups.AsNoTracking().Where(g => groups.Contains(g.ID))
+				.Select(g => db.ChatMessages.Where(m => m.GroupID == g.ID && !excluded.Contains(m.SenderID)).OrderByDescending(m => m.ID).Select(m => m.ID).FirstOrDefault()).ToListAsync(cancellationToken);
+			Dictionary<long, ChatMessage> last = await db.ChatMessages.AsNoTracking().Where(m => lastIds.Contains(m.ID)).ToDictionaryAsync(m => m.GroupID!.Value, cancellationToken);
+			Dictionary<long, int> unread = await GetUnreadGroups(db, userId, groups, excluded, cancellationToken);
+			return groups.Select(id => new GroupConversation(id, unread.GetValueOrDefault(id), last.GetValueOrDefault(id))).ToList();
 		}
 
 		public static async Task<bool> HasDirectMessage(AppDbContext db, long senderId, long recipientId, CancellationToken cancellationToken = default)

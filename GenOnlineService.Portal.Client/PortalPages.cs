@@ -33,6 +33,7 @@ namespace GenOnlineService.Portal.Client
 		public static readonly PortalPage Community = new(nameof(Community), PortalRoutes.CommunityPage, "Community", PermissionNames.AnnouncementsSend + "|" + PermissionNames.SettingsManage + "|" + PermissionNames.ChannelsManage);
 		public static readonly PortalPage ModerationRules = new(nameof(ModerationRules), PortalRoutes.ModerationRulesPage, "Moderation rules", PermissionNames.RulesManage + "|" + PermissionNames.TextRulesManage + "|" + PermissionNames.ModerationOffencesManage);
 		public static readonly PortalPage Live = new(nameof(Live), PortalRoutes.LivePage, "Live", PermissionGroups.Moderate + "|" + PermissionNames.ServerStats + "|" + PermissionGroups.ChatModeration);
+		public static readonly PortalPage StaffChat = new(nameof(StaffChat), PortalRoutes.StaffChatPage, "Staff chat", "");
 		public static readonly PortalPage Cases = new(nameof(Cases), PortalRoutes.CasesPage, "Reports and cases", PermissionGroups.Cases, false);
 		public static readonly PortalPage Watchlist = new(nameof(Watchlist), PortalRoutes.WatchlistPage, "Watchlist", PermissionGroups.Moderate);
 		public static readonly PortalPage Appeals = new(nameof(Appeals), PortalRoutes.AppealsPage, "Appeals", PermissionNames.AppealsReview, false);
@@ -60,7 +61,7 @@ namespace GenOnlineService.Portal.Client
 
 		public static IReadOnlyList<PortalPage> All { get; } =
 		[
-			Overview, Inbox, Community, ModerationRules, Live, Cases, Watchlist, Appeals, ChatLogs, TextRules, Offences, ModeratorStats, Players, Matches, Leaderboards, Investigate,
+			Overview, Inbox, Community, ModerationRules, Live, StaffChat, Cases, Watchlist, Appeals, ChatLogs, TextRules, Offences, ModeratorStats, Players, Matches, Leaderboards, Investigate,
 			Rules, RuleMatches, Announcements, Settings, Rooms, Clans, Config, Playlists, Feedback, Roles, Integrations, Audit
 		];
 

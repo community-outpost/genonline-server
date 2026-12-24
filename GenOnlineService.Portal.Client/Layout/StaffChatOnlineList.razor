@@ -1,0 +1,57 @@
+@* The connected players of the staff chat in their groups *@
+@if (Error != null)
+{
+    <p class="go-chat-note" role="alert">@PortalText.ChatError(Error)</p>
+}
+else if (Online == null)
+{
+    <p class="go-chat-note">Loading…</p>
+}
+else if (ListedMembers().Count == 0)
+{
+    <p class="go-chat-note">@(Online.Members.Count == 0 ? "Nobody else is connected." : "No connected player has that name.")</p>
+}
+else
+{
+    List<PortalWebChatMember> members = ListedMembers();
+    @foreach ((string key, string title) in PortalWebChatText.MemberGroups)
+    {
+        List<PortalWebChatMember> group = members.Where(m => m.Group == key).ToList();
+        if (group.Count > 0)
+        {
+            <p class="go-chat-group">@title (@group.Count)</p>
+            @foreach (PortalWebChatMember member in group.Take(MembersShown))
+            {
+                <button @key="member.Id" type="button" class="go-chat-room go-chat-member" data-role="@PortalWebChatText.Role(member.Badges)" @onclick="@(() => OnPlayer.InvokeAsync(member))">
+                    <span class="go-chat-room-name">
+                        <bdi>@(member.Clan == null ? "" : "[" + member.Clan + "] ")@member.FullName</bdi>
+                        <small>@PortalWebChatText.Status(member.Status)</small>
+                    </span>
+                </button>
+            }
+            if (group.Count > MembersShown)
+            {
+                <p class="go-chat-note">@PortalText.Count(group.Count - MembersShown) more. Search to find them.</p>
+            }
+        }
+    }
+}
+
+@code {
+    private const int MembersShown = 100;
+
+    // Null while it loads
+    [Parameter]
+    public PortalWebChatOnline? Online { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public string? Search { get; set; }
+
+    [Parameter]
+    public EventCallback<PortalWebChatMember> OnPlayer { get; set; }
+
+    private List<PortalWebChatMember> ListedMembers() => Online!.Members.Where(m => String.IsNullOrWhiteSpace(Search) || m.FullName.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+}

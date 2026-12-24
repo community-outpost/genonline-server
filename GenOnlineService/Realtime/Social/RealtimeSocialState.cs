@@ -178,7 +178,7 @@ namespace GenOnlineService.Realtime
 		// In-game match chat mirrored over REST, 20 lines per 10 s
 		public static readonly ChatRateLimiter Match = new(20, 10_000);
 
-		private readonly ConditionalWeakTable<SharedUserData, Queue<long>> m_windows = new();
+		private readonly ConditionalWeakTable<object, Queue<long>> m_windows = new();
 		private readonly int m_messages;
 		private readonly long m_windowMs;
 
@@ -188,7 +188,7 @@ namespace GenOnlineService.Realtime
 			m_windowMs = windowMs;
 		}
 
-		public bool TryConsume(SharedUserData user, out long retryAfterMs)
+		public bool TryConsume(object user, out long retryAfterMs)
 		{
 			Queue<long> window = m_windows.GetValue(user, _ => new Queue<long>());
 			long now = Environment.TickCount64;
@@ -218,11 +218,11 @@ namespace GenOnlineService.Realtime
 	{
 		public static readonly RoomSlowMode Rooms = new();
 
-		private readonly ConditionalWeakTable<SharedUserData, Dictionary<long, long>> m_lastSent = new();
+		private readonly ConditionalWeakTable<object, Dictionary<long, long>> m_lastSent = new();
 
-		public bool TryConsume(SharedUserData user, long roomID, int intervalS, out long retryAfterMs) => TryConsume(user, roomID, intervalS, Environment.TickCount64, out retryAfterMs);
+		public bool TryConsume(object user, long roomID, int intervalS, out long retryAfterMs) => TryConsume(user, roomID, intervalS, Environment.TickCount64, out retryAfterMs);
 
-		internal bool TryConsume(SharedUserData user, long roomID, int intervalS, long now, out long retryAfterMs)
+		internal bool TryConsume(object user, long roomID, int intervalS, long now, out long retryAfterMs)
 		{
 			Dictionary<long, long> rooms = m_lastSent.GetValue(user, _ => new Dictionary<long, long>());
 			lock (rooms)

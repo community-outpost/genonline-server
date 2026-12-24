@@ -188,6 +188,9 @@ namespace GenOnlineService.Failover
 		public bool MapOfficial { get; init; }
 		public ulong MatchId { get; init; }
 		public DateTime CreatedAt { get; init; }
+
+		// absent in a capture of an older copy, which did not record it
+		public DateTime? StartedAt { get; init; }
 		public bool VanillaTeams { get; init; }
 		public uint StartingCash { get; init; }
 		public bool LimitSuperweapons { get; init; }

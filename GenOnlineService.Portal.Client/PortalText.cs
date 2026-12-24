@@ -163,6 +163,14 @@ namespace GenOnlineService.Portal.Client
 			"unauthorized" => "You are signed out.",
 			"csrf" => "The page expired. Reload it and try again.",
 			"not_found" => "It no longer exists.",
+			"rate_limited" => "Too many requests. Wait a minute.",
+			"chat.rate_limited" => "You are sending too fast. Wait a moment.",
+			"chat.no_answer" => "No answer came back. Check the chat before sending the line again.",
+			"chat.too_long" => "That line is too long.",
+			"chat.room_locked" => "That room is locked.",
+			"chat.not_friends" => "You can only write to friends. Writing to any player needs the permission to message anyone.",
+			"chat.same_match" => "You are in the same match as this player. Write to them after it ends.",
+			"service.unavailable" => "That service is not available right now.",
 			"name.taken" => "That name is taken.",
 			"name.length" => "That name is too short or too long.",
 			"name.invalid_characters" => "That name has characters that are not allowed.",
@@ -206,6 +214,14 @@ namespace GenOnlineService.Portal.Client
 			"group.not_owner" => "Only the owner may do this.",
 			"group.full" => "The clan is full.",
 			_ => "Something went wrong. The service gave the code " + code + "."
+		};
+
+		// The clan pages say these codes about another player, the staff chat about the reader
+		public static string ChatError(string? code) => code switch
+		{
+			"chat.muted" => "You are muted, so you cannot send chat.",
+			"group.not_member" => "You are not in that group.",
+			_ => Error(code)
 		};
 
 		public static string RoleError(string? code, string? field) => code != "invalid_argument" || field == null ? Error(code) : field switch

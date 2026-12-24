@@ -53,6 +53,7 @@ namespace GenOnlineService.Portal.Client
 		public const string Announcements = "api/v1/announcements";
 		public const string Messages = "api/v1/messages";
 		public const string ChatLogs = "api/v1/admin/chat";
+		public const string WebChat = "api/v1/admin/webchat";
 		public const string StaffRealtime = "api/v1/admin/realtime";
 		public const string StaffLobbies = "api/v1/admin/lobbies";
 		public const string Lobbies = "api/v1/lobbies";
@@ -96,6 +97,7 @@ namespace GenOnlineService.Portal.Client
 		public const string InvestigatePage = "/admin/investigate";
 		public const string PlayersByDevice = "/admin/players?by=device";
 		public const string ChatLogsPage = "/admin/chat";
+		public const string StaffChatPage = "/admin/staff-chat";
 		public const string ConfigPage = "/admin/config";
 		public const string ConfigReviewPage = "/admin/config/review";
 		public const string PlaylistsPage = "/admin/playlists";
@@ -180,6 +182,8 @@ namespace GenOnlineService.Portal.Client
 		public static string MatchesOf(long player) => MatchesPage + "?player=" + player.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
 		public static string AuditOf(long target) => AuditPage + "?target=" + target;
+
+		public static string StaffChatOf(string conversation) => StaffChatPage + "?conversation=" + Uri.EscapeDataString(conversation);
 
 		public static string ChatLogsOf(string conversation) => ChatLogsPage + "?conversation=" + Uri.EscapeDataString(conversation);
 
@@ -415,6 +419,7 @@ namespace GenOnlineService.Portal.Client
 		public int OpenAppeals { get; init; }
 		public int Escalated { get; init; }
 		public int UnseenNotices { get; init; }
+		public int UnreadChat { get; init; }
 	}
 
 	public sealed record PortalOverview

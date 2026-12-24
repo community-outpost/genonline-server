@@ -1,0 +1,123 @@
+@* The conversations of the staff chat in their groups, then the players a search found *@
+@foreach ((string title, string[] kinds) in PortalWebChatText.RoomGroups)
+{
+    List<PortalWebChatRoom> rooms = ListedRooms(kinds);
+    if (rooms.Count > 0)
+    {
+        bool folded = IsFolded(title);
+        <button type="button" class="go-chat-fold" aria-expanded="@Bool(!folded)" @onclick="@(() => OnFold.InvokeAsync(title))" data-fold="@title">
+            <LucideIcon Name="@(folded ? "chevron-right" : "chevron-down")" Class="bb:h-4 bb:w-4" />
+            <span>@title</span>
+            <span class="go-muted">@PortalText.Count(rooms.Count)</span>
+            @if (folded && rooms.Sum(r => Flagged(r.Conversation)) is int foldedHits and > 0)
+            {
+                <span class="go-chat-count go-chat-count-hits" title="Flagged lines">@PortalText.Count(foldedHits)</span>
+            }
+            @if (folded && rooms.Sum(Unread) is int foldedUnread and > 0)
+            {
+                <span class="go-chat-count go-chat-count-quiet" title="Unread lines">@PortalText.Count(foldedUnread)</span>
+            }
+        </button>
+        @foreach (PortalWebChatRoom room in rooms.Where(r => !folded || r.Conversation == Current))
+        {
+            <button @key="room.Conversation" type="button" class="go-chat-room" aria-current="@(room.Conversation == Current ? "true" : "false")" @onclick="@(() => OnOpen.InvokeAsync(room.Conversation))" data-room="@room.Conversation">
+                <LucideIcon Name="@PortalWebChatText.Icon(room.Kind)" Class="bb:h-4 bb:w-4" />
+                <span class="go-chat-room-name">
+                    <bdi>@room.Name</bdi>
+                    @if (PortalWebChatText.PlayerIn(room, Search) is PortalWebChatPlayer inside)
+                    {
+                        <small>with <bdi>@inside.FullName</bdi></small>
+                    }
+                    else if (room.Detail != null)
+                    {
+                        <small>@room.Detail</small>
+                    }
+                </span>
+                @if (Flagged(room.Conversation) is int hits and > 0)
+                {
+                    <span class="go-chat-count go-chat-count-hits" title="Flagged lines">@PortalText.Count(hits)</span>
+                }
+                @if (Unread(room) is int unread and > 0)
+                {
+                    <span class="go-chat-count @(PortalWebChatText.IsPrivate(room.Conversation) ? "" : "go-chat-count-quiet")" title="Unread lines">@PortalText.Count(unread)</span>
+                }
+            </button>
+        }
+    }
+}
+@if (SearchTerm.Length > 1)
+{
+    <p class="go-chat-group">Players</p>
+    @if (FindError != null)
+    {
+        <p class="go-chat-note" role="alert">@PortalText.ChatError(FindError)</p>
+    }
+    else if (Found == null)
+    {
+        <p class="go-chat-note">Searching…</p>
+    }
+    else if (Found.Count == 0)
+    {
+        <p class="go-chat-note">No player has that name.</p>
+    }
+    else
+    {
+        @foreach (PortalPlayerRow player in Found)
+        {
+            <button @key="player.Id" type="button" class="go-chat-room" @onclick="@(() => OnPlayer.InvokeAsync(player))" data-testid="chat-found">
+                <LucideIcon Name="user" Class="bb:h-4 bb:w-4" />
+                <span class="go-chat-room-name">
+                    <bdi>@player.FullName</bdi>
+                    <small>@(player.Online ? "online" : "offline")@(player.Banned ? ", banned" : "")@(player.Muted ? ", muted" : "")</small>
+                </span>
+            </button>
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PortalWebChatRoom> Rooms { get; set; } = default!;
+
+    [Parameter]
+    public string? Search { get; set; }
+
+    [Parameter]
+    public string? Current { get; set; }
+
+    // The titles of the groups the reader folded
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Folded { get; set; } = default!;
+
+    // The flagged lines of a conversation
+    [Parameter, EditorRequired]
+    public Func<string, int> Flagged { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Func<PortalWebChatRoom, int> Unread { get; set; } = default!;
+
+    // Null while the search runs
+    [Parameter]
+    public IReadOnlyList<PortalPlayerRow>? Found { get; set; }
+
+    [Parameter]
+    public string? FindError { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnFold { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnOpen { get; set; }
+
+    [Parameter]
+    public EventCallback<PortalPlayerRow> OnPlayer { get; set; }
+
+    private string SearchTerm => Search?.Trim() ?? "";
+
+    // A search looks inside the folded groups too
+    private bool IsFolded(string title) => SearchTerm.Length == 0 && Folded.Contains(title);
+
+    private List<PortalWebChatRoom> ListedRooms(string[] kinds) => Rooms.Where(r => kinds.Contains(r.Kind) && PortalWebChatText.Matches(r, Search)).ToList();
+
+    private static string Bool(bool value) => value ? "true" : "false";
+}

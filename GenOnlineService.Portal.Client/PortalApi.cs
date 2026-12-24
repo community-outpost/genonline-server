@@ -450,6 +450,34 @@ namespace GenOnlineService.Portal.Client
 			return StreamLinesAsync(PortalRoutes.ChatLogs + "/live" + (query.Count == 0 ? "" : "?" + String.Join("&", query)), onLine, cancellationToken);
 		}
 
+		public Task<PortalAnswer<PortalWebChatRooms>> GetWebChatRoomsAsync() => GetAsync<PortalWebChatRooms>(PortalRoutes.WebChat + "/rooms");
+
+		public Task<PortalAnswer<PortalWebChatOnline>> GetWebChatOnlineAsync() => GetAsync<PortalWebChatOnline>(PortalRoutes.WebChat + "/online");
+
+		public Task<PortalAnswer<PortalWebChatPage>> GetWebChatMessagesAsync(string conversation, long? beforeID = null, int limit = 50) =>
+			GetAsync<PortalWebChatPage>($"{PortalRoutes.WebChat}/messages?conversation={Uri.EscapeDataString(conversation)}&limit={limit}{(beforeID is long before ? "&before_id=" + before.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}");
+
+		public Task<PortalAnswer<PortalWebChatPage>> GetWebChatPlayerLinesAsync(long userID, int limit) => GetAsync<PortalWebChatPage>($"{PortalRoutes.WebChat}/messages?user_id={userID}&limit={limit}");
+
+		public async Task<PortalWebChatOutcome> SendWebChatAsync(string conversation, string content)
+		{
+			(HttpResponseMessage? response, PortalError? failure) = await SendRawAsync(HttpMethod.Post, PortalRoutes.WebChat + "/messages", new PortalWebChatSend { Conversation = conversation, Content = content }, null);
+			using (response)
+			{
+				return failure != null ? new PortalWebChatOutcome(null, failure) : new PortalWebChatOutcome(await response!.Content.ReadFromJsonAsync<PortalWebChatSent>(PortalJson.Options), null);
+			}
+		}
+
+		public Task<PortalOutcome> ReadWebChatAsync(string conversation, long messageId) => SendAsync(HttpMethod.Post, PortalRoutes.WebChat + "/read", new PortalWebChatRead { Conversation = conversation, MessageId = messageId });
+
+		public Task<PortalAnswer<PortalWebChatLine>> TranslateWebChatLineAsync(long id) => SendForAsync<PortalWebChatLine>(HttpMethod.Post, $"{PortalRoutes.WebChat}/messages/{id}/translate", new { });
+
+		public Task<PortalAnswer<PortalWebChatTranslation>> TranslateWebChatTextAsync(string text, string target) =>
+			SendForAsync<PortalWebChatTranslation>(HttpMethod.Post, PortalRoutes.WebChat + "/translate", new PortalWebChatTranslate { Text = text, Target = target });
+
+		public Task<string?> StreamWebChatAsync(long? afterID, long awaySeconds, Action<string> onLine, CancellationToken cancellationToken) =>
+			StreamLinesAsync(PortalRoutes.WebChat + "/live?away_s=" + awaySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + (afterID is long after ? "&after_id=" + after.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""), onLine, cancellationToken);
+
 		// Each line goes to onLine until the host ends the stream; answers the error that stopped it
 		public Task<string?> StreamLiveCountsAsync(Action<string> onLine, CancellationToken cancellationToken) => StreamLinesAsync(PortalRoutes.Overview + "/live", onLine, cancellationToken);
 

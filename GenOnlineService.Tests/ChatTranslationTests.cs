@@ -447,6 +447,25 @@ public class ChatTranslationTests
 	}
 
 	[Fact]
+	public async Task ADraftIsTranslatedHoweverShortAndRememberedByItsExactText()
+	{
+		FakeLibreTranslate handler = new(French);
+		ChatTranslator translator = Translator(handler);
+		Assert.NotNull(await translator.TranslateNowAsync("no", target: "es", draft: true));
+		Assert.Equal(2, handler.Requests.Count);
+
+		await translator.TranslateNowAsync("ouvre https://example.org/A", target: "es", draft: true);
+		await translator.TranslateNowAsync("ouvre https://example.org/A", target: "es", draft: true);
+		Assert.Equal(4, handler.Requests.Count);
+		await translator.TranslateNowAsync("ouvre https://example.org/a", target: "es", draft: true);
+		Assert.Equal(6, handler.Requests.Count);
+
+		// names, links and game terms alone stay as they are
+		Assert.Null(await translator.TranslateNowAsync("gg @Leo_Fan", target: "es", draft: true));
+		Assert.Equal(6, handler.Requests.Count);
+	}
+
+	[Fact]
 	public async Task AnEnglishLineIsRememberedAndAFailureIsNot()
 	{
 		FakeLibreTranslate english = new(_ => "[{\"confidence\":88.0,\"language\":\"en\"}]");

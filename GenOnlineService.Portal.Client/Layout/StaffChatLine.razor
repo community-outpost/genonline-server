@@ -1,0 +1,141 @@
+@* One line of a conversation in the staff chat, with its marks, its translation and the actions on it *@
+@inject PortalApi Api
+@{
+    PortalWebChatLine line = Line;
+    DateTime at = line.Line.CreatedAt.ToLocalTime();
+}
+
+<div class="@LineClass(line)" data-line="@line.Id" data-testid="chat-line">
+    <time datetime="@line.Line.CreatedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture)" title="@(PortalText.Date(line.Line.CreatedAt) + " UTC")">@at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)</time>
+    @if (line.Line.Scope is string scope && scope != "everyone")
+    {
+        <span class="go-chat-scope">[@scope]</span>
+    }
+    <button type="button" class="go-chat-name" data-role="@PortalWebChatText.Role(line.Badges)" @onclick="@(() => OnPlayer.InvokeAsync())"><bdi>@line.Line.Sender.Name<span class="go-chat-tag">@(line.Line.Sender.Tag == null ? "" : "#" + line.Line.Sender.Tag)</span></bdi></button>
+    <span class="go-chat-text" dir="auto">
+        @if (line.Line.Deleted && line.Line.Text.Length == 0)
+        {
+            <em>Removed</em>
+        }
+        else if (line.Held)
+        {
+            <em>Hidden until your match with this player ends</em>
+        }
+        else
+        {
+            @Marked(line.Line.Text, line.Hits)
+        }
+    </span>
+    @if (ShowTranslations && line.Line.Translation != null)
+    {
+        <span class="go-chat-translation" data-testid="chat-translation">@Marked(line.Line.Translation, line.TranslationHits)</span>
+    }
+    <button type="button" class="go-chat-icon go-chat-more" aria-label="@("Actions for the line of " + line.Line.Sender.Name)" aria-expanded="@Bool(Open)" @onclick="@(() => OnToggle.InvokeAsync())" data-testid="chat-more">
+        <LucideIcon Name="ellipsis" Class="bb:h-4 bb:w-4" />
+    </button>
+    @if (Open)
+    {
+        bool own = line.Line.Sender.Id == Me;
+        <div class="go-chat-actions">
+            <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" Href="@PortalRoutes.PlayerPage(line.Line.Sender.Id)" data-testid="chat-profile">Profile</BbButton>
+            @if (CanPost && !own)
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnMention.InvokeAsync())">Mention</BbButton>
+            }
+            @if (CanTranslate && line.Line.Translation == null && !line.Line.Deleted && !line.Held)
+            {
+                <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnTranslate.InvokeAsync())" Disabled="@Busy" data-testid="chat-translate">Translate</BbButton>
+            }
+            @if (!own)
+            {
+                @if (Acts(PermissionNames.ModerationWarn))
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("warn"))">Warn</BbButton>
+                }
+                @if (Acts(PermissionNames.ModerationMute))
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("mute"))">Mute</BbButton>
+                }
+                @if (Acts(PermissionNames.ModerationKick))
+                {
+                    <BbButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("kick"))">Kick</BbButton>
+                }
+                @if (Acts(PermissionNames.ModerationBan))
+                {
+                    <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => OnSanction.InvokeAsync("ban"))">Ban</BbButton>
+                }
+            }
+            @if (Acts(PermissionNames.ChatDeleteAny) && !line.Line.Deleted && !PortalWebChatText.IsPrivate(line.Line.Conversation))
+            {
+                <BbButton Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" OnClick="@(() => OnDelete.InvokeAsync())" data-testid="chat-delete">Delete</BbButton>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public PortalWebChatLine Line { get; set; } = default!;
+
+    // The actions of this line are shown
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public bool ShowTranslations { get; set; }
+
+    // The reader may post in this conversation
+    [Parameter]
+    public bool CanPost { get; set; }
+
+    [Parameter]
+    public bool CanTranslate { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback OnPlayer { get; set; }
+
+    [Parameter]
+    public EventCallback OnToggle { get; set; }
+
+    [Parameter]
+    public EventCallback OnMention { get; set; }
+
+    [Parameter]
+    public EventCallback OnTranslate { get; set; }
+
+    // warn, mute, kick or ban
+    [Parameter]
+    public EventCallback<string> OnSanction { get; set; }
+
+    [Parameter]
+    public EventCallback OnDelete { get; set; }
+
+    private long Me => Api.Session!.UserId;
+
+    private bool Acts(string permission) => Api.Session!.Can(permission);
+
+    private string LineClass(PortalWebChatLine line) => "go-chat-line" + (line.Flagged ? " go-chat-line-flagged" : "") + (line.Line.Deleted ? " go-chat-line-deleted" : "") + (Open ? " go-chat-line-open" : "");
+
+    // The text with a mark around every hit
+    public static RenderFragment Marked(string text, IReadOnlyList<PortalWebChatHit> hits) => builder =>
+    {
+        foreach ((string part, PortalWebChatHit? hit) in PortalWebChatText.Parts(text, hits))
+        {
+            if (hit == null)
+            {
+                builder.AddContent(0, part);
+                continue;
+            }
+            builder.OpenElement(1, "mark");
+            builder.AddAttribute(2, "data-kind", hit.Kind);
+            builder.AddAttribute(3, "title", (hit.Kind == PortalWebChatHit.Filter ? "Chat filter: " : "Suspected: ") + hit.Category + ", " + hit.Severity);
+            builder.AddContent(4, part);
+            builder.CloseElement();
+        }
+    };
+
+    private static string Bool(bool value) => value ? "true" : "false";
+}

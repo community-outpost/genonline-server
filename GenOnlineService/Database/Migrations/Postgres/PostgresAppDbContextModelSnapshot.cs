@@ -1002,6 +1002,10 @@ namespace GenOnlineService.Migrations.Postgres
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_chat_messages_created_at");
 
+                    b.HasIndex("DeletedAt")
+                        .HasDatabaseName("ix_chat_messages_deleted_at")
+                        .HasFilter("deleted_at IS NOT NULL");
+
                     b.HasIndex("GroupID", "ID")
                         .HasDatabaseName("ix_chat_messages_group");
 
