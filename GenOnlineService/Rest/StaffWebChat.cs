@@ -71,10 +71,26 @@ namespace GenOnlineService.Rest
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
 
+		// The older lines that got a translation lately, which the live streams look at again
+		// shortcut: kept per service copy, as only one copy serves the portal. Store the time with the line once several do
+		private static readonly ConcurrentDictionary<long, DateTime> s_translated = new();
+
+		internal static void Translated(long messageID, DateTime now)
+		{
+			s_translated[messageID] = now;
+			foreach (long old in s_translated.Where(t => now - t.Value > TimeSpan.FromMinutes(5)).Select(t => t.Key).ToList())
+			{
+				s_translated.TryRemove(old, out _);
+			}
+		}
+
+		// During a handover some matches still run on the other copy
+		private static IEnumerable<Lobby> MatchesOf(LobbyManager? lobbies) =>
+			(lobbies?.GetLobbies() ?? []).Concat(Failover.RealtimeLiveState.ForeignMatches());
+
 		// The game never delivers a group line to the others in the running match of its writer, so the portal shows it without its text until the match is over
-		// shortcut: only the matches of this service copy count, as in the game
 		private static bool HeldInMatch(ChatMessage row, long me, LobbyManager? lobbies) =>
-			row.Kind == ChatMessageKinds.Group && row.SenderID != me && lobbies?.GetLobbies().Any(l => row.CreatedAt >= l.TimeStarted && l.InStartedMatchWith(me, row.SenderID)) == true;
+			row.Kind == ChatMessageKinds.Group && row.SenderID != me && MatchesOf(lobbies).Any(l => row.CreatedAt >= l.TimeStarted && l.InStartedMatchWith(me, row.SenderID));
 
 		// What the history shows of a line the caller has access to: nothing a blocked player wrote, and a direct conversation with a blocked player only when staff are in it
 		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
@@ -149,7 +165,7 @@ namespace GenOnlineService.Rest
 			Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
 			// the list ends after the newest conversations, the badge counts them all
 			int unread = direct.Count < RealtimeHub.DirectConversationsMax ? rooms.Where(r => r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => r.Unread) : await UnreadAsync(db, me, cancellationToken);
-			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, CanTranslate = ChatTranslator.Current != null, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
+			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, CanTranslate = ChatTranslator.Current != null, CanTranslatePrivate = ChatTranslator.Current?.TranslatesPrivate == true, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
 		}
 
 		// The badge of the sidebar: direct messages and staff groups, the conversations somebody waits for an answer in
@@ -288,7 +304,7 @@ namespace GenOnlineService.Rest
 			}
 
 			// staff who play a match right now keep the rule of their game client: no private line to anyone in the same match, also while their game is not connected
-			Lobby? lobby = lobbies?.GetLobbies().FirstOrDefault(l => l.InStartedMatchWith(me, me));
+			Lobby? lobby = MatchesOf(lobbies).FirstOrDefault(l => l.InStartedMatchWith(me, me));
 			ChatRoute? route;
 			Failure? failure = null;
 			if (kind == "channel")
@@ -378,7 +394,7 @@ namespace GenOnlineService.Rest
 			}
 			else if (row!.Translation == null)
 			{
-				(string? text, Failure? failure) = await TextAsync(translator, me, row.Content, ChatTranslator.TargetLanguage, cancellationToken, true);
+				(string? text, Failure? failure) = await TextAsync(IsPublic(row) || translator?.TranslatesPrivate == true ? translator : null, me, row.Content, ChatTranslator.TargetLanguage, cancellationToken, true);
 				if (failure != null)
 				{
 					return (null, failure);
@@ -391,7 +407,8 @@ namespace GenOnlineService.Rest
 
 		public static async Task<(string? Text, Failure? Failure)> TextAsync(ChatTranslator? translator, long me, string text, string target, CancellationToken cancellationToken, bool labelled = false)
 		{
-			if (translator == null)
+			// a draft can be a private message
+			if (translator == null || (!labelled && !translator.TranslatesPrivate))
 			{
 				return (null, Result.Fail(RestCodes.ServiceUnavailable, new { What = "translation" }));
 			}
@@ -504,8 +521,11 @@ namespace GenOnlineService.Rest
 			DateTime groupsAt = DateTime.MinValue;
 			long[] groups = [];
 			HashSet<long> blocked = [];
-			// only the first look goes back over the time the page was away
-			TimeSpan lookBack = LiveLookBack + away;
+			// The look back reads one batch at each poll and starts over after the last one. Only the first goes back over the time the page was away,
+			// and each later one over the time the one before it took
+			DateTime lookStarted = time.GetUtcNow().UtcDateTime;
+			DateTime since = lookStarted - LiveLookBack - away;
+			long pageAfter = 0;
 			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
@@ -541,18 +561,15 @@ namespace GenOnlineService.Rest
 					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					// behind the cursor: what changed since this stream sent it, what the page may have read as history before it was translated or deleted,
 					// and what the cursor passed while a new group was not loaded yet
-					// shortcut: a cleared room is read again at every look for LiveLookBack, keep a cursor on the deletion time if clears get large
-					List<ChatMessage> changed = [];
-					List<ChatMessage> page;
-					long pageAfter = 0;
-					do
+					long[] translated = s_translated.Where(t => t.Value >= since).Select(t => t.Key).ToArray();
+					List<ChatMessage> page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, since, StaffChatLogs.LiveBatch, pageAfter, translated, cancellationToken);
+					List<ChatMessage> changed = page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList();
+					pageAfter = page.Count == StaffChatLogs.LiveBatch ? page[^1].ID : 0;
+					if (pageAfter == 0)
 					{
-						page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, now - lookBack, StaffChatLogs.LiveBatch, pageAfter, cancellationToken);
-						changed.AddRange(page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null));
-						pageAfter = page.Count > 0 ? page[^1].ID : pageAfter;
+						since = lookStarted - LiveLookBack;
+						lookStarted = now;
 					}
-					while (page.Count == StaffChatLogs.LiveBatch);
-					lookBack = LiveLookBack;
 					start = read.Count > 0 ? read[^1].ID : start;
 					rows = changed.Concat(read).ToList();
 					// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
@@ -582,7 +599,7 @@ namespace GenOnlineService.Rest
 					await response.Body.FlushAsync(cancellationToken);
 					quietSince = now;
 				}
-				foreach (long old in sent.Where(s => now - s.Value.At > LiveLookBack * 2).Select(s => s.Key).ToList())
+				foreach (long old in sent.Where(s => s.Value.At < since - LiveLookBack).Select(s => s.Key).ToList())
 				{
 					sent.Remove(old);
 				}

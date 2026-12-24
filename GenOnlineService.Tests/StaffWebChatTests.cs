@@ -137,6 +137,45 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public void AMildLineThatRepeatedASeriousOneStillAlertsForItsWorseTranslationAfterAReload()
+	{
+		var alerts = new PortalWebChatAlerts();
+		alerts.Add(Line(1, severity: "high"), 1);
+		alerts.Add(Line(2, severity: "low", seconds: 10), 1);
+		var reopened = new PortalWebChatAlerts();
+		reopened.Load(JsonSerializer.Deserialize<List<PortalWebChatAlert>>(JsonSerializer.Serialize(alerts.Items, PortalJson.Options), PortalJson.Options)!, s_now);
+		Assert.Null(reopened.Add(Line(2, severity: "low", seconds: 10), 1));
+		PortalWebChatAlert worse = reopened.Add(Line(2, severity: "high", seconds: 10), 1)!;
+		Assert.Equal((2, "high"), (worse.Times, worse.Severity));
+	}
+
+	[Fact]
+	public void AlertsOfConversationsTheUserMayNotReadAnyMoreGoAway()
+	{
+		var alerts = new PortalWebChatAlerts();
+		string[] rooms = ["channel:0", "dm:4", "group:7", "group:8", "lobby:3", "match:9"];
+		for (int i = 0; i < rooms.Length; i++)
+		{
+			alerts.Add(Line(i + 1, rooms[i], severity: "high"), 1);
+		}
+		Assert.False(alerts.Restrict(new HashSet<string> { "group:7", "group:8" }, true));
+		Assert.True(alerts.Restrict(new HashSet<string> { "group:7" }, false));
+		Assert.Equal(["channel:0", "dm:4", "group:7"], alerts.Items.Select(a => a.Conversation).Order());
+	}
+
+	[Fact]
+	public void AHeldLineThatTheHistoryLeavesOutMakesWayForTheOlderOnes()
+	{
+		var feed = new PortalWebChatFeed();
+		feed.Seed("group:7", [Line(5, "group:7") with { Held = true }, Line(300, "group:7") with { Held = true }, Line(301, "group:7") with { Held = true }]);
+		// a line that came after the read was asked for stays
+		var newest = new PortalWebChatPage { Messages = [Line(299, "group:7"), Line(200, "group:7")], HasMore = true };
+		Assert.Empty(feed.Reveal("group:7", 300, newest));
+		Assert.Equal([5, 301], feed.Lines("group:7").Select(l => l.Id));
+		Assert.Equal(5, Assert.Single(feed.Reveal("group:7", 5, new PortalWebChatPage { Messages = [Line(5, "group:7")] })).Id);
+	}
+
+	[Fact]
 	public void LateHistoryNeverTakesATranslationOrARemovalAway()
 	{
 		var feed = new PortalWebChatFeed();
@@ -682,8 +721,65 @@ public class StaffWebChatTests
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
 	}
 
+	// Counts the lines written between two waits, which are those of one poll
+	private sealed class CountingClock(Func<int> written) : TimeProvider
+	{
+		private int m_before;
+		public int Most { get; private set; }
+
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+		{
+			int now = written();
+			Most = Math.Max(Most, now - m_before);
+			m_before = now;
+			return base.CreateTimer(callback, state, dueTime, period);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task PrivateTextIsTranslatedOnlyWhenAllowedAndALateTranslationReachesTheOthers(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Admin);
+		(_, long second) = await Person(probe, "Second", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		ChatMessage secret = await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "Bien joue a vous");
+		ChatMessage old = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "Bien joue tout le monde");
+		await db.ChatMessages.Where(m => m.ID == old.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddDays(-1)));
+		static Database.ModerationActor Actor(long id) => new() { Kind = AuditActorKinds.User, UserID = id, Name = "user:" + id, Source = ModerationSources.Api };
+
+		var handler = new ChatTranslationTests.FakeLibreTranslate(ChatTranslationTests.French);
+		ChatTranslator translator = ChatTranslationTests.Translator(handler);
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, translator, Actor(warden), warden, secret.ID);
+		Assert.Equal((null, RestCodes.ServiceUnavailable), (refused.Line, refused.Failure?.Code));
+		Assert.Equal(RestCodes.ServiceUnavailable, (await StaffWebChat.TextAsync(translator, warden, "Bien joue", "en", default)).Failure?.Code);
+		Assert.Empty(handler.Requests);
+
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		var context = new DefaultHttpContext();
+		var body = new MemoryStream();
+		context.Response.Body = body;
+		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), null, Actor(second), second, old.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
+		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, translator, Actor(warden), warden, old.ID)).Line?.Line.Translation);
+		while (!Encoding.UTF8.GetString(body.ToArray()).Contains("Good game everyone") && !stop.IsCancellationRequested)
+		{
+			await Task.Delay(50);
+		}
+		Assert.Contains("Good game everyone", Encoding.UTF8.GetString(body.ToArray()));
+		await stop.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+
+		ChatTranslator allowed = ChatTranslationTests.Translator(handler, forPrivate: true);
+		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, allowed, Actor(warden), warden, secret.ID)).Line?.Line.Translation);
+		Assert.Null((await StaffWebChat.TextAsync(allowed, warden, "Bien joue", "en", default)).Failure);
+	}
+
 	// Runs a step once a text was written
-	private sealed class HookedBody(string text, Func<Task> step) : MemoryStream
+	internal sealed class HookedBody(string text, Func<Task> step) : MemoryStream
 	{
 		private bool m_done;
 
@@ -884,7 +980,7 @@ public class StaffWebChatTests
 		DateTime started = DateTime.UtcNow;
 
 		var lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
-		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(new LobbyLive
+		LobbyLive Live(ELobbyState state) => new LobbyLive
 		{
 			Id = 97110,
 			Owner = warden,
@@ -899,7 +995,8 @@ public class StaffWebChatTests
 				UserId = index == 0 ? warden : index == 1 ? rival : -1,
 				Side = -1
 			}).ToList()
-		}), 60_000));
+		};
+		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(Live(state)), 60_000));
 		Match(ELobbyState.INGAME);
 
 		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
@@ -932,14 +1029,14 @@ public class StaffWebChatTests
 		var feed = new PortalWebChatFeed();
 		feed.Seed(conversation, (await Page()).Messages);
 		Assert.Equal([(conversation, held.ID)], feed.Held());
-		Assert.Empty(feed.Reveal(conversation, onlyHeld.Messages));
+		Assert.Empty(feed.Reveal(conversation, held.ID, onlyHeld));
 		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), lobbies, null, actor, warden, held.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
 		Match(ELobbyState.COMPLETE);
 		Assert.Equal(["from outside", "their base is left", "in the lobby", "before the match"], await History());
 		// the page fills the text in, however long the match took, and an older copy does not take it away
-		Assert.Equal("their base is left", Assert.Single(feed.Reveal(conversation, (await Page($"{held.ID + 1}", "100")).Messages)).Line.Text);
+		Assert.Equal("their base is left", Assert.Single(feed.Reveal(conversation, held.ID, await Page($"{held.ID + 1}", "100"))).Line.Text);
 		Assert.Empty(feed.Held());
 		feed.Put(conversation, onlyHeld.Messages[0]);
 		Assert.Equal(["before the match", "in the lobby", "their base is left", "from outside"], feed.Lines(conversation).Select(l => l.Line.Text));
@@ -965,6 +1062,29 @@ public class StaffWebChatTests
 			Match(ELobbyState.COMPLETE);
 			Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
 			Assert.Equal((null, To(warden, rival, outsider)), await Send(conversation));
+
+			// during a handover the match still runs on the other copy, and this one knows it from the stored state only
+			var follower = new LiveStateFollower(null!, "new", () => true, 1000, 1000);
+			void Stored(ELobbyState state) => follower.Mirror.Load(new LiveSnapshot(new Dictionary<string, string>
+			{
+				[LiveKeys.Lobby(97111)] = LiveJson.Envelope(LiveKeys.Lobby(97111), "old", 1, 1, LiveJson.Data(Live(state) with { Id = 97111 })),
+				[LiveKeys.Lobby(97112)] = "unreadable"
+			}, new Dictionary<string, long>(), "0-0"));
+			RealtimeLiveState.Install(null, follower, RealtimeLiveState.RefreshMs, RealtimeLiveState.RewriteMs);
+			try
+			{
+				Stored(ELobbyState.INGAME);
+				Assert.Equal((ErrorCodes.ChatSameMatch, ""), await Send(direct));
+				Assert.Equal((null, To(warden, outsider)), await Send(conversation));
+				Assert.Contains("(held)", await History());
+				Stored(ELobbyState.COMPLETE);
+				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
+				Assert.DoesNotContain("(held)", await History());
+			}
+			finally
+			{
+				RealtimeLiveState.Install(null, null, RealtimeLiveState.RefreshMs, RealtimeLiveState.RewriteMs);
+			}
 		}
 		finally
 		{
@@ -1049,12 +1169,14 @@ public class StaffWebChatTests
 
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
+		CountingClock? clock = null;
 		(Task Stream, Func<string> Written) Open(TimeSpan away)
 		{
 			var context = new DefaultHttpContext();
 			var body = new MemoryStream();
 			context.Response.Body = body;
-			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, away, context.Response, TimeProvider.System, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
+			clock = new CountingClock(() => Encoding.UTF8.GetString(body.ToArray()).Split("data: ").Length - 1);
+			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, away, context.Response, clock, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
 		}
 		async Task Until(Func<bool> done)
 		{
@@ -1066,6 +1188,10 @@ public class StaffWebChatTests
 		}
 		(Task stream, Func<string> written) = Open(TimeSpan.FromSeconds(90));
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared);
+		// a large cleared room comes batch by batch, and what changed meanwhile is not passed over
+		Assert.Equal(StaffChatLogs.LiveBatch, clock!.Most);
+		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, DateTime.UtcNow));
+		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared + 1);
 
 		Task<int> Views() => db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
 		Assert.Equal(0, await Views());

@@ -122,7 +122,7 @@
                             day = at.Date;
                             <p class="go-chat-day">@DayText(day)</p>
                         }
-                        <StaffChatLine @key="line.Id" Line="line" Open="@(m_openLine == line.Id)" ShowTranslations="@m_settings.ShowTranslations" CanPost="@(Room?.CanPost == true)" CanTranslate="@(m_rooms?.CanTranslate == true)" Busy="@m_busy"
+                        <StaffChatLine @key="line.Id" Line="line" Open="@(m_openLine == line.Id)" ShowTranslations="@m_settings.ShowTranslations" CanPost="@(Room?.CanPost == true)" CanTranslate="@(PortalWebChatText.IsPrivate(line.Line.Conversation) ? m_rooms?.CanTranslatePrivate == true : m_rooms?.CanTranslate == true)" Busy="@m_busy"
                                        OnPlayer="@(() => OpenPlayerAsync(line.Line.Sender.Id, NameOf(line), line.Line))" OnToggle="@(() => m_openLine = m_openLine == line.Id ? 0 : line.Id)" OnMention="@(() => MentionAsync(line))"
                                        OnTranslate="@(() => TranslateLineAsync(line))" OnSanction="@((string action) => Sanction(action, line.Line.Sender.Id, NameOf(line), line.Line))" OnDelete="@(() => m_deleting = line)" />
                     }
@@ -388,6 +388,10 @@
             m_composerPart?.Forget(over);
         }
         ShareUnread();
+        if (m_alerts.Restrict(m_rooms.Rooms.Select(r => r.Conversation).ToHashSet(), Can(PermissionNames.ChatLogs)))
+        {
+            await StoreAsync(AlertsKey, m_alerts.Items);
+        }
     }
 
     // A new private chat is no conversation for the host before its first line
@@ -930,7 +934,7 @@
         {
             if ((await AskAsync(Api.GetWebChatMessagesAsync(conversation, newest + 1, 100))).Value is PortalWebChatPage page)
             {
-                foreach (PortalWebChatLine line in m_feed.Reveal(conversation, page.Messages))
+                foreach (PortalWebChatLine line in m_feed.Reveal(conversation, newest, page))
                 {
                     Arrived(line, false);
                 }

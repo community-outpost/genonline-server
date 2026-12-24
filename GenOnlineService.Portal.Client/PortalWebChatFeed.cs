@@ -100,9 +100,17 @@ namespace GenOnlineService.Portal.Client
 		public List<(string Conversation, long Newest)> Held() =>
 			m_rooms.Where(r => r.Value.Any(l => l.Held)).Select(r => (r.Key, r.Value.Last(l => l.Held).Id)).ToList();
 
-		// Fills in the held lines that a newer read of the conversation brings with their text, and answers those
-		public List<PortalWebChatLine> Reveal(string conversation, IEnumerable<PortalWebChatLine> read)
+		// Fills in the held lines that a newer read of the conversation brings with their text, and answers those. A held line up to the newest one asked for
+		// that the read leaves out, as its writer is blocked by now, goes away, so the next read reaches the older ones
+		public List<PortalWebChatLine> Reveal(string conversation, long newest, PortalWebChatPage page)
 		{
+			IReadOnlyList<PortalWebChatLine> read = page.Messages;
+			HashSet<long> there = read.Select(l => l.Id).ToHashSet();
+			long oldest = page.HasMore && read.Count > 0 ? read.Min(l => l.Id) : 0;
+			if (m_rooms.TryGetValue(conversation, out List<PortalWebChatLine>? lines) && lines.RemoveAll(l => l.Held && l.Id >= oldest && l.Id <= newest && !there.Contains(l.Id)) > 0)
+			{
+				m_flagged.Remove(conversation);
+			}
 			HashSet<long> held = Lines(conversation).Where(l => l.Held).Select(l => l.Id).ToHashSet();
 			List<PortalWebChatLine> revealed = read.Where(l => !l.Held && held.Contains(l.Id)).ToList();
 			foreach (PortalWebChatLine line in revealed)
@@ -223,6 +231,9 @@ namespace GenOnlineService.Portal.Client
 		public string Kind { get; init; } = PortalWebChatHit.Filter;
 		public string Category { get; init; } = "";
 		public string Severity { get; init; } = "low";
+
+		// The severity of the line itself, as the alert keeps the worst one of its repeats. Null in an alert that an earlier version stored
+		public string? LineSeverity { get; init; }
 		public DateTime At { get; init; }
 		public int Times { get; init; } = 1;
 		public bool Read { get; init; }
@@ -256,7 +267,7 @@ namespace GenOnlineService.Portal.Client
 			m_items = items.Where(a => utcNow - a.At < Kept).OrderByDescending(a => a.At).ThenByDescending(a => Rank(a.Severity)).DistinctBy(a => a.LineId).Take(Cap).ToList();
 			foreach (PortalWebChatAlert item in m_items)
 			{
-				m_seen[item.LineId] = Rank(item.Severity);
+				m_seen[item.LineId] = Rank(item.LineSeverity ?? item.Severity);
 			}
 		}
 
@@ -280,6 +291,7 @@ namespace GenOnlineService.Portal.Client
 				Kind = hit.Kind,
 				Category = hit.Category,
 				Severity = hit.Severity,
+				LineSeverity = hit.Severity,
 				At = line.Line.CreatedAt
 			};
 			// a line has one alert, also when the worse hit is of the other kind
@@ -316,6 +328,14 @@ namespace GenOnlineService.Portal.Client
 		}
 
 		public void MarkRead(long? lineID = null) => m_items = m_items.Select(a => lineID == null || a.LineId == lineID ? a with { Read = true } : a).ToList();
+
+		// Drops the alerts of conversations the user may not read any more: groups without them, and the lobbies and matches of the chat log. True when there were any
+		public bool Restrict(IReadOnlySet<string> listed, bool logs) => m_items.RemoveAll(a => PortalWebChatText.KindOf(a.Conversation) switch
+		{
+			PortalWebChatKinds.Group => !listed.Contains(a.Conversation),
+			PortalWebChatKinds.Lobby or PortalWebChatKinds.Match => !logs,
+			_ => false
+		}) > 0;
 
 		public void Clear() => m_items.Clear();
 	}

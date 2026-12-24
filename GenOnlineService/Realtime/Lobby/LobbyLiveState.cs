@@ -222,6 +222,14 @@ namespace GenOnlineService
 			return null;
 		}
 
+		// The seats and the start of a stored match only, for a copy that does not run it: FromLive would start its probes here too
+		internal static Lobby SeatsOf(LobbyLive live)
+		{
+			Lobby lobby = new Lobby(SessionRegistry.Shared) { LobbyID = live.Id, State = (ELobbyState)live.State, TimeStarted = live.StartedAt ?? live.CreatedAt };
+			lobby.Members = live.Slots.Select(slot => LobbyMember.FromLive(lobby, slot)).ToArray();
+			return lobby;
+		}
+
 		// No member sessions yet, no pending checks or probes; the countdown continues and a mesh check goes back to setup
 		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null)
 		{

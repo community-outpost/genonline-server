@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -57,5 +58,22 @@ public class StaffCountsTests
 		Assert.Equal("text/event-stream", context.Response.ContentType);
 
 		Assert.Equal(403, (await player.Get("/api/v1/admin/overview/live")).Status);
+
+		// a role taken away ends an open stream at its next look
+		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		context = new DefaultHttpContext();
+		context.Response.Body = new StaffWebChatTests.HookedBody("event: counts", async () =>
+		{
+			await using AppDbContext db = probe.Open();
+			await db.UserRoles.Where(r => r.UserID == warden).ExecuteDeleteAsync();
+			await StaffRoles.Reload(db);
+		});
+		await StaffCounts.StreamAsync(new ProbeFactory(probe), new StaffCountsScope(warden, kinds, false, false), context.Response, new NoWait(), StaffCounts.Duration, stop.Token);
+		Assert.False(stop.IsCancellationRequested);
+	}
+
+	private sealed class NoWait : TimeProvider
+	{
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => base.CreateTimer(callback, state, TimeSpan.Zero, period);
 	}
 }

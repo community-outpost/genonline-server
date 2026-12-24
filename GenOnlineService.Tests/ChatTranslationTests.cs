@@ -13,7 +13,7 @@ namespace GenOnlineService.Tests;
 
 public class ChatTranslationTests
 {
-	private sealed class FakeLibreTranslate(Func<string, string> answer) : HttpMessageHandler
+	internal sealed class FakeLibreTranslate(Func<string, string> answer) : HttpMessageHandler
 	{
 		public List<(string Path, JsonElement Body)> Requests { get; } = [];
 
@@ -37,10 +37,10 @@ public class ChatTranslationTests
 		}
 	}
 
-	private static string French(string path) => path == "detect" ? "[{\"confidence\":92.0,\"language\":\"fr\"}]" : "{\"translatedText\":\"Good game everyone\"}";
+	internal static string French(string path) => path == "detect" ? "[{\"confidence\":92.0,\"language\":\"fr\"}]" : "{\"translatedText\":\"Good game everyone\"}";
 
-	private static ChatTranslator Translator(FakeLibreTranslate handler, List<(IReadOnlyList<long>, string, object?)>? sent = null, long[]? staff = null, TimeProvider? time = null) =>
-		new(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), "key"), new HttpClient(handler), null, ids =>
+	internal static ChatTranslator Translator(FakeLibreTranslate handler, List<(IReadOnlyList<long>, string, object?)>? sent = null, long[]? staff = null, TimeProvider? time = null, bool forPrivate = false) =>
+		new(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), "key", Private: forPrivate), new HttpClient(handler), null, ids =>
 		{
 			IRealtimeClient client = DispatchProxy.Create<IRealtimeClient, Recorder>();
 			((Recorder)(object)client).To = ids;
@@ -325,6 +325,10 @@ public class ChatTranslationTests
 	{
 		Assert.Equal(ChatTranslator.LibreTranslate, LoadTranslation(("url", "http://libretranslate:5000"))!.Provider);
 		Assert.Equal(ChatTranslator.LibreTranslate, LoadTranslation(("provider", "libretranslate"), ("url", "http://libretranslate:5000"))!.Provider);
+
+		// private text leaves the service only once an operator says so
+		Assert.False(LoadTranslation(("url", "http://libretranslate:5000"))!.Private);
+		Assert.True(LoadTranslation(("url", "http://libretranslate:5000"), ("private", "true"))!.Private);
 
 		Assert.Null(LoadTranslation(("provider", "azure")));
 		Assert.Equal(new ChatTranslator.Settings(new Uri("https://api.cognitive.microsofttranslator.com/"), "azure-key", ChatTranslator.Azure, "westeurope"),

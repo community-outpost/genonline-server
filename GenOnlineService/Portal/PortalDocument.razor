@@ -22,7 +22,8 @@
         <meta name="csrf-token" content="@host.CsrfToken" />
     }
     <script>window.goPortalMeta = function (name) { var meta = document.querySelector('meta[name="' + name + '"]'); return meta ? meta.getAttribute('content') : null; };
-        window.goPortalSignOut = function (path) { var form = document.createElement('form'); form.method = 'post'; form.action = '/' + path; document.body.appendChild(form); form.submit(); };</script>
+        window.goPortalForgetAlerts = function () { try { Object.keys(localStorage).filter(function (key) { return key.startsWith('go.staff-chat.') && key.endsWith('.alerts'); }).forEach(function (key) { localStorage.removeItem(key); }); } catch { } };
+        window.goPortalSignOut = function (path) { window.goPortalForgetAlerts(); var form = document.createElement('form'); form.method = 'post'; form.action = '/' + path; document.body.appendChild(form); form.submit(); };</script>
     @Head
 </head>
 <body class="bb:bg-background bb:text-foreground">
