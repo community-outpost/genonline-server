@@ -56,15 +56,13 @@ namespace Database
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(UserStats));
 
-		// The rating and stats of one player in one game; Zero Hour asks the external leaderboard for the rating first
+		// The rating and stats of one player in one game; the external leaderboard is asked for the rating first when it rates the game
 		public static async Task<PlayerStats> GetPlayerStats(AppDbContext db, long userId, string game)
 		{
 			EloData elo;
 			try
 			{
-				elo = game == ClientGames.ZeroHour
-					? await Database.Users.GetELOData(db, userId)
-					: (await PlayerRatings.GetBulk(db, new List<long> { userId }, game)).GetValueOrDefault(userId) ?? new EloData(EloConfig.BaseRating, EloConfig.BaseRating, 0);
+				elo = await Database.Users.GetELOData(db, userId, game);
 			}
 			catch (Exception ex)
 			{
@@ -83,6 +81,16 @@ namespace Database
 			}
 
 			return ps;
+		}
+
+		// A session carries the Zero Hour rating, so the sign-in of another game's client only refreshes the stored rating of that game
+		public static async Task<PlayerStats> LoadForSession(AppDbContext db, long userId, string? clientGame)
+		{
+			if (clientGame is not (null or ClientGames.ZeroHour) && ExternalLeaderboardsClient.Rates(clientGame))
+			{
+				await Database.Users.GetELOData(db, userId, clientGame);
+			}
+			return await GetPlayerStats(db, userId, ClientGames.ZeroHour);
 		}
 
 		private static async Task FillStats(AppDbContext db, Dictionary<long, PlayerStats> byUser, string game)

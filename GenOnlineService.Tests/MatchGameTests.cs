@@ -182,7 +182,7 @@ public class MatchGameTests
 	[InlineData("", false)]
 	[InlineData(null, false)]
 	[InlineData("generals", false)]
-	public void OnlyZeroHourMatchesGoToTheExternalLeaderboard(string? game, bool published)
+	public void OnlyZeroHourMatchesGoToTheExternalLeaderboardByDefault(string? game, bool published)
 	{
 		Assert.Equal(published, Database.MatchHistory.PublishesExternally(game, hasAi: false));
 	}

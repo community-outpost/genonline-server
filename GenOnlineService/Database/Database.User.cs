@@ -476,16 +476,16 @@ namespace Database
 			return SetPreference(db, userId, p => p.Color = color, "SetFavorite_Color");
 		}
 
-		// The external leaderboard rates Zero Hour only, so this is the Zero Hour rating
-		public static async Task<EloData> GetELOData(AppDbContext db, long userId)
+		// The rating of the external leaderboard when it rates the game, else the stored one
+		public static async Task<EloData> GetELOData(AppDbContext db, long userId, string game)
 		{
 			try
 			{
-				var apiElo = await ExternalLeaderboardsClient.GetEloFromApi(userId);
+				var apiElo = await ExternalLeaderboardsClient.GetEloFromApi(userId, game);
 				if (apiElo != null)
 				{
 					// The stored rating is the fallback when the external API is unavailable
-					await SaveELOData(db, userId, ClientGames.ZeroHour, apiElo);
+					await SaveELOData(db, userId, game, apiElo);
 					return apiElo;
 				}
 			}
@@ -496,7 +496,7 @@ namespace Database
 
 			try
 			{
-				Dictionary<long, EloData> stored = await PlayerRatings.GetBulk(db, new List<long> { userId }, ClientGames.ZeroHour);
+				Dictionary<long, EloData> stored = await PlayerRatings.GetBulk(db, new List<long> { userId }, game);
 				if (stored.TryGetValue(userId, out EloData? result))
 					return result;
 			}
