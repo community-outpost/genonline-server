@@ -129,7 +129,8 @@ namespace GenOnlineService.Rest
 	}
 
 	[ApiController]
-	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName)]
+	// These roles need the game scope, which an app may not hold, so a sign-in to another site never opens the match history
+	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName, Roles = RealtimeAdmission.Roles)]
 	public sealed class MeMatchesController : ControllerBase
 	{
 		public const int MaxPerPage = 50;

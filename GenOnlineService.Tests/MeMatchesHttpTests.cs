@@ -21,6 +21,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
+using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -145,7 +146,7 @@ public class MeMatchesHttpTests
 		MethodInfo list = typeof(MeMatchesController).GetMethod(nameof(MeMatchesController.List))!;
 		Assert.Equal("GET ~/api/v1/me/matches", list.GetCustomAttributes<HttpMethodAttribute>().Select(a => a.HttpMethods.Single() + " " + a.Template).Single());
 		AuthorizeAttribute authorize = typeof(MeMatchesController).GetCustomAttributes<AuthorizeAttribute>().Concat(list.GetCustomAttributes<AuthorizeAttribute>()).Single();
-		Assert.Equal((SessionTokenHandler.SchemeName, null), (authorize.AuthenticationSchemes, authorize.Policy));
+		Assert.Equal((SessionTokenHandler.SchemeName, RealtimeAdmission.Roles, null), (authorize.AuthenticationSchemes, authorize.Roles, authorize.Policy));
 
 		Assert.Equal(["cursor", "per_page"], list.GetCustomAttributes<ApiQueryParameterAttribute>().Select(parameter => parameter.Name).Order());
 		string callers = ApiCallers.Of(new ControllerActionDescriptor
@@ -153,7 +154,7 @@ public class MeMatchesHttpTests
 			ControllerTypeInfo = typeof(MeMatchesController).GetTypeInfo(), MethodInfo = list,
 			EndpointMetadata = typeof(MeMatchesController).GetCustomAttributes(true).Concat(list.GetCustomAttributes(true)).ToList()
 		}).Describe("GET");
-		Assert.Equal("Callers: an access token; a `gopat-` token is refused.", callers);
+		Assert.Equal("Callers: an access token of a game client, chat client or launcher session.", callers);
 	}
 }
 
@@ -178,6 +179,12 @@ public class MeMatchesSignInTests
 		PageResponse mine = await game.Get("/api/v1/me/matches?per_page=2", new() { ["Authorization"] = "Bearer " + access, ["Cookie"] = "" });
 		Assert.Equal(200, mine.Status);
 		Assert.Equal(new long[] { 5, 4 }, IdsOf(JsonDocument.Parse(mine.Body).RootElement));
+
+		// an app never holds the game scope: its sign-in names the player and opens no matches
+		(string app, _) = await AccountSupportTests.GameSignIn(game, "community_site", "openid%20offline_access");
+		Dictionary<string, string> appToken = new() { ["Authorization"] = "Bearer " + app, ["Cookie"] = "" };
+		Assert.Equal(200, (await game.Get("/api/v1/me/reports", appToken)).Status);
+		Assert.Equal(403, (await game.Get("/api/v1/me/matches", appToken)).Status);
 
 		// the token is good: it reads the partner route, and still not this one, with the player's own sign-in cookie or without
 		Dictionary<string, string> token = await AccountSupportTests.ServiceToken(probe, Permissions.MatchHistoryRead);

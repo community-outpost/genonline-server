@@ -122,7 +122,12 @@ public class AccountSupportTests
 		("Accounts:clients:0:display_name", "Generals Online (Zero Hour)"),
 		("Accounts:clients:0:kind", "game"),
 		("Accounts:clients:0:game", "zerohour"),
-		("Accounts:clients:0:redirect_uris:0", "http://127.0.0.1/callback")
+		("Accounts:clients:0:redirect_uris:0", "http://127.0.0.1/callback"),
+		("Accounts:clients:1:client_id", "community_site"),
+		("Accounts:clients:1:display_name", "Community Site"),
+		("Accounts:clients:1:kind", "app"),
+		("Accounts:clients:1:game", "none"),
+		("Accounts:clients:1:redirect_uris:0", "http://127.0.0.1/callback")
 	};
 
 	private const string Verifier = "a-code-verifier-long-enough-for-pkce-0123456789-abcdefghij";
@@ -140,16 +145,16 @@ public class AccountSupportTests
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}
 
-	internal static async Task<(string Access, string Refresh)> GameSignIn(AdminBrowser game)
+	internal static async Task<(string Access, string Refresh)> GameSignIn(AdminBrowser game, string clientID = "genonline_zerohour", string scope = "openid%20offline_access%20game")
 	{
 		string challenge = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(Verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-		PageResponse authorized = await game.Get($"/oauth/authorize?client_id=genonline_zerohour&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback&scope=openid%20offline_access%20game&state=s&code_challenge={challenge}&code_challenge_method=S256");
+		PageResponse authorized = await game.Get($"/oauth/authorize?client_id={clientID}&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback&scope={scope}&state=s&code_challenge={challenge}&code_challenge_method=S256");
 		Assert.Equal(302, authorized.Status);
 		string code = System.Web.HttpUtility.ParseQueryString(new Uri(authorized.Location!).Query)["code"]!;
 		PageResponse issued = await game.Post("/oauth/token", new()
 		{
 			["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = "http://127.0.0.1/callback",
-			["client_id"] = "genonline_zerohour", ["code_verifier"] = Verifier
+			["client_id"] = clientID, ["code_verifier"] = Verifier
 		});
 		Assert.Equal(200, issued.Status);
 		JsonElement tokens = JsonDocument.Parse(issued.Body).RootElement;
