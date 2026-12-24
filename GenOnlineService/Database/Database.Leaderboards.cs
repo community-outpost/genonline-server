@@ -130,6 +130,7 @@ namespace Database
 			return (total, page);
 		}
 
+		// A failed read throws, because empty points in its place would overwrite the stored ones
 		public static async ValueTask<Dictionary<long, LeaderboardPoints>> GetBulkLeaderboardData(AppDbContext db, string game, List<long> playerIDs, DateTime matchTimeUtc)
 		{
 			var results = new Dictionary<long, LeaderboardPoints>();
@@ -140,46 +141,39 @@ namespace Database
 			foreach (var id in playerIDs)
 				results[id] = new LeaderboardPoints();
 
-			try
+			DateOnly day = LeaderboardPeriods.DayStart(matchTimeUtc);
+			DateOnly month = LeaderboardPeriods.MonthStart(matchTimeUtc);
+			DateOnly year = LeaderboardPeriods.YearStart(matchTimeUtc);
+
+			var rows = await db.LeaderboardEntries.AsNoTracking()
+				.Where(x => x.Game == game && playerIDs.Contains(x.UserId) &&
+					((x.Period == LeaderboardPeriods.Day && x.PeriodStart == day) ||
+					 (x.Period == LeaderboardPeriods.Month && x.PeriodStart == month) ||
+					 (x.Period == LeaderboardPeriods.Year && x.PeriodStart == year)))
+				.ToListAsync();
+
+			foreach (var row in rows)
 			{
-				DateOnly day = LeaderboardPeriods.DayStart(matchTimeUtc);
-				DateOnly month = LeaderboardPeriods.MonthStart(matchTimeUtc);
-				DateOnly year = LeaderboardPeriods.YearStart(matchTimeUtc);
+				var entry = results[row.UserId];
+				int matches = row.Wins + row.Losses;
 
-				var rows = await db.LeaderboardEntries.AsNoTracking()
-					.Where(x => x.Game == game && playerIDs.Contains(x.UserId) &&
-						((x.Period == LeaderboardPeriods.Day && x.PeriodStart == day) ||
-						 (x.Period == LeaderboardPeriods.Month && x.PeriodStart == month) ||
-						 (x.Period == LeaderboardPeriods.Year && x.PeriodStart == year)))
-					.ToListAsync();
-
-				foreach (var row in rows)
+				switch (row.Period)
 				{
-					var entry = results[row.UserId];
-					int matches = row.Wins + row.Losses;
-
-					switch (row.Period)
-					{
-						case LeaderboardPeriods.Day:
-							entry.daily = row.Points;
-							entry.daily_matches = matches;
-							break;
-						case LeaderboardPeriods.Month:
-							entry.monthly = row.Points;
-							entry.monthly_matches = matches;
-							break;
-						case LeaderboardPeriods.Year:
-							entry.yearly = row.Points;
-							entry.yearly_matches = matches;
-							break;
-					}
-
-					results[row.UserId] = entry;
+					case LeaderboardPeriods.Day:
+						entry.daily = row.Points;
+						entry.daily_matches = matches;
+						break;
+					case LeaderboardPeriods.Month:
+						entry.monthly = row.Points;
+						entry.monthly_matches = matches;
+						break;
+					case LeaderboardPeriods.Year:
+						entry.yearly = row.Points;
+						entry.yearly_matches = matches;
+						break;
 				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetBulkLeaderboardData failed");
+
+				results[row.UserId] = entry;
 			}
 
 			return results;
