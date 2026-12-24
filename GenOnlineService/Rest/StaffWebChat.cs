@@ -165,7 +165,7 @@ namespace GenOnlineService.Rest
 			Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
 			// the list ends after the newest conversations, the badge counts them all
 			int unread = direct.Count < RealtimeHub.DirectConversationsMax ? rooms.Where(r => r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => r.Unread) : await UnreadAsync(db, me, cancellationToken);
-			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, CanTranslate = ChatTranslator.Current != null, CanTranslatePrivate = ChatTranslator.Current?.TranslatesPrivate == true, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
+			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, ReadsLogs = logs, CanTranslate = ChatTranslator.Current != null, CanTranslatePrivate = ChatTranslator.Current?.TranslatesPrivate == true, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
 		}
 
 		// The badge of the sidebar: direct messages and staff groups, the conversations somebody waits for an answer in
@@ -526,7 +526,8 @@ namespace GenOnlineService.Rest
 			DateTime lookStarted = time.GetUtcNow().UtcDateTime;
 			DateTime since = lookStarted - LiveLookBack - away;
 			long pageAfter = 0;
-			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
+			// the stream never ends in the middle of a look back, as the next one would start it over
+			while (!cancellationToken.IsCancellationRequested && (time.GetUtcNow().UtcDateTime < end || pageAfter != 0))
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
 				if (!Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || !Failover.RealtimeFailover.Serving)
@@ -557,8 +558,6 @@ namespace GenOnlineService.Rest
 					{
 						await ReloadAsync();
 					}
-					// the cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over
-					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					// behind the cursor: what changed since this stream sent it, what the page may have read as history before it was translated or deleted,
 					// and what the cursor passed while a new group was not loaded yet
 					long[] translated = s_translated.Where(t => t.Value >= since).Select(t => t.Key).ToArray();
@@ -570,6 +569,9 @@ namespace GenOnlineService.Rest
 						since = lookStarted - LiveLookBack;
 						lookStarted = now;
 					}
+					// The cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over.
+					// New lines wait for the end of a look back, as they tell the page that it has every change before them
+					List<ChatMessage> read = pageAfter != 0 ? [] : await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					start = read.Count > 0 ? read[^1].ID : start;
 					rows = changed.Concat(read).ToList();
 					// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
@@ -594,7 +596,7 @@ namespace GenOnlineService.Rest
 				{
 					if (rows.Count == 0)
 					{
-						await response.WriteAsync(": ping\n\n", cancellationToken);
+						await response.WriteAsync(pageAfter != 0 ? ": catching up\n\n" : ": ping\n\n", cancellationToken);
 					}
 					await response.Body.FlushAsync(cancellationToken);
 					quietSince = now;

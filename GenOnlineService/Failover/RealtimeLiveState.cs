@@ -405,11 +405,18 @@ namespace GenOnlineService.Failover
 
 		internal LiveStateMirror Mirror => m_mirror;
 
-		// The running matches of the mirror, which only a copy that is not the full owner yet has. An entry is read again once it changed
+		// Fresh enough to act on, also right after one read that failed
+		private bool Fresh => m_lastInSync != long.MinValue && m_clock() - m_lastInSync <= 2L * m_staleMs;
+
+		// The running matches of the mirror, which only a copy that is not the full owner yet has. None once the mirror is out of date, as they can be over by then
 		public IReadOnlyList<Lobby> Matches()
 		{
 			lock (m_lock)
 			{
+				if (!Fresh)
+				{
+					return [];
+				}
 				foreach (string gone in m_matches.Keys.Where(key => !m_mirror.Entities.ContainsKey(key)).ToArray())
 				{
 					m_matches.Remove(gone);
@@ -461,7 +468,7 @@ namespace GenOnlineService.Failover
 			lock (m_lock)
 			{
 				Dictionary<string, string> entities = new(m_mirror.Entities, StringComparer.Ordinal);
-				bool fresh = m_lastInSync != long.MinValue && m_clock() - m_lastInSync <= 2L * m_staleMs;
+				bool fresh = Fresh;
 				m_mirror.Unload();
 				SetInSync(false);
 				return (entities, fresh);

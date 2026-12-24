@@ -19,7 +19,6 @@
 
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Portal.Client
 {
@@ -193,7 +192,8 @@ namespace GenOnlineService.Portal.Client
 				m_event = null;
 				return null;
 			}
-			if (text.StartsWith(':'))
+			// a stream that is still catching up says so with another comment
+			if (text == ": ping")
 			{
 				m_heardAt = utcNow;
 			}
@@ -225,26 +225,21 @@ namespace GenOnlineService.Portal.Client
 		public long PlayerId { get; init; }
 		public string Player { get; init; } = "";
 
-		// Never stored, as it can be a private message: null once the page was opened again, and empty for a deleted line
-		[JsonIgnore]
-		public string? Text { get; init; }
+		// Empty for a deleted line
+		public string Text { get; init; } = "";
 		public string Kind { get; init; } = PortalWebChatHit.Filter;
 		public string Category { get; init; } = "";
 		public string Severity { get; init; } = "low";
-
-		// The severity of the line itself, as the alert keeps the worst one of its repeats. Null in an alert that an earlier version stored
-		public string? LineSeverity { get; init; }
 		public DateTime At { get; init; }
 		public int Times { get; init; } = 1;
 		public bool Read { get; init; }
 	}
 
-	// The flagged lines seen while the web chat was open, newest first and kept in the browser for a week without their text
+	// The flagged lines seen while the web chat was open, newest first. Kept in the memory of the tab only, as they hold names and private messages
 	public sealed class PortalWebChatAlerts
 	{
 		public const int Cap = 200;
 		public static readonly TimeSpan Repeat = TimeSpan.FromMinutes(2);
-		public static readonly TimeSpan Kept = TimeSpan.FromDays(7);
 
 		private List<PortalWebChatAlert> m_items = [];
 		private readonly Dictionary<long, int> m_seen = [];
@@ -261,15 +256,6 @@ namespace GenOnlineService.Portal.Client
 		public static int Rank(string severity) => severity switch { "high" => 2, "medium" => 1, _ => 0 };
 
 		public static PortalWebChatHit? Worst(PortalWebChatLine line) => line.Hits.Concat(line.TranslationHits).OrderByDescending(h => Rank(h.Severity)).ThenBy(h => h.Kind == PortalWebChatHit.Filter ? 0 : 1).FirstOrDefault();
-
-		public void Load(IEnumerable<PortalWebChatAlert> items, DateTime utcNow)
-		{
-			m_items = items.Where(a => utcNow - a.At < Kept).OrderByDescending(a => a.At).ThenByDescending(a => Rank(a.Severity)).DistinctBy(a => a.LineId).Take(Cap).ToList();
-			foreach (PortalWebChatAlert item in m_items)
-			{
-				m_seen[item.LineId] = Rank(item.LineSeverity ?? item.Severity);
-			}
-		}
 
 		// Null for a line without a hit, an own line or a line that alerted before, unless its translation turned out worse. The same player with the same kind of hit in the same room within two minutes counts up instead
 		public PortalWebChatAlert? Add(PortalWebChatLine line, long me)
@@ -291,7 +277,6 @@ namespace GenOnlineService.Portal.Client
 				Kind = hit.Kind,
 				Category = hit.Category,
 				Severity = hit.Severity,
-				LineSeverity = hit.Severity,
 				At = line.Line.CreatedAt
 			};
 			// a line has one alert, also when the worse hit is of the other kind
@@ -329,13 +314,19 @@ namespace GenOnlineService.Portal.Client
 
 		public void MarkRead(long? lineID = null) => m_items = m_items.Select(a => lineID == null || a.LineId == lineID ? a with { Read = true } : a).ToList();
 
-		// Drops the alerts of conversations the user may not read any more: groups without them, and the lobbies and matches of the chat log. True when there were any
-		public bool Restrict(IReadOnlySet<string> listed, bool logs) => m_items.RemoveAll(a => PortalWebChatText.KindOf(a.Conversation) switch
+		// Drops the alerts of conversations the user may not read any more: groups without them, and the lobbies and matches of the chat log
+		public void Restrict(IReadOnlySet<string> listed, bool logs) => m_items.RemoveAll(a => PortalWebChatText.KindOf(a.Conversation) switch
 		{
 			PortalWebChatKinds.Group => !listed.Contains(a.Conversation),
 			PortalWebChatKinds.Lobby or PortalWebChatKinds.Match => !logs,
 			_ => false
-		}) > 0;
+		});
+
+		// The private chats with alerts that the list leaves out: those with former friends, which stay readable, and those that a block closed
+		public List<string> UnlistedDirect(IReadOnlySet<string> listed) =>
+			m_items.Select(a => a.Conversation).Where(c => PortalWebChatText.KindOf(c) == PortalWebChatKinds.Direct && !listed.Contains(c)).Distinct().ToList();
+
+		public void Forget(string conversation) => m_items.RemoveAll(a => a.Conversation == conversation);
 
 		public void Clear() => m_items.Clear();
 	}
@@ -427,7 +418,7 @@ namespace GenOnlineService.Portal.Client
 		public static bool IsPrivate(string conversation) => KindOf(conversation) is PortalWebChatKinds.Direct or PortalWebChatKinds.Group;
 
 		// The system keeps notifications and can show them on a locked screen, so a private message is not in them
-		public static string NoticeOf(PortalWebChatAlert alert) => IsPrivate(alert.Conversation) ? "A private message was flagged." : alert.Text ?? "";
+		public static string NoticeOf(PortalWebChatAlert alert) => IsPrivate(alert.Conversation) ? "A private message was flagged." : alert.Text;
 
 		public static string Status(string status) => status switch
 		{

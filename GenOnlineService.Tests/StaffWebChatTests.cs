@@ -124,10 +124,6 @@ public class PortalWebChatFeedTests
 		alerts.Add(Line(7, severity: "low", kind: PortalWebChatHit.Suspected, seconds: 400), 1);
 		Assert.Equal(4, alerts.Items.Count);
 
-		var later = new PortalWebChatAlerts();
-		later.Load(alerts.Items, s_now + PortalWebChatAlerts.Kept + TimeSpan.FromSeconds(120));
-		Assert.Equal(3, later.Items.Count);
-
 		// the worse translation of a line that was counted does not count it again
 		var upgraded = new PortalWebChatAlerts();
 		upgraded.Add(Line(1, severity: "low"), 1);
@@ -137,29 +133,20 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
-	public void AMildLineThatRepeatedASeriousOneStillAlertsForItsWorseTranslationAfterAReload()
-	{
-		var alerts = new PortalWebChatAlerts();
-		alerts.Add(Line(1, severity: "high"), 1);
-		alerts.Add(Line(2, severity: "low", seconds: 10), 1);
-		var reopened = new PortalWebChatAlerts();
-		reopened.Load(JsonSerializer.Deserialize<List<PortalWebChatAlert>>(JsonSerializer.Serialize(alerts.Items, PortalJson.Options), PortalJson.Options)!, s_now);
-		Assert.Null(reopened.Add(Line(2, severity: "low", seconds: 10), 1));
-		PortalWebChatAlert worse = reopened.Add(Line(2, severity: "high", seconds: 10), 1)!;
-		Assert.Equal((2, "high"), (worse.Times, worse.Severity));
-	}
-
-	[Fact]
 	public void AlertsOfConversationsTheUserMayNotReadAnyMoreGoAway()
 	{
 		var alerts = new PortalWebChatAlerts();
-		string[] rooms = ["channel:0", "dm:4", "group:7", "group:8", "lobby:3", "match:9"];
+		string[] rooms = ["channel:0", "dm:4", "dm:5", "group:7", "group:8", "lobby:3", "match:9"];
 		for (int i = 0; i < rooms.Length; i++)
 		{
 			alerts.Add(Line(i + 1, rooms[i], severity: "high"), 1);
 		}
-		Assert.False(alerts.Restrict(new HashSet<string> { "group:7", "group:8" }, true));
-		Assert.True(alerts.Restrict(new HashSet<string> { "group:7" }, false));
+		alerts.Restrict(new HashSet<string> { "group:7", "group:8" }, true);
+		Assert.Equal(rooms.Length, alerts.Items.Count);
+		alerts.Restrict(new HashSet<string> { "group:7" }, false);
+		// the page asks the server about the private chats that the list leaves out
+		Assert.Equal(["dm:5"], alerts.UnlistedDirect(new HashSet<string> { "group:7", "dm:4" }));
+		alerts.Forget("dm:5");
 		Assert.Equal(["channel:0", "dm:4", "group:7"], alerts.Items.Select(a => a.Conversation).Order());
 	}
 
@@ -259,9 +246,6 @@ public class PortalWebChatFeedTests
 		alerts.Add(Line(1, severity: "high"), 1);
 		PortalWebChatAlert one = Assert.Single(alerts.Items);
 		Assert.Equal((PortalWebChatHit.Filter, "high", 1, false), (one.Kind, one.Severity, one.Times, one.Read));
-		// a list stored with two alerts of one line loads with the worse one
-		alerts.Load([one with { Severity = "low" }, one], s_now);
-		Assert.Equal("high", Assert.Single(alerts.Items).Severity);
 	}
 
 	[Fact]
@@ -274,20 +258,6 @@ public class PortalWebChatFeedTests
 		Assert.True(alerts.Removed(gone));
 		Assert.Equal("", Assert.Single(alerts.Items).Text);
 		Assert.False(alerts.Removed(gone with { Line = gone.Line with { Id = 2 } }));
-	}
-
-	[Fact]
-	public void AStoredAlertHoldsNoText()
-	{
-		var alerts = new PortalWebChatAlerts();
-		alerts.Add(Line(1, severity: "high"), 1);
-		Assert.False(String.IsNullOrEmpty(Assert.Single(alerts.Items).Text));
-		string stored = JsonSerializer.Serialize(alerts.Items, PortalJson.Options);
-		Assert.DoesNotContain("text", stored);
-		// a list stored with the text by an earlier version loads without it
-		alerts.Load(JsonSerializer.Deserialize<List<PortalWebChatAlert>>(stored.Replace("\"line_id\"", "\"text\":\"secret\",\"line_id\""), PortalJson.Options)!, s_now);
-		PortalWebChatAlert one = Assert.Single(alerts.Items);
-		Assert.Equal((1, null, "high"), (one.LineId, one.Text, one.Severity));
 	}
 
 	[Fact]
@@ -308,6 +278,7 @@ public class PortalWebChatFeedTests
 		Assert.Equal(0, feed.AwaySeconds(s_now));
 		Assert.Equal(30, feed.AwaySeconds(s_now.AddSeconds(30)));
 		feed.Read(": ping", s_now.AddSeconds(40));
+		feed.Read(": catching up", s_now.AddSeconds(45));
 		// a stream that broke right after it opened has not caught up
 		feed.Read("id: 7", s_now.AddSeconds(50));
 		feed.Read("", s_now.AddSeconds(50));
@@ -721,17 +692,35 @@ public class StaffWebChatTests
 		Assert.Equal(2, written.Split("hola amigos").Length - 1);
 	}
 
+	// An empty live state without news
+	private sealed class QuietStore : ILiveStateStore
+	{
+		public Task<LiveSnapshot> LoadAsync() => Task.FromResult(new LiveSnapshot(new Dictionary<string, string>(), new Dictionary<string, long>(), "0-0"));
+		public Task<IReadOnlyList<LiveStreamEntry>> ReadAfterAsync(string position, int count) => Task.FromResult<IReadOnlyList<LiveStreamEntry>>([]);
+		public Task<IReadOnlyList<LiveWriteResult>> WriteAsync(string copy, IReadOnlyList<LiveWrite> writes) => throw new NotSupportedException();
+		public Task<IReadOnlyDictionary<string, long>> ClaimAsync(string copy, LiveClaim mode, string? owner, IReadOnlyList<string> ensure) => throw new NotSupportedException();
+		public Task<string?> ReadAsync(string key) => throw new NotSupportedException();
+		public Task PruneAsync(long olderThanMs) => throw new NotSupportedException();
+	}
+
 	// Counts the lines written between two waits, which are those of one poll
 	private sealed class CountingClock(Func<int> written) : TimeProvider
 	{
 		private int m_before;
 		public int Most { get; private set; }
 
+		// Added to the time after the first wait, so the stream is over its duration in the middle of the look back
+		public TimeSpan Jump { get; init; }
+		private bool m_jumped;
+
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + (m_jumped ? Jump : TimeSpan.Zero);
+
 		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
 		{
 			int now = written();
 			Most = Math.Max(Most, now - m_before);
 			m_before = now;
+			m_jumped = true;
 			return base.CreateTimer(callback, state, dueTime, period);
 		}
 	}
@@ -1064,7 +1053,9 @@ public class StaffWebChatTests
 			Assert.Equal((null, To(warden, rival, outsider)), await Send(conversation));
 
 			// during a handover the match still runs on the other copy, and this one knows it from the stored state only
-			var follower = new LiveStateFollower(null!, "new", () => true, 1000, 1000);
+			long clock = 0;
+			var follower = new LiveStateFollower(new QuietStore(), "new", () => true, 1000, 1000, () => clock);
+			await follower.StepAsync();
 			void Stored(ELobbyState state) => follower.Mirror.Load(new LiveSnapshot(new Dictionary<string, string>
 			{
 				[LiveKeys.Lobby(97111)] = LiveJson.Envelope(LiveKeys.Lobby(97111), "old", 1, 1, LiveJson.Data(Live(state) with { Id = 97111 })),
@@ -1077,6 +1068,10 @@ public class StaffWebChatTests
 				Assert.Equal((ErrorCodes.ChatSameMatch, ""), await Send(direct));
 				Assert.Equal((null, To(warden, outsider)), await Send(conversation));
 				Assert.Contains("(held)", await History());
+				// a mirror that is out of date holds nobody back, as the match can be over
+				clock = 5000;
+				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
+				clock = 0;
 				Stored(ELobbyState.COMPLETE);
 				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
 				Assert.DoesNotContain("(held)", await History());
@@ -1158,6 +1153,7 @@ public class StaffWebChatTests
 		(_, long plain) = await Person(probe, "Plain");
 		await using AppDbContext db = probe.Open();
 		await StaffRoles.Reload(db);
+		await RoomCatalog.ReloadAsync(db);
 		Assert.False(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
 
 		// a cleared room of more lines than one batch, a minute before the page is back
@@ -1170,12 +1166,12 @@ public class StaffWebChatTests
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
 		CountingClock? clock = null;
-		(Task Stream, Func<string> Written) Open(TimeSpan away)
+		(Task Stream, Func<string> Written) Open(TimeSpan away, TimeSpan jump = default)
 		{
 			var context = new DefaultHttpContext();
 			var body = new MemoryStream();
 			context.Response.Body = body;
-			clock = new CountingClock(() => Encoding.UTF8.GetString(body.ToArray()).Split("data: ").Length - 1);
+			clock = new CountingClock(() => Encoding.UTF8.GetString(body.ToArray()).Split("data: ").Length - 1) { Jump = jump };
 			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, away, context.Response, clock, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
 		}
 		async Task Until(Func<bool> done)
@@ -1186,6 +1182,13 @@ public class StaffWebChatTests
 			}
 			Assert.True(done());
 		}
+		// a new line comes only after every removal, and a stream past its duration still ends its look back
+		await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "fresh news");
+		(Task ending, Func<string> before) = Open(TimeSpan.FromSeconds(90), StaffWebChat.LiveDuration * 2);
+		await ending;
+		Assert.Equal(cleared, before().Split("\"deleted\":true").Length - 1);
+		Assert.True(before().IndexOf("fresh news") > before().LastIndexOf("\"deleted\":true"));
+
 		(Task stream, Func<string> written) = Open(TimeSpan.FromSeconds(90));
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared);
 		// a large cleared room comes batch by batch, and what changed meanwhile is not passed over
@@ -1194,9 +1197,11 @@ public class StaffWebChatTests
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared + 1);
 
 		Task<int> Views() => db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
-		Assert.Equal(0, await Views());
+		async Task<bool> ReadsLogs() => (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, warden, DateTime.UtcNow)).ReadsLogs;
+		Assert.Equal((0, false), (await Views(), await ReadsLogs()));
 		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Admin);
 		await StaffRoles.Reload(db);
+		Assert.True(await ReadsLogs());
 		Assert.True(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
 		await Database.Chat.InsertLobbyMessage(db, 880002, null, plain, ChatMessageTypes.Chat, "lobby talk");
 		await Until(() => written().Contains("lobby talk"));

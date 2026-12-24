@@ -1122,6 +1122,7 @@ namespace GenOnlineService.Portal.Client
 		{
 			services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(baseAddress) });
 			services.AddScoped<PortalApi>();
+			services.AddScoped<PortalWebChatAlerts>();
 			services.AddBlazorBlueprintComponents();
 		}
 	}
