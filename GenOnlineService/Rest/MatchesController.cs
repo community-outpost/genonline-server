@@ -196,7 +196,7 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		private static async Task<IReadOnlyDictionary<long, int>> TagsOf(AppDbContext db, IEnumerable<long> userIDs)
+		internal static async Task<IReadOnlyDictionary<long, int>> TagsOf(AppDbContext db, IEnumerable<long> userIDs)
 		{
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, userIDs.ToHashSet());
 			return names.ToDictionary(pair => pair.Key, pair => pair.Value.Tag);

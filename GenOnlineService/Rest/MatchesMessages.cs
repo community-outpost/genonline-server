@@ -195,7 +195,7 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		private static DateTime ParseTime(string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+		internal static DateTime ParseTime(string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 
 		private static MatchSlot SlotOf(MatchdataMemberModel member, IReadOnlyDictionary<long, int> tags, DateTime startedAt)
 		{

@@ -384,6 +384,9 @@ namespace GenOnlineService
 
 		[JsonConverter(typeof(BoolFromIntConverter))]
 		public bool won { get; set; } = false;                // tinyint(4) DEFAULT NULL
+
+		// The stored result, null while a match has none: won reads such a match as lost
+		public string? result { get; set; } = null;
 		
         [JsonConverter(typeof(BoolFromIntConverter))]
 		public bool desynced {get; set; } = false;
@@ -444,6 +447,7 @@ namespace Database
 				units_lost = details.units_lost,
 				total_money = details.total_money,
 				won = player.Result == MatchResults.Win,
+				result = player.Result,
 				desynced = details.desynced,
 				duration = details.duration,
 				metadata = details.metadata ?? new List<MemberMetadataModel>()
