@@ -252,6 +252,17 @@ public class PortalWebChatFeedTests
 	}
 
 	[Fact]
+	public void ANotificationNeverHoldsAPrivateMessage()
+	{
+		var alert = new PortalWebChatAlert { Conversation = "channel:1", Text = "the line" };
+		Assert.Equal("the line", PortalWebChatText.NoticeOf(alert));
+		foreach (string conversation in new[] { "dm:4", "group:7" })
+		{
+			Assert.DoesNotContain("the line", PortalWebChatText.NoticeOf(alert with { Conversation = conversation }));
+		}
+	}
+
+	[Fact]
 	public void TheTimeAwayCountsFromTheLastNewsOfTheStream()
 	{
 		var feed = new PortalWebChatFeed();
@@ -810,9 +821,13 @@ public class StaffWebChatTests
 		// a role that opens the portal without the permissions of the live lobby list
 		db.StoredRoles.Add(new StoredRole { Name = "clearer", DisplayName = "Clearer", Position = 1500 });
 		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "clearer", Permission = Permissions.ChatDeleteAny });
+		db.StoredRoles.Add(new StoredRole { Name = "archivist", DisplayName = "Archivist", Position = 1501 });
+		db.StoredRolePermissions.Add(new StoredRolePermission { Role = "archivist", Permission = Permissions.ChatLogs });
 		await db.SaveChangesAsync();
 		await StaffRoles.Reload(db);
 		(_, long clearer) = await Person(probe, "Clearer", "clearer");
+		(_, long archivist) = await Person(probe, "Archivist", "archivist");
+		(_, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
 		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
 		(_, long plain) = await Person(probe, "Plain");
 		await StaffRoles.Reload(db);
@@ -842,6 +857,12 @@ public class StaffWebChatTests
 		}
 		Assert.Equal(("match", 97120, 97121), await Seen(warden));
 		Assert.Equal(("online", null, null), await Seen(clearer));
+
+		// the room list names the match to a reader of the chat logs, and the players in it only to a reader of the lobby list
+		async Task<int> Listed(long reader) =>
+			(await StaffWebChat.RoomsAsync(new ProbeFactory(probe), lobbies, reader, DateTime.UtcNow)).Rooms.Single(r => r.Conversation == Database.Chat.MatchConversationKey(97121)).Players.Count;
+		Assert.Equal(1, await Listed(chief));
+		Assert.Equal(0, await Listed(archivist));
 	}
 
 	[ProbeTheory]
@@ -924,6 +945,62 @@ public class StaffWebChatTests
 		Assert.Equal(["before the match", "in the lobby", "their base is left", "from outside"], feed.Lines(conversation).Select(l => l.Line.Text));
 		await stop.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task StaffWriteOnlyInRoomsThatHoldPlayers(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(AdminBrowser moderator, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		// a player who picks the parent sits in its default child
+		db.ChatRooms.Add(new ChatRoomRow { ID = 511, Name = "Probe parent", Position = 510 });
+		db.ChatRooms.Add(new ChatRoomRow { ID = 512, Name = "Probe child", ParentID = 511, IsDefault = true, Position = 511 });
+		await db.SaveChangesAsync();
+		await RoomCatalog.ReloadAsync(db);
+
+		List<string> listed = (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, warden, DateTime.UtcNow)).Rooms.Select(r => r.Conversation).ToList();
+		Assert.Contains("channel:512", listed);
+		Assert.DoesNotContain("channel:511", listed);
+		Dictionary<string, string> csrf = await moderator.Csrf();
+		Assert.Equal(404, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "channel:511", content = "hi" }, csrf)).Status);
+		Assert.Equal(200, (await moderator.SendJson("POST", Base + "/messages", new { conversation = "channel:512", content = "hi" }, csrf)).Status);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ALongAbsenceIsAuditedAsAViewingOfItsOwn(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api };
+		async Task<List<string?>> ViewsAfter(TimeSpan away)
+		{
+			int before = await db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
+			using var stop = new CancellationTokenSource();
+			var context = new DefaultHttpContext();
+			var body = new MemoryStream();
+			context.Response.Body = body;
+			Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, chief, 600, away, context.Response, TimeProvider.System, stop.Token);
+			// the entry is written before the first byte
+			for (int i = 0; i < 200 && body.ToArray().Length == 0; i++)
+			{
+				await Task.Delay(50);
+			}
+			await stop.CancelAsync();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
+			return await db.AuditLog.AsNoTracking().Where(a => a.Action == ModerationActions.ChatLogView).OrderBy(a => a.ID).Skip(before).Select(a => a.Details).ToListAsync();
+		}
+		// viewings are kept per process and another test may have left one for this number, so the first absence is a long one
+		Assert.Contains("86400", Assert.Single(await ViewsAfter(TimeSpan.FromDays(1))));
+		Assert.Empty(await ViewsAfter(TimeSpan.FromSeconds(20)));
+		Assert.Contains("604800", Assert.Single(await ViewsAfter(TimeSpan.FromDays(7))));
 	}
 
 	[ProbeTheory]

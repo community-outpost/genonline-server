@@ -406,6 +406,9 @@ namespace GenOnlineService.Portal.Client
 
 		public static bool IsPrivate(string conversation) => KindOf(conversation) is PortalWebChatKinds.Direct or PortalWebChatKinds.Group;
 
+		// The system keeps notifications and can show them on a locked screen, so a private message is not in them
+		public static string NoticeOf(PortalWebChatAlert alert) => IsPrivate(alert.Conversation) ? "A private message was flagged." : alert.Text ?? "";
+
 		public static string Status(string status) => status switch
 		{
 			"match" => "in a match",

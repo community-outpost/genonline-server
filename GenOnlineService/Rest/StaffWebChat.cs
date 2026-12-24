@@ -65,6 +65,8 @@ namespace GenOnlineService.Rest
 		// The permissions of the live lobby list, GET /api/v1/admin/lobbies
 		private static readonly IReadOnlyList<string> s_lobbyReaders = PermissionGroups.Expand([PermissionGroups.Moderate, Permissions.ServerStats]);
 
+		private static bool SeesPlaces(long me) => StaffRoles.PermissionsOf(me).Any(s_lobbyReaders.Contains);
+
 		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
@@ -102,6 +104,9 @@ namespace GenOnlineService.Rest
 			};
 		}
 
+		// A player who picks a room with enabled children sits in one of them, so a line in the room itself reaches nobody
+		private static bool HoldsPlayers(RoomCatalogEntry room) => room.TargetRoomID == room.ID;
+
 		public static async Task<PortalWebChatRooms> RoomsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, long me, DateTime now, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
@@ -122,7 +127,7 @@ namespace GenOnlineService.Rest
 				CanPost = true
 			}));
 
-			rooms.AddRange(RoomCatalog.Rooms.Select(r => new PortalWebChatRoom { Conversation = Database.Chat.ChannelConversationKey(r.ID), Kind = PortalWebChatKinds.Channel, Name = r.Name, Detail = r.Locked ? "locked" : null, CanPost = true }));
+			rooms.AddRange(RoomCatalog.Rooms.Where(HoldsPlayers).Select(r => new PortalWebChatRoom { Conversation = Database.Chat.ChannelConversationKey(r.ID), Kind = PortalWebChatKinds.Channel, Name = r.Name, Detail = r.Locked ? "locked" : null, CanPost = true }));
 
 			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(db, me, blocked);
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, direct.Select(d => d.OtherUserID));
@@ -138,7 +143,7 @@ namespace GenOnlineService.Rest
 
 			if (logs)
 			{
-				rooms.AddRange(await GamesAsync(db, dbFactory, lobbies, now, cancellationToken));
+				rooms.AddRange(await GamesAsync(db, dbFactory, lobbies, SeesPlaces(me), now, cancellationToken));
 			}
 
 			Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
@@ -160,12 +165,12 @@ namespace GenOnlineService.Rest
 				+ direct.Where(d => RealtimeHub.IsStaffConversation(me, d.Key) || (friends.Contains(d.Key) && !blocked.Contains(d.Key))).Sum(d => d.Value);
 		}
 
-		// The live lobbies of this copy with the people in them, then the lobbies and matches that chatted lately
-		private static async Task<List<PortalWebChatRoom>> GamesAsync(AppDbContext db, IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, DateTime now, CancellationToken cancellationToken)
+		// The live lobbies of this copy, with the people in them only for those who may open the live lobby list, then the lobbies and matches that chatted lately
+		private static async Task<List<PortalWebChatRoom>> GamesAsync(AppDbContext db, IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, bool places, DateTime now, CancellationToken cancellationToken)
 		{
 			Dictionary<string, PortalChatConversation> recent = (await StaffChatLogs.ConversationsAsync(dbFactory, lobbies, cancellationToken)).Recent.ToDictionary(c => c.Conversation);
 			List<(Lobby Lobby, long[] People)> live = (lobbies?.GetLobbies() ?? []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME)
-				.Select(l => (l, l.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m.UserID).ToArray())).ToList();
+				.Select(l => (l, places ? l.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m.UserID).ToArray() : [])).ToList();
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, live.SelectMany(l => l.People));
 
 			List<PortalWebChatRoom> rooms = [];
@@ -288,7 +293,7 @@ namespace GenOnlineService.Rest
 			Failure? failure = null;
 			if (kind == "channel")
 			{
-				if (!RoomCatalog.Rooms.Any(r => r.ID == target))
+				if (!RoomCatalog.Rooms.Any(r => r.ID == target && HoldsPlayers(r)))
 				{
 					return Result.NotFound("channel");
 				}
@@ -419,7 +424,7 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			HashSet<long> friends = await Database.Social.GetFriends(db, me);
 			// where a player is shows only to those who may open the live lobby list
-			bool places = StaffRoles.PermissionsOf(me).Any(s_lobbyReaders.Contains);
+			bool places = SeesPlaces(me);
 			Dictionary<long, Lobby> seats = [];
 			foreach (Lobby lobby in (places ? lobbies?.GetLobbies() ?? [] : []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME))
 			{
@@ -467,10 +472,11 @@ namespace GenOnlineService.Rest
 			async Task AuditViewingAsync(AppDbContext db)
 			{
 				DateTime opened = time.GetUtcNow().UtcDateTime;
-				viewingFrom = ViewingFrom(me, start, opened);
+				// a long absence brings older changed lines, which the entry of the earlier viewing does not cover
+				viewingFrom = away < ViewingGap ? ViewingFrom(me, start, opened) : null;
 				if (viewingFrom == null)
 				{
-					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start });
+					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start, away_s = (long)away.TotalSeconds });
 					viewingFrom = start;
 				}
 				Viewing(me, viewingFrom.Value, opened);

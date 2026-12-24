@@ -766,19 +766,15 @@
             {
                 return;
             }
-            if (error is "unauthorized" or "forbidden")
-            {
-                m_roomsError = error;
-                StateHasChanged();
-                return;
-            }
+            // a role can come back, so a refused stream is tried again slowly and the page shows it as lost
+            bool refused = error is "unauthorized" or "forbidden";
             // one short drop is not worth a notice
-            if (!heard && wait > 1 && !m_lost)
+            if ((refused || (!heard && wait > 1)) && !m_lost)
             {
                 m_lost = true;
                 StateHasChanged();
             }
-            wait = heard ? 1 : Math.Min(wait * 2, 30);
+            wait = refused ? 30 : heard ? 1 : Math.Min(wait * 2, 30);
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(wait), cancellationToken);
@@ -846,7 +842,7 @@
                         beep = m_settings.Sound;
                         if (m_settings.Notify)
                         {
-                            await m_module!.InvokeVoidAsync("notify", alert.Player + " in " + NameOfRoom(conversation), alert.Text, "go-chat-" + alert.PlayerId);
+                            await m_module!.InvokeVoidAsync("notify", alert.Player + " in " + NameOfRoom(conversation), PortalWebChatText.NoticeOf(alert), "go-chat-" + alert.PlayerId);
                         }
                     }
                 }
