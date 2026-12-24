@@ -16,7 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using System.Text.Json.Nodes;
+using System.Collections.Concurrent;
+using GenOnlineService.Failover;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -31,6 +32,14 @@ public class AccountErasureTests
 	private static readonly Database.ModerationActor Operator = new() { Kind = AuditActorKinds.Cli, Name = "cli:operator", Source = ModerationSources.Cli };
 
 	private sealed record Seeded(long Erased, long Other);
+
+	private sealed class StubWorkerStore : IMatchIdWorkerStore
+	{
+		public Task<MatchIdSlot?> AcquireAsync(string holder, long nowSecond, int windowSeconds, CancellationToken cancellationToken) =>
+			Task.FromResult<MatchIdSlot?>(new MatchIdSlot(1, 1, nowSecond, nowSecond + windowSeconds));
+
+		public Task<bool> ExtendAsync(MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken) => Task.FromResult(true);
+	}
 
 	private static async Task<Seeded> Seed(ProbeDatabase probe, bool banned)
 	{
@@ -131,6 +140,84 @@ public class AccountErasureTests
 		Assert.Equal(writer == "outcome" ? 99 : 12, details.units_built);
 		Assert.Equal(writer switch { "outcome" => ["a.jpg"], "attach" => ["a.jpg", "new.rep"], _ => new[] { "new.rep" } }, details.metadata.Select(f => f.file_name));
 		Assert.Equal("Friend", Database.MatchHistory.ReadDetails(players[1].Details).display_name);
+	}
+
+	// A match that starts while its player is erased. Match first: it waits at its insert when the erasure comes. Otherwise the
+	// erasure waits at an older match, everything before that done but not committed, and then commits, fails or outlasts the start.
+	[ProbeTheory]
+	[InlineData("match first")]
+	[InlineData("erasure commits")]
+	[InlineData("erasure fails")]
+	[InlineData("erasure is slow")]
+	public async Task AMatchThatStartsDuringAnErasureIsStoredWithoutTheErasedName(string order)
+	{
+		bool erasureFirst = order != "match first";
+		await using ProbeDatabase? probe = await ProbeDatabase.Create("postgres");
+		if (probe == null) return;
+		(long erased, long other) = await Seed(probe, banned: false);
+		var sessions = new SessionRegistry();
+		await using (AppDbContext db = probe.Open())
+		{
+			var session = new UserSession(erased, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0) { SessionEventID = (await db.SessionEvents.SingleAsync(e => e.UserID == erased)).ID };
+			sessions.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>())[erased] = session;
+		}
+		Lobby lobby = Lobby.FromLive(new LobbyLive
+		{
+			Id = 10,
+			Owner = other,
+			Name = "lobby",
+			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive
+			{
+				SlotIndex = index,
+				SlotState = (int)(index < 2 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_OPEN),
+				UserId = index == 0 ? erased : index == 1 ? other : -1,
+				DisplayName = index == 0 ? "Hunter" : "Friend"
+			}).ToList()
+		}, sessions);
+
+		using var failure = new CancellationTokenSource();
+		async Task EraseIt()
+		{
+			await using AppDbContext db = probe.Open();
+			Assert.False((await AccountErasure.Erase(db, erased, Operator, null, live: false, caseMediaStore: null, failure.Token)).AlreadyErased);
+		}
+		ulong started = 0;
+		async Task StartIt()
+		{
+			await using AppDbContext db = probe.Open();
+			started = await Database.MatchHistory.CreatePlaceholderMatchHistory(db, lobby, new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+		}
+
+		await using AppDbContext holder = probe.Open();
+		await using var held = await holder.Database.BeginTransactionAsync();
+		await holder.Database.ExecuteSqlRawAsync(erasureFirst ? "SELECT 1 FROM match_players FOR UPDATE" : "LOCK TABLE matches IN SHARE MODE");
+
+		Task first = erasureFirst ? EraseIt() : StartIt();
+		await UntilWaiting(probe, 1, first);
+		Task second = erasureFirst ? StartIt() : EraseIt();
+		if (order == "match first")
+		{
+			await Task.WhenAny(second, UntilWaiting(probe, 2, first));
+		}
+		else if (order == "erasure is slow")
+		{
+			await second.WaitAsync(TimeSpan.FromSeconds(15));
+		}
+		else if (order == "erasure fails")
+		{
+			await failure.CancelAsync();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+			first = Task.CompletedTask;
+		}
+		await held.RollbackAsync();
+		await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+		Assert.NotEqual(0ul, started);
+		await using AppDbContext read = probe.Open();
+		List<MatchPlayer> players = await read.MatchPlayers.Where(p => p.MatchId == (long)started).OrderBy(p => p.Slot).ToListAsync();
+		bool kept = order == "erasure fails";
+		Assert.Equal([kept ? "Hunter" : "", "Friend"], players.Select(p => Database.MatchHistory.ReadDetails(p.Details).display_name));
+		Assert.Equal(kept, players[0].SessionEventId != null);
 	}
 
 	private static async Task UntilWaiting(ProbeDatabase probe, int count, params Task[] writers)
