@@ -1470,6 +1470,10 @@ namespace GenOnlineService
 		[JsonIgnore]
 		internal SemaphoreSlim FinalizeGate { get; } = new(1, 1);
 
+		// Counted under the finalize gate, for the match that is finishing
+		[JsonIgnore]
+		internal int FailedRatings { get; set; }
+
 		// True once per match, for the report that completes it; the lobby's deletion still finalizes it as before
 		public bool TryTakeEarlyPublication(UInt64 matchID)
 		{

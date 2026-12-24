@@ -19,6 +19,7 @@
 using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -1289,7 +1290,7 @@ namespace Database
 			var match = await db.Matches.AsNoTracking().Where(m => m.Id == (long)lobby.MatchID).Select(m => new { m.HasAi, m.StartedAt, m.FinishedAt }).FirstOrDefaultAsync(cancellationToken);
 			bool hasAi = match?.HasAi ?? false;
 			bool external = PublishesExternally(lobby.Game, hasAi);
-			bool finishedNow;
+			List<(long UserId, int Before, int After)> changes = [];
 			if (match != null && NeverStarted(await LoadMembersBySlot(db, (long)lobby.MatchID, cancellationToken), (match.FinishedAt ?? DateTime.UtcNow) - match.StartedAt))
 			{
 				await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
@@ -1300,7 +1301,7 @@ namespace Database
 			// Read committed: under a snapshot the database refuses an upsert of a stats row another finishing match committed after it
 			await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
 			{
-				finishedNow = await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
+				bool finishedNow = await FinishMatch(db, (long)lobby.MatchID, cancellationToken);
 				await DetermineLobbyWinnerIfNotPresent(db, lobby, cancellationToken);
 				// Only the call that finishes the match counts it, and a rolled back finish counts again on the retry
 				if (finishedNow)
@@ -1311,16 +1312,42 @@ namespace Database
 				{
 					await ScheduleExternalPublication(db, lobby.MatchID, cancellationToken);
 				}
+				// Only the call that finished the match rates it, so a repeated call never counts it twice
+				if (RatesLocally(lobby.Game, hasAi) && finishedNow)
+				{
+					changes = await RateMatch(db, transaction, lobby, cancellationToken);
+				}
 
 				await transaction.CommitAsync(cancellationToken);
 			}
+			return changes;
+		}
 
-			// Only the call that finished the match rates it, so a repeated call never counts it twice
-			if (RatesLocally(lobby.Game, hasAi) && finishedNow)
+		// The lobby cleanup repeats a failed finish every five seconds, so this gives the ratings about a minute
+		internal const int MaxRatingAttempts = 12;
+
+		// A failure rolls the finish back with the ratings, so the next attempt rates the match. The last attempt finishes the match unrated.
+		private static async Task<List<(long UserId, int Before, int After)>> RateMatch(AppDbContext db, IDbContextTransaction transaction, GenOnlineService.Lobby lobby, CancellationToken cancellationToken)
+		{
+			const string unrated = "unrated";
+			await transaction.CreateSavepointAsync(unrated, cancellationToken);
+			try
 			{
-				return await UpdateLeaderboardAndElo(db, lobby);
+				var changes = await UpdateLeaderboardAndElo(db, lobby);
+				lobby.FailedRatings = 0;
+				return changes;
 			}
-			return [];
+			catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+			{
+				if (++lobby.FailedRatings < MaxRatingAttempts)
+					throw;
+
+				s_log.LogError(ex, "Match {MatchId}: rating failed {Attempts} times, so the match finishes without a rating", lobby.MatchID, lobby.FailedRatings);
+				await transaction.RollbackToSavepointAsync(unrated, cancellationToken);
+				db.ChangeTracker.Clear();
+				lobby.FailedRatings = 0;
+				return [];
+			}
 		}
 
 		// The external leaderboard does not take a game yet, so Generals is rated here and never published. A match with an
@@ -1658,43 +1685,27 @@ namespace Database
 
 		public static async Task<List<(long UserId, int Before, int After)>> UpdateLeaderboardAndElo(AppDbContext db, GenOnlineService.Lobby lobby)
 		{
-			List<(long UserId, int Before, int After)> changes = [];
 			if (lobby.LobbyType != ELobbyType.QuickMatch)
-				return changes;
+				return [];
 
-			try
-			{
-				var members = (await LoadMembersBySlot(db, (long)lobby.MatchID)).Values
-					.Where(m => m.side != Constants.OBSERVER_SIDE_VALUE && m.user_id > 0)
-					.ToList();
+			var members = (await LoadMembersBySlot(db, (long)lobby.MatchID)).Values
+				.Where(m => m.side != Constants.OBSERVER_SIDE_VALUE && m.user_id > 0)
+				.ToList();
 
-				if (members.Count == 0)
-					return changes;
+			if (members.Count == 0)
+				return [];
 
-				string game = ClientGames.RatedOf(lobby.Game);
-				// Only a 1v1 match changes ratings and leaderboards
-				if (!Elo.IsOneVsOne(members))
-					return changes;
+			string game = ClientGames.RatedOf(lobby.Game);
+			// Only a 1v1 match changes ratings and leaderboards
+			if (!Elo.IsOneVsOne(members))
+				return [];
 
-				try
-				{
-					changes = await UpdateCurrentEloAsync(db, game, members);
-				}
-				catch (Exception ex)
-				{
-					// The period standings do not depend on the current rating, so they still count the match
-					s_log.LogError(ex, "Match {MatchId}: the current ratings could not be updated", lobby.MatchID);
-				}
-				await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "UpdateLeaderboardAndElo failed");
-			}
+			var changes = await UpdateCurrentEloAsync(db, game, members);
+			await UpdatePeriodEloAndLeaderboardsAsync(db, game, members, lobby.TimeCreated.ToUniversalTime());
 			return changes;
 		}
 
-		// The rating before and after the match of each player whose new rating was saved
+		// The rating of each player before and after the match
 		private static async Task<List<(long UserId, int Before, int After)>> UpdateCurrentEloAsync(AppDbContext db, string game, List<MatchdataMemberModel> members)
 		{
 			var userIds = members.Select(m => (long)m.user_id).ToList();
@@ -1728,15 +1739,11 @@ namespace Database
 			}
 
 			// The session stats hold the Zero Hour rating of the external leaderboard, so a local rating leaves them alone
-			List<(long UserId, int Before, int After)> changes = [];
 			foreach (var pair in dictElo)
 			{
-				if (await Database.Users.SaveELOData(db, pair.Key, game, pair.Value))
-				{
-					changes.Add((pair.Key, before[pair.Key], pair.Value.Rating));
-				}
+				await PlayerRatings.Save(db, pair.Key, game, pair.Value);
 			}
-			return changes;
+			return dictElo.Select(pair => (pair.Key, before[pair.Key], pair.Value.Rating)).ToList();
 		}
 
 		private static async Task UpdatePeriodEloAndLeaderboardsAsync(AppDbContext db, string game, List<MatchdataMemberModel> members, DateTime matchTimeUtc)
