@@ -1,6 +1,9 @@
+using System.Data.Common;
 using System.Text.Json;
 using GenOnlineService.Failover;
 using GenOnlineService.Realtime;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -74,23 +77,104 @@ public class RatingChangeTests
 		{
 			entry = (await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
 		}
-		var worker = new ExternalLeaderboardPublicationWorker(new ProbeFactory(probe), NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry());
-		string Answer(int won, int lost) => JsonSerializer.Serialize(new { data = new Dictionary<long, object>
-		{
-			[winner] = new { overall = new { rating = won, matches = 31 }, season = new { rating = 1200, matches = 3 } },
-			[loser] = new { overall = new { rating = lost, matches = 31 }, season = new { rating = 1100, matches = 3 } }
-		} });
+		ExternalLeaderboardPublicationWorker worker = Worker(new ProbeFactory(probe));
+		string answer = Answer((winner, 1520, 31), (loser, 1385, 31));
 
-		List<(long User, RatingChangeEvent Event)> quick = await Recorded(() => worker.ApplyRatingsResponse(entry, Answer(1520, 1385), CancellationToken.None), winner, loser);
+		List<(long User, RatingChangeEvent Event)> quick = await Recorded(() => worker.ApplyRatingsResponse(entry, answer, CancellationToken.None), winner, loser);
 		Assert.Equal([(winner, Change(ClientGames.ZeroHour, 1500, 1520)), (loser, Change(ClientGames.ZeroHour, 1400, 1385))], quick);
+		// A repeated publication gets the same answer, and the stored ratings already hold the match
+		Assert.Empty(await Recorded(() => worker.ApplyRatingsResponse(entry, answer, CancellationToken.None), winner, loser));
 
 		entry.lobby_type = ELobbyType.CustomGame;
-		Assert.Empty(await Recorded(() => worker.ApplyRatingsResponse(entry, Answer(1540, 1370), CancellationToken.None), winner, loser));
+		Assert.Empty(await Recorded(() => worker.ApplyRatingsResponse(entry, Answer((winner, 1540, 32), (loser, 1370, 32)), CancellationToken.None), winner, loser));
 		await using AppDbContext check = probe.Open();
 		Assert.Equal(1540, (await Database.PlayerRatings.GetBulk(check, [winner], ClientGames.ZeroHour))[winner].Rating);
 	}
 
+	// A base rating in place of a failed read would overwrite the stored rating
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AFailedRatingReadLeavesTheGeneralsRatingsAloneAndSendsNothing(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
+
+		Assert.Empty(await Recorded(async () =>
+		{
+			await using AppDbContext db = new FailingReadFactory(probe).CreateDbContext();
+			await LobbyManager.FinalizeMatch(db, FinishedLobby(ClientGames.Generals));
+		}, winner, loser));
+
+		await using AppDbContext check = probe.Open();
+		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(check, [winner, loser], ClientGames.Generals);
+		Assert.Equal((1500, 1400), (stored[winner].Rating, stored[loser].Rating));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task OnlyAPlayerWhoseRatingWasSavedIsSentAChange(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
+		await using AppDbContext db = probe.Open();
+		await db.Database.ExecuteSqlRawAsync("ALTER TABLE player_ratings ADD CONSTRAINT refuse_loser CHECK (user_id <> " + loser + ") NOT VALID");
+
+		Assert.Equal([(winner, Change(ClientGames.Generals, 1500, 1511))],
+			await Recorded(() => LobbyManager.FinalizeMatch(db, FinishedLobby(ClientGames.Generals)), winner, loser));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AFailedRatingReadStillSavesTheExternalRatingsAndSendsNothing(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(long winner, long loser) = await SeedMatch(probe, ClientGames.ZeroHour);
+		await using AppDbContext db = probe.Open();
+		MatchHistory_Entry entry = (await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
+
+		Assert.Empty(await Recorded(() => Worker(new FailingReadFactory(probe)).ApplyRatingsResponse(entry, Answer((winner, 1520, 31), (loser, 1385, 31)), CancellationToken.None), winner, loser));
+
+		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(db, [winner, loser], ClientGames.ZeroHour);
+		Assert.Equal((1520, 1385), (stored[winner].Rating, stored[loser].Rating));
+	}
+
 	private const long MatchId = 77;
+
+	private static ExternalLeaderboardPublicationWorker Worker(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry());
+
+	private static string Answer(params (long User, int Rating, int Matches)[] players) => JsonSerializer.Serialize(new
+	{
+		data = players.ToDictionary(p => p.User, p => new { overall = new { rating = p.Rating, matches = p.Matches }, season = new { rating = 1200, matches = 3 } })
+	});
+
+	// Contexts whose first read of the ratings fails
+	private sealed class FailingReadFactory(ProbeDatabase probe) : DbCommandInterceptor, IDbContextFactory<AppDbContext>
+	{
+		private bool m_failed;
+
+		public AppDbContext CreateDbContext()
+		{
+			using AppDbContext source = probe.Open();
+			return new PostgresAppDbContext(new DbContextOptionsBuilder<PostgresAppDbContext>()
+				.UseNpgsql(source.Database.GetConnectionString())
+				.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+				.AddInterceptors(this).Options);
+		}
+
+		public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+		{
+			if (!m_failed && command.CommandText.Contains("FROM player_ratings"))
+			{
+				m_failed = true;
+				throw new InvalidOperationException("The rating read fails");
+			}
+			return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+		}
+	}
 
 	private static RatingChangeEvent Change(string game, int before, int after) => new() { MatchId = MatchId, Game = game, Before = before, After = after };
 

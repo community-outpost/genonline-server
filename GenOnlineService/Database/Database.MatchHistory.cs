@@ -1686,7 +1686,7 @@ namespace Database
 			return changes;
 		}
 
-		// The rating of each player before and after the match
+		// The rating before and after the match of each player whose new rating was saved
 		private static async Task<List<(long UserId, int Before, int After)>> UpdateCurrentEloAsync(AppDbContext db, string game, List<MatchdataMemberModel> members)
 		{
 			var userIds = members.Select(m => (long)m.user_id).ToList();
@@ -1720,11 +1720,15 @@ namespace Database
 			}
 
 			// The session stats hold the Zero Hour rating of the external leaderboard, so a local rating leaves them alone
+			List<(long UserId, int Before, int After)> changes = [];
 			foreach (var pair in dictElo)
 			{
-				await Database.Users.SaveELOData(db, pair.Key, game, pair.Value);
+				if (await Database.Users.SaveELOData(db, pair.Key, game, pair.Value))
+				{
+					changes.Add((pair.Key, before[pair.Key], pair.Value.Rating));
+				}
 			}
-			return dictElo.Select(pair => (pair.Key, before[pair.Key], pair.Value.Rating)).ToList();
+			return changes;
 		}
 
 		private static async Task UpdatePeriodEloAndLeaderboardsAsync(AppDbContext db, string game, List<MatchdataMemberModel> members, DateTime matchTimeUtc)

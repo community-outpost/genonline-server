@@ -263,11 +263,20 @@ namespace GenOnlineService
 				return;
 
 			List<(long UserId, EloData Data)> savedUpdates = new(pendingUpdates.Count);
-			Dictionary<long, EloData> before;
+			Dictionary<long, EloData> before = new();
 			await using (AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken))
-			await using (var transaction = await db.Database.BeginTransactionAsync(stoppingToken))
 			{
-				before = await Database.Users.GetBulkELOData(db, pendingUpdates.Select(update => update.UserId).ToList(), ClientGames.ZeroHour);
+				// Outside the transaction, where a failed read would also undo the save
+				try
+				{
+					before = await Database.Users.GetBulkELOData(db, pendingUpdates.Select(update => update.UserId).ToList(), ClientGames.ZeroHour);
+				}
+				catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+				{
+					_logger.LogWarning(ex, "The ratings before match {MatchId} could not be read, so its players are not sent their rating change", matchId);
+				}
+
+				await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
 				foreach ((long userId, EloData data) in pendingUpdates)
 				{
 					bool saved = await Database.Users.SaveExternalELOData(
@@ -288,7 +297,16 @@ namespace GenOnlineService
 			// The external leaderboard answers with ratings for any Zero Hour match, and only a quick match counts as rated for the player
 			if (matchEntry.lobby_type == ELobbyType.QuickMatch)
 			{
-				Realtime.RatingChangeEvent.Publish(matchId, ClientGames.ZeroHour, savedUpdates.Select(update => (update.UserId, before[update.UserId].Rating, update.Data.Rating)));
+				List<(long UserId, int Before, int After)> changes = new(savedUpdates.Count);
+				foreach ((long userId, EloData data) in savedUpdates)
+				{
+					// Only a rating exactly one match older is the one before this match. A sign-in or an earlier attempt can store the new rating first
+					if (before.TryGetValue(userId, out EloData? old) && old.NumMatches + 1 == data.NumMatches)
+						changes.Add((userId, old.Rating, data.Rating));
+					else
+						_logger.LogInformation("The rating of player {UserId} before match {MatchId} is not known, so no rating change is sent", userId, matchId);
+				}
+				Realtime.RatingChangeEvent.Publish(matchId, ClientGames.ZeroHour, changes);
 			}
 
 			foreach ((long userId, EloData data) in savedUpdates)

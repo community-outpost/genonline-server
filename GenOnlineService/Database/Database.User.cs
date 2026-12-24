@@ -278,19 +278,11 @@ namespace Database
 
 		public static async Task<Dictionary<long, EloData>> GetBulkELOData(AppDbContext db, List<long> userIds, string game)
 		{
-			Dictionary<long, EloData> results = new();
-
 			if (userIds == null || userIds.Count == 0)
-				return results;
+				return new();
 
-			try
-			{
-				results = await PlayerRatings.GetBulk(db, userIds, game);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetBulkELOData failed");
-			}
+			// A failed read throws, because a base rating in its place would overwrite the stored one
+			Dictionary<long, EloData> results = await PlayerRatings.GetBulk(db, userIds, game);
 
 			foreach (long id in userIds)
 			{
@@ -539,11 +531,13 @@ namespace Database
 			}
 		}
 
-		public static async Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
+		// False when the rating was not saved
+		public static async Task<bool> SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
 		{
 			try
 			{
 				await PlayerRatings.Save(db, userId, game, newEloData, cancellationToken);
+				return true;
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -552,6 +546,7 @@ namespace Database
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "SaveELOData failed");
+				return false;
 			}
 		}
 
