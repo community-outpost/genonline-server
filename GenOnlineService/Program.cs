@@ -1079,6 +1079,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<IMatchIdWorkerStore, DatabaseMatchIdWorkerStore>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
 			builder.Services.AddSingleton(SessionRegistry.Shared);
+			builder.Services.AddSingleton(MatchmakingQueue.Shared);
 			builder.Services.AddSingleton<LobbyManager>();
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();

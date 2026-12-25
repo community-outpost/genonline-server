@@ -19,7 +19,7 @@ public class BotOpponentTests
 	[InlineData(false, true, true, false, true)]
 	public void ABotMatchPairsOneHumanWithOneBot(bool leftBot, bool leftHuman, bool rightBot, bool rightHuman, bool pairs)
 	{
-		Assert.Equal(pairs, MatchmakingManager.MatchmakingBucket.BotKindsPair(leftBot, leftHuman, rightBot, rightHuman));
+		Assert.Equal(pairs, MatchmakingQueue.MatchmakingBucket.BotKindsPair(leftBot, leftHuman, rightBot, rightHuman));
 	}
 
 	[Fact]
@@ -28,7 +28,7 @@ public class BotOpponentTests
 		UserSession bot = Session(1);
 		UserSession human = Session(2);
 
-		UserSession[]? pair = MatchmakingManager.MatchmakingBucket.OrderBotPair([bot, human], s => s == bot);
+		UserSession[]? pair = MatchmakingQueue.MatchmakingBucket.OrderBotPair([bot, human], s => s == bot);
 
 		Assert.Equal([human, bot], pair);
 	}
@@ -39,8 +39,8 @@ public class BotOpponentTests
 		UserSession a = Session(1);
 		UserSession b = Session(2);
 
-		Assert.Null(MatchmakingManager.MatchmakingBucket.OrderBotPair([a, b], _ => false));
-		Assert.Null(MatchmakingManager.MatchmakingBucket.OrderBotPair([a, b], _ => true));
+		Assert.Null(MatchmakingQueue.MatchmakingBucket.OrderBotPair([a, b], _ => false));
+		Assert.Null(MatchmakingQueue.MatchmakingBucket.OrderBotPair([a, b], _ => true));
 	}
 
 	[Theory]
