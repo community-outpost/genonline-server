@@ -4,6 +4,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 @inject ToastService Toasts
+@inject PortalWebChatAlerts Alerts
 @using static GenOnlineService.Portal.Client.PortalWebChatCalls
 
 <PageTitle>Staff chat · Generals Online</PageTitle>
@@ -22,9 +23,9 @@
             </div>
             <button type="button" class="go-chat-icon" aria-label="Alerts" title="Alerts" aria-pressed="@Pressed("alerts")" @onclick="@(() => ToggleSide("alerts"))" data-testid="chat-alerts">
                 <LucideIcon Name="bell" Class="bb:h-4 bb:w-4" />
-                @if (m_alerts.Unread(m_settings) > 0)
+                @if (Alerts.Unread(m_settings) > 0)
                 {
-                    <span class="go-chat-count">@PortalText.Count(m_alerts.Unread(m_settings))</span>
+                    <span class="go-chat-count">@PortalText.Count(Alerts.Unread(m_settings))</span>
                 }
             </button>
             <button type="button" class="go-chat-icon" aria-label="Chat settings" title="Chat settings" aria-pressed="@Pressed("settings")" @onclick="@(() => ToggleSide("settings"))" data-testid="chat-settings">
@@ -122,7 +123,7 @@
                             day = at.Date;
                             <p class="go-chat-day">@DayText(day)</p>
                         }
-                        <StaffChatLine @key="line.Id" Line="line" Open="@(m_openLine == line.Id)" ShowTranslations="@m_settings.ShowTranslations" CanPost="@(Room?.CanPost == true)" CanTranslate="@(m_rooms?.CanTranslate == true)" Busy="@m_busy"
+                        <StaffChatLine @key="line.Id" Line="line" Open="@(m_openLine == line.Id)" ShowTranslations="@m_settings.ShowTranslations" CanPost="@(Room?.CanPost == true)" CanTranslate="@(PortalWebChatText.IsPrivate(line.Line.Conversation) ? m_rooms?.CanTranslatePrivate == true : m_rooms?.CanTranslate == true)" Busy="@m_busy"
                                        OnPlayer="@(() => OpenPlayerAsync(line.Line.Sender.Id, NameOf(line), line.Line))" OnToggle="@(() => m_openLine = m_openLine == line.Id ? 0 : line.Id)" OnMention="@(() => MentionAsync(line))"
                                        OnTranslate="@(() => TranslateLineAsync(line))" OnSanction="@((string action) => Sanction(action, line.Line.Sender.Id, NameOf(line), line.Line))" OnDelete="@(() => m_deleting = line)" />
                     }
@@ -161,7 +162,7 @@
                         <StaffChatOnlineList Online="m_online" Error="@m_onlineError" Search="@m_onlineSearch" OnPlayer="@((PortalWebChatMember member) => OpenPlayerAsync(member.Id, member.FullName, null))" />
                         break;
                     case "alerts":
-                        <StaffChatAlerts Alerts="m_alerts" Settings="m_settings" RoomName="NameOfRoom" OnSettings="SetAsync" OnRead="@(() => ReadAlertsAsync(null))" OnClear="ClearAlertsAsync" OnOpen="OpenAlertAsync" />
+                        <StaffChatAlerts Alerts="Alerts" Settings="m_settings" RoomName="NameOfRoom" OnSettings="SetAsync" OnRead="@(() => Alerts.MarkRead())" OnClear="@(() => Alerts.Clear())" OnOpen="OpenAlertAsync" />
                         break;
                     case "settings":
                         <StaffChatSettings Settings="m_settings" OnChange="SetAsync" OnNotify="NotifyAsync" />
@@ -201,7 +202,6 @@
     private const int PlayersFound = 20;
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(45);
     // Staff who share a browser each keep their own
-    private string AlertsKey => $"go.staff-chat.{Me}.alerts";
     private string SettingsKey => $"go.staff-chat.{Me}.settings";
 
     // Null on the plain page: a phone shows the list of conversations, a wide screen the first staff room
@@ -212,7 +212,6 @@
     public PortalLayout? Shell { get; set; }
 
     private readonly PortalWebChatFeed m_feed = new();
-    private readonly PortalWebChatAlerts m_alerts = new();
     private readonly HashSet<string> m_more = [];
     private readonly Dictionary<string, int> m_unread = [];
     private readonly Dictionary<string, string> m_names = [];
@@ -335,9 +334,6 @@
         m_module = await Js.InvokeAsync<IJSObjectReference>("import", "/portal/webchat.js");
         m_view = await m_module.InvokeAsync<IJSObjectReference>("attach", m_root, m_linesElement, m_self);
         m_settings = await StoredAsync<PortalWebChatSettings>(SettingsKey) ?? new PortalWebChatSettings();
-        m_alerts.Load(await StoredAsync<List<PortalWebChatAlert>>(AlertsKey) ?? [], DateTime.UtcNow);
-        // drops the text that earlier versions stored, and the alerts that ran out
-        await StoreAsync(AlertsKey, m_alerts.Items);
         // the stream starts first, so no line falls between the history and the live lines
         _ = LiveAsync(m_closed.Token);
         _ = RefreshAsync(m_closed.Token);
@@ -380,6 +376,7 @@
         }
         m_roomsError = null;
         m_rooms = answer.Value;
+        HashSet<string> listed = m_rooms.Rooms.Select(r => r.Conversation).ToHashSet();
         ListDirect(m_current);
         foreach (string over in m_feed.Forget(m_rooms.Rooms.Select(r => r.Conversation).ToHashSet(), m_current, DateTime.UtcNow))
         {
@@ -388,6 +385,15 @@
             m_composerPart?.Forget(over);
         }
         ShareUnread();
+        Alerts.Restrict(listed, m_rooms.ReadsLogs);
+        foreach (string direct in Alerts.UnlistedDirect(listed))
+        {
+            // the history of a chat that a block closed is empty
+            if ((await AskAsync(Api.GetWebChatMessagesAsync(direct, null, 1))).Value is { Messages.Count: 0 })
+            {
+                Alerts.Forget(direct);
+            }
+        }
     }
 
     // A new private chat is no conversation for the host before its first line
@@ -697,22 +703,10 @@
         await SetAsync(m_settings with { Notify = on });
     }
 
-    private async Task ReadAlertsAsync(long? line)
-    {
-        m_alerts.MarkRead(line);
-        await StoreAsync(AlertsKey, m_alerts.Items);
-    }
-
-    private async Task ClearAlertsAsync()
-    {
-        m_alerts.Clear();
-        await StoreAsync(AlertsKey, m_alerts.Items);
-    }
-
     // Opens the conversation at the line, reading back a few hundred lines when it is older than what is loaded
     private async Task OpenAlertAsync(PortalWebChatAlert alert)
     {
-        await ReadAlertsAsync(alert.LineId);
+        Alerts.MarkRead(alert.LineId);
         if (await m_module!.InvokeAsync<bool>("isNarrow"))
         {
             m_side = null;
@@ -768,6 +762,10 @@
             }
             // a role can come back, so a refused stream is tried again slowly and the page shows it as lost
             bool refused = error is "unauthorized" or "forbidden";
+            if (refused)
+            {
+                Alerts.Clear();
+            }
             // one short drop is not worth a notice
             if ((refused || (!heard && wait > 1)) && !m_lost)
             {
@@ -820,10 +818,10 @@
                 return;
             }
             bool visible = await m_module!.InvokeAsync<bool>("isVisible");
-            (bool alerted, bool beep, bool current, bool unknown) = (false, false, false, false);
+            (bool beep, bool current, bool unknown) = (false, false, false);
             // the unread counts change once at the end, as each change draws the whole page
             Dictionary<string, int> unread = [];
-            while (m_arrived.TryDequeue(out (PortalWebChatLine Line, bool New) arrived))
+            while (!m_closed.IsCancellationRequested && m_arrived.TryDequeue(out (PortalWebChatLine Line, bool New) arrived))
             {
                 (PortalWebChatLine line, bool isNew) = arrived;
                 string conversation = line.Line.Conversation;
@@ -833,10 +831,9 @@
                 {
                     unread[conversation] = unread.GetValueOrDefault(conversation) + 1;
                 }
-                alerted |= m_alerts.Removed(line);
-                if (m_alerts.Add(line, Me) is PortalWebChatAlert alert)
+                Alerts.Removed(line);
+                if (Alerts.Add(line, Me) is PortalWebChatAlert alert)
                 {
-                    alerted = true;
                     if (PortalWebChatAlerts.Rank(PortalWebChatAlerts.Worst(line)!.Severity) >= PortalWebChatAlerts.Rank(m_settings.Severity) && !(m_settings.OnlyHidden && visible))
                     {
                         beep = m_settings.Sound;
@@ -856,10 +853,6 @@
             foreach ((string conversation, int added) in unread)
             {
                 SetUnread(conversation, n => n + added);
-            }
-            if (alerted)
-            {
-                await StoreAsync(AlertsKey, m_alerts.Items);
             }
             if (beep)
             {
@@ -930,7 +923,7 @@
         {
             if ((await AskAsync(Api.GetWebChatMessagesAsync(conversation, newest + 1, 100))).Value is PortalWebChatPage page)
             {
-                foreach (PortalWebChatLine line in m_feed.Reveal(conversation, page.Messages))
+                foreach (PortalWebChatLine line in m_feed.Reveal(conversation, newest, page))
                 {
                     Arrived(line, false);
                 }
@@ -941,6 +934,7 @@
     public async ValueTask DisposeAsync()
     {
         await m_closed.CancelAsync();
+        Alerts.DropTexts();
         m_find?.Cancel();
         try
         {

@@ -227,6 +227,7 @@ namespace GenOnlineService.Rest
 					{
 						row.Translation = ChatTranslator.Labelled(translated);
 						await Database.Chat.SetTranslation(db, row.ID, row.Translation, cancellationToken);
+						StaffWebChat.Translated(row.ID, DateTime.UtcNow);
 					}
 				}
 				catch (Exception ex) when (ChatTranslator.IsFailure(ex) && !cancellationToken.IsCancellationRequested)

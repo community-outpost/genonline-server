@@ -50,7 +50,7 @@
             }
             <div class="go-chat-write">
                 <textarea class="go-chat-field" rows="1" data-composer="true" @ref="m_composer" placeholder="@("Message " + RoomName)" aria-label="@("Message " + RoomName)" enterkeyhint="send" autocomplete="off" @bind="m_draft" @bind:event="oninput" @bind:after="@(() => m_preview = null)" data-testid="chat-input"></textarea>
-                @if (Rooms?.CanTranslate == true)
+                @if (Rooms?.CanTranslatePrivate == true)
                 {
                     <button type="button" class="go-chat-icon" aria-label="Translate before sending" title="Translate before sending" aria-pressed="@Bool(m_translateOpen)" @onclick="@(() => { m_translateOpen = !m_translateOpen; m_preview = null; })" data-testid="chat-languages">
                         <LucideIcon Name="languages" Class="bb:h-4 bb:w-4" />

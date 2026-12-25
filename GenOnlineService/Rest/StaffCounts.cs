@@ -65,8 +65,14 @@ namespace GenOnlineService.Rest
 
 			DateTime end = time.GetUtcNow().UtcDateTime + duration;
 			StaffLiveCounts? last = null;
+			IReadOnlySet<string> permissions = StaffRoles.PermissionsOf(scope.Me).ToHashSet();
 			while (true)
 			{
+				// a changed role ends the stream, and the next one is opened with the new permissions or refused
+				if (!permissions.SetEquals(StaffRoles.PermissionsOf(scope.Me)))
+				{
+					return;
+				}
 				StaffLiveCounts counts;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 				{

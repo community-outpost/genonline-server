@@ -111,7 +111,13 @@ namespace GenOnlineService.Portal.Client
 
 		// The number of the sidebar: staff groups and direct messages, those the list leaves out too
 		public int Unread { get; init; }
+
+		// Asked again with every list, as the role can change while the page is open
+		public bool ReadsLogs { get; init; }
 		public bool CanTranslate { get; init; }
+
+		// Private messages and unsent drafts, which the service translates only when it is set up to
+		public bool CanTranslatePrivate { get; init; }
 		public bool Muted { get; init; }
 
 		// Null while muted means the mute has no end

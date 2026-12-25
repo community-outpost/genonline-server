@@ -31,7 +31,10 @@ namespace GenOnlineService.Realtime
 		public const string Azure = "azure";
 		public const string AzureEndpoint = "https://api.cognitive.microsofttranslator.com/";
 
-		public sealed record Settings(Uri Url, string? ApiKey, string Provider = LibreTranslate, string? Region = null);
+		public sealed record Settings(Uri Url, string? ApiKey, string Provider = LibreTranslate, string? Region = null, bool Private = false);
+
+		// Off by default, so private messages and unsent drafts reach the provider only once an operator allows it
+		public bool TranslatesPrivate => m_settings.Private;
 
 		public const string TargetLanguage = "en";
 
@@ -105,7 +108,7 @@ namespace GenOnlineService.Realtime
 				throw new InvalidOperationException("Translation:url must be an absolute URL, such as http://libretranslate:5000.");
 			}
 			string? region = config?.GetValue<string>("Translation:region");
-			return new Settings(uri, key, provider, provider == Azure && !String.IsNullOrWhiteSpace(region) ? region : null);
+			return new Settings(uri, key, provider, provider == Azure && !String.IsNullOrWhiteSpace(region) ? region : null, config?.GetValue("Translation:private", false) ?? false);
 		}
 
 		// Staff who may read the chat logs, limited to the audience of the line when it has one

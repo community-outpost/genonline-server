@@ -19,7 +19,6 @@
 
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Portal.Client
 {
@@ -100,9 +99,17 @@ namespace GenOnlineService.Portal.Client
 		public List<(string Conversation, long Newest)> Held() =>
 			m_rooms.Where(r => r.Value.Any(l => l.Held)).Select(r => (r.Key, r.Value.Last(l => l.Held).Id)).ToList();
 
-		// Fills in the held lines that a newer read of the conversation brings with their text, and answers those
-		public List<PortalWebChatLine> Reveal(string conversation, IEnumerable<PortalWebChatLine> read)
+		// Fills in the held lines that a newer read of the conversation brings with their text, and answers those. A held line up to the newest one asked for
+		// that the read leaves out, as its writer is blocked by now, goes away, so the next read reaches the older ones
+		public List<PortalWebChatLine> Reveal(string conversation, long newest, PortalWebChatPage page)
 		{
+			IReadOnlyList<PortalWebChatLine> read = page.Messages;
+			HashSet<long> there = read.Select(l => l.Id).ToHashSet();
+			long oldest = page.HasMore && read.Count > 0 ? read.Min(l => l.Id) : 0;
+			if (m_rooms.TryGetValue(conversation, out List<PortalWebChatLine>? lines) && lines.RemoveAll(l => l.Held && l.Id >= oldest && l.Id <= newest && !there.Contains(l.Id)) > 0)
+			{
+				m_flagged.Remove(conversation);
+			}
 			HashSet<long> held = Lines(conversation).Where(l => l.Held).Select(l => l.Id).ToHashSet();
 			List<PortalWebChatLine> revealed = read.Where(l => !l.Held && held.Contains(l.Id)).ToList();
 			foreach (PortalWebChatLine line in revealed)
@@ -217,8 +224,7 @@ namespace GenOnlineService.Portal.Client
 		public long PlayerId { get; init; }
 		public string Player { get; init; } = "";
 
-		// Never stored, as it can be a private message: null once the page was opened again, and empty for a deleted line
-		[JsonIgnore]
+		// Null once the chat page was closed, and empty for a deleted line
 		public string? Text { get; init; }
 		public string Kind { get; init; } = PortalWebChatHit.Filter;
 		public string Category { get; init; } = "";
@@ -228,12 +234,11 @@ namespace GenOnlineService.Portal.Client
 		public bool Read { get; init; }
 	}
 
-	// The flagged lines seen while the web chat was open, newest first and kept in the browser for a week without their text
+	// The flagged lines seen while the web chat was open, newest first. Kept in the memory of the tab only, as they hold names and private messages
 	public sealed class PortalWebChatAlerts
 	{
 		public const int Cap = 200;
 		public static readonly TimeSpan Repeat = TimeSpan.FromMinutes(2);
-		public static readonly TimeSpan Kept = TimeSpan.FromDays(7);
 
 		private List<PortalWebChatAlert> m_items = [];
 		private readonly Dictionary<long, int> m_seen = [];
@@ -250,15 +255,6 @@ namespace GenOnlineService.Portal.Client
 		public static int Rank(string severity) => severity switch { "high" => 2, "medium" => 1, _ => 0 };
 
 		public static PortalWebChatHit? Worst(PortalWebChatLine line) => line.Hits.Concat(line.TranslationHits).OrderByDescending(h => Rank(h.Severity)).ThenBy(h => h.Kind == PortalWebChatHit.Filter ? 0 : 1).FirstOrDefault();
-
-		public void Load(IEnumerable<PortalWebChatAlert> items, DateTime utcNow)
-		{
-			m_items = items.Where(a => utcNow - a.At < Kept).OrderByDescending(a => a.At).ThenByDescending(a => Rank(a.Severity)).DistinctBy(a => a.LineId).Take(Cap).ToList();
-			foreach (PortalWebChatAlert item in m_items)
-			{
-				m_seen[item.LineId] = Rank(item.Severity);
-			}
-		}
 
 		// Null for a line without a hit, an own line or a line that alerted before, unless its translation turned out worse. The same player with the same kind of hit in the same room within two minutes counts up instead
 		public PortalWebChatAlert? Add(PortalWebChatLine line, long me)
@@ -316,6 +312,23 @@ namespace GenOnlineService.Portal.Client
 		}
 
 		public void MarkRead(long? lineID = null) => m_items = m_items.Select(a => lineID == null || a.LineId == lineID ? a with { Read = true } : a).ToList();
+
+		// Drops the alerts of conversations the user may not read any more: groups without them, and the lobbies and matches of the chat log
+		public void Restrict(IReadOnlySet<string> listed, bool logs) => m_items.RemoveAll(a => PortalWebChatText.KindOf(a.Conversation) switch
+		{
+			PortalWebChatKinds.Group => !listed.Contains(a.Conversation),
+			PortalWebChatKinds.Lobby or PortalWebChatKinds.Match => !logs,
+			_ => false
+		});
+
+		// The private chats with alerts that the list leaves out: those with former friends, which stay readable, and those that a block closed
+		public List<string> UnlistedDirect(IReadOnlySet<string> listed) =>
+			m_items.Select(a => a.Conversation).Where(c => PortalWebChatText.KindOf(c) == PortalWebChatKinds.Direct && !listed.Contains(c)).Distinct().ToList();
+
+		public void Forget(string conversation) => m_items.RemoveAll(a => a.Conversation == conversation);
+
+		// A line can be deleted while no page is there to hear of it, so its text goes with the page
+		public void DropTexts() => m_items = m_items.Select(a => a.Text?.Length > 0 ? a with { Text = null } : a).ToList();
 
 		public void Clear() => m_items.Clear();
 	}

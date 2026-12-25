@@ -373,6 +373,7 @@ namespace GenOnlineService.Failover
 		private readonly int m_staleMs;
 		private readonly LiveStateMirror m_mirror = new();
 		private readonly object m_lock = new();
+		private readonly Dictionary<string, (string Json, Lobby? Match)> m_matches = new(StringComparer.Ordinal);
 
 		private bool m_inSync;
 		private long m_lastRead = long.MinValue;
@@ -404,6 +405,47 @@ namespace GenOnlineService.Failover
 
 		internal LiveStateMirror Mirror => m_mirror;
 
+		// Fresh enough to act on, also right after one read that failed
+		private bool Fresh => m_lastInSync != long.MinValue && m_clock() - m_lastInSync <= 2L * m_staleMs;
+
+		// The running matches of the mirror, which only a copy that is not the full owner yet has. None once the mirror is out of date, as they can be over by then
+		public IReadOnlyList<Lobby> Matches()
+		{
+			lock (m_lock)
+			{
+				if (!Fresh)
+				{
+					return [];
+				}
+				foreach (string gone in m_matches.Keys.Where(key => !m_mirror.Entities.ContainsKey(key)).ToArray())
+				{
+					m_matches.Remove(gone);
+				}
+				foreach ((string key, string json) in m_mirror.Entities)
+				{
+					if (LiveKeys.IsLobby(key) && !(m_matches.TryGetValue(key, out var known) && known.Json == json))
+					{
+						m_matches[key] = (json, ReadMatch(key, json));
+					}
+				}
+				return m_matches.Values.Select(entry => entry.Match).OfType<Lobby>().ToArray();
+			}
+		}
+
+		private static Lobby? ReadMatch(string key, string json)
+		{
+			try
+			{
+				LobbyLive? live = LiveJson.ReadEnvelope(json) is LiveEnvelope envelope ? LiveJson.ReadData<LobbyLive>(envelope) : null;
+				return live != null && (ELobbyState)live.State == ELobbyState.INGAME ? Lobby.SeatsOf(live) : null;
+			}
+			catch (Exception ex)
+			{
+				s_log.LogWarning(ex, "The stored lobby {Key} could not be read", key);
+				return null;
+			}
+		}
+
 		private void SetInSync(bool inSync)
 		{
 			if (m_inSync == inSync)
@@ -426,7 +468,7 @@ namespace GenOnlineService.Failover
 			lock (m_lock)
 			{
 				Dictionary<string, string> entities = new(m_mirror.Entities, StringComparer.Ordinal);
-				bool fresh = m_lastInSync != long.MinValue && m_clock() - m_lastInSync <= 2L * m_staleMs;
+				bool fresh = Fresh;
 				m_mirror.Unload();
 				SetInSync(false);
 				return (entities, fresh);
@@ -570,6 +612,9 @@ namespace GenOnlineService.Failover
 		internal static LiveStateWriter? Writer => Volatile.Read(ref s_writer);
 
 		public static bool StandbyInSync => Volatile.Read(ref s_follower)?.InSync ?? true;
+
+		// The running matches that another copy still owns while this one already serves
+		public static IReadOnlyList<Lobby> ForeignMatches() => Volatile.Read(ref s_follower)?.Matches() ?? [];
 
 		public static bool Owns(string key) => Volatile.Read(ref s_writer)?.Owns(key) ?? true;
 

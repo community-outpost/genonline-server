@@ -912,15 +912,16 @@ namespace Database
 
 		// The lines the web chat of one staff member shows: the public rooms, their own groups and direct messages and, with the chat logs, every lobby and match.
 		// Without since the lines after afterId, with it the lines up to afterId that were written or deleted from then on, which may have changed since they were read. Those come in pages, each after the last id of the one before
-		public static async Task<List<ChatMessage>> GetStaffFeedAfter(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, bool games, long afterId, DateTime? since, int limit, long pageAfter = 0, CancellationToken cancellationToken = default)
+		public static async Task<List<ChatMessage>> GetStaffFeedAfter(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, bool games, long afterId, DateTime? since, int limit, long pageAfter = 0, IReadOnlyCollection<long>? translated = null, CancellationToken cancellationToken = default)
 		{
+			long[] late = translated?.ToArray() ?? [];
 			long[] groups = groupIds.ToArray();
 			IQueryable<ChatMessage> query = db.ChatMessages.AsNoTracking().Where(m => m.Kind == ChatMessageKinds.Channel
 				|| (m.Kind == ChatMessageKinds.Direct && (m.SenderID == userId || m.RecipientID == userId))
 				|| (m.Kind == ChatMessageKinds.Group && m.GroupID != null && groups.Contains(m.GroupID.Value))
 				|| (games && (m.Kind == ChatMessageKinds.Lobby || m.Kind == ChatMessageKinds.Match)));
 			query = since is DateTime start
-				? query.Where(m => m.ID > pageAfter && m.ID <= afterId && (m.CreatedAt >= start || m.DeletedAt >= start))
+				? query.Where(m => m.ID > pageAfter && m.ID <= afterId && (m.CreatedAt >= start || m.DeletedAt >= start || late.Contains(m.ID)))
 				: query.Where(m => m.ID > afterId);
 			return await query.OrderBy(m => m.ID).Take(limit).ToListAsync(cancellationToken);
 		}
