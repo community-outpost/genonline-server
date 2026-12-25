@@ -11,6 +11,8 @@ using Xunit;
 
 namespace GenOnlineService.Tests;
 
+// Connects players with low database ids in the process-wide session registry, so it never runs beside other tests
+[Collection(AdminAreaCollection.Name)]
 public class MatchSessionTests
 {
 	private const string Guid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301YY";
