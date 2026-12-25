@@ -148,14 +148,14 @@ namespace GenOnlineService.Failover
 			long started = clockMs();
 			if (m_writer.Owns(LiveKeys.Queue))
 			{
-				MatchmakingManager.HoldFormation = true;
-				string queue = LiveJson.Data(MatchmakingManager.CaptureQueue());
+				m_lobbies.Matchmaking.HoldFormation = true;
+				string queue = LiveJson.Data(m_lobbies.Matchmaking.CaptureQueue());
 				if (!await m_writer.TransferAsync(LiveKeys.Queue, queue, target) || !await WaitForTargetAsync(LiveKeys.Queue, target))
 				{
 					s_log.LogWarning("The matchmaking queue did not move to {Target}", target);
 					return false;
 				}
-				IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)> queued = await MatchmakingManager.ReleaseQueueAsync();
+				IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)> queued = await m_lobbies.Matchmaking.ReleaseQueueAsync();
 				s_log.LogInformation("The matchmaking queue moved to {Target}, {Count} queued players follow it", target, queued.Count);
 				await m_switcher.SwitchSessionsAsync(queued.Select(entry => entry.Session).ToArray(), kept: true);
 			}
@@ -226,7 +226,7 @@ namespace GenOnlineService.Failover
 
 		private async Task<bool> MoveLateTicketsAsync(string target)
 		{
-			IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)> late = await MatchmakingManager.ReleaseQueueAsync();
+			IReadOnlyCollection<(UserSession Session, QueueTicketLive Ticket)> late = await m_lobbies.Matchmaking.ReleaseQueueAsync();
 			foreach ((UserSession session, QueueTicketLive ticket) in late)
 			{
 				string key = LiveKeys.Ticket(ticket.UserId);
@@ -309,8 +309,8 @@ namespace GenOnlineService.Failover
 				IReadOnlyCollection<UserSession> sessions;
 				if (key == LiveKeys.Queue)
 				{
-					MatchmakingManager.HoldFormation = true;
-					sessions = (await MatchmakingManager.ReleaseQueueAsync()).Select(entry => entry.Session).ToArray();
+					m_lobbies.Matchmaking.HoldFormation = true;
+					sessions = (await m_lobbies.Matchmaking.ReleaseQueueAsync()).Select(entry => entry.Session).ToArray();
 				}
 				else if (LiveKeys.IsLobby(key) && Int64.TryParse(key.AsSpan(LiveKeys.LobbyPrefix.Length), out long lobbyID))
 				{
@@ -364,7 +364,7 @@ namespace GenOnlineService.Failover
 				m_writer.Adopt(key, epoch);
 				if (ticket != null)
 				{
-					MatchmakingManager.AddRestoredTicket(ticket, UserSessionSettings.ReconnectGracePeriodMS);
+					m_lobbies.Matchmaking.AddRestoredTicket(ticket, UserSessionSettings.ReconnectGracePeriodMS);
 				}
 				m_writer.Delete(key);
 				return;
@@ -374,9 +374,9 @@ namespace GenOnlineService.Failover
 			{
 				QueueLive? queue = LiveJson.ReadData<QueueLive>(envelope);
 				m_writer.Adopt(key, epoch);
-				int tickets = queue == null ? 0 : MatchmakingManager.RestoreQueue(queue, UserSessionSettings.ReconnectGracePeriodMS);
-				MatchmakingManager.HoldFormation = false;
-				MatchmakingManager.ForceLivePublish();
+				int tickets = queue == null ? 0 : m_lobbies.Matchmaking.RestoreQueue(queue, UserSessionSettings.ReconnectGracePeriodMS);
+				m_lobbies.Matchmaking.HoldFormation = false;
+				m_lobbies.Matchmaking.ForceLivePublish();
 
 				// the handed state written under this copy's name tells the old owner the queue arrived
 				m_writer.Set(key, LiveJson.Data(queue ?? new QueueLive()));
@@ -429,7 +429,7 @@ namespace GenOnlineService.Failover
 			m_localLeaves.Clear();
 			m_writer.ReleaseAll();
 			m_lobbies.DropAllLocal();
-			MatchmakingManager.DropAllLocal();
+			m_lobbies.Matchmaking.DropAllLocal();
 		}
 	}
 }

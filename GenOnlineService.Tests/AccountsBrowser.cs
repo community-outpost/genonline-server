@@ -73,6 +73,7 @@ internal sealed class AccountsBrowser
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
 		services.AddSingleton(SessionRegistry.Shared);
+		services.AddSingleton(MatchmakingQueue.Shared);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		m_services = services.BuildServiceProvider();
 

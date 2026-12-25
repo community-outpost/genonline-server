@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace GenOnlineService.Tests
@@ -32,6 +33,29 @@ namespace GenOnlineService.Tests
 
 			Assert.True(first.HoldFormation);
 			Assert.False(second.HoldFormation);
+		}
+
+		// The reads of MatchmakingQueue.Shared in the service: the container registration and the playlist reload, which is
+		// static. New code takes a MatchmakingQueue by its constructor; lower the number as callers move.
+		private const int SharedReadsLeft = 2;
+
+		[Fact]
+		public void NoNewCodeReadsTheQueueStatically()
+		{
+			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
+			{
+				dir = dir.Parent;
+			}
+			Assert.NotNull(dir);
+
+			char slash = Path.DirectorySeparatorChar;
+			int reads = Directory.GetFiles(Path.Combine(dir!.FullName, "GenOnlineService"), "*.cs", SearchOption.AllDirectories)
+				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}") && !file.EndsWith("MatchmakingQueue.cs"))
+				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bMatchmakingQueue\.Shared\b").Count);
+
+			Assert.True(reads <= SharedReadsLeft, $"{reads} reads of MatchmakingQueue.Shared, {SharedReadsLeft} allowed: take a MatchmakingQueue by the constructor");
+			Assert.True(reads == SharedReadsLeft, $"{reads} reads of MatchmakingQueue.Shared are left: lower SharedReadsLeft to {reads}");
 		}
 	}
 }

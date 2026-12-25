@@ -558,7 +558,7 @@ public class PlayerListTests
 		public Host(params Lobby[] lobbies)
 		{
 			IConfiguration configuration = new ConfigurationBuilder().Build();
-			LobbyManager lobbyManager = new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared);
+			LobbyManager lobbyManager = new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared);
 			var held = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobbyManager)!;
 			foreach (Lobby lobby in lobbies)
 			{
@@ -578,6 +578,7 @@ public class PlayerListTests
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
 			services.AddSingleton(SessionRegistry.Shared);
+			services.AddSingleton(MatchmakingQueue.Shared);
 			services.AddControllers().AddApplicationPart(typeof(PlayerListController).Assembly);
 			services.AddAuthorization(AuthPolicies.Register);
 			services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();

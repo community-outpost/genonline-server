@@ -139,7 +139,7 @@ namespace GenOnlineService
 
 		internal async Task AttachRestoredAsync(UserSession session)
 		{
-			if (session.GetSessionType() != EUserSessionType.GameClient || (m_restoredMembers.IsEmpty && !MatchmakingManager.HasRestoredTickets))
+			if (session.GetSessionType() != EUserSessionType.GameClient || (m_restoredMembers.IsEmpty && !m_matchmaking.HasRestoredTickets))
 			{
 				return;
 			}
@@ -162,7 +162,7 @@ namespace GenOnlineService
 					}
 				}
 
-				await MatchmakingManager.ReattachRestoredTicketAsync(session, m_sessions);
+				await m_matchmaking.ReattachRestoredTicketAsync(session, m_sessions);
 			}
 
 			if (attached)
@@ -173,7 +173,7 @@ namespace GenOnlineService
 
 		internal async Task DropUnclaimedRestoredMembersAsync()
 		{
-			if (m_restoredMembers.IsEmpty && !MatchmakingManager.HasRestoredTickets)
+			if (m_restoredMembers.IsEmpty && !m_matchmaking.HasRestoredTickets)
 			{
 				return;
 			}
@@ -183,7 +183,7 @@ namespace GenOnlineService
 				return;
 			}
 
-			MatchmakingManager.DropExpiredRestoredTickets();
+			m_matchmaking.DropExpiredRestoredTickets();
 			foreach ((long userID, long lobbyID) in m_restoredMembers.ToArray())
 			{
 				if (!m_restoredMembers.TryRemove(new KeyValuePair<long, long>(userID, lobbyID)))
@@ -206,7 +206,7 @@ namespace GenOnlineService
 						}
 
 						// a player who never came back is offline for friends here, no other copy says so
-						MatchmakingManager.PublishPresence(userID);
+						MatchmakingQueue.PublishPresence(userID);
 					}
 				}
 				catch (Exception ex)
@@ -239,12 +239,12 @@ namespace GenOnlineService
 		private async Task ReattachConnectedTicketsAsync()
 		{
 			// a queue that this copy is handing over forms no match, its tickets wait for the copy that takes it
-			if (MatchmakingManager.HoldFormation)
+			if (m_matchmaking.HoldFormation)
 			{
 				return;
 			}
 
-			foreach (long userID in MatchmakingManager.RestoredTicketUsers())
+			foreach (long userID in m_matchmaking.RestoredTicketUsers())
 			{
 				try
 				{
@@ -257,7 +257,7 @@ namespace GenOnlineService
 
 					using (await AcquireMembershipGateAsync(userID))
 					{
-						if (IsCurrentSession(session) && !session.IsRetired && await MatchmakingManager.ReattachRestoredTicketAsync(session, m_sessions))
+						if (IsCurrentSession(session) && !session.IsRetired && await m_matchmaking.ReattachRestoredTicketAsync(session, m_sessions))
 						{
 							_logger.LogInformation("User {UserId} was connected when its restored matchmaking ticket arrived and got it back", userID);
 						}
