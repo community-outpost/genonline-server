@@ -890,7 +890,10 @@ namespace GenOnlineService.Identity
 		private Task<IReadOnlyList<AgreementDocument>> OwedAgreements(Int64 userID)
 			=> Agreements.OwedAsync(HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>(), m_settings.Agreements, userID, HttpContext.RequestAborted);
 
-		private bool HasLiveGameConnection(Int64 userID) => m_sessions.GetSharedDataForUser(userID) != null;
+		// The app of a mobile client is connected all day, so for a play pass only a running game counts
+		private bool HasLiveGameConnection(Int64 userID, OpenIddictRequest request) => request.HasScope(AccountsSettings.PlayScope) && !request.HasScope(AccountsSettings.GameScope)
+			? m_sessions.GetSessionFromUser(userID, EUserSessionType.GameClient) != null
+			: m_sessions.GetSharedDataForUser(userID) != null;
 
 		private string AuthorizeAgain()
 		{
@@ -1046,7 +1049,7 @@ namespace GenOnlineService.Identity
 
 			// game client refresh is refused while an agreement is owed only when the player has no live game connection on this copy;
 			// invalid_grant makes the client open the browser, where authorize sends it through the agreements. A refresh while connected passes.
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !HasLiveGameConnection(user.ID)
+			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !HasLiveGameConnection(user.ID, request)
 				&& (await OwedAgreements(user.ID)).Count > 0)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The player must accept the current agreements first."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -1085,7 +1088,8 @@ namespace GenOnlineService.Identity
 			[Scopes.OpenId] = "Scope.OpenId",
 			[Scopes.Profile] = "Scope.Profile",
 			[Scopes.OfflineAccess] = "Scope.OfflineAccess",
-			[AccountsSettings.GameScope] = "Scope.Game"
+			[AccountsSettings.GameScope] = "Scope.Game",
+			[AccountsSettings.PlayScope] = "Scope.Game"
 		};
 
 		// The integration whose app it is, for the consent page: the display name is the app's own choice, the integration name is staff's
@@ -1140,7 +1144,7 @@ namespace GenOnlineService.Identity
 			}
 			form.Append(CultureInfo.InvariantCulture, $"<input type=\"hidden\" name=\"{WebUtility.HtmlEncode(tokens.FormFieldName)}\" value=\"{WebUtility.HtmlEncode(tokens.RequestToken)}\">");
 
-			string scopes = String.Concat(request.GetScopes().Where(s_scopeDescriptions.ContainsKey).Select(s => $"<li>{WebUtility.HtmlEncode(T(s_scopeDescriptions[s]))}</li>"));
+			string scopes = String.Concat(request.GetScopes().Where(s_scopeDescriptions.ContainsKey).Select(s => s_scopeDescriptions[s]).Distinct().Select(key => $"<li>{WebUtility.HtmlEncode(T(key))}</li>"));
 			form.Append(PortalLook.Text(String.Format(Culture, WebUtility.HtmlEncode(T("Consent.Asks")), $"<strong><bdi>{WebUtility.HtmlEncode(displayName)}</bdi></strong>")) + $"<ul class=\"gp-list\">{scopes}</ul>");
 			if (integrationName != null)
 			{

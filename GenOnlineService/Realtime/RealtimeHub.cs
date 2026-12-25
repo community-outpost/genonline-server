@@ -180,12 +180,13 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		private async Task<bool> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
+		internal async Task<bool> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
 		{
 			string? authorizationID = RealtimeClaims.AuthorizationID(user);
 			if (sessionType == EUserSessionType.GameClient)
 			{
-				GameSessionRegistration? registration = GameSessions.Get(userID, sessionType);
+				// leaving with a play pass keeps the sign-in valid, so only the stored registration shows a leave that ran while this connection opened
+				GameSessionRegistration? registration = user.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim) ? await LoadRegistrationAsync(userID, sessionType) : GameSessions.Get(userID, sessionType);
 				if (registration == null || registration.AuthorizationID != authorizationID)
 				{
 					return false;

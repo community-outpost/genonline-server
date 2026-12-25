@@ -32,7 +32,7 @@ namespace GenOnlineService
 		private const string Usage =
 			"Usage:\n"
 			+ "  GenOnlineService clients list\n"
-			+ "  GenOnlineService clients add <client_id> --kind game|launcher|chat|app --name <display name> --redirect-uris <uri,uri>\n"
+			+ "  GenOnlineService clients add <client_id> --kind game|launcher|chat|app|mobile --name <display name> --redirect-uris <uri,uri>\n"
 			+ "      --third-party true|false [--game zerohour|generals|none] [--type public|confidential] [--scopes <s1,s2>]\n"
 			+ "      [--min-version <yyyy.mm.patch>] [--builds <exe_crc:ini_crc,...>] [--integration <service account name>]\n"
 			+ "  GenOnlineService clients update <client_id> [--name <display name>] [--redirect-uris <uri,uri>] [--scopes <s1,s2>]\n"

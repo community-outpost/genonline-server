@@ -126,8 +126,8 @@ namespace Database
 		public static Task Delete(AppDbContext db, Int64 userID, EUserSessionType sessionType) =>
 			db.GameSessions.Where(r => r.UserID == userID && r.SessionType == (int)sessionType).ExecuteDeleteAsync();
 
-		public static Task DeleteSignIn(AppDbContext db, string authorizationID) =>
-			db.GameSessions.Where(r => r.AuthorizationID == authorizationID).ExecuteDeleteAsync();
+		public static Task DeleteSignIn(AppDbContext db, string authorizationID, EUserSessionType? onlySessionType = null) =>
+			db.GameSessions.Where(r => r.AuthorizationID == authorizationID && (onlySessionType == null || r.SessionType == (int)onlySessionType)).ExecuteDeleteAsync();
 
 		public static Task DeleteUser(AppDbContext db, Int64 userID, IReadOnlyCollection<string>? authorizationIDs)
 		{

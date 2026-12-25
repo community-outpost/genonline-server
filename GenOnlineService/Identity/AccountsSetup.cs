@@ -90,7 +90,7 @@ namespace GenOnlineService.Identity
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(AccountsSetup));
 
-		public static readonly IReadOnlyList<string> RegisteredScopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope };
+		public static readonly IReadOnlyList<string> RegisteredScopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope, AccountsSettings.PlayScope };
 
 		public static OpenIddictBuilder AddOpenIddictCore(this IServiceCollection services)
 		{
@@ -671,8 +671,11 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		public static List<string> DefaultScopes(string kind) => kind == ClientKinds.App
-			? new List<string> { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess }
-			: new List<string> { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope };
+		public static List<string> DefaultScopes(string kind) => kind switch
+		{
+			ClientKinds.App => new List<string> { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess },
+			ClientKinds.Mobile => new List<string> { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope, AccountsSettings.PlayScope },
+			_ => new List<string> { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope }
+		};
 	}
 }

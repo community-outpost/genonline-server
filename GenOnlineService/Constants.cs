@@ -567,12 +567,12 @@ namespace GenOnlineService
 		}
 
 		// Closes only the connections on this copy opened with that sign-in and destroys their sessions, the user's other sign-ins stay
-		public async Task<int> DisconnectSignIn(string authorizationID, string closeCode)
+		public async Task<int> DisconnectSignIn(string authorizationID, string closeCode, EUserSessionType? onlySessionType = null)
 		{
 			// sessions inside their reconnect grace have no connection but still belong to the sign-in
 			List<UserSession> matches = m_dictUserSessions.Values
 				.SelectMany(byUser => byUser.Values)
-				.Where(s => s.AuthorizationID == authorizationID)
+				.Where(s => s.AuthorizationID == authorizationID && (onlySessionType == null || s.GetSessionType() == onlySessionType))
 				.ToList();
 
 			foreach (UserSession session in matches)
