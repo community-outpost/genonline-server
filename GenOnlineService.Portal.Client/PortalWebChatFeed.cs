@@ -225,8 +225,8 @@ namespace GenOnlineService.Portal.Client
 		public long PlayerId { get; init; }
 		public string Player { get; init; } = "";
 
-		// Empty for a deleted line
-		public string Text { get; init; } = "";
+		// Null once the chat page was closed, and empty for a deleted line
+		public string? Text { get; init; }
 		public string Kind { get; init; } = PortalWebChatHit.Filter;
 		public string Category { get; init; } = "";
 		public string Severity { get; init; } = "low";
@@ -328,6 +328,9 @@ namespace GenOnlineService.Portal.Client
 
 		public void Forget(string conversation) => m_items.RemoveAll(a => a.Conversation == conversation);
 
+		// A line can be deleted while no page is there to hear of it, so its text goes with the page
+		public void DropTexts() => m_items = m_items.Select(a => a with { Text = null }).ToList();
+
 		public void Clear() => m_items.Clear();
 	}
 
@@ -418,7 +421,7 @@ namespace GenOnlineService.Portal.Client
 		public static bool IsPrivate(string conversation) => KindOf(conversation) is PortalWebChatKinds.Direct or PortalWebChatKinds.Group;
 
 		// The system keeps notifications and can show them on a locked screen, so a private message is not in them
-		public static string NoticeOf(PortalWebChatAlert alert) => IsPrivate(alert.Conversation) ? "A private message was flagged." : alert.Text;
+		public static string NoticeOf(PortalWebChatAlert alert) => IsPrivate(alert.Conversation) ? "A private message was flagged." : alert.Text ?? "";
 
 		public static string Status(string status) => status switch
 		{

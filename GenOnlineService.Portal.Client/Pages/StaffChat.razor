@@ -821,7 +821,7 @@
             (bool beep, bool current, bool unknown) = (false, false, false);
             // the unread counts change once at the end, as each change draws the whole page
             Dictionary<string, int> unread = [];
-            while (m_arrived.TryDequeue(out (PortalWebChatLine Line, bool New) arrived))
+            while (!m_closed.IsCancellationRequested && m_arrived.TryDequeue(out (PortalWebChatLine Line, bool New) arrived))
             {
                 (PortalWebChatLine line, bool isNew) = arrived;
                 string conversation = line.Line.Conversation;
@@ -934,6 +934,7 @@
     public async ValueTask DisposeAsync()
     {
         await m_closed.CancelAsync();
+        Alerts.DropTexts();
         m_find?.Cancel();
         try
         {

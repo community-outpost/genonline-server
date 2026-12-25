@@ -526,7 +526,8 @@ namespace GenOnlineService.Rest
 			DateTime lookStarted = time.GetUtcNow().UtcDateTime;
 			DateTime since = lookStarted - LiveLookBack - away;
 			long pageAfter = 0;
-			// the stream never ends in the middle of a look back, as the next one would start it over
+			// The stream never ends in the middle of a look back, as the next one would start it over. Past its duration it sends removals only,
+			// as nothing checks the sign-in of the reader again before the next one
 			while (!cancellationToken.IsCancellationRequested && (time.GetUtcNow().UtcDateTime < end || pageAfter != 0))
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
@@ -563,6 +564,10 @@ namespace GenOnlineService.Rest
 					long[] translated = s_translated.Where(t => t.Value >= since).Select(t => t.Key).ToArray();
 					List<ChatMessage> page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, since, StaffChatLogs.LiveBatch, pageAfter, translated, cancellationToken);
 					List<ChatMessage> changed = page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList();
+					if (now >= end)
+					{
+						changed.RemoveAll(r => r.DeletedAt == null);
+					}
 					pageAfter = page.Count == StaffChatLogs.LiveBatch ? page[^1].ID : 0;
 					if (pageAfter == 0)
 					{
@@ -571,7 +576,7 @@ namespace GenOnlineService.Rest
 					}
 					// The cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over.
 					// New lines wait for the end of a look back, as they tell the page that it has every change before them
-					List<ChatMessage> read = pageAfter != 0 ? [] : await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
+					List<ChatMessage> read = pageAfter != 0 || now >= end ? [] : await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					start = read.Count > 0 ? read[^1].ID : start;
 					rows = changed.Concat(read).ToList();
 					// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
@@ -592,9 +597,11 @@ namespace GenOnlineService.Rest
 					sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
 					await response.WriteAsync(EventOf(LineOf(row, me, logs, names, lobbies)), cancellationToken);
 				}
-				if (rows.Count > 0 || now - quietSince >= StaffChatLogs.LiveHeartbeat)
+				// without a new line only the ping tells the page that the look back is complete
+				bool ended = now >= end && pageAfter == 0;
+				if (rows.Count > 0 || ended || now - quietSince >= StaffChatLogs.LiveHeartbeat)
 				{
-					if (rows.Count == 0)
+					if (rows.Count == 0 || ended)
 					{
 						await response.WriteAsync(pageAfter != 0 ? ": catching up\n\n" : ": ping\n\n", cancellationToken);
 					}

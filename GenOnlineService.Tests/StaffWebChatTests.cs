@@ -257,6 +257,10 @@ public class PortalWebChatFeedTests
 		PortalWebChatLine gone = Line(1) with { Line = Line(1).Line with { Deleted = true, Text = "" } };
 		Assert.True(alerts.Removed(gone));
 		Assert.Equal("", Assert.Single(alerts.Items).Text);
+		// nor does it keep one that nobody can take back
+		alerts.Add(Line(9, severity: "high", seconds: 600), 1);
+		alerts.DropTexts();
+		Assert.All(alerts.Items, a => Assert.Null(a.Text));
 		Assert.False(alerts.Removed(gone with { Line = gone.Line with { Id = 2 } }));
 	}
 
@@ -1182,15 +1186,21 @@ public class StaffWebChatTests
 			}
 			Assert.True(done());
 		}
-		// a new line comes only after every removal, and a stream past its duration still ends its look back
+		// a stream past its duration ends its look back with the removals only and says that it is complete
+		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "[FR] still here"));
 		await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "fresh news");
 		(Task ending, Func<string> before) = Open(TimeSpan.FromSeconds(90), StaffWebChat.LiveDuration * 2);
 		await ending;
 		Assert.Equal(cleared, before().Split("\"deleted\":true").Length - 1);
-		Assert.True(before().IndexOf("fresh news") > before().LastIndexOf("\"deleted\":true"));
+		Assert.DoesNotContain("fresh news", before());
+		Assert.DoesNotContain("still here", before());
+		Assert.EndsWith(": ping\n\n", before());
 
 		(Task stream, Func<string> written) = Open(TimeSpan.FromSeconds(90));
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared);
+		// a new line comes only after every removal
+		await Until(() => written().Contains("fresh news"));
+		Assert.True(written().IndexOf("fresh news") > written().LastIndexOf("\"deleted\":true"));
 		// a large cleared room comes batch by batch, and what changed meanwhile is not passed over
 		Assert.Equal(StaffChatLogs.LiveBatch, clock!.Most);
 		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, DateTime.UtcNow));
