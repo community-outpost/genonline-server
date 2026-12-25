@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Failover;
 using GenOnlineService.Identity;
 using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authentication;
@@ -28,6 +29,7 @@ using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Claims;
@@ -368,6 +370,89 @@ public sealed class MobileClientTests : IAsyncLifetime
 		await Renewed(browser, refresh, "play");
 	}
 
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task APlayPassRenewedWithoutAScopeOwesTheAgreementsToo(string provider)
+	{
+		await using ProbeDatabase probe = (await ProbeDatabase.Create(provider))!;
+		(AdminBrowser browser, User user) = await PlayerAsync(probe, settings: AgreementsTests.Configured());
+		await AgreementGateTests.Owing(probe, user.ID);
+		await AgreementGateTests.Agree(probe, user.ID, "rules", "2026-11");
+		await AgreementGateTests.Agree(probe, user.ID, "terms", "1");
+		(string chat, _) = await AccountSupportTests.GameSignIn(browser, Mobile, AllScopes);
+		Assert.Equal(200, (await Register(browser, chat, new { })).Status);
+		await Connect(probe, browser, chat);
+		(string play, string refresh) = await AccountSupportTests.GameSignIn(browser, Mobile, "openid%20offline_access%20play");
+		Assert.Equal("Player,GameClient", await RolesOf(browser, play));
+		await AgreementGateTests.Owing(probe, user.ID);
+
+		foreach (string? scope in new[] { null, " " })
+		{
+			PageResponse refused = await Renew(browser, refresh, scope);
+			Assert.Equal((400, "invalid_grant"), (refused.Status, ErrorOf(refused)));
+			Assert.Contains("agreements", refused.Body);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ADroppedGameDelaysTheAgreementsOnlyDuringAMatch(string provider)
+	{
+		const long LobbyID = 987001;
+		await using ProbeDatabase probe = (await ProbeDatabase.Create(provider))!;
+		(AdminBrowser browser, User user) = await PlayerAsync(probe, settings: AgreementsTests.Configured());
+		await AgreementGateTests.Owing(probe, user.ID);
+		await AgreementGateTests.Agree(probe, user.ID, "rules", "2026-11");
+		await AgreementGateTests.Agree(probe, user.ID, "terms", "1");
+		(_, _, string refresh, _, RealtimeConnection game) = await BothConnected(probe, browser);
+		await AgreementGateTests.Owing(probe, user.ID);
+
+		UserSession session = game.OwnerSession;
+		await SessionRegistry.Shared.DeleteSession(user.ID, EUserSessionType.GameClient, game, false, session);
+		Assert.Same(session, SessionRegistry.Shared.GetSessionFromUser(user.ID, EUserSessionType.GameClient));
+		PageResponse refused = await Renew(browser, refresh, "play");
+		Assert.Equal((400, "invalid_grant"), (refused.Status, ErrorOf(refused)));
+
+		// the running match still waits for the player
+		var lobbies = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared.Lobbies)!;
+		lobbies[LobbyID] = Lobby.FromLive(new LobbyLive { Id = LobbyID, Owner = user.ID, State = (int)ELobbyState.INGAME, StartPhase = "none", Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(i => new LobbyMemberLive { SlotIndex = i, SlotState = (int)EPlayerType.SLOT_OPEN, UserId = -1 }).ToList() });
+		session.UpdateSessionLobbyID(LobbyID);
+		await Renewed(browser, refresh, "play");
+		session.UpdateSessionLobbyID(-1);
+	}
+
+	// Every read and write of the stored game sessions fails until it is renamed back
+	private static async Task RenameStore(ProbeDatabase probe, string from, string to)
+	{
+		await using AppDbContext db = probe.Open();
+#pragma warning disable EF1002 // both names are constants of these tests
+		await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {from} RENAME TO {to}");
+#pragma warning restore EF1002
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task LeavingAnswers503UntilTheStoredGameSessionIsGone(string provider)
+	{
+		await using ProbeDatabase probe = (await ProbeDatabase.Create(provider))!;
+		(AdminBrowser browser, User user) = await PlayerAsync(probe);
+		(string chat, string play, string refresh, RealtimeConnection app, RealtimeConnection game) = await BothConnected(probe, browser);
+
+		await RenameStore(probe, "game_sessions", "game_sessions_away");
+		PageResponse failed = await browser.SendJson("DELETE", "/api/v1/auth/session", new { }, Bearer(play));
+		await RenameStore(probe, "game_sessions_away", "game_sessions");
+		Assert.Equal(503, failed.Status);
+		Assert.Contains("service.unavailable", failed.Body);
+		Assert.False(game.IsOpen);
+		Assert.True(app.IsOpen);
+		Assert.Equal(Mobile, await StoredSession(probe, user.ID, EUserSessionType.GameClient));
+
+		Assert.Equal(204, (await browser.SendJson("DELETE", "/api/v1/auth/session", new { }, Bearer(play))).Status);
+		Assert.Null(await StoredSession(probe, user.ID, EUserSessionType.GameClient));
+		Assert.Equal(200, (await browser.Get("/api/v1/me", Bearer(chat))).Status);
+		await Renewed(browser, refresh, ChatScopes);
+	}
+
 	private sealed class Caller : HubCallerContext
 	{
 		public override string ConnectionId => "mobile";
@@ -391,6 +476,12 @@ public sealed class MobileClientTests : IAsyncLifetime
 		using IServiceScope scope = services.CreateScope();
 		var hub = new RealtimeHub(services.GetRequiredService<IDbContextFactory<AppDbContext>>(), null!, null!, scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>(), NullLogger<RealtimeHub>.Instance, null!, SessionRegistry.Shared, MatchmakingQueue.Shared) { Context = new Caller() };
 		Assert.True(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
+
+		// the cached registration may be one another copy already deleted, so a failed read refuses
+		await RenameStore(probe, "game_sessions", "game_sessions_away");
+		Assert.NotNull(GameSessions.Get(user.ID, EUserSessionType.GameClient));
+		Assert.False(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
+		await RenameStore(probe, "game_sessions_away", "game_sessions");
 
 		// the connection read the registration just before the leave deleted it, so this copy's cache still holds it
 		await using (AppDbContext db = probe.Open())

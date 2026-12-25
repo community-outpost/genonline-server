@@ -928,9 +928,13 @@ namespace GenOnlineService
 			// Core:reconnect_grace_period_ms; defaults to 30 seconds, unchanged from before this
 			// was configurable (the old comment here said "5 minutes", which was wrong - 30000 is
 			// milliseconds, i.e. 30 seconds).
-			ELobbyState? lobbyState = currentLobbyID == -1 ? null : lobbies?.GetLobby(currentLobbyID)?.State;
-			return Environment.TickCount64 - m_timeAbandoned >= UserSessionSettings.ReconnectGracePeriodFor(lobbyState);
+			return Environment.TickCount64 - m_timeAbandoned >= UserSessionSettings.ReconnectGracePeriodFor(LobbyStateIn(lobbies));
 		}
+
+		private ELobbyState? LobbyStateIn(LobbyManager? lobbies) => currentLobbyID == -1 ? null : lobbies?.GetLobby(currentLobbyID)?.State;
+
+		// A dropped player's session stays for the reconnect grace, but only a running match still waits for the player
+		public bool IsConnectedOrInMatch(SessionRegistry sessions) => sessions.GetWebSocketForSession(this) != null || LobbyStateIn(sessions.Lobbies) == ELobbyState.INGAME;
 
 		public string GetFullCountryName()
 		{

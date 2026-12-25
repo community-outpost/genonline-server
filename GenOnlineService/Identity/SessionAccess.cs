@@ -345,7 +345,8 @@ namespace GenOnlineService.Identity
 			return Store(db => Database.GameSessionStore.Delete(db, userID, sessionType), "user " + userID);
 		}
 
-		public static Task RemoveSignInAsync(string authorizationID, EUserSessionType? onlySessionType = null)
+		// False when the stored registration could not be removed
+		public static Task<bool> RemoveSignInAsync(string authorizationID, EUserSessionType? onlySessionType = null)
 		{
 			foreach (var entry in s_sessions.Where(e => e.Value.AuthorizationID == authorizationID && (onlySessionType == null || e.Key.Item2 == onlySessionType)))
 			{
@@ -370,22 +371,24 @@ namespace GenOnlineService.Identity
 		internal static void ForgetCached() => s_sessions.Clear();
 
 		// A failed delete is logged: the cache already refuses here, and the revoked sign-in fails the upgrade's sign-in check on every copy;
-		// a play pass keeps its sign-in, so there the pass opens the game session until it expires
-		private static async Task Store(Func<AppDbContext, Task> write, string what)
+		// a play pass keeps its sign-in, so leaving with one answers the failure and the game tries again
+		private static async Task<bool> Store(Func<AppDbContext, Task> write, string what)
 		{
 			IDbContextFactory<AppDbContext>? factory = ServiceLocator.Services?.GetService<IDbContextFactory<AppDbContext>>();
 			if (factory == null)
 			{
-				return;
+				return true;
 			}
 			try
 			{
 				await using AppDbContext db = await factory.CreateDbContextAsync();
 				await write(db);
+				return true;
 			}
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "Removing the stored game session of {What} failed", what);
+				return false;
 			}
 		}
 	}

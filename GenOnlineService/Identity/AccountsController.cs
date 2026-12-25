@@ -891,9 +891,14 @@ namespace GenOnlineService.Identity
 			=> Agreements.OwedAsync(HttpContext.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>(), m_settings.Agreements, userID, HttpContext.RequestAborted);
 
 		// The app of a mobile client is connected all day, so for a play pass only a running game counts
-		private bool HasLiveGameConnection(Int64 userID, OpenIddictRequest request) => request.HasScope(AccountsSettings.PlayScope) && !request.HasScope(AccountsSettings.GameScope)
-			? m_sessions.GetSessionFromUser(userID, EUserSessionType.GameClient) != null
-			: m_sessions.GetSharedDataForUser(userID) != null;
+		private bool HasLiveGameConnection(Int64 userID, OpenIddictRequest request, ClaimsPrincipal signIn)
+		{
+			// a renewal that names no scope keeps those of the sign-in
+			IReadOnlyCollection<string> scopes = request.GetScopes() is { Length: > 0 } named ? named : signIn.GetScopes();
+			return scopes.Contains(AccountsSettings.PlayScope) && !scopes.Contains(AccountsSettings.GameScope)
+				? m_sessions.GetSessionFromUser(userID, EUserSessionType.GameClient)?.IsConnectedOrInMatch(m_sessions) == true
+				: m_sessions.GetSharedDataForUser(userID) != null;
+		}
 
 		private string AuthorizeAgain()
 		{
@@ -1049,7 +1054,7 @@ namespace GenOnlineService.Identity
 
 			// game client refresh is refused while an agreement is owed only when the player has no live game connection on this copy;
 			// invalid_grant makes the client open the browser, where authorize sends it through the agreements. A refresh while connected passes.
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !HasLiveGameConnection(user.ID, request)
+			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !HasLiveGameConnection(user.ID, request, result.Principal!)
 				&& (await OwedAgreements(user.ID)).Count > 0)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The player must accept the current agreements first."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
