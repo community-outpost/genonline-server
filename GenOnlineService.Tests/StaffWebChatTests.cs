@@ -260,7 +260,7 @@ public class PortalWebChatFeedTests
 		// nor does it keep one that nobody can take back
 		alerts.Add(Line(9, severity: "high", seconds: 600), 1);
 		alerts.DropTexts();
-		Assert.All(alerts.Items, a => Assert.Null(a.Text));
+		Assert.Equal([null, ""], alerts.Items.Select(a => a.Text));
 		Assert.False(alerts.Removed(gone with { Line = gone.Line with { Id = 2 } }));
 	}
 
@@ -282,7 +282,6 @@ public class PortalWebChatFeedTests
 		Assert.Equal(0, feed.AwaySeconds(s_now));
 		Assert.Equal(30, feed.AwaySeconds(s_now.AddSeconds(30)));
 		feed.Read(": ping", s_now.AddSeconds(40));
-		feed.Read(": catching up", s_now.AddSeconds(45));
 		// a stream that broke right after it opened has not caught up
 		feed.Read("id: 7", s_now.AddSeconds(50));
 		feed.Read("", s_now.AddSeconds(50));
@@ -707,23 +706,15 @@ public class StaffWebChatTests
 		public Task PruneAsync(long olderThanMs) => throw new NotSupportedException();
 	}
 
-	// Counts the lines written between two waits, which are those of one poll
-	private sealed class CountingClock(Func<int> written) : TimeProvider
+	// The time jumps at the first wait, so a stream ends after its first poll
+	private sealed class JumpingClock(TimeSpan jump) : TimeProvider
 	{
-		private int m_before;
-		public int Most { get; private set; }
-
-		// Added to the time after the first wait, so the stream is over its duration in the middle of the look back
-		public TimeSpan Jump { get; init; }
 		private bool m_jumped;
 
-		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + (m_jumped ? Jump : TimeSpan.Zero);
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + (m_jumped ? jump : TimeSpan.Zero);
 
 		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
 		{
-			int now = written();
-			Most = Math.Max(Most, now - m_before);
-			m_before = now;
 			m_jumped = true;
 			return base.CreateTimer(callback, state, dueTime, period);
 		}
@@ -1079,6 +1070,11 @@ public class StaffWebChatTests
 				Stored(ELobbyState.COMPLETE);
 				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
 				Assert.DoesNotContain("(held)", await History());
+				// once this copy took the lobby over, an older state of the mirror does not count
+				Stored(ELobbyState.INGAME);
+				Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(Live(ELobbyState.COMPLETE) with { Id = 97111 }), 60_000));
+				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
+				Assert.DoesNotContain("(held)", await History());
 			}
 			finally
 			{
@@ -1169,14 +1165,12 @@ public class StaffWebChatTests
 
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api };
-		CountingClock? clock = null;
-		(Task Stream, Func<string> Written) Open(TimeSpan away, TimeSpan jump = default)
+		(Task Stream, Func<string> Written) Open(TimeProvider clock)
 		{
 			var context = new DefaultHttpContext();
 			var body = new MemoryStream();
 			context.Response.Body = body;
-			clock = new CountingClock(() => Encoding.UTF8.GetString(body.ToArray()).Split("data: ").Length - 1) { Jump = jump };
-			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, away, context.Response, clock, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
+			return (StaffWebChat.StreamAsync(new ProbeFactory(probe), null, actor, warden, last, TimeSpan.FromSeconds(90), context.Response, clock, stop.Token), () => Encoding.UTF8.GetString(body.ToArray()));
 		}
 		async Task Until(Func<bool> done)
 		{
@@ -1186,23 +1180,19 @@ public class StaffWebChatTests
 			}
 			Assert.True(done());
 		}
-		// a stream past its duration ends its look back with the removals only and says that it is complete
-		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "[FR] still here"));
+		// one poll brings every removal, the late translation of an old line, and only then the new lines
+		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "[FR] still here").SetProperty(m => m.CreatedAt, now.AddHours(-1)));
+		StaffWebChat.Translated(last, now);
 		await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "fresh news");
-		(Task ending, Func<string> before) = Open(TimeSpan.FromSeconds(90), StaffWebChat.LiveDuration * 2);
+		(Task ending, Func<string> before) = Open(new JumpingClock(StaffWebChat.LiveDuration * 2));
 		await ending;
 		Assert.Equal(cleared, before().Split("\"deleted\":true").Length - 1);
-		Assert.DoesNotContain("fresh news", before());
-		Assert.DoesNotContain("still here", before());
-		Assert.EndsWith(": ping\n\n", before());
+		Assert.True(before().IndexOf("still here") > before().LastIndexOf("\"deleted\":true"));
+		Assert.True(before().IndexOf("fresh news") > before().LastIndexOf("still here"));
 
-		(Task stream, Func<string> written) = Open(TimeSpan.FromSeconds(90));
+		(Task stream, Func<string> written) = Open(TimeProvider.System);
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared);
-		// a new line comes only after every removal
-		await Until(() => written().Contains("fresh news"));
-		Assert.True(written().IndexOf("fresh news") > written().LastIndexOf("\"deleted\":true"));
-		// a large cleared room comes batch by batch, and what changed meanwhile is not passed over
-		Assert.Equal(StaffChatLogs.LiveBatch, clock!.Most);
+		// what changes later is not passed over
 		await db.ChatMessages.Where(m => m.ID == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, DateTime.UtcNow));
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared + 1);
 

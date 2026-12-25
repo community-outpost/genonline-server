@@ -84,9 +84,12 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		// During a handover some matches still run on the other copy
-		private static IEnumerable<Lobby> MatchesOf(LobbyManager? lobbies) =>
-			(lobbies?.GetLobbies() ?? []).Concat(Failover.RealtimeLiveState.ForeignMatches());
+		// During a handover some matches still run on the other copy. A lobby that this copy took over counts as it is here
+		private static IEnumerable<Lobby> MatchesOf(LobbyManager? lobbies)
+		{
+			IReadOnlyList<Lobby> own = lobbies?.GetLobbies().ToList() ?? [];
+			return own.Concat(Failover.RealtimeLiveState.ForeignMatches().Where(f => own.All(l => l.LobbyID != f.LobbyID)));
+		}
 
 		// The game never delivers a group line to the others in the running match of its writer, so the portal shows it without its text until the match is over
 		private static bool HeldInMatch(ChatMessage row, long me, LobbyManager? lobbies) =>
@@ -521,14 +524,9 @@ namespace GenOnlineService.Rest
 			DateTime groupsAt = DateTime.MinValue;
 			long[] groups = [];
 			HashSet<long> blocked = [];
-			// The look back reads one batch at each poll and starts over after the last one. Only the first goes back over the time the page was away,
-			// and each later one over the time the one before it took
-			DateTime lookStarted = time.GetUtcNow().UtcDateTime;
-			DateTime since = lookStarted - LiveLookBack - away;
-			long pageAfter = 0;
-			// The stream never ends in the middle of a look back, as the next one would start it over. Past its duration it sends removals only,
-			// as nothing checks the sign-in of the reader again before the next one
-			while (!cancellationToken.IsCancellationRequested && (time.GetUtcNow().UtcDateTime < end || pageAfter != 0))
+			// only the first look goes back over the time the page was away, and each later one starts before the look ahead of it
+			DateTime since = time.GetUtcNow().UtcDateTime - LiveLookBack - away;
+			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
 				if (!Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || !Failover.RealtimeFailover.Serving)
@@ -541,8 +539,7 @@ namespace GenOnlineService.Rest
 				{
 					Viewing(me, from, now);
 				}
-				List<ChatMessage> rows;
-				Dictionary<long, (string Name, int Tag)> names;
+				bool wrote = false;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 				{
 					if (logs && viewingFrom == null)
@@ -555,55 +552,62 @@ namespace GenOnlineService.Rest
 						blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
 						groupsAt = now;
 					}
+					// false once the permission is gone, which can happen while a long batch is read and written. The page then connects again without it
+					async Task<bool> SendAsync(List<ChatMessage> rows)
+					{
+						// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
+						if (groupsAt != now && rows.Any(r => r.Kind is ChatMessageKinds.Group or ChatMessageKinds.Direct))
+						{
+							await ReloadAsync();
+						}
+						rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
+						Dictionary<long, (string Name, int Tag)> names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
+						foreach (ChatMessage row in rows)
+						{
+							if (logs && !ReadsLogs(me))
+							{
+								return false;
+							}
+							sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
+							await response.WriteAsync(EventOf(LineOf(row, me, logs, names, lobbies)), cancellationToken);
+							wrote = true;
+						}
+						return true;
+					}
 					if (now - groupsAt >= GroupsReload)
 					{
 						await ReloadAsync();
 					}
+					// the cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over
+					List<ChatMessage> read = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
 					// behind the cursor: what changed since this stream sent it, what the page may have read as history before it was translated or deleted,
-					// and what the cursor passed while a new group was not loaded yet
+					// and what the cursor passed while a new group was not loaded yet. Each batch goes out before the next one is read, so a large cleared room is never held in memory
 					long[] translated = s_translated.Where(t => t.Value >= since).Select(t => t.Key).ToArray();
-					List<ChatMessage> page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, since, StaffChatLogs.LiveBatch, pageAfter, translated, cancellationToken);
-					List<ChatMessage> changed = page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList();
-					if (now >= end)
+					List<ChatMessage> page;
+					long pageAfter = 0;
+					do
 					{
-						changed.RemoveAll(r => r.DeletedAt == null);
+						page = await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, since, StaffChatLogs.LiveBatch, pageAfter, translated, cancellationToken);
+						if (!await SendAsync(page.Where(r => sent.TryGetValue(r.ID, out (DateTime At, string? Translation, bool Deleted) was) ? was.Translation != r.Translation || was.Deleted != (r.DeletedAt != null) : r.ID > floor || r.Translation != null || r.DeletedAt != null).ToList()))
+						{
+							return;
+						}
+						pageAfter = page.Count > 0 ? page[^1].ID : pageAfter;
 					}
-					pageAfter = page.Count == StaffChatLogs.LiveBatch ? page[^1].ID : 0;
-					if (pageAfter == 0)
-					{
-						since = lookStarted - LiveLookBack;
-						lookStarted = now;
-					}
-					// The cursor moves with every batch, so a busy moment or a long absence is read batch by batch and no line is passed over.
-					// New lines wait for the end of a look back, as they tell the page that it has every change before them
-					List<ChatMessage> read = pageAfter != 0 || now >= end ? [] : await Database.Chat.GetStaffFeedAfter(db, me, groups, logs, start, null, StaffChatLogs.LiveBatch, cancellationToken: cancellationToken);
+					while (page.Count == StaffChatLogs.LiveBatch);
+					since = now - LiveLookBack;
+					// new lines come last, as they tell the page that it has every change before them
 					start = read.Count > 0 ? read[^1].ID : start;
-					rows = changed.Concat(read).ToList();
-					// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
-					if (groupsAt != now && rows.Any(r => r.Kind is ChatMessageKinds.Group or ChatMessageKinds.Direct))
-					{
-						await ReloadAsync();
-					}
-					rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
-					names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
-				}
-				foreach (ChatMessage row in rows)
-				{
-					// the permission can go while a long batch is read and written, and the page then connects again without it
-					if (logs && !ReadsLogs(me))
+					if (!await SendAsync(read))
 					{
 						return;
 					}
-					sent[row.ID] = (now, row.Translation, row.DeletedAt != null);
-					await response.WriteAsync(EventOf(LineOf(row, me, logs, names, lobbies)), cancellationToken);
 				}
-				// without a new line only the ping tells the page that the look back is complete
-				bool ended = now >= end && pageAfter == 0;
-				if (rows.Count > 0 || ended || now - quietSince >= StaffChatLogs.LiveHeartbeat)
+				if (wrote || now - quietSince >= StaffChatLogs.LiveHeartbeat)
 				{
-					if (rows.Count == 0 || ended)
+					if (!wrote)
 					{
-						await response.WriteAsync(pageAfter != 0 ? ": catching up\n\n" : ": ping\n\n", cancellationToken);
+						await response.WriteAsync(": ping\n\n", cancellationToken);
 					}
 					await response.Body.FlushAsync(cancellationToken);
 					quietSince = now;

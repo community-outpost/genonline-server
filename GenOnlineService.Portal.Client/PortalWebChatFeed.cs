@@ -192,8 +192,7 @@ namespace GenOnlineService.Portal.Client
 				m_event = null;
 				return null;
 			}
-			// a stream that is still catching up says so with another comment
-			if (text == ": ping")
+			if (text.StartsWith(':'))
 			{
 				m_heardAt = utcNow;
 			}
@@ -329,7 +328,7 @@ namespace GenOnlineService.Portal.Client
 		public void Forget(string conversation) => m_items.RemoveAll(a => a.Conversation == conversation);
 
 		// A line can be deleted while no page is there to hear of it, so its text goes with the page
-		public void DropTexts() => m_items = m_items.Select(a => a with { Text = null }).ToList();
+		public void DropTexts() => m_items = m_items.Select(a => a.Text?.Length > 0 ? a with { Text = null } : a).ToList();
 
 		public void Clear() => m_items.Clear();
 	}
