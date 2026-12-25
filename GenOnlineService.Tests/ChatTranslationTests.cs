@@ -41,7 +41,7 @@ public class ChatTranslationTests
 	internal static string French(string path) => path == "detect" ? "[{\"confidence\":92.0,\"language\":\"fr\"}]" : "{\"translatedText\":\"Good game everyone\"}";
 
 	internal static ChatTranslator Translator(FakeLibreTranslate handler, List<(IReadOnlyList<long>, string, object?)>? sent = null, long[]? staff = null, TimeProvider? time = null, bool forPrivate = false) =>
-		new(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), "key", Private: forPrivate), new HttpClient(handler), null, ids =>
+		new(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), "key", Private: forPrivate), new HttpClient(handler), null, new ChatRepository(), ids =>
 		{
 			IRealtimeClient client = DispatchProxy.Create<IRealtimeClient, Recorder>();
 			((Recorder)(object)client).To = ids;
@@ -281,7 +281,7 @@ public class ChatTranslationTests
 	}
 
 	private static ChatTranslator Azure(FakeAzure handler, string? region = "westeurope") =>
-		new(new ChatTranslator.Settings(new Uri("https://api.cognitive.microsofttranslator.com/"), "azure-key", ChatTranslator.Azure, region), new HttpClient(handler), null, _ => null!, () => [], TimeProvider.System);
+		new(new ChatTranslator.Settings(new Uri("https://api.cognitive.microsofttranslator.com/"), "azure-key", ChatTranslator.Azure, region), new HttpClient(handler), null, new ChatRepository(), _ => null!, () => [], TimeProvider.System);
 
 	[Fact]
 	public async Task AzureTranslatesInOneCallWithTheKeyAndRegionHeaders()

@@ -34,14 +34,14 @@ namespace GenOnlineService.Api
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlayerNames m_names;
 		private readonly LobbyManager m_lobbyManager;
-		private readonly AgreementService m_agreements;
+		private readonly MatchChat m_matchChat;
 
-		public ProfileController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, PlayerNames names, AgreementService agreements) : base(authorization)
+		public ProfileController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat) : base(authorization)
 		{
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_lobbyManager = lobbyManager;
-			m_agreements = agreements;
+			m_matchChat = matchChat;
 		}
 
 		[EndpointSummary("Changes the display name of the caller.")]
@@ -83,7 +83,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await MatchChat.SendAsync(m_dbFactory, m_lobbyManager, m_agreements, Me, matchID, body ?? new SendMatchChatRequest()));
+			return ApiResults.Answer(await m_matchChat.SendAsync(Me, matchID, body ?? new SendMatchChatRequest()));
 		}
 
 		// A description of 2000 characters with its context fits in about 8 KB, larger bodies are refused before parsing

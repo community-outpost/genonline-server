@@ -543,7 +543,7 @@ public class CaseMediaTests
 			// one, 90 days after what holds it ended (tested below)
 			await using (AppDbContext db = probe.Open())
 			{
-				await Database.Chat.PurgeExpired(db, DateTime.UtcNow.AddDays(60));
+				await new ChatRetention(new ChatRepository(), new ReportRepository()).PurgeAsync(db, DateTime.UtcNow.AddDays(60));
 				Assert.False(await db.PlayerReports.AnyAsync(r => r.ID == staff.ReportID));
 				await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow.AddYears(3));
 				(int sanctions, _) = await Database.Moderation.PurgeExpired(db, DateTime.UtcNow.AddYears(3));
@@ -612,7 +612,7 @@ public class CaseMediaTests
 			// one selected report is resolved outside the case while the page is open; the close skips it and leaves its media alone
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True(await Database.Chat.ResolveReport(db, elsewhereID, PlayerReportStatuses.Dismissed, null, AuditActorKinds.User, adminID));
+				Assert.True(await new ReportRepository().ResolveReport(db, elsewhereID, PlayerReportStatuses.Dismissed, null, AuditActorKinds.User, adminID));
 			}
 			Assert.Equal(200, (await staff.Admin.SendJson("PUT", $"/api/v1/admin/players/{staff.Player.ID}/case/claim", new { }, csrf)).Status);
 			Assert.Equal(200, (await staff.Admin.SendJson("POST", $"/api/v1/admin/players/{staff.Player.ID}/case/close",

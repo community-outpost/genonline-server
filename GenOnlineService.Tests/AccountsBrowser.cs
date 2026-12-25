@@ -201,6 +201,17 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.ChatLogService ChatLogs(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, ChatTranslator? translator = null, LobbyManager? lobbies = null) =>
 		new(factory, new ChatLogRepository(), new ChatRepository(), new ReportRepository(), new GenOnlineService.Rooms.RoomRepository(), new ChatTranslation(translator), lobbies);
 
+	public static GenOnlineService.Rest.StaffWebChatService WebChat(ProbeDatabase probe, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null) =>
+		WebChat(new ProbeFactory(probe), lobbies, rooms, translator, logs);
+
+	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
+	{
+		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository());
+		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository()),
+			new ChatTranslation(translator), Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.ChatSending>.Instance);
+		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
+	}
+
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
 	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared);

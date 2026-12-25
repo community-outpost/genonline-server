@@ -21,6 +21,7 @@ using GenOnlineService.Portal.Client;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rooms;
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace GenOnlineService.Rest
@@ -50,6 +51,21 @@ namespace GenOnlineService.Rest
 
 		// Null while translation is off
 		public ChatTranslator? Translator => m_translation.Translator;
+
+		// The older lines that got a translation lately, which the live streams of the web chat look at again
+		// shortcut: kept per service copy, as only one copy serves the portal. Store the time with the line once several do
+		private readonly ConcurrentDictionary<long, DateTime> m_translated = new();
+
+		internal void Translated(long messageID, DateTime now)
+		{
+			m_translated[messageID] = now;
+			foreach (long old in m_translated.Where(t => now - t.Value > TimeSpan.FromMinutes(5)).Select(t => t.Key).ToList())
+			{
+				m_translated.TryRemove(old, out _);
+			}
+		}
+
+		internal long[] TranslatedSince(DateTime since) => m_translated.Where(t => t.Value >= since).Select(t => t.Key).ToArray();
 
 		// Streams new lines as server-sent events from the database, so the lines of every service copy reach the stream
 		public async Task StreamAsync(Database.ModerationActor actor, ChatLogFilter filter, long? afterID, HttpResponse response, TimeProvider time, CancellationToken cancellationToken)
@@ -150,7 +166,7 @@ namespace GenOnlineService.Rest
 					{
 						row.Translation = ChatTranslator.Labelled(translated);
 						await m_messages.SetTranslation(db, row.ID, row.Translation, cancellationToken);
-						StaffWebChat.Translated(row.ID, DateTime.UtcNow);
+						Translated(row.ID, DateTime.UtcNow);
 					}
 				}
 				catch (Exception ex) when (ChatTranslator.IsFailure(ex) && !cancellationToken.IsCancellationRequested)

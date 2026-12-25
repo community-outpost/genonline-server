@@ -1318,7 +1318,8 @@ namespace GenOnlineService
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
 			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
-			GenOnlineService.ChatTranslation.Shared = app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
+			// Made here so a wrong Translation setting stops the start instead of the first chat line
+			app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
 			if (app.Services.GetRequiredService<EpicSanctionsClient>().Config == null)
 			{
@@ -1693,7 +1694,7 @@ namespace GenOnlineService
 						// Runs on its own so a device purge failure never skips it
 						try
 						{
-							var chat = await Database.Chat.PurgeExpired(db, DateTime.UtcNow);
+							var chat = await app.Services.GetRequiredService<GenOnlineService.ChatRetention>().PurgeAsync(db, DateTime.UtcNow);
 							if (chat.Messages > 0 || chat.ReadMarkers > 0 || chat.Reports > 0 || chat.ConnectionReports > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {ChatMessageCount} chat messages, {ChatReadMarkerCount} read markers, {ChatReportCount} resolved reports and {ConnectionReportCount} connection reports", chat.Messages, chat.ReadMarkers, chat.Reports, chat.ConnectionReports);

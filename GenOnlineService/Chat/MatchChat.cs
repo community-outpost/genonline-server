@@ -26,7 +26,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// POST /api/v1/matches/{id}/chat keeps a copy of the in-game chat, which the players already saw, for moderation and reports
-	public static class MatchChat
+	public sealed class MatchChat(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, AgreementService agreements, ChatTranslation translation, SessionRegistry sessions, LobbyManager lobbyManager)
 	{
 		// A match accepts lines until this long after it started
 		public static readonly TimeSpan Window = TimeSpan.FromHours(24);
@@ -71,7 +71,7 @@ namespace GenOnlineService
 		public static Failure? CheckAgreements(IReadOnlyList<AgreementDocument> owed) =>
 			owed.Count == 0 ? null : Result.Fail(ErrorCodes.AgreementsOwed, new { Documents = owed.Select(d => d.Name).ToArray() });
 
-		public static async Task<Result<SendMatchChatResponse>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, AgreementService agreements, Int64 me, Int64 matchID, SendMatchChatRequest request)
+		public async Task<Result<SendMatchChatResponse>> SendAsync(Int64 me, Int64 matchID, SendMatchChatRequest request)
 		{
 			if (Validate(request, out string text, out string scope, out long[] recipients) is Failure invalid)
 			{
@@ -81,8 +81,7 @@ namespace GenOnlineService
 			ChatMessage stored;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
-				DateTime? startedAt = matchID <= 0 ? null : await db.Matches.AsNoTracking().Where(m => m.Id == matchID).Select(m => (DateTime?)m.StartedAt).FirstOrDefaultAsync();
-				List<long> roster = startedAt == null ? [] : await db.MatchPlayers.AsNoTracking().Where(p => p.MatchId == matchID && p.UserId != null).Select(p => p.UserId!.Value).ToListAsync();
+				(DateTime? startedAt, List<long> roster) = await messages.MatchRosterOf(db, matchID);
 				if (CheckRoster(startedAt == null ? null : DateTime.SpecifyKind(startedAt.Value, DateTimeKind.Utc), DateTime.UtcNow, roster, me, recipients) is Failure refused)
 				{
 					return refused;
@@ -99,7 +98,7 @@ namespace GenOnlineService
 					return RealtimeHub.MutedFailure(mute);
 				}
 
-				SharedUserData? sender = RealtimeOut.Sessions.GetSharedDataForUser(me);
+				SharedUserData? sender = sessions.GetSharedDataForUser(me);
 				if (sender == null)
 				{
 					return Result.NotFound("user");
@@ -110,9 +109,9 @@ namespace GenOnlineService
 				}
 
 				Int64 lobbyID = lobbyManager.GetLobbies().FirstOrDefault(lobby => lobby.MatchID == (UInt64)matchID)?.LobbyID ?? -1;
-				stored = await Database.Chat.InsertMatchMessage(db, matchID, lobbyID > 0 ? lobbyID : null, me, text, scope, recipients);
+				stored = await messages.InsertMatchMessage(db, matchID, lobbyID > 0 ? lobbyID : null, me, text, scope, recipients);
 			}
-			ChatTranslation.Shared.Fire(stored, recipients);
+			translation.Fire(stored, recipients);
 
 			return Result.Success(new SendMatchChatResponse { MessageId = stored.ID.ToString(CultureInfo.InvariantCulture) });
 		}

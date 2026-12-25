@@ -93,7 +93,7 @@ namespace GenOnlineService.Realtime
 					{
 						return Result.NotFound("channel");
 					}
-					route = await ChatSending.ChannelAsync(m_dbFactory, channelID, author, storedType, content);
+					route = await m_sending.ChannelAsync(channelID, author, storedType, content);
 					break;
 				}
 				case "lobby":
@@ -130,7 +130,7 @@ namespace GenOnlineService.Realtime
 					Func<Message, Task> send;
 					if (RealtimeFanout.IsShared)
 					{
-						long[] skipped = await ChatSending.BlockedOfAsync(m_dbFactory, author);
+						long[] skipped = await m_sending.BlockedOfAsync(author);
 						send = message => RealtimeFanout.SendAsync(RealtimeGroups.Lobby(targetID), message, skipped);
 					}
 					else
@@ -151,7 +151,7 @@ namespace GenOnlineService.Realtime
 				}
 				case "dm":
 				{
-					(ChatRoute? direct, Failure? refused) = await ChatSending.DirectAsync(m_dbFactory, targetID, author, storedType, content, CurrentLobby(), RequirePermissionAsync);
+					(ChatRoute? direct, Failure? refused) = await m_sending.DirectAsync(targetID, author, storedType, content, CurrentLobby(), RequirePermissionAsync);
 					if (refused != null)
 					{
 						return refused.Value;
@@ -161,7 +161,7 @@ namespace GenOnlineService.Realtime
 				}
 				default:
 				{
-					(ChatRoute? group, Failure? refused) = await ChatSending.GroupAsync(m_dbFactory, targetID, author, storedType, content, CurrentLobby());
+					(ChatRoute? group, Failure? refused) = await m_sending.GroupAsync(targetID, author, storedType, content, CurrentLobby());
 					if (refused != null)
 					{
 						return refused.Value;
@@ -170,7 +170,7 @@ namespace GenOnlineService.Realtime
 					break;
 				}
 			}
-			return await ChatSending.SendAsync(m_dbFactory, m_rooms, m_textRules.Current, m_translation, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
+			return await m_sending.SendAsync(route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
 		}
 
 		private partial async Task RestoreChannelAsync(UserSession session)

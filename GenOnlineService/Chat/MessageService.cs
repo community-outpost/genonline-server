@@ -334,6 +334,10 @@ namespace GenOnlineService
 			.AddSingleton<MessageService>()
 			.AddSingleton<ChatLogRepository>()
 			.AddSingleton<Rest.ChatLogService>()
-			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>())));
+			.AddSingleton<ChatRetention>()
+			.AddSingleton<MatchChat>()
+			.AddSingleton<Realtime.ChatSending>()
+			.AddSingleton<Rest.StaffWebChatService>()
+			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<ChatRepository>())));
 	}
 }
