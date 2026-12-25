@@ -552,11 +552,12 @@ namespace GenOnlineService.Rest
 						blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
 						groupsAt = now;
 					}
-					// false once the permission is gone, which can happen while a long batch is read and written. The page then connects again without it
+					// false once the stream has to end, also in the middle of a long look back: its time is up, the role or the log permission is gone, or this copy handed over.
+					// Only a new line or a ping tells the page that it is up to date, so the next connection looks back over the same time again
 					async Task<bool> SendAsync(List<ChatMessage> rows)
 					{
 						// a member removed since the last reload gets no group line written after that, and a block since then holds for private lines too
-						if (groupsAt != now && rows.Any(r => r.Kind is ChatMessageKinds.Group or ChatMessageKinds.Direct))
+						if (rows.Any(r => r.Kind is ChatMessageKinds.Group or ChatMessageKinds.Direct))
 						{
 							await ReloadAsync();
 						}
@@ -564,7 +565,7 @@ namespace GenOnlineService.Rest
 						Dictionary<long, (string Name, int Tag)> names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
 						foreach (ChatMessage row in rows)
 						{
-							if (logs && !ReadsLogs(me))
+							if (time.GetUtcNow().UtcDateTime >= end || !Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || (logs && !ReadsLogs(me)) || !Failover.RealtimeFailover.Serving)
 							{
 								return false;
 							}

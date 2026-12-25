@@ -810,6 +810,61 @@ public class StaffWebChatTests
 		Assert.DoesNotContain("second lobby line", written);
 	}
 
+	private sealed class ShiftedClock : TimeProvider
+	{
+		public TimeSpan Shift { get; set; }
+
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Shift;
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ALongLookBackChecksTheTimeTheRoleAndTheGroupAgain(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(_, long warden) = await Person(probe, "Warden", StaffRoles.Moderator);
+		(_, long plain) = await Person(probe, "Plain");
+		await using AppDbContext db = probe.Open();
+		await StaffRoles.Reload(db);
+		long group = (await Database.Chat.CreateGroup(db, plain, "Friends", [warden])).Group.ID;
+		// more translated lines than one batch
+		db.ChatMessages.AddRange(Enumerable.Range(0, StaffChatLogs.LiveBatch + 20).Select(i => new ChatMessage { Kind = ChatMessageKinds.Group, GroupID = group, SenderID = plain, Type = ChatMessageTypes.Chat, Content = "Salut", Translation = "[FR] Hi", CreatedAt = DateTime.UtcNow }));
+		await db.SaveChangesAsync();
+		long last = await Database.Chat.LastMessageId(db);
+
+		// the step runs right after the first line was written
+		async Task<(int Lines, bool Ping)> Run(TimeProvider clock, Func<AppDbContext, Task> step)
+		{
+			using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+			var context = new DefaultHttpContext();
+			var body = new HookedBody("[FR] Hi", async () =>
+			{
+				await using AppDbContext other = probe.Open();
+				await step(other);
+			});
+			context.Response.Body = body;
+			await StaffWebChat.StreamAsync(new ProbeFactory(probe), null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, last, TimeSpan.Zero, context.Response, clock, stop.Token);
+			string written = Encoding.UTF8.GetString(body.ToArray());
+			return (written.Split("[FR] Hi").Length - 1, written.Contains(": ping"));
+		}
+
+		var late = new ShiftedClock();
+		Assert.Equal((1, false), await Run(late, _ =>
+		{
+			late.Shift = StaffWebChat.LiveDuration;
+			return Task.CompletedTask;
+		}));
+		Assert.Equal((StaffChatLogs.LiveBatch, false), await Run(new JumpingClock(StaffWebChat.LiveDuration * 2), other => other.ChatGroupMembers.Where(m => m.GroupID == group && m.UserID == warden).ExecuteDeleteAsync()));
+		db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = group, UserID = warden, JoinedAt = DateTime.UtcNow });
+		await db.SaveChangesAsync();
+		Assert.Equal((1, false), await Run(TimeProvider.System, async other =>
+		{
+			await other.UserRoles.Where(r => r.UserID == warden).ExecuteDeleteAsync();
+			await StaffRoles.Reload(other);
+		}));
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AChatIsReadOnlyUpToTheLineThePageHas(string provider)
