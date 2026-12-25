@@ -65,6 +65,8 @@ public sealed class MobileClientTests : IAsyncLifetime
 
 	private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 	private readonly object? m_previousHub = s_hub.GetValue(null);
+	private readonly LobbyManager m_previousLobbies = SessionRegistry.Shared.Lobbies;
+	private readonly LobbyManager m_previousQueueLobbies = MatchmakingQueue.Shared.Lobbies;
 	private long m_userID;
 
 	public Task InitializeAsync() => Task.CompletedTask;
@@ -78,6 +80,8 @@ public sealed class MobileClientTests : IAsyncLifetime
 			GameSessions.ForgetCached();
 		}
 		ServiceLocator.Services = m_previousServices;
+		SessionRegistry.Shared.Lobbies = m_previousLobbies;
+		MatchmakingQueue.Shared.Lobbies = m_previousQueueLobbies;
 		s_hub.SetValue(null, m_previousHub);
 	}
 
@@ -90,9 +94,11 @@ public sealed class MobileClientTests : IAsyncLifetime
 			services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
 			services.AddSignalR();
 			services.AddSingleton(new PermissionTickets(null, null, "test"));
-			services.AddSingleton(sp => new LobbyManager(sp, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared));
+			services.AddSingleton(sp => new LobbyManager(sp, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared));
 		}, [.. s_clients, .. settings ?? []]);
 		ServiceLocator.Services = browser.Services;
+		SessionRegistry.Shared.Lobbies = browser.Services.GetRequiredService<LobbyManager>();
+		MatchmakingQueue.Shared.Lobbies = SessionRegistry.Shared.Lobbies;
 		RealtimeOut.Initialize(browser.Services.GetRequiredService<IHubContext<RealtimeHub, IRealtimeClient>>());
 		await browser.SeedClients();
 		await browser.SignUp("Ranger", "ranger@example.org");
@@ -383,7 +389,7 @@ public sealed class MobileClientTests : IAsyncLifetime
 		ClaimsPrincipal caller = await CallerOf(browser, play);
 		IServiceProvider services = browser.Services;
 		using IServiceScope scope = services.CreateScope();
-		var hub = new RealtimeHub(services.GetRequiredService<IDbContextFactory<AppDbContext>>(), null!, null!, scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>(), NullLogger<RealtimeHub>.Instance, null!, SessionRegistry.Shared) { Context = new Caller() };
+		var hub = new RealtimeHub(services.GetRequiredService<IDbContextFactory<AppDbContext>>(), null!, null!, scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>(), NullLogger<RealtimeHub>.Instance, null!, SessionRegistry.Shared, MatchmakingQueue.Shared) { Context = new Caller() };
 		Assert.True(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
 
 		// the connection read the registration just before the leave deleted it, so this copy's cache still holds it
