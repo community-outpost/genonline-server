@@ -3866,15 +3866,14 @@ textarea.gp-textarea, .gp-section textarea.gp-textarea { height: auto; min-heigh
 
 /* staff chat: rooms, lines and one side panel. On a phone one of the three fills the screen */
 .go-page:has(> .go-chat) {
-  max-width: none;
-  padding-block: var(--go-space-2) 0;
+  padding-bottom: 0;
 }
 
 .go-chat {
   position: relative;
   display: grid;
   grid-template-columns: 16rem minmax(0, 1fr);
-  height: var(--go-chat-height, calc(100dvh - 6.5rem));
+  height: var(--go-chat-height, calc(100dvh - 7rem));
   min-height: 0;
   padding-bottom: var(--go-space-4);
 }
