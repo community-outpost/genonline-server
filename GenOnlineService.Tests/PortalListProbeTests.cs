@@ -34,10 +34,10 @@ public class PortalListProbeTests
 			await db.SaveChangesAsync();
 		}
 
-		Assert.Equal(["newest", "late", "after", "before"], (await Database.Chat.GetLog(db, null, null, null, null, null, null, 50)).Select(m => m.Content));
-		Assert.Equal(["late", "before"], (await Database.Chat.GetLog(db, null, null, null, null, end, null, 50)).Select(m => m.Content));
-		Assert.Equal(["late"], (await Database.Chat.GetLog(db, null, null, null, end.AddMinutes(-5), end, null, 50)).Select(m => m.Content));
-		Assert.Empty(await Database.Chat.GetLog(db, null, null, null, null, end.AddDays(-1), null, 50));
+		Assert.Equal(["newest", "late", "after", "before"], (await new ChatLogRepository().GetLog(db, null, null, null, null, null, null, 50)).Select(m => m.Content));
+		Assert.Equal(["late", "before"], (await new ChatLogRepository().GetLog(db, null, null, null, null, end, null, 50)).Select(m => m.Content));
+		Assert.Equal(["late"], (await new ChatLogRepository().GetLog(db, null, null, null, end.AddMinutes(-5), end, null, 50)).Select(m => m.Content));
+		Assert.Empty(await new ChatLogRepository().GetLog(db, null, null, null, null, end.AddDays(-1), null, 50));
 	}
 
 	[ProbeTheory]
@@ -61,7 +61,7 @@ public class PortalListProbeTests
 			}
 		}
 
-		PortalChatConversations found = await StaffChatLogs.ConversationsAsync(new ProbeFactory(probe), null);
+		PortalChatConversations found = await ProbeServices.ChatLogs(probe).ConversationsAsync();
 		Assert.Contains(new PortalChatConversation { Conversation = "channel:900", Name = "Closed room", Detail = "disabled" }, found.Channels);
 		Assert.Equal(["match:5", "lobby:8"], found.Recent.Select(c => c.Conversation));
 		Assert.Equal("Rush hour", found.Recent[0].Name);
@@ -93,12 +93,12 @@ public class PortalListProbeTests
 			await db.SaveChangesAsync();
 		}
 
-		Assert.Equal(third.ID, await Database.Chat.LastMessageId(db));
-		Assert.Equal(["second", "elsewhere", "third"], (await Database.Chat.GetLogAfter(db, null, null, null, first.ID, null, 50)).Select(m => m.Content));
-		Assert.Equal(["second", "third"], (await Database.Chat.GetLogAfter(db, ChatMessageKinds.Channel, 1, null, first.ID, null, 50)).Select(m => m.Content));
-		Assert.Equal(["elsewhere"], (await Database.Chat.GetLogAfter(db, null, null, friend, 0, null, 50)).Select(m => m.Content));
-		Assert.Equal(["elsewhere", "third"], (await Database.Chat.GetLogAfter(db, null, null, null, 0, now.AddSeconds(-30), 50)).Select(m => m.Content));
-		Assert.Equal(["first"], (await Database.Chat.GetLogAfter(db, null, null, null, 0, null, 1)).Select(m => m.Content));
+		Assert.Equal(third.ID, await new ChatLogRepository().LastMessageId(db));
+		Assert.Equal(["second", "elsewhere", "third"], (await new ChatLogRepository().GetLogAfter(db, null, null, null, first.ID, null, 50)).Select(m => m.Content));
+		Assert.Equal(["second", "third"], (await new ChatLogRepository().GetLogAfter(db, ChatMessageKinds.Channel, 1, null, first.ID, null, 50)).Select(m => m.Content));
+		Assert.Equal(["elsewhere"], (await new ChatLogRepository().GetLogAfter(db, null, null, friend, 0, null, 50)).Select(m => m.Content));
+		Assert.Equal(["elsewhere", "third"], (await new ChatLogRepository().GetLogAfter(db, null, null, null, 0, now.AddSeconds(-30), 50)).Select(m => m.Content));
+		Assert.Equal(["first"], (await new ChatLogRepository().GetLogAfter(db, null, null, null, 0, null, 1)).Select(m => m.Content));
 	}
 
 	[ProbeTheory]

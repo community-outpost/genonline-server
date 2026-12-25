@@ -331,6 +331,9 @@ namespace GenOnlineService
 		public static IServiceCollection AddChat(this IServiceCollection services) => services
 			.AddSingleton<ChatRepository>()
 			.AddSingleton<ReportRepository>()
-			.AddSingleton<MessageService>();
+			.AddSingleton<MessageService>()
+			.AddSingleton<ChatLogRepository>()
+			.AddSingleton<Rest.ChatLogService>()
+			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>())));
 	}
 }

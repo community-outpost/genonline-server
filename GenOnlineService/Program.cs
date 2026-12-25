@@ -1318,7 +1318,7 @@ namespace GenOnlineService
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
 			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
-			GenOnlineService.ChatTranslator.Initialize(app.Configuration, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
+			GenOnlineService.ChatTranslation.Shared = app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
 			if (app.Services.GetRequiredService<EpicSanctionsClient>().Config == null)
 			{

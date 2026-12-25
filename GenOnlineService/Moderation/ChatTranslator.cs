@@ -45,8 +45,6 @@ namespace GenOnlineService
 
 		private static readonly ILogger s_log = AppLog.For(typeof(ChatTranslator));
 
-		public static ChatTranslator? Current { get; private set; }
-
 		private readonly Settings m_settings;
 		private readonly HttpClient m_http;
 		private readonly IDbContextFactory<AppDbContext>? m_dbFactory;
@@ -70,16 +68,16 @@ namespace GenOnlineService
 			m_time = time;
 		}
 
-		public static void Initialize(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory)
+		public static ChatTranslator? Create(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory)
 		{
 			Settings? settings = Load(config);
 			if (settings == null)
 			{
 				s_log.LogInformation("Chat translation is off because Translation:url, or Translation:api_key for Azure, is missing");
-				return;
+				return null;
 			}
 			HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-			Current = new ChatTranslator(settings, http, dbFactory, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
+			return new ChatTranslator(settings, http, dbFactory, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
 		}
 
 		// Translation:provider picks LibreTranslate, the default, or Azure, which is off without a key
@@ -118,16 +116,6 @@ namespace GenOnlineService
 		{
 			HashSet<long> holders = staff.ToHashSet();
 			return (audience ?? holders).Where(holders.Contains).Distinct().ToArray();
-		}
-
-		// Fire and forget, every failure ends here as a log line
-		public static void Fire(ChatMessage stored, IEnumerable<long>? audience)
-		{
-			ChatTranslator? translator = Current;
-			if (translator != null)
-			{
-				_ = Task.Run(() => translator.ProcessAsync(stored, audience?.ToArray()));
-			}
 		}
 
 		internal async Task ProcessAsync(ChatMessage stored, IReadOnlyList<long>? audience)

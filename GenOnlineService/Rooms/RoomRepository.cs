@@ -32,6 +32,9 @@ namespace GenOnlineService.Rooms
 
 		public Task<List<ChatRoomRow>> AllAsync(AppDbContext db) => db.ChatRooms.AsNoTracking().ToListAsync();
 
+		public Task<List<ChatRoomRow>> InOrderAsync(AppDbContext db, CancellationToken cancellationToken = default) =>
+			db.ChatRooms.AsNoTracking().OrderBy(r => r.ParentID).ThenBy(r => r.Position).ToListAsync(cancellationToken);
+
 		public Task<List<ChatRoomRow>> AllForUpdateAsync(AppDbContext db) => db.ChatRooms.AsTracking().ToListAsync();
 
 		public Task<ChatRoomRow?> ForUpdateAsync(AppDbContext db, int roomID) => db.ChatRooms.AsTracking().FirstOrDefaultAsync(r => r.ID == roomID);

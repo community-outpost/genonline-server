@@ -119,7 +119,7 @@ public class ChatTranslationTests
 	[Fact]
 	public async Task AStaffRequestIsRefusedWhileTranslationIsOff()
 	{
-		(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(null!, null, new Database.ModerationActor(), 41);
+		(PortalChatLogLine? line, Failure? failure) = await ProbeServices.ChatLogs((IDbContextFactory<AppDbContext>)null!, null).TranslateAsync(new Database.ModerationActor(), 41);
 		Assert.Null(line);
 		Assert.Equal(RestCodes.ServiceUnavailable, failure?.Code);
 	}
@@ -143,13 +143,13 @@ public class ChatTranslationTests
 		ChatTranslator translator = Translator(handler);
 		ProbeFactory factory = new(probe);
 
-		(PortalChatLogLine? line, Failure? failure) = await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine);
+		(PortalChatLogLine? line, Failure? failure) = await ProbeServices.ChatLogs(factory, translator).TranslateAsync(new Database.ModerationActor(), channelLine);
 		Assert.Null(failure);
 		Assert.Equal("[FR] Good game everyone", line?.Translation);
-		Assert.Equal("[FR] Good game everyone", (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), channelLine)).Line?.Translation);
+		Assert.Equal("[FR] Good game everyone", (await ProbeServices.ChatLogs(factory, translator).TranslateAsync(new Database.ModerationActor(), channelLine)).Line?.Translation);
 		Assert.Equal(2, handler.Requests.Count);
 
-		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, new Database.ModerationActor(), directLine)).Failure?.Code);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.ChatLogs(factory, translator).TranslateAsync(new Database.ModerationActor(), directLine)).Failure?.Code);
 		Assert.Equal(2, handler.Requests.Count);
 		await using AppDbContext check = probe.Open();
 		Assert.Equal(2, await check.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView));
@@ -182,11 +182,11 @@ public class ChatTranslationTests
 
 		foreach (long id in new[] { evidence, context, playerEvidence })
 		{
-			Assert.Null((await StaffChatLogs.TranslateAsync(factory, translator, reviewer, id, evidenceOnly: true)).Failure);
+			Assert.Null((await ProbeServices.ChatLogs(factory, translator).TranslateAsync(reviewer, id, evidenceOnly: true)).Failure);
 		}
-		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, reviewer, other, evidenceOnly: true)).Failure?.Code);
-		Assert.Equal(ErrorCodes.NotFound, (await StaffChatLogs.TranslateAsync(factory, translator, service, evidence, evidenceOnly: true)).Failure?.Code);
-		Assert.Null((await StaffChatLogs.TranslateAsync(factory, translator, service, other)).Failure);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.ChatLogs(factory, translator).TranslateAsync(reviewer, other, evidenceOnly: true)).Failure?.Code);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.ChatLogs(factory, translator).TranslateAsync(service, evidence, evidenceOnly: true)).Failure?.Code);
+		Assert.Null((await ProbeServices.ChatLogs(factory, translator).TranslateAsync(service, other)).Failure);
 	}
 
 	[Fact]
@@ -201,7 +201,7 @@ public class ChatTranslationTests
 		Assert.True(retryAfterMs > 0);
 		Assert.True(TranslateRateLimiter.TryConsume(23, out _));
 		Database.ModerationActor reviewer = new() { Kind = AuditActorKinds.User, UserID = 22, Name = "user:22", Source = ModerationSources.Api };
-		Assert.Equal(ErrorCodes.RateLimited, (await StaffChatLogs.TranslateAsync(null!, Translator(new FakeLibreTranslate(French)), reviewer, 9999)).Failure?.Code);
+		Assert.Equal(ErrorCodes.RateLimited, (await ProbeServices.ChatLogs((IDbContextFactory<AppDbContext>)null!, Translator(new FakeLibreTranslate(French))).TranslateAsync(reviewer, 9999)).Failure?.Code);
 	}
 
 	[Fact]
