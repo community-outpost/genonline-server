@@ -190,6 +190,10 @@ public sealed partial class MatchmakingQueue
 {
 	// The one queue of the running service: the container hands it out; static code that cannot take it reads it here
 	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue();
+	
+	// Set once by the host after the container is built: the lobby manager takes this queue, so neither can take the other by constructor
+	internal LobbyManager Lobbies { get; set; } = null!;
+	
 
 	private static readonly ILogger s_log = AppLog.For("MatchmakingManager"); // the category the class had before it became this one
 	// World Series 2026 Qualification in September requires the matchmaking to be
@@ -491,7 +495,7 @@ public sealed partial class MatchmakingQueue
 
 		private async Task CreateFormationLobbyAsync(Playlist playlist, Formation formation)
 		{
-			var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+			var lobbyManager = m_queue.Lobbies;
 			try
 			{
 				using var scope = ServiceLocator.Services.CreateScope();
@@ -963,7 +967,7 @@ public sealed partial class MatchmakingQueue
 
 		private async Task AbortQuickMatchAutoStartAsync(MatchRequeueReason reason, bool dropNonJoiners = false)
 		{
-			LobbyManager lobbies = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+			LobbyManager lobbies = m_queue.Lobbies;
 			Lobby? held = m_LobbyID == -1 ? null : lobbies.GetLobby(m_LobbyID);
 			if (held != null && !await held.TryReserveForStartAsync())
 			{
@@ -1004,7 +1008,7 @@ public sealed partial class MatchmakingQueue
 				}
 				AppMetrics.RecordMatchmakingMatch(PlaylistID.ToString(CultureInfo.InvariantCulture), "setup_aborted");
 
-				LobbyManager lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+				LobbyManager lobbyManager = m_queue.Lobbies;
 				Lobby? quickMatchLobby = lobbyManager.GetLobby(abortedLobbyID);
 				if (quickMatchLobby != null)
 				{
@@ -1083,7 +1087,7 @@ public sealed partial class MatchmakingQueue
 				return;
 			}
 
-			var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+			var lobbyManager = m_queue.Lobbies;
 
 			if (FrozenOrReleasedByHandover(lobbyManager))
 			{
@@ -1457,7 +1461,7 @@ public sealed partial class MatchmakingQueue
 			queued.UnionWith(bucket.QueuedSessions());
 		}
 
-		var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+		var lobbyManager = Lobbies;
 		foreach (UserSession session in queued)
 		{
 			await lobbyManager.CancelMatchmakingAsync(session);
@@ -1875,7 +1879,7 @@ public sealed partial class MatchmakingQueue
 			plr.MatchmakingStateLock.Release();
 		}
 
-		var lobbyManager = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+		var lobbyManager = Lobbies;
 		foreach (var entry in detached.Members)
 			await lobbyManager.RemoveMatchmakingMemberAsync(entry.Lobby, entry.Member);
 
@@ -1897,7 +1901,7 @@ public sealed partial class MatchmakingQueue
 
 	private MatchmakingDetachment RemovePlayerFromAllBuckets(UserSession player)
 	{
-		var lobbies = ServiceLocator.Services.GetRequiredService<LobbyManager>();
+		var lobbies = Lobbies;
 		bool rejected = false;
 		List<(Lobby, LobbyMember)> members = new();
 		foreach (var buckets in m_dictMatchmakingBuckets.Values)
@@ -1940,6 +1944,6 @@ public sealed partial class MatchmakingQueue
 		}
 	}
 
-	public static Task DeregisterPlayerAsync(UserSession player) =>
-		ServiceLocator.Services.GetRequiredService<LobbyManager>().CancelMatchmakingAsync(player);
+	public Task DeregisterPlayerAsync(UserSession player) =>
+		Lobbies.CancelMatchmakingAsync(player);
 }
