@@ -73,7 +73,7 @@ namespace GenOnlineService.Realtime
 			Database.ChatPage page;
 			if (kind == "channel")
 			{
-				if (!RoomCatalog.Rooms.Any(room => room.ID == targetID))
+				if (!m_rooms.Current.Rooms.Any(room => room.ID == targetID))
 				{
 					return Result.NotFound("channel");
 				}

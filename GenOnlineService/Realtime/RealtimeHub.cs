@@ -51,11 +51,13 @@ namespace GenOnlineService.Realtime
 		private readonly SignInRevocation m_endedSignIns;
 		private readonly SocialService m_social;
 		private readonly TextRules.TextRuleService m_textRules;
+		private readonly Rooms.RoomService m_rooms;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, Rooms.RoomService rooms)
 		{
 			m_social = social;
 			m_textRules = textRules;
+			m_rooms = rooms;
 			m_gameSessions = gameSessions;
 			m_endedSignIns = endedSignIns;
 			m_sanctions = sanctions;
@@ -223,7 +225,7 @@ namespace GenOnlineService.Realtime
 				Features = ReadyFeatures(userID),
 				ChatFilterRevision = m_textRules.Current.ChatFilter.Revision,
 				Badges = RealtimeBadges.Definitions(StaffRoles.Catalog),
-				Channels = RoomCatalog.Channels(),
+				Channels = m_rooms.Current.Channels(),
 				Limits = BuildLimits(),
 				PingBeacons = GenOnlineService.PingBeacons.Current
 			};

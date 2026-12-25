@@ -1975,7 +1975,7 @@ public async Task FinalizeACChecks()
 			RefreshLobbyNamesLocked();
 
 			Int16 oldRoom = playerSession.networkRoomID;
-			playerSession.TryUpdateSessionNetworkRoom(-1);
+			playerSession.ClearSessionNetworkRoom();
 			RealtimeHub.LeaveRoomForLobby(playerSession, oldRoom);
 
 			playerSession.UpdateSessionLobbyID(LobbyID);
