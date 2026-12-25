@@ -27,8 +27,16 @@ namespace GenOnlineService.Tests
 		// shortcut: reads the sources, so a global using of a transport namespace would pass unseen; check the compiled references once one is added
 		private static readonly Regex s_transport = new(@"\bGenOnlineService\.(Rest|Realtime)\b", RegexOptions.Compiled);
 
+		// The live state owners: the database code gets what it stores passed in and never reaches for them
+		private static readonly Regex s_liveOwners = new(@"\b(LobbyManager|MatchmakingQueue|SessionRegistry|RealtimeOut|RealtimeHub|ServiceLocator)\b", RegexOptions.Compiled);
+
 		[Fact]
-		public void TheDatabaseCodeNamesNeitherRestNorRealtime()
+		public void TheDatabaseCodeNamesNeitherRestNorRealtime() => AssertNoMatch(s_transport, "a transport namespace");
+
+		[Fact]
+		public void TheDatabaseCodeReachesForNoLiveStateOwner() => AssertNoMatch(s_liveOwners, "a live state owner");
+
+		private static void AssertNoMatch(Regex pattern, string what)
 		{
 			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
 			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
@@ -47,13 +55,13 @@ namespace GenOnlineService.Tests
 				string[] lines = File.ReadAllLines(file);
 				for (int i = 0; i < lines.Length; i++)
 				{
-					if (s_transport.IsMatch(lines[i]))
+					if (pattern.IsMatch(lines[i]))
 					{
 						found.Add($"{Path.GetFileName(file)}:{i + 1}");
 					}
 				}
 			}
-			Assert.True(found.Count == 0, "Database names a transport namespace at " + String.Join(", ", found));
+			Assert.True(found.Count == 0, $"Database names {what} at " + String.Join(", ", found));
 		}
 	}
 }

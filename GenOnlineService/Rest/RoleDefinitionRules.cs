@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 
 namespace GenOnlineService.Rest
 {

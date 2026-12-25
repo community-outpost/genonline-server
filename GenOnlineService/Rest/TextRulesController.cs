@@ -18,7 +18,6 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using GenOnlineService.TextRules;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

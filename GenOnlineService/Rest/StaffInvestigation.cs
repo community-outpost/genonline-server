@@ -20,7 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.Investigation;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.Globalization;
