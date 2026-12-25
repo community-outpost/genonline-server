@@ -77,7 +77,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.NotFound("channel");
 				}
-				page = await Database.Chat.GetChannelHistory(db, targetID, before, request.Limit, blocked);
+				page = await m_chat.GetChannelHistory(db, targetID, before, request.Limit, blocked);
 			}
 			else if (kind == "lobby")
 			{
@@ -87,7 +87,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.Fail(ErrorCodes.LobbyNotMember);
 				}
-				page = await Database.Chat.GetLobbyHistory(db, targetID, lobby.TimeCreated, before, request.Limit, blocked);
+				page = await m_chat.GetLobbyHistory(db, targetID, lobby.TimeCreated, before, request.Limit, blocked);
 			}
 			else if (kind == "group")
 			{
@@ -97,7 +97,7 @@ namespace GenOnlineService.Realtime
 				}
 
 				// members who block each other stay in the group and never see each other's messages
-				page = await Database.Chat.GetGroupHistory(db, targetID, before, request.Limit, blocked);
+				page = await m_chat.GetGroupHistory(db, targetID, before, request.Limit, blocked);
 			}
 			else
 			{
@@ -111,7 +111,7 @@ namespace GenOnlineService.Realtime
 				{
 					return Result.Success(new HistoryData());
 				}
-				page = await Database.Chat.GetDirectHistory(db, me, targetID, before, request.Limit);
+				page = await m_chat.GetDirectHistory(db, me, targetID, before, request.Limit);
 			}
 
 			Dictionary<long, (string Name, int Tag)> names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
@@ -141,7 +141,7 @@ namespace GenOnlineService.Realtime
 				}
 
 				// an unchanged marker or an empty conversation is already read
-				if (!await Database.Chat.MarkConversationRead(db, me, conversation))
+				if (!await m_chat.MarkConversationRead(db, me, conversation))
 				{
 					return Result.Success();
 				}
@@ -159,7 +159,7 @@ namespace GenOnlineService.Realtime
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				HashSet<long> blocked = await BlockedEitherWayAsync(db, me);
-				page = await Database.Chat.GetChannelHistory(db, channelID, null, HistorySize, blocked);
+				page = await m_chat.GetChannelHistory(db, channelID, null, HistorySize, blocked);
 				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
 			}
 
@@ -174,7 +174,7 @@ namespace GenOnlineService.Realtime
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				HashSet<long> blocked = await BlockedEitherWayAsync(db, me);
-				page = await Database.Chat.GetLobbyHistory(db, lobby.LobbyID, lobby.TimeCreated, null, LobbyHistorySize, blocked);
+				page = await m_chat.GetLobbyHistory(db, lobby.LobbyID, lobby.TimeCreated, null, LobbyHistorySize, blocked);
 				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
 			}
 
@@ -245,10 +245,10 @@ namespace GenOnlineService.Realtime
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				blocked = await BlockedEitherWayAsync(db, me);
-				direct = await ListedDirectConversationsAsync(db, me, blocked);
+				direct = await ListedDirectConversationsAsync(m_chat, db, me, blocked);
 				friendsSince = await Database.Social.GetFriendsSince(db, me);
 				groups = await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
-				groupConversations = await Database.Chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
+				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
 				invites = await Database.GroupStore.GetInvitesOf(db, me, DateTime.UtcNow);
 
 				IEnumerable<long> people = direct.Select(c => c.OtherUserID)
@@ -301,10 +301,10 @@ namespace GenOnlineService.Realtime
 
 		// blocked: users blocked either way with me. Lists conversations with friends and no block either way, plus staff conversations whatever the friendship or block.
 		// A former friend's conversation stays stored but is not listed and its unread messages no longer count.
-		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
+		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(ChatRepository chat, AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
 		{
 			HashSet<long> friends = await Database.Social.GetFriends(db, me);
-			return await Database.Chat.GetDirectConversations(db, me, DirectConversationsMax, other => IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
+			return await chat.GetDirectConversations(db, me, DirectConversationsMax, other => IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
 		}
 
 		// True when either user holds chat.message_anyone, a block then does not hide their direct conversation

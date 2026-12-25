@@ -191,7 +191,7 @@ public class ClanProbeTests
 		long clan = await ClanOf(db, 1, "ABC");
 		await Database.GroupStore.AddClanMember(db, clan, 2);
 		await Invites(db, clan, [3], DateTime.UtcNow);
-		await Database.Chat.SetReadMarker(db, 2, Database.Chat.GroupConversationKey(clan), 0);
+		await new ChatRepository().SetReadMarker(db, 2, Database.Chat.GroupConversationKey(clan), 0);
 
 		await Database.Chat.DeleteUserData(db, 1);
 		Database.GroupInfo left = (await Database.Chat.GetGroup(db, clan))!;

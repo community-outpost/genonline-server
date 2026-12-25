@@ -2,6 +2,7 @@ using System.Text.Json;
 using GenOnlineService.Rest;
 using GenOnlineService.Rules;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Identity;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -174,17 +175,17 @@ public class CaseTests
 		await new AdminBrowser(probe).SignUp("Suspect", "suspect@example.org");
 		User witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!;
 		User suspect = (await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!;
-		var factory = new ProbeFactory(probe);
+		var messages = new MessageService(new ProbeFactory(probe), new ChatRepository(), new ReportRepository(), new UserRepository(), new SessionRegistry());
 
-		Result<Api.CreateReportResponse> unknown = await MessageActions.ReportAsync(factory, witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "spam" });
+		Result<Api.CreateReportResponse> unknown = await messages.ReportAsync(witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "spam" });
 		Assert.Equal(ErrorCodes.InvalidArgument, unknown.Code);
-		Result<Api.CreateReportResponse> notShared = await MessageActions.ReportAsync(factory, witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "cheating", MatchId = 424242 });
+		Result<Api.CreateReportResponse> notShared = await messages.ReportAsync(witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "cheating", MatchId = 424242 });
 		Assert.Equal(ErrorCodes.InvalidArgument, notShared.Code);
 		Assert.Contains("match_id", JsonSerializer.Serialize(notShared.Params));
-		Result<Api.CreateReportResponse> message = await MessageActions.ReportAsync(factory, witness.ID, new Api.CreateReportRequest { MessageId = "1", Category = "cheating" });
+		Result<Api.CreateReportResponse> message = await messages.ReportAsync(witness.ID, new Api.CreateReportRequest { MessageId = "1", Category = "cheating" });
 		Assert.Equal(ErrorCodes.InvalidArgument, message.Code);
 
-		Result<Api.CreateReportResponse> filed = await MessageActions.ReportAsync(factory, witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "griefing", Reason = "blocked the base" });
+		Result<Api.CreateReportResponse> filed = await messages.ReportAsync(witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "griefing", Reason = "blocked the base" });
 		Assert.True(filed.Ok);
 		await using AppDbContext db = probe.Open();
 		PlayerReport report = await db.PlayerReports.SingleAsync(r => r.ReportedUserID == suspect.ID);

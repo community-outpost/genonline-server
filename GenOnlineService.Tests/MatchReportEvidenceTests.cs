@@ -14,33 +14,33 @@ public class MatchReportEvidenceTests
 	[Fact]
 	public void EveryoneLinesAreVisibleToAnyReporter()
 	{
-		Assert.Equal([1L], MessageActions.VisibleMatchLines([Line(1, ChatMessageScopes.Everyone)], 1, 7).Select(m => m.ID));
+		Assert.Equal([1L], MessageService.VisibleMatchLines([Line(1, ChatMessageScopes.Everyone)], 1, 7).Select(m => m.ID));
 	}
 
 	[Fact]
 	public void AllyLinesNeedTheReporterAmongTheRecipients()
 	{
 		ChatMessage[] lines = [Line(1, ChatMessageScopes.Allies, "1,3"), Line(2, ChatMessageScopes.Allies, "3,4"), Line(3, ChatMessageScopes.Allies)];
-		Assert.Equal([1L], MessageActions.VisibleMatchLines(lines, 1, 7).Select(m => m.ID));
+		Assert.Equal([1L], MessageService.VisibleMatchLines(lines, 1, 7).Select(m => m.ID));
 	}
 
 	[Fact]
 	public void SelfLinesStayHiddenFromTheReporter()
 	{
-		Assert.Empty(MessageActions.VisibleMatchLines([Line(1, ChatMessageScopes.Self), Line(2, ChatMessageScopes.Self, "3")], 1, 7));
+		Assert.Empty(MessageService.VisibleMatchLines([Line(1, ChatMessageScopes.Self), Line(2, ChatMessageScopes.Self, "3")], 1, 7));
 	}
 
 	[Fact]
 	public void OtherMatchesAndOtherKindsAreLeftOut()
 	{
-		Assert.Empty(MessageActions.VisibleMatchLines([Line(1, ChatMessageScopes.Everyone, matchID: 8), Line(2, ChatMessageScopes.Everyone, kind: ChatMessageKinds.Lobby)], 1, 7));
+		Assert.Empty(MessageService.VisibleMatchLines([Line(1, ChatMessageScopes.Everyone, matchID: 8), Line(2, ChatMessageScopes.Everyone, kind: ChatMessageKinds.Lobby)], 1, 7));
 	}
 
 	[Fact]
 	public void TheLatestTenVisibleLinesStayOldestFirst()
 	{
 		ChatMessage[] lines = Enumerable.Range(1, 15).Select(i => Line(i, ChatMessageScopes.Everyone)).ToArray();
-		Assert.Equal(Enumerable.Range(6, 10).Select(i => (long)i), MessageActions.VisibleMatchLines(lines, 1, 7).Select(m => m.ID));
+		Assert.Equal(Enumerable.Range(6, 10).Select(i => (long)i), MessageService.VisibleMatchLines(lines, 1, 7).Select(m => m.ID));
 	}
 
 	[Fact]

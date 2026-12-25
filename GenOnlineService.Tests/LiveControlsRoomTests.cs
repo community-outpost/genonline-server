@@ -168,7 +168,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository());
 
 		Result<Empty> set = await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 30, Locked = true, Reason = "raid" });
 
@@ -200,7 +200,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository());
 
 		Assert.Equal(ErrorCodes.NotFound, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), 501, new RoomModerationRequest { Locked = true })).Code);
 		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = RoomService.MaximumSlowModeS + 1 })).Code);
@@ -229,18 +229,18 @@ public class LiveControlsRoomProbeTests
 		List<long> recent = [];
 		for (int i = 0; i < 3; i++)
 		{
-			recent.Add((await Database.Chat.InsertChannelMessage(db, RoomID, player, "text", $"spam {i}")).ID);
+			recent.Add((await new ChatRepository().InsertChannelMessage(db, RoomID, player, "text", $"spam {i}")).ID);
 		}
-		long old = (await Database.Chat.InsertChannelMessage(db, RoomID, player, "text", "old")).ID;
+		long old = (await new ChatRepository().InsertChannelMessage(db, RoomID, player, "text", "old")).ID;
 		await db.ChatMessages.Where(m => m.ID == old).ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddHours(-2)));
-		long staff = (await Database.Chat.InsertChannelMessage(db, RoomID, admin, "text", "calm down")).ID;
-		long elsewhere = (await Database.Chat.InsertChannelMessage(db, 501, player, "text", "other room")).ID;
+		long staff = (await new ChatRepository().InsertChannelMessage(db, RoomID, admin, "text", "calm down")).ID;
+		long elsewhere = (await new ChatRepository().InsertChannelMessage(db, 501, player, "text", "other room")).ID;
 
 		List<(string Group, string Method, object? Event)> sent = new();
 		RealtimeOut.Initialize(new RecordingHub(sent));
 		try
 		{
-			Result<RoomClearResponse> cleared = await new RoomService(new OneContextFactory(probe), new RoomRepository()).ClearAsync(SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
+			Result<RoomClearResponse> cleared = await new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository()).ClearAsync(SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
 
 			Assert.True(cleared.Ok, cleared.Code);
 			Assert.Equal(3, cleared.Data!.Cleared);
@@ -273,7 +273,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository());
 		var actor = SanctionActions.ApiActorOf(42);
 
 		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { SinceS = 3600 })).Code);

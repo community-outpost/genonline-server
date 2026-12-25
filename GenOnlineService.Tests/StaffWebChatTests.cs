@@ -410,7 +410,7 @@ public class StaffWebChatTests
 
 	private static List<string> Texts(PageResponse response) => Json(response).GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("line").GetProperty("text").GetString()!).ToList();
 
-	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository());
+	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository());
 
 	private static async Task<RoomService> LoadedRooms(ProbeDatabase probe)
 	{
@@ -607,7 +607,7 @@ public class StaffWebChatTests
 		await StaffRoles.Reload(db);
 		await rooms.ReloadAsync(db);
 		await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "the oldest one");
-		async Task<PortalWebChatRooms> Rooms() => await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, warden, DateTime.UtcNow, CancellationToken.None);
+		async Task<PortalWebChatRooms> Rooms() => await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow, CancellationToken.None);
 		Assert.Equal(1, (await Rooms()).Unread);
 
 		// newer conversations push it off the list, and it still waits for an answer
@@ -1017,7 +1017,7 @@ public class StaffWebChatTests
 
 		// the room list names the match to a reader of the chat logs, and the players in it only to a reader of the lobby list
 		async Task<int> Listed(long reader) =>
-			(await StaffWebChat.RoomsAsync(new ProbeFactory(probe), lobbies, rooms, reader, DateTime.UtcNow)).Rooms.Single(r => r.Conversation == Database.Chat.MatchConversationKey(97121)).Players.Count;
+			(await StaffWebChat.RoomsAsync(new ProbeFactory(probe), lobbies, rooms, new ChatRepository(), reader, DateTime.UtcNow)).Rooms.Single(r => r.Conversation == Database.Chat.MatchConversationKey(97121)).Players.Count;
 		Assert.Equal(1, await Listed(chief));
 		Assert.Equal(0, await Listed(archivist));
 	}
@@ -1181,7 +1181,7 @@ public class StaffWebChatTests
 		await db.SaveChangesAsync();
 		await rooms.ReloadAsync(db);
 
-		List<string> listed = (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, warden, DateTime.UtcNow)).Rooms.Select(r => r.Conversation).ToList();
+		List<string> listed = (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow)).Rooms.Select(r => r.Conversation).ToList();
 		Assert.Contains("channel:512", listed);
 		Assert.DoesNotContain("channel:511", listed);
 		Dictionary<string, string> csrf = await moderator.Csrf();
@@ -1276,7 +1276,7 @@ public class StaffWebChatTests
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared + 1);
 
 		Task<int> Views() => db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
-		async Task<bool> ReadsLogs() => (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, warden, DateTime.UtcNow)).ReadsLogs;
+		async Task<bool> ReadsLogs() => (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow)).ReadsLogs;
 		Assert.Equal((0, false), (await Views(), await ReadsLogs()));
 		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Admin);
 		await StaffRoles.Reload(db);

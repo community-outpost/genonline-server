@@ -87,6 +87,7 @@ internal sealed class AdminBrowser
 		services.AddAccountSupport();
 		GenOnlineService.TextRules.TextRuleWiring.AddTextRules(services);
 		GenOnlineService.Rooms.RoomWiring.AddRooms(services);
+		services.AddChat();
 		services.AddSingleton(accounts);
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);
