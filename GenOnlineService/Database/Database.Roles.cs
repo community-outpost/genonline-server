@@ -87,6 +87,8 @@ namespace Database
 {
 	public static class StoredRoles
 	{
+		public static Task<List<string>> RolesOf(AppDbContext db, Int64 userID) => db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
+
 		// The roles as the checks read them, the built-in defaults while the tables are empty
 		public static async Task<RoleCatalog> LoadCatalogAsync(AppDbContext db, CancellationToken cancellationToken = default)
 		{

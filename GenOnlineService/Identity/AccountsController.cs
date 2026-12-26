@@ -1092,10 +1092,7 @@ namespace GenOnlineService.Identity
 		private async Task<string?> IntegrationNameOf(string clientID)
 		{
 			await using AppDbContext db = await Db.CreateDbContextAsync();
-			return await (from c in db.Clients.AsNoTracking()
-				join a in db.ServiceAccounts.AsNoTracking() on c.IntegrationID equals a.ID
-				where c.ClientID == clientID
-				select a.Name).FirstOrDefaultAsync();
+			return await ClientStore.IntegrationNameOf(db, clientID);
 		}
 
 		// The host the player is sent on to, OpenIddict having matched the address to the client's registered ones. The ASCII form,

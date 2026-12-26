@@ -579,6 +579,10 @@ namespace Database
 
 	public static class AntiCheat
 	{
+		// An open device finding (match 0) with the same reason, which is not raised twice
+		public static Task<bool> HasOpenDeviceFinding(AppDbContext db, Int64 userID, string reason) =>
+			db.AnticheatProbeReports.AnyAsync(r => r.UserId == userID && r.MatchId == 0 && r.ReviewedAt == null && r.Reason == reason);
+
 		// the witnesses of each EAC finding, in witness order
 		public static async Task<Dictionary<long, List<AnticheatEacWitness>>> EacWitnessesOf(AppDbContext db, IReadOnlyCollection<long> findingIDs, CancellationToken cancellationToken = default) =>
 			findingIDs.Count == 0 ? [] : (await db.AnticheatEacWitnesses.AsNoTracking()

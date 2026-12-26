@@ -125,7 +125,7 @@ namespace GenOnlineService.Identity
 			=> new(user.ID, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = user.ID, Name = $"user:{user.ID}", Source = ModerationSources.Api }, Manage: false);
 
 		private static async Task<long?> ClanOfAsync(AppDbContext db, long userID)
-			=> await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userID && m.ClanSlot == true).Select(m => (long?)m.GroupID).FirstOrDefaultAsync();
+			=> await Database.GroupStore.ClanOf(db, userID);
 
 		private async Task<long?> MyClanAsync(User user)
 		{
@@ -387,12 +387,12 @@ namespace GenOnlineService.Identity
 				List<long> everyone = new();
 				if (clan != null)
 				{
-					members = (await db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == clan.Group.ID).OrderBy(m => m.ID).ToListAsync())
+					members = (await Database.GroupStore.MembersOf(db, clan.Group.ID))
 						.Select(m => new ClanMemberRow(m.UserID, m.Rank, m.JoinedAt)).ToList();
 					everyone.AddRange(members.Select(m => m.UserID));
 					if (GroupRules.CanInvite(clan.RankOf(user.ID)))
 					{
-						sent = await db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == clan.Group.ID && i.ExpiresAt > now).OrderBy(i => i.CreatedAt).ToListAsync();
+						sent = await Database.GroupStore.OpenInvitesOf(db, clan.Group.ID, now);
 						everyone.AddRange(sent.Select(i => i.UserID));
 						HashSet<long> friends = await Database.Social.GetFriends(db, user.ID);
 						HashSet<long> blocked = await RealtimeHub.BlockedEitherWayAsync(db, user.ID);

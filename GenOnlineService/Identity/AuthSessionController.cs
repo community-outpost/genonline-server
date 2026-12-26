@@ -130,7 +130,7 @@ namespace GenOnlineService.Identity
 
 				// staff review the finding, the player is not told, and an open finding with the same text is not raised again
 				if (AntiCheatDataRules.Finding(client.Game, body.ContentHashes, body.DataArchives) is string finding
-					&& !await db.AnticheatProbeReports.AnyAsync(r => r.UserId == userID && r.MatchId == 0 && r.ReviewedAt == null && r.Reason == finding))
+					&& !await Database.AntiCheat.HasOpenDeviceFinding(db, userID, finding))
 				{
 					await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, 0, finding);
 				}
@@ -204,14 +204,14 @@ namespace GenOnlineService.Identity
 		public async Task<IActionResult> RevokeSessions(Int64 id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (!await db.Users.AnyAsync(u => u.ID == id))
+			if (!await Database.Users.Exists(db, id))
 			{
 				return NotFound(Problem("not_found", new { what = "user" }));
 			}
 
 			int revoked = await SessionRevocation.RevokeUser(id, false, "revoke_sessions");
 
-			db.AuditLog.Add(new AuditLogEntry
+			Database.Moderation.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = DateTime.UtcNow,
 				ActorKind = AuditActorKinds.ServiceAccount,
