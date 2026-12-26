@@ -69,7 +69,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? token = await db.ApiTokens.AsNoTracking().FirstOrDefaultAsync(t => t.ID == tokenID);
+			ApiToken? token = await Database.Tokens.Get(db, tokenID.Value);
 			return token == null ? RestResults.NotFound("token") : RestResults.Ok(InfoOf(token));
 		}
 
@@ -107,7 +107,7 @@ namespace GenOnlineService.Rest
 		private Task<ApiToken?> FindOwn(AppDbContext db, long tokenID)
 		{
 			Int64 me = Me;
-			return db.ApiTokens.AsTracking().FirstOrDefaultAsync(t => t.ID == tokenID && t.OwnerUserID == me);
+			return Database.Tokens.GetTrackedOfUser(db, tokenID, me);
 		}
 	}
 }

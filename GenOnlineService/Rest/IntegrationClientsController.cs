@@ -37,7 +37,7 @@ namespace GenOnlineService.Rest
 		private async Task<bool> Exists(long accountID)
 		{
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			return await db.ServiceAccounts.AsNoTracking().AnyAsync(a => a.ID == accountID);
+			return await Database.Integrations.Exists(db, accountID);
 		}
 
 		private async Task ReloadClients()
@@ -136,7 +136,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			if (!await db.ServiceAccounts.AsNoTracking().AnyAsync(a => a.ID == accountID))
+			if (!await Database.Integrations.Exists(db, accountID))
 			{
 				return RestResults.NotFound("service_account");
 			}
@@ -144,7 +144,7 @@ namespace GenOnlineService.Rest
 			(List<AuditLogEntry> rows, int total) = await IntegrationAdmin.AuditPageOf(db, accountID, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			List<long> userIDs = rows.Where(r => r.ActorID != null && r.ActorKind == AuditActorKinds.User).Select(r => r.ActorID!.Value).Distinct().ToList();
-			Dictionary<long, string> names = await db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID)).Select(u => new { u.ID, u.Username }).ToDictionaryAsync(u => u.ID, u => u.Username);
+			Dictionary<long, string> names = await Database.Users.UsernamesOf(db, userIDs);
 
 			return RestResults.Ok(new AuditEventsResponse
 			{

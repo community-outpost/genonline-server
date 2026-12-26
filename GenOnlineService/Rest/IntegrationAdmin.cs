@@ -97,7 +97,7 @@ namespace GenOnlineService.Rest
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
 			var infos = new List<IntegrationClientInfo>();
-			foreach (Client row in await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).OrderBy(c => c.ClientID).ToListAsync())
+			foreach (Client row in await ClientStore.OfIntegration(db, integrationID))
 			{
 				infos.Add(await InfoOf(applications, row));
 			}
@@ -142,7 +142,7 @@ namespace GenOnlineService.Rest
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			if (await db.Clients.AnyAsync(c => c.ClientID == clientID) || await applications.FindByClientIdAsync(clientID) != null)
+			if (await ClientStore.Exists(db, clientID) || await applications.FindByClientIdAsync(clientID) != null)
 			{
 				throw new ApiTokenAdminException($"Client {clientID} already exists.", Result.Fail(RestCodes.Conflict));
 			}
@@ -158,9 +158,9 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await applications.CreateAsync(descriptor);
-				db.Clients.Add(row);
+				ClientStore.Add(db, row);
 				await db.SaveChangesAsync();
-				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "client_add", AuditTargetKinds.Client, row.ID, new
+				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "client_add", AuditTargetKinds.Client, row.ID, new
 				{
 					// partner_id as in the column and in the audit rows written before the rename
 					client_id = clientID, name, kind = ClientKinds.App, game = ClientGames.None, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, partner_id = integrationID
@@ -179,7 +179,7 @@ namespace GenOnlineService.Rest
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			Client row = await db.Clients.AsTracking().FirstOrDefaultAsync(c => c.ClientID == clientID && c.IntegrationID == integrationID) ?? throw NotFound("client");
+			Client row = await ClientStore.GetTrackedOfIntegration(db, clientID, integrationID) ?? throw NotFound("client");
 			object application = await applications.FindByClientIdAsync(clientID) ?? throw NotFound("client");
 
 			bool bConfidential = await applications.HasClientTypeAsync(application, ClientTypes.Confidential);
@@ -232,7 +232,7 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await applications.UpdateAsync(application, next);
-				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, action, AuditTargetKinds.Client, row.ID, new { client_id = clientID, changes }, reason));
+				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, action, AuditTargetKinds.Client, row.ID, new { client_id = clientID, changes }, reason));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -245,16 +245,7 @@ namespace GenOnlineService.Rest
 
 		public static async Task<(List<AuditLogEntry> Rows, int Total)> AuditPageOf(AppDbContext db, long integrationID, int skip, int take)
 		{
-			List<long> tokens = await db.ApiTokens.AsNoTracking().Where(t => t.OwnerServiceID == integrationID).Select(t => t.ID).ToListAsync();
-			List<long> clients = await db.Clients.AsNoTracking().Where(c => c.IntegrationID == integrationID).Select(c => c.ID).ToListAsync();
-
-			IQueryable<AuditLogEntry> entries = db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetID != null && ((e.TargetKind == AuditTargetKinds.ServiceAccount && e.TargetID == integrationID)
-					|| (e.TargetKind == AuditTargetKinds.Token && tokens.Contains(e.TargetID.Value))
-					|| (e.TargetKind == AuditTargetKinds.Client && clients.Contains(e.TargetID.Value))));
-			int total = await entries.CountAsync();
-			List<AuditLogEntry> rows = await entries.OrderByDescending(e => e.ID).Skip(skip).Take(take).ToListAsync();
-			return (rows, total);
+			return await Database.Integrations.AuditPage(db, integrationID, skip, take);
 		}
 
 		// A real delete: the sign-ins of the clients are revoked and removed with the clients, the API tokens and grants go with the account
@@ -270,8 +261,8 @@ namespace GenOnlineService.Rest
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 			var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 
-			ServiceAccount account = await db.ServiceAccounts.AsTracking().FirstOrDefaultAsync(a => a.ID == integrationID) ?? throw NotFound("service_account");
-			List<Client> clients = await db.Clients.AsTracking().Where(c => c.IntegrationID == integrationID).ToListAsync();
+			ServiceAccount account = await Database.Integrations.GetTracked(db, integrationID) ?? throw NotFound("service_account");
+			List<Client> clients = await ClientStore.TrackedOfIntegration(db, integrationID);
 
 			// OpenIddict goes first and a repeat finds nothing left of it, so a delete that stopped half way can be run again
 			var removedClients = new List<object>();
@@ -296,17 +287,17 @@ namespace GenOnlineService.Rest
 				removedClients.Add(new { client_id = clientID, authorizations = clientAuthorizations, oauth_tokens = clientTokens });
 			}
 
-			List<string> permissions = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == integrationID).Select(p => p.Permission).OrderBy(p => p).ToListAsync();
-			List<ApiToken> apiTokens = await db.ApiTokens.AsTracking().Where(t => t.OwnerServiceID == integrationID).ToListAsync();
+			List<string> permissions = await Database.Integrations.PermissionsOf(db, integrationID);
+			List<ApiToken> apiTokens = await Database.Tokens.TrackedOfService(db, integrationID);
 			DateTime now = DateTime.UtcNow;
 			int activeTokens = apiTokens.Count(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now));
 
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
-				db.ApiTokens.RemoveRange(apiTokens);
-				db.Clients.RemoveRange(clients);
-				db.ServiceAccounts.Remove(account);
-				db.AuditLog.Add(ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new
+				Database.Tokens.RemoveRange(db, apiTokens);
+				ClientStore.RemoveRange(db, clients);
+				Database.Integrations.Remove(db, account);
+				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new
 				{
 					name = account.Name,
 					description = account.Description,
