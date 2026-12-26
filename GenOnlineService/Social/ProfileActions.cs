@@ -19,8 +19,10 @@
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
+using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	public static class ProfileActions
 	{

@@ -1,6 +1,5 @@
 using System.Reflection;
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;

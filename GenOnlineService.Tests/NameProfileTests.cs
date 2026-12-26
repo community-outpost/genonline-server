@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using GenOnlineService.Names;
-using GenOnlineService.Realtime;
 using Xunit;
 
 namespace GenOnlineService.Tests;

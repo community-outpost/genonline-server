@@ -23,7 +23,6 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	public static class ApiResults
 	{

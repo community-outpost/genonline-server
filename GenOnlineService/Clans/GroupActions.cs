@@ -19,8 +19,9 @@
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// Who acts on a group: the caller, the audit actor, and whether the caller holds groups.manage
 	public sealed record GroupCaller(Int64 Me, Database.ModerationActor Actor, bool Manage);

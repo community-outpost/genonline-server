@@ -1306,7 +1306,7 @@ namespace GenOnlineService
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
 			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
-			GenOnlineService.Realtime.ChatTranslator.Initialize(app.Configuration, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
+			GenOnlineService.ChatTranslator.Initialize(app.Configuration, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
 			if (app.Services.GetRequiredService<EpicSanctionsClient>().Config == null)
 			{
@@ -1808,9 +1808,9 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.Realtime.ClanDirectory.Reload(db);
-						await GenOnlineService.Realtime.UndercoverDirectory.Reload(db);
-						await GenOnlineService.Realtime.ClanActions.ExpireInvitesAsync(factory);
+						await GenOnlineService.ClanDirectory.Reload(db);
+						await GenOnlineService.UndercoverDirectory.Reload(db);
+						await GenOnlineService.ClanActions.ExpireInvitesAsync(factory);
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("catalog_reload", app.Logger, async () =>
@@ -1859,8 +1859,8 @@ namespace GenOnlineService
 				await AccessControl.SweepBlockedUsers(factory);
 				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
 				await StaffRoles.Reload(db);
-				await GenOnlineService.Realtime.ClanDirectory.Reload(db);
-				await GenOnlineService.Realtime.UndercoverDirectory.Reload(db);
+				await GenOnlineService.ClanDirectory.Reload(db);
+				await GenOnlineService.UndercoverDirectory.Reload(db);
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);
 

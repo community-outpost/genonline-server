@@ -19,8 +19,9 @@
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// Staff groups: the audience is the explicit members plus every holder of a linked role, all managed with groups.manage
 	public static class StaffGroupActions

@@ -535,7 +535,7 @@ public class CaseMediaTests
 			// lifting the mute keeps it and says so
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.Moderation.LiftActiveSanctions(db, staff.Player.ID, SanctionTypes.Mute, "appeal granted", GenOnlineService.Realtime.SanctionActions.ApiActorOf((await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID)));
+				Assert.Equal(1, await Database.Moderation.LiftActiveSanctions(db, staff.Player.ID, SanctionTypes.Mute, "appeal granted", GenOnlineService.SanctionActions.ApiActorOf((await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID)));
 			}
 			Assert.Equal("lifted", ItemOf(await staff.Admin.Get(history), shotID).GetProperty("case").GetProperty("sanction_state").GetString());
 
@@ -630,7 +630,7 @@ public class CaseMediaTests
 					ObjectKey = $"{CaseMediaSettings.Prefix}{staff.Player.ID}/{Guid.NewGuid():N}.png", ContentType = "image/png", SizeBytes = CaseMediaFileTests.Png().LongLength,
 					Source = CaseMediaSources.Staff, CaseID = null, AddedAt = DateTime.UtcNow, AddedByKind = AuditActorKinds.User, AddedByID = adminID
 				};
-				await CaseMediaActions.AddAsync(db, settings.Store!, late, CaseMediaFileTests.Png(), GenOnlineService.Realtime.SanctionActions.ApiActorOf(adminID), CancellationToken.None);
+				await CaseMediaActions.AddAsync(db, settings.Store!, late, CaseMediaFileTests.Png(), GenOnlineService.SanctionActions.ApiActorOf(adminID), CancellationToken.None);
 				Assert.Equal(caseID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == late.ID)).CaseID);
 			}
 		}

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using GenOnlineService.Contracts;

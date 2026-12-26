@@ -25,7 +25,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	// Takes over accounts, so only the staff sign-in cookie reaches it: no game session, no token
 	public sealed class AccountSupportController : ApiControllerBase

@@ -19,8 +19,9 @@
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// The friend and block lists of one user, members only for users that still exist
 	public sealed record SocialLists(IReadOnlyList<FriendMember> Friends, IReadOnlyList<Member> Incoming, IReadOnlyList<Member> Outgoing, IReadOnlyList<Member> Blocked);

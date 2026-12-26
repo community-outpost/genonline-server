@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.Investigation;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rules;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

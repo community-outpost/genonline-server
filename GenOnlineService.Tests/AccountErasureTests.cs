@@ -241,6 +241,6 @@ public class AccountErasureTests
 	[Fact]
 	public void ATombstoneShapedNameIsReserved()
 	{
-		Assert.Equal(GenOnlineService.ErrorCodes.NameReserved, GenOnlineService.Realtime.ProfileActions.ReservedNameRefusal(AccountErasure.TombstoneName())!.Value.Code);
+		Assert.Equal(GenOnlineService.ErrorCodes.NameReserved, GenOnlineService.ProfileActions.ReservedNameRefusal(AccountErasure.TombstoneName())!.Value.Code);
 	}
 }

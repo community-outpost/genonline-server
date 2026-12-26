@@ -1,5 +1,4 @@
 using GenOnlineService.Failover;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Xunit;
 

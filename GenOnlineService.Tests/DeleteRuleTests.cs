@@ -36,7 +36,7 @@ public class DeleteRuleTests
 		public AppDbContext CreateDbContext() => probe.Open();
 	}
 
-	private static Database.ModerationActor Staff(long id) => GenOnlineService.Realtime.SanctionActions.ApiActorOf(id);
+	private static Database.ModerationActor Staff(long id) => GenOnlineService.SanctionActions.ApiActorOf(id);
 
 	private static async Task<long> AddUser(AppDbContext db, string name, int tag)
 	{

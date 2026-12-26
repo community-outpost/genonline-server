@@ -19,8 +19,9 @@
 using System.Collections.Concurrent;
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Contracts;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	public static class FeedbackActions
 	{

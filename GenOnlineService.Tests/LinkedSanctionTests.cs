@@ -20,7 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 using System.Text.Json;

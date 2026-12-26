@@ -20,8 +20,10 @@ using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// POST /api/v1/matches/{id}/chat keeps a copy of the in-game chat, which the players already saw, for moderation and reports
 	public static class MatchChat

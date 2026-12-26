@@ -26,7 +26,6 @@ using System.Text.Json.Nodes;
 
 namespace GenOnlineService.Api
 {
-	using GenOnlineService.Realtime;
 
 	public sealed class ModerationController : ApiControllerBase
 	{

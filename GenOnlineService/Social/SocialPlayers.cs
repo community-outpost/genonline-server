@@ -19,8 +19,9 @@
 using GenOnlineService.Names;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using GenOnlineService.Contracts;
 
-namespace GenOnlineService.Realtime
+namespace GenOnlineService
 {
 	// A plain player id, or the whole name with its tag ("Name#0042"). The name is the NameKey of the name rules, so a name and tag is one player.
 	// A bare name, part of a name or a name without its tag is nobody: names are not unique and a form must not guess who was meant.
