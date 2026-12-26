@@ -731,7 +731,7 @@ namespace GenOnlineService.Realtime
 			Dictionary<long, (string Name, int Tag)> names;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				if (await GroupActions.CheckInviteesAsync(db, UserID, [request.UserId]) is Failure refused)
+				if (await m_groupRules.CheckInviteesAsync(db, UserID, [request.UserId]) is Failure refused)
 				{
 					return refused;
 				}

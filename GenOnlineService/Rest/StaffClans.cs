@@ -174,9 +174,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
+		private readonly ClanService m_clans;
 
-		public StaffClansController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public StaffClansController(IDbContextFactory<AppDbContext> dbFactory, ClanService clans, IAuthorizationService authorization)
 		{
+			m_clans = clans;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 		}
@@ -214,7 +216,7 @@ namespace GenOnlineService.Rest
 			}
 			var caller = new GroupCaller(RealtimeClaims.UserID(User), CallerActors.Of(User), Manage: true);
 			var request = new CreateGroupRequest { Kind = GroupKind.Clan, Name = body.Name, Tag = body.Tag, Description = String.IsNullOrEmpty(body.Description) ? null : body.Description };
-			return ApiResults.Answer(await ClanActions.CreateForAsync(m_dbFactory, caller, body.OwnerId, request));
+			return ApiResults.Answer(await m_clans.CreateForAsync(caller, body.OwnerId, request));
 		}
 
 		[EndpointSummary("Shows a clan with its members and its open invites.")]

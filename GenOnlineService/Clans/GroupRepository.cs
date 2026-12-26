@@ -67,6 +67,10 @@ namespace GenOnlineService
 			return await db.ChatGroupMembers.AnyAsync(m => m.GroupID == groupId && m.UserID == userId, cancellationToken);
 		}
 
+		// Chat for a group that does not exist
+		public Task<GroupKind> KindOf(AppDbContext db, long groupId) =>
+			db.ChatGroups.AsNoTracking().Where(g => g.ID == groupId).Select(g => g.Kind).FirstOrDefaultAsync();
+
 		// Whether one of the roles is linked to the staff group
 		public Task<bool> IsLinkedToAny(AppDbContext db, long groupId, IReadOnlyCollection<string> roles) =>
 			db.ChatGroupRoles.AnyAsync(r => r.GroupID == groupId && roles.Contains(r.Role));

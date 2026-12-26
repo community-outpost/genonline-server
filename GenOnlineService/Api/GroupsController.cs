@@ -19,7 +19,6 @@
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Api
 {
@@ -27,11 +26,15 @@ namespace GenOnlineService.Api
 	// The staff clan pages of /admin call the clan changes with the sign-in cookie, under the same rules as a game client
 	public sealed class GroupsController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly GroupService m_groups;
+		private readonly ClanService m_clans;
+		private readonly StaffGroupService m_staffGroups;
 
-		public GroupsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public GroupsController(GroupService groups, ClanService clans, StaffGroupService staffGroups, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_groups = groups;
+			m_clans = clans;
+			m_staffGroups = staffGroups;
 		}
 
 		private async Task<GroupCaller> CallerAsync() => new(Me, CallerActors.Of(User), await RequirePermissionAsync(Permissions.GroupsManage) == null);
@@ -47,7 +50,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await GroupActions.CreateAsync(m_dbFactory, await CallerAsync(), body ?? new CreateGroupRequest()));
+			return ApiResults.Answer(await m_groups.CreateAsync(await CallerAsync(), body ?? new CreateGroupRequest()));
 		}
 
 		[EndpointSummary("Adds members to a chat group.")]
@@ -61,14 +64,14 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await GroupActions.AddMembersAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new AddGroupMembersRequest()));
+			return ApiResults.NoContent(await m_groups.AddMembersAsync(await CallerAsync(), groupID, body ?? new AddGroupMembersRequest()));
 		}
 
 		[EndpointSummary("Removes a member from a chat group, or leaves it.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[AllowSignInCookie]
 		[HttpDelete("~/api/v1/groups/{groupID:long}/members/{userID:long}")]
-		public async Task<IActionResult> RemoveMember(long groupID, long userID) => ApiResults.NoContent(await GroupActions.RemoveMemberAsync(m_dbFactory, await CallerAsync(), groupID, userID));
+		public async Task<IActionResult> RemoveMember(long groupID, long userID) => ApiResults.NoContent(await m_groups.RemoveMemberAsync(await CallerAsync(), groupID, userID));
 
 		[EndpointSummary("Renames a chat group or clears its name.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -81,7 +84,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await GroupActions.RenameAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new RenameGroupRequest()));
+			return ApiResults.NoContent(await m_groups.RenameAsync(await CallerAsync(), groupID, body ?? new RenameGroupRequest()));
 		}
 
 		[EndpointSummary("Changes the name, tag or description of a clan.")]
@@ -96,7 +99,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await ClanActions.UpdateAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new UpdateClanRequest()));
+			return ApiResults.NoContent(await m_clans.UpdateAsync(await CallerAsync(), groupID, body ?? new UpdateClanRequest()));
 		}
 
 		[EndpointSummary("Invites players to a clan, officers and the owner only.")]
@@ -110,23 +113,23 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await ClanActions.InviteAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new AddGroupMembersRequest()));
+			return ApiResults.NoContent(await m_clans.InviteAsync(await CallerAsync(), groupID, body ?? new AddGroupMembersRequest()));
 		}
 
 		[EndpointSummary("Revokes the open clan invite of a player.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/groups/{groupID:long}/invites/{userID:long}")]
-		public async Task<IActionResult> RevokeInvite(long groupID, long userID) => ApiResults.NoContent(await ClanActions.RevokeInviteAsync(m_dbFactory, await CallerAsync(), groupID, userID));
+		public async Task<IActionResult> RevokeInvite(long groupID, long userID) => ApiResults.NoContent(await m_clans.RevokeInviteAsync(await CallerAsync(), groupID, userID));
 
 		[EndpointSummary("Accepts a clan invite and joins the clan.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpPost("~/api/v1/me/group_invites/{groupID:long}/accept")]
-		public async Task<IActionResult> AcceptInvite(long groupID) => ApiResults.NoContent(await ClanActions.AcceptInviteAsync(m_dbFactory, await CallerAsync(), groupID));
+		public async Task<IActionResult> AcceptInvite(long groupID) => ApiResults.NoContent(await m_clans.AcceptInviteAsync(await CallerAsync(), groupID));
 
 		[EndpointSummary("Declines a clan invite.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/me/group_invites/{groupID:long}")]
-		public async Task<IActionResult> DeclineInvite(long groupID) => ApiResults.NoContent(await ClanActions.DeclineInviteAsync(m_dbFactory, await CallerAsync(), groupID));
+		public async Task<IActionResult> DeclineInvite(long groupID) => ApiResults.NoContent(await m_clans.DeclineInviteAsync(await CallerAsync(), groupID));
 
 		[EndpointSummary("Makes a clan member an officer or a member, owner only.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -139,7 +142,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await ClanActions.SetRankAsync(m_dbFactory, await CallerAsync(), groupID, userID, body ?? new SetRankRequest()));
+			return ApiResults.NoContent(await m_clans.SetRankAsync(await CallerAsync(), groupID, userID, body ?? new SetRankRequest()));
 		}
 
 		[EndpointSummary("Hands a clan to another member, owner only.")]
@@ -153,14 +156,14 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await ClanActions.TransferAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new TransferOwnerRequest()));
+			return ApiResults.NoContent(await m_clans.TransferAsync(await CallerAsync(), groupID, body ?? new TransferOwnerRequest()));
 		}
 
 		[EndpointSummary("Disbands a clan, its owner or groups.manage, or a staff group, groups.manage.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[AllowSignInCookie]
 		[HttpDelete("~/api/v1/groups/{groupID:long}")]
-		public async Task<IActionResult> Disband(long groupID) => ApiResults.NoContent(await ClanActions.DisbandAsync(m_dbFactory, await CallerAsync(), groupID));
+		public async Task<IActionResult> Disband(long groupID) => ApiResults.NoContent(await m_clans.DisbandAsync(await CallerAsync(), groupID));
 
 		[EndpointSummary("Sets the member limit of a group.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -175,7 +178,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await ClanActions.SetMemberLimitAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new MemberLimitRequest()));
+			return ApiResults.NoContent(await m_clans.SetMemberLimitAsync(await CallerAsync(), groupID, body ?? new MemberLimitRequest()));
 		}
 
 		[EndpointSummary("Replaces the roles linked to a staff group.")]
@@ -190,7 +193,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await StaffGroupActions.SetRolesAsync(m_dbFactory, await CallerAsync(), groupID, body ?? new SetGroupRolesRequest()));
+			return ApiResults.NoContent(await m_staffGroups.SetRolesAsync(await CallerAsync(), groupID, body ?? new SetGroupRolesRequest()));
 		}
 	}
 }

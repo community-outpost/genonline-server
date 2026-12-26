@@ -212,6 +212,19 @@ internal static class ProbeServices
 		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
 	}
 
+	public static (ClanService Clans, GroupService Groups, StaffGroupService StaffGroups) GroupServices(IDbContextFactory<AppDbContext> factory)
+	{
+		var rows = new GroupRepository();
+		var social = new SocialRepository();
+		var names = new GenOnlineService.Names.DisplayNameRepository();
+		var textRules = new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository());
+		var locks = new GroupLocks();
+		var notices = new GenOnlineService.Realtime.RealtimeGroupNotices();
+		var clans = new ClanService(factory, rows, new UserRepository(), names, social, textRules, locks, notices);
+		var staffGroups = new StaffGroupService(factory, rows, names, locks, notices);
+		return (clans, new GroupService(factory, rows, social, textRules, clans, staffGroups, locks, notices), staffGroups);
+	}
+
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
 	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared);

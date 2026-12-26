@@ -99,9 +99,9 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void InviteeMustBeAFriendWithNoBlock()
 		{
-			Assert.Null(GroupActions.CheckInvitees([], [Friend], [Friend]));
-			Assert.Equal(ErrorCodes.ChatNotFriends, GroupActions.CheckInvitees([], [], [Friend])?.Code);
-			Assert.Equal(ErrorCodes.SocialBlocked, GroupActions.CheckInvitees([Friend], [Friend], [Friend])?.Code);
+			Assert.Null(GroupService.CheckInvitees([], [Friend], [Friend]));
+			Assert.Equal(ErrorCodes.ChatNotFriends, GroupService.CheckInvitees([], [], [Friend])?.Code);
+			Assert.Equal(ErrorCodes.SocialBlocked, GroupService.CheckInvitees([Friend], [Friend], [Friend])?.Code);
 		}
 
 		[Fact]

@@ -14,7 +14,7 @@ public class ClansCreatePermissionTests
 	[Fact]
 	public void APlayerWithoutThePermissionIsRefusedBeforeAnythingIsStored()
 	{
-		Result<CreateGroupResponse> result = ClanActions.CreateAsync(null!, new GroupCaller(NonHolder, new Database.ModerationActor(), false),
+		Result<CreateGroupResponse> result = ProbeServices.GroupServices(null!).Clans.CreateAsync(new GroupCaller(NonHolder, new Database.ModerationActor(), false),
 			new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Night Raiders", Tag = "NR" }).GetAwaiter().GetResult();
 
 		Assert.Equal(ErrorCodes.Forbidden, result.Code);

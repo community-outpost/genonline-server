@@ -142,18 +142,18 @@ public class StaffGroupTests
 	{
 		Database.GroupInfo staff = Staff(["admin"], Explicit, Player);
 
-		Assert.Null(GroupActions.CheckKick(staff, Caller(Admin, manage: true), Explicit));
-		Assert.Equal("forbidden", GroupActions.CheckKick(staff, Caller(Explicit, manage: false), Player)?.Code);
-		Assert.Equal("not_found", GroupActions.CheckKick(staff, Caller(Admin, manage: true), Moderator)?.Code);
+		Assert.Null(GroupService.CheckKick(staff, Caller(Admin, manage: true), Explicit));
+		Assert.Equal("forbidden", GroupService.CheckKick(staff, Caller(Explicit, manage: false), Player)?.Code);
+		Assert.Equal("not_found", GroupService.CheckKick(staff, Caller(Admin, manage: true), Moderator)?.Code);
 	}
 
 	[Fact]
 	public void OnlyKnownRolesMayBeLinked()
 	{
-		Assert.True(StaffGroupActions.AreKnownRoles(["owner", "admin", "moderator", "caster"]));
-		Assert.False(StaffGroupActions.AreKnownRoles(["admin", "nonsense"]));
-		Assert.False(StaffGroupActions.AreKnownRoles(["everyone"]));
-		Assert.True(StaffGroupActions.AreKnownRoles([]));
+		Assert.True(StaffGroupService.AreKnownRoles(["owner", "admin", "moderator", "caster"]));
+		Assert.False(StaffGroupService.AreKnownRoles(["admin", "nonsense"]));
+		Assert.False(StaffGroupService.AreKnownRoles(["everyone"]));
+		Assert.True(StaffGroupService.AreKnownRoles([]));
 	}
 
 	[Fact]

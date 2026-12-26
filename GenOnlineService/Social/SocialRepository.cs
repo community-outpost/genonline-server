@@ -268,6 +268,16 @@ namespace GenOnlineService
 			return await db.Blocks.AsNoTracking().AnyAsync(b => b.UserId == userId && b.BlockedUserId == blockedUserId);
 		}
 
+		// Users the viewer blocked and users who blocked the viewer, read from the database so offline users count too
+		public async Task<HashSet<long>> BlockedEitherWay(AppDbContext db, long userID)
+		{
+			List<long> ids = await db.Blocks.AsNoTracking()
+				.Where(b => b.UserId == userID || b.BlockedUserId == userID)
+				.Select(b => b.UserId == userID ? b.BlockedUserId : b.UserId)
+				.ToListAsync();
+			return ids.ToHashSet();
+		}
+
 		public Task<bool> IsBlockedEitherWay(AppDbContext db, long userId, long otherUserId) =>
 			db.Blocks.AnyAsync(b => (b.UserId == userId && b.BlockedUserId == otherUserId) || (b.UserId == otherUserId && b.BlockedUserId == userId));
 

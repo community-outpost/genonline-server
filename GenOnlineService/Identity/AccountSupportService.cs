@@ -310,6 +310,7 @@ namespace GenOnlineService.Identity
 			.AddSingleton<AgreementService>()
 			.AddSingleton<GameSessionService>()
 			.AddSocial()
+			.AddClans()
 			.AddSessionAccess();
 
 		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three
