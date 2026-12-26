@@ -21,6 +21,7 @@ using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
@@ -124,16 +125,20 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class LeaderboardsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private static readonly TimeSpan s_orderCacheTime = TimeSpan.FromMinutes(1);
 
-		public LeaderboardsController(IDbContextFactory<AppDbContext> dbFactory)
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly IMemoryCache m_cache;
+
+		public LeaderboardsController(IDbContextFactory<AppDbContext> dbFactory, IMemoryCache cache)
 		{
 			m_dbFactory = dbFactory;
+			m_cache = cache;
 		}
 
 		// elo: all-time ELO of visible players with at least one rated match in the game, highest first, ties by user id;
 		// rank is the position in that order, offset paged with ?page=&per_page=
-		[EndpointSummary("Reads a leaderboard.")]
+		[EndpointSummary("Reads a leaderboard. The `all_time` order and ratings can be a minute old.")]
 		[ProducesResponseType<LeaderboardResponse>(StatusCodes.Status200OK)]
 		[ApiQueryParameter("game", "string", "The game the leaderboard ranks, `zerohour` by default.", Enum = new[] { "zerohour", "generals" })]
 		[ApiQueryParameter("period", "string", "The span the leaderboard ranks, `all_time` by default; a day, month or year board ranks points and carries `wins` and `losses`.", Enum = new[] { "all_time", "day", "month", "year" })]
@@ -187,21 +192,29 @@ namespace GenOnlineService.Rest
 				});
 			}
 
-			(int total, List<Database.RankedPlayer> ranked) = await Database.PlayerRatings.GetRanked(db, game!, page.Skip, page.PerPage);
+			// Sites read this board page by page all day, and ranking every player for each page kept the database busy
+			Database.RankedRating[] ranked = (await m_cache.GetOrCreateAsync((typeof(Database.RankedRating), game), entry =>
+			{
+				entry.AbsoluteExpirationRelativeToNow = s_orderCacheTime;
+				return Database.PlayerRatings.GetRanked(db, game!);
+			}))!;
+			var entries = ranked.Skip(page.Skip).Take(page.PerPage).Select((rating, index) => (Rank: page.Skip + index + 1, Rating: rating)).ToList();
+			// Names are read now, so a player who was blocked or renamed since the order was read is not shown as before
+			Dictionary<long, Database.PublicPlayer> players = await Database.PublicPlayers.GetBulk(db, entries.Select(e => e.Rating.UserID).ToList());
 
-			Paging.WriteOffsetHeaders(HttpContext, page, total);
+			Paging.WriteOffsetHeaders(HttpContext, page, ranked.Length);
 			return RestResults.Ok(new LeaderboardResponse
 			{
 				Id = id,
 				Game = game!,
-				Entries = ranked.Select((entry, index) => new LeaderboardEntryView
+				Entries = entries.Where(e => players.ContainsKey(e.Rating.UserID)).Select(e => new LeaderboardEntryView
 				{
-					Rank = page.Skip + index + 1,
-					UserId = entry.UserID,
-					Name = entry.Name,
-					Tag = PlayerTags.Of(entry.NameTag),
-					Rating = entry.Rating,
-					Matches = entry.Matches
+					Rank = e.Rank,
+					UserId = e.Rating.UserID,
+					Name = players[e.Rating.UserID].Name,
+					Tag = PlayerTags.Of(players[e.Rating.UserID].NameTag),
+					Rating = e.Rating.Rating,
+					Matches = e.Rating.Matches
 				}).ToArray()
 			});
 		}
