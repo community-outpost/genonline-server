@@ -8,14 +8,14 @@ public class ClanProbeTests
 {
 	private static async Task<long> ClanOf(AppDbContext db, long owner, string tag, string name = "Clan")
 	{
-		Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, owner, name, tag, "", 25);
+		Database.GroupStore.ClanResult created = await ProbeServices.GroupChanges.CreateClan(db, owner, name, tag, "", 25);
 		Assert.Null(created.Error);
 		return created.Group!.Group.ID;
 	}
 
 	private static async Task<List<ChatGroupInvite>> Invites(AppDbContext db, long clan, long[] ids, DateTime now)
 	{
-		Database.GroupStore.InviteResult result = await Database.GroupStore.AddInvites(db, clan, 1, ids, now, 25);
+		Database.GroupStore.InviteResult result = await ProbeServices.GroupChanges.AddInvites(db, clan, 1, ids, now, 25);
 		Assert.Null(result.Error);
 		return result.Created;
 	}
@@ -28,30 +28,30 @@ public class ClanProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 
-		Database.GroupInfo group = await Database.Chat.CreateGroup(db, 1, "Friends", [2, 3]);
+		Database.GroupInfo group = await ProbeServices.GroupChanges.CreateGroup(db, 1, "Friends", [2, 3]);
 		Assert.Equal(GroupKind.Chat, group.Group.Kind);
 		Assert.Equal([1L, 2, 3], group.MemberIDs);
 		Assert.Equal(GroupRank.Owner, group.RankOf(1));
 		Assert.Equal(GroupRank.Member, group.RankOf(2));
 
-		await Database.Chat.AddGroupMembers(db, group.Group.ID, [3, 4]);
+		await ProbeServices.GroupRows.AddGroupMembers(db, group.Group.ID, [3, 4]);
 		Database.GroupInfo added = (await Database.Chat.GetGroup(db, group.Group.ID))!;
 		Assert.Equal([1L, 2, 3, 4], added.MemberIDs);
 		Assert.All(await db.ChatGroupMembers.ToListAsync(), m => Assert.Null(m.ClanSlot));
 
-		Assert.True(await Database.Chat.RenameGroup(db, group.Group.ID, "Renamed"));
+		Assert.True(await ProbeServices.GroupRows.RenameGroup(db, group.Group.ID, "Renamed"));
 		Assert.Equal("Renamed", (await Database.Chat.GetGroup(db, group.Group.ID))!.Group.Name);
 
 		// the earliest member becomes owner, owner_id and the rank agree
-		Database.GroupLeaveResult left = await Database.Chat.LeaveGroup(db, group.Group.ID, 1);
+		Database.GroupLeaveResult left = await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 1);
 		Assert.True(left.WasMember);
 		Assert.Equal(2, left.Remaining!.Group.OwnerID);
 		Assert.Equal(GroupRank.Owner, left.Remaining.RankOf(2));
 
-		Assert.False((await Database.Chat.LeaveGroup(db, group.Group.ID, 1)).WasMember);
-		await Database.Chat.LeaveGroup(db, group.Group.ID, 2);
-		await Database.Chat.LeaveGroup(db, group.Group.ID, 3);
-		Assert.Null((await Database.Chat.LeaveGroup(db, group.Group.ID, 4)).Remaining);
+		Assert.False((await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 1)).WasMember);
+		await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 2);
+		await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 3);
+		Assert.Null((await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 4)).Remaining);
 		Assert.Null(await Database.Chat.GetGroup(db, group.Group.ID));
 	}
 
@@ -64,15 +64,15 @@ public class ClanProbeTests
 		await using AppDbContext db = probe.Open();
 
 		long first = await ClanOf(db, 1, "B0B");
-		Database.GroupStore.ClanResult already = await Database.GroupStore.CreateClan(db, 1, "Second", "ZZZ", "", 25);
+		Database.GroupStore.ClanResult already = await ProbeServices.GroupChanges.CreateClan(db, 1, "Second", "ZZZ", "", 25);
 		Assert.Equal("clan.already_member", already.Error);
-		Database.GroupStore.ClanResult taken = await Database.GroupStore.CreateClan(db, 2, "Second", "bob", "", 25);
+		Database.GroupStore.ClanResult taken = await ProbeServices.GroupChanges.CreateClan(db, 2, "Second", "bob", "", 25);
 		Assert.Equal("clan.tag_taken", taken.Error);
 		Assert.False(await db.ChatGroupMembers.AnyAsync(m => m.UserID == 2));
 
-		Assert.Null(await Database.GroupStore.AddClanMember(db, first, 2));
+		Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, first, 2));
 		long second = await ClanOf(db, 3, "XYZ");
-		Assert.Equal("clan.already_member", await Database.GroupStore.AddClanMember(db, second, 2));
+		Assert.Equal("clan.already_member", await ProbeServices.GroupChanges.AddClanMember(db, second, 2));
 
 		// the unique row itself refuses a second clan slot even when the checks are skipped
 		db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = second, UserID = 2, ClanSlot = true, JoinedAt = DateTime.UtcNow });
@@ -80,7 +80,7 @@ public class ClanProbeTests
 		db.ChangeTracker.Clear();
 
 		// a friend group chat does not use the slot
-		await Database.Chat.CreateGroup(db, 2, null, [3]);
+		await ProbeServices.GroupChanges.CreateGroup(db, 2, null, [3]);
 		Assert.Equal(2, await db.ChatGroupMembers.CountAsync(m => m.UserID == 2));
 	}
 
@@ -95,26 +95,26 @@ public class ClanProbeTests
 		long clan = await ClanOf(db, 1, "ABC");
 		foreach (long user in new long[] { 2, 3, 4 })
 		{
-			Assert.Null(await Database.GroupStore.AddClanMember(db, clan, user));
+			Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, clan, user));
 		}
-		await Database.GroupStore.SetRank(db, clan, 3, GroupRank.Officer);
+		await ProbeServices.GroupRows.SetRank(db, clan, 3, GroupRank.Officer);
 		await Invites(db, clan, [9], DateTime.UtcNow);
 
-		Database.GroupInfo afterOwner = (await Database.Chat.LeaveGroup(db, clan, 1)).Remaining!;
+		Database.GroupInfo afterOwner = (await ProbeServices.GroupChanges.LeaveGroup(db, clan, 1)).Remaining!;
 		Assert.Equal(3, afterOwner.Group.OwnerID);
 		Assert.Equal(GroupRank.Owner, afterOwner.RankOf(3));
 		Assert.Null(await db.ChatGroupMembers.Where(m => m.UserID == 1).Select(m => m.ClanSlot).FirstOrDefaultAsync());
 
-		Database.GroupInfo afterSecond = (await Database.Chat.LeaveGroup(db, clan, 3)).Remaining!;
+		Database.GroupInfo afterSecond = (await ProbeServices.GroupChanges.LeaveGroup(db, clan, 3)).Remaining!;
 		Assert.Equal(2, afterSecond.Group.OwnerID);
 
-		await Database.Chat.LeaveGroup(db, clan, 2);
-		Assert.Null((await Database.Chat.LeaveGroup(db, clan, 4)).Remaining);
+		await ProbeServices.GroupChanges.LeaveGroup(db, clan, 2);
+		Assert.Null((await ProbeServices.GroupChanges.LeaveGroup(db, clan, 4)).Remaining);
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
 		Assert.Null(await Database.Chat.GetGroup(db, clan));
 
 		// the slot is free again
-		Assert.Null(await Database.GroupStore.AddClanMember(db, await ClanOf(db, 5, "NEW"), 1));
+		Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, await ClanOf(db, 5, "NEW"), 1));
 	}
 
 	[ProbeTheory]
@@ -127,22 +127,22 @@ public class ClanProbeTests
 
 		long clan = await ClanOf(db, 1, "ABC");
 		await ClanOf(db, 5, "TAKEN");
-		await Database.GroupStore.AddClanMember(db, clan, 2);
+		await ProbeServices.GroupChanges.AddClanMember(db, clan, 2);
 
-		await Database.GroupStore.TransferOwnership(db, clan, 1, 2);
+		await ProbeServices.GroupChanges.TransferOwnership(db, clan, 1, 2);
 		Database.GroupInfo moved = (await Database.Chat.GetGroup(db, clan))!;
 		Assert.Equal(2, moved.Group.OwnerID);
 		Assert.Equal(GroupRank.Officer, moved.RankOf(1));
 		Assert.Equal(GroupRank.Owner, moved.RankOf(2));
 
-		Assert.Equal("clan.tag_taken", await Database.GroupStore.UpdateClan(db, clan, null, "taken", null));
-		Assert.Null(await Database.GroupStore.UpdateClan(db, clan, "Renamed", "Xyz", "About us"));
+		Assert.Equal("clan.tag_taken", await ProbeServices.GroupChanges.UpdateClan(db, clan, null, "taken", null));
+		Assert.Null(await ProbeServices.GroupChanges.UpdateClan(db, clan, "Renamed", "Xyz", "About us"));
 		ChatGroup stored = (await Database.Chat.GetGroup(db, clan))!.Group;
 		Assert.Equal(("Renamed", "Xyz", "About us"), (stored.Name, stored.Tag, stored.Description));
-		Assert.Null(await Database.GroupStore.UpdateClan(db, clan, null, null, ""));
+		Assert.Null(await ProbeServices.GroupChanges.UpdateClan(db, clan, null, null, ""));
 		Assert.Null((await Database.Chat.GetGroup(db, clan))!.Group.Description);
 
-		Assert.True(await Database.GroupStore.SetMemberLimit(db, clan, 40));
+		Assert.True(await ProbeServices.GroupChanges.SetMemberLimit(db, clan, 40));
 		Assert.Equal(40, GroupRules.MemberLimitOf((await Database.Chat.GetGroup(db, clan))!.Group));
 	}
 
@@ -158,21 +158,21 @@ public class ClanProbeTests
 		long clan = await ClanOf(db, 1, "ABC");
 		Assert.Equal(2, (await Invites(db, clan, [7, 8], now)).Count);
 		Assert.Empty(await Invites(db, clan, [7], now));
-		long[] open = (await Database.GroupStore.OpenInviteTargets(db, clan, now)).Order().ToArray();
+		long[] open = (await ProbeServices.GroupRows.OpenInviteTargets(db, clan, now)).Order().ToArray();
 		Assert.Equal(new long[] { 7, 8 }, open);
-		Assert.Equal(now.AddDays(7), (await Database.GroupStore.GetOpenInvite(db, clan, 7, now))!.ExpiresAt, TimeSpan.FromSeconds(1));
-		Assert.Null(await Database.GroupStore.GetOpenInvite(db, clan, 7, now.AddDays(7).AddMinutes(1)));
-		Assert.Single(await Database.GroupStore.GetInvitesOf(db, 7, now));
+		Assert.Equal(now.AddDays(7), (await ProbeServices.GroupRows.GetOpenInvite(db, clan, 7, now))!.ExpiresAt, TimeSpan.FromSeconds(1));
+		Assert.Null(await ProbeServices.GroupRows.GetOpenInvite(db, clan, 7, now.AddDays(7).AddMinutes(1)));
+		Assert.Single(await ProbeServices.GroupRows.GetInvitesOf(db, 7, now));
 
 		// an expired row is replaced by a fresh invite
 		Assert.Single(await Invites(db, clan, [7], now.AddDays(8)));
 
-		Assert.True(await Database.GroupStore.RemoveInvite(db, clan, 8));
-		Assert.False(await Database.GroupStore.RemoveInvite(db, clan, 8));
+		Assert.True(await ProbeServices.GroupRows.RemoveInvite(db, clan, 8));
+		Assert.False(await ProbeServices.GroupRows.RemoveInvite(db, clan, 8));
 
 		Assert.Equal(1, await new GroupRepository().PurgeExpiredInvites(db, now.AddDays(30)));
 		await Invites(db, clan, [11], now);
-		Assert.Single(await Database.GroupStore.TakeExpiredInvites(db, now.AddDays(8)));
+		Assert.Single(await ProbeServices.GroupRows.TakeExpiredInvites(db, now.AddDays(8)));
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
 
 		await Invites(db, clan, [12], now);
@@ -189,7 +189,7 @@ public class ClanProbeTests
 		await using AppDbContext db = probe.Open();
 
 		long clan = await ClanOf(db, 1, "ABC");
-		await Database.GroupStore.AddClanMember(db, clan, 2);
+		await ProbeServices.GroupChanges.AddClanMember(db, clan, 2);
 		await Invites(db, clan, [3], DateTime.UtcNow);
 		await new ChatRepository().SetReadMarker(db, 2, Database.Chat.GroupConversationKey(clan), 0);
 
@@ -199,7 +199,7 @@ public class ClanProbeTests
 		Assert.Equal(2, left.Group.OwnerID);
 		Assert.Equal(GroupRank.Owner, left.RankOf(2));
 
-		await Database.GroupStore.Disband(db, clan);
+		await ProbeServices.GroupChanges.Disband(db, clan);
 		Assert.Null(await Database.Chat.GetGroup(db, clan));
 		Assert.Empty(await db.ChatGroupMembers.ToListAsync());
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
@@ -214,8 +214,8 @@ public class ClanProbeTests
 		await using AppDbContext db = probe.Open();
 
 		long clan = await ClanOf(db, 1, "ABC");
-		await Database.GroupStore.AddClanMember(db, clan, 2);
-		await Database.Chat.CreateGroup(db, 5, null, [6]);
+		await ProbeServices.GroupChanges.AddClanMember(db, clan, 2);
+		await ProbeServices.GroupChanges.CreateGroup(db, 5, null, [6]);
 
 		List<Database.GroupStore.ClanMembership> roster = await Database.GroupStore.LoadClanMemberships(db);
 		Assert.Equal([1L, 2], roster.Select(r => r.UserID).Order().ToArray());

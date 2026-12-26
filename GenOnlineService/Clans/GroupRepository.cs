@@ -18,6 +18,7 @@
 
 using Database;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace GenOnlineService
 {
@@ -68,8 +69,8 @@ namespace GenOnlineService
 		}
 
 		// Chat for a group that does not exist
-		public Task<GroupKind> KindOf(AppDbContext db, long groupId) =>
-			db.ChatGroups.AsNoTracking().Where(g => g.ID == groupId).Select(g => g.Kind).FirstOrDefaultAsync();
+		public Task<GroupKind> KindOf(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.AsNoTracking().Where(g => g.ID == groupId).Select(g => g.Kind).FirstOrDefaultAsync(cancellationToken);
 
 		// Whether one of the roles is linked to the staff group
 		public Task<bool> IsLinkedToAny(AppDbContext db, long groupId, IReadOnlyCollection<string> roles) =>
@@ -108,11 +109,11 @@ namespace GenOnlineService
 		public Task<long?> ClanOf(AppDbContext db, long userID) =>
 			db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userID && m.ClanSlot == true).Select(m => (long?)m.GroupID).FirstOrDefaultAsync();
 
-		public Task<List<ChatGroupMember>> MembersOf(AppDbContext db, long groupID) =>
-			db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupID).OrderBy(m => m.ID).ToListAsync();
+		public Task<List<ChatGroupMember>> MembersOf(AppDbContext db, long groupID, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupID).OrderBy(m => m.ID).ToListAsync(cancellationToken);
 
-		public Task<List<ChatGroupInvite>> OpenInvitesOf(AppDbContext db, long groupID, DateTime now) =>
-			db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupID && i.ExpiresAt > now).OrderBy(i => i.CreatedAt).ToListAsync();
+		public Task<List<ChatGroupInvite>> OpenInvitesOf(AppDbContext db, long groupID, DateTime now, CancellationToken cancellationToken = default) =>
+			db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupID && i.ExpiresAt > now).OrderBy(i => i.CreatedAt).ToListAsync(cancellationToken);
 
 		public Task<int> OpenInviteCountOf(AppDbContext db, long userID, DateTime now) =>
 			db.ChatGroupInvites.AsNoTracking().CountAsync(i => i.UserID == userID && i.ExpiresAt > now);
@@ -215,5 +216,117 @@ namespace GenOnlineService
 			DateTime cutoff = utcNow - GroupStore.ExpiredInviteGrace;
 			return await db.ChatGroupInvites.Where(i => i.ExpiresAt < cutoff).ExecuteDeleteAsync(cancellationToken);
 		}
+
+		// Whether a group other than the given one holds the tag key
+		public Task<bool> IsTagTaken(AppDbContext db, string tagKey, long exceptGroupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.AnyAsync(g => g.TagKey == tagKey && g.ID != exceptGroupId, cancellationToken);
+
+		public Task<int> MemberCount(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.CountAsync(m => m.GroupID == groupId, cancellationToken);
+
+		public Task<bool> HoldsRank(AppDbContext db, long groupId, long userId, GroupRank rank, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.AnyAsync(m => m.GroupID == groupId && m.UserID == userId && m.Rank == rank, cancellationToken);
+
+		// The stored rows below stay tracked until the caller clears its context
+		public async Task Add(AppDbContext db, ChatGroup group, CancellationToken cancellationToken = default)
+		{
+			db.ChatGroups.Add(group);
+			await db.SaveChangesAsync(cancellationToken);
+		}
+
+		public async Task AddMember(AppDbContext db, ChatGroupMember member, CancellationToken cancellationToken = default)
+		{
+			db.ChatGroupMembers.Add(member);
+			await db.SaveChangesAsync(cancellationToken);
+		}
+
+		public async Task AddRoles(AppDbContext db, long groupId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+		{
+			foreach (string role in roles.Distinct(StringComparer.Ordinal))
+			{
+				db.ChatGroupRoles.Add(new ChatGroupRole { GroupID = groupId, Role = role });
+			}
+			await db.SaveChangesAsync(cancellationToken);
+		}
+
+		public async Task AddInvite(AppDbContext db, ChatGroupInvite invite, CancellationToken cancellationToken = default)
+		{
+			db.ChatGroupInvites.Add(invite);
+			await db.SaveChangesAsync(cancellationToken);
+		}
+
+		// The owner named on the group; the rank of the member is set beside it
+		public Task SetOwner(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.OwnerID, userId), cancellationToken);
+
+		public Task SetTag(AppDbContext db, long groupId, string tag, string tagKey, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.Tag, tag).SetProperty(g => g.TagKey, tagKey), cancellationToken);
+
+		public Task SetDescription(AppDbContext db, long groupId, string? description, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.Description, description), cancellationToken);
+
+		public Task SetMemberLimit(AppDbContext db, long groupId, int limit, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.MemberLimit, (int?)limit), cancellationToken);
+
+		// The invites and linked roles go with the group row
+		public Task Delete(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.Where(g => g.ID == groupId).ExecuteDeleteAsync(cancellationToken);
+
+		public async Task<bool> RemoveMember(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default) =>
+			await db.ChatGroupMembers.Where(m => m.GroupID == groupId && m.UserID == userId).ExecuteDeleteAsync(cancellationToken) > 0;
+
+		public Task RemoveMembers(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.Where(m => m.GroupID == groupId).ExecuteDeleteAsync(cancellationToken);
+
+		public Task RemoveRoles(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroupRoles.Where(r => r.GroupID == groupId).ExecuteDeleteAsync(cancellationToken);
+
+		public Task RemoveReadPosition(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default)
+		{
+			string key = Chat.GroupConversationKey(groupId);
+			return db.ChatReadMarkers.Where(r => r.UserID == userId && r.Conversation == key).ExecuteDeleteAsync(cancellationToken);
+		}
+
+		public Task RemoveReadPositions(AppDbContext db, long groupId, CancellationToken cancellationToken = default)
+		{
+			string key = Chat.GroupConversationKey(groupId);
+			return db.ChatReadMarkers.Where(r => r.Conversation == key).ExecuteDeleteAsync(cancellationToken);
+		}
+
+		public Task RemoveExpiredInvites(AppDbContext db, long groupId, long[] userIds, DateTime utcNow, CancellationToken cancellationToken = default) =>
+			db.ChatGroupInvites.Where(i => i.GroupID == groupId && userIds.Contains(i.UserID) && i.ExpiresAt <= utcNow).ExecuteDeleteAsync(cancellationToken);
+
+		// A number matches a clan id or the account id of a member, text matches part of the name or tag or a tag that looks the same
+		private static IQueryable<ChatGroup> Search(AppDbContext db, string? query)
+		{
+			IQueryable<ChatGroup> clans = db.ChatGroups.AsNoTracking().Where(g => g.Kind == GroupKind.Clan);
+			string text = (query ?? String.Empty).Trim();
+			if (text.Length == 0)
+			{
+				return clans;
+			}
+			if (Int64.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long id))
+			{
+				return clans.Where(g => g.ID == id || db.ChatGroupMembers.Any(m => m.GroupID == g.ID && m.UserID == id && m.ClanSlot == true));
+			}
+			string lower = text.ToLowerInvariant();
+			string key = GroupRules.TagKeyOf(text);
+			return clans.Where(g => g.Name!.ToLower().Contains(lower) || g.Tag!.ToLower().Contains(lower) || g.TagKey == key);
+		}
+
+		// One page of the clans by name with the number a search finds in all
+		public async Task<(List<ChatGroup> Clans, int Total)> FindClans(AppDbContext db, string? query, int skip, int take, CancellationToken cancellationToken = default)
+		{
+			IQueryable<ChatGroup> found = Search(db, query);
+			int total = await found.CountAsync(cancellationToken);
+			return (await found.OrderBy(g => g.Name).ThenBy(g => g.ID).Skip(skip).Take(take).ToListAsync(cancellationToken), total);
+		}
+
+		public Task<ChatGroup?> FindClan(AppDbContext db, long groupId, CancellationToken cancellationToken = default) =>
+			db.ChatGroups.AsNoTracking().FirstOrDefaultAsync(g => g.ID == groupId && g.Kind == GroupKind.Clan, cancellationToken);
+
+		public Task<Dictionary<long, int>> MemberCounts(AppDbContext db, long[] groupIds, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.AsNoTracking().Where(m => groupIds.Contains(m.GroupID)).GroupBy(m => m.GroupID)
+				.Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
 	}
 }

@@ -39,6 +39,7 @@ namespace GenOnlineService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly GroupRepository m_groups;
+		private readonly GroupChanges m_changes;
 		private readonly SocialRepository m_social;
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly ClanService m_clans;
@@ -46,10 +47,11 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public GroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
+		public GroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
 		{
 			m_dbFactory = dbFactory;
 			m_groups = groups;
+			m_changes = changes;
 			m_social = social;
 			m_textRules = textRules;
 			m_clans = clans;
@@ -94,7 +96,7 @@ namespace GenOnlineService
 					return refused.Value;
 				}
 
-				group = await Database.Chat.CreateGroup(db, me, request.Name, invited);
+				group = await m_changes.CreateGroup(db, me, request.Name, invited);
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 			}
 
@@ -205,7 +207,7 @@ namespace GenOnlineService
 				{
 					invitees = await m_groups.InviteTargets(db, groupID);
 				}
-				remaining = (await Database.Chat.LeaveGroup(db, groupID, userID)).Remaining;
+				remaining = (await m_changes.LeaveGroup(db, groupID, userID)).Remaining;
 				names = remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await RealtimeHub.NamesAsync(db, remaining.MemberIDs);
 
 				if (kind != GroupKind.Chat)
@@ -349,7 +351,7 @@ namespace GenOnlineService
 				}
 
 				// the oldest officer or member left becomes owner, the last member to leave deletes the group
-				result = await Database.Chat.LeaveGroup(db, groupID, me);
+				result = await m_changes.LeaveGroup(db, groupID, me);
 				if (!result.WasMember)
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);

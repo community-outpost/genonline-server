@@ -35,7 +35,9 @@ namespace GenOnlineService
 			services.TryAddSingleton<IGroupNotices, Realtime.RealtimeGroupNotices>();
 			return services
 				.AddSingleton<GroupLocks>()
+				.AddSingleton<GroupChanges>()
 				.AddSingleton<ClanService>()
+				.AddSingleton<Rest.StaffClanReads>()
 				.AddSingleton<StaffGroupService>()
 				.AddSingleton<GroupService>();
 		}

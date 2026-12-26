@@ -114,8 +114,8 @@ public class ChatRepositoryTests
 		long ann = await User(db, "Ann", 3001);
 		long bob = await User(db, "Bob", 3002);
 		long cid = await User(db, "Cid", 3003);
-		long group = (await Chat.CreateGroup(db, ann, "Crew", [ann, bob, cid])).Group.ID;
-		long quiet = (await Chat.CreateGroup(db, ann, "Quiet", [ann, bob, cid])).Group.ID;
+		long group = (await ProbeServices.GroupChanges.CreateGroup(db, ann, "Crew", [ann, bob, cid])).Group.ID;
+		long quiet = (await ProbeServices.GroupChanges.CreateGroup(db, ann, "Quiet", [ann, bob, cid])).Group.ID;
 
 		await m_chat.InsertGroupMessage(db, group, bob, "chat", "one");
 		await m_chat.InsertGroupMessage(db, group, ann, "chat", "two", [bob]);

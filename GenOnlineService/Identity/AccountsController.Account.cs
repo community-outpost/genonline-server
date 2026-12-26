@@ -172,12 +172,10 @@ namespace GenOnlineService.Identity
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);
 
 			int requests = await m_social.IncomingRequestCountAsync(user.ID);
-			int clanInvites;
+			int clanInvites = await m_clans.OpenInviteCountAsync(user.ID);
 			bool integration;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				DateTime now = DateTime.UtcNow;
-				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await Database.GroupStore.OpenInviteCountOf(db, user.ID, now);
 				integration = await m_integrationMembers.IsLinkedAsync(db, user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };

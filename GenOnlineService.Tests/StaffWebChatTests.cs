@@ -460,8 +460,8 @@ public class StaffWebChatTests
 			await db.SaveChangesAsync();
 			await rooms.ReloadAsync(db);
 			room = 501;
-			staffGroup = (await Database.GroupStore.CreateStaffGroup(db, chief, "Staff room", [StaffRoles.Moderator, StaffRoles.Admin], [])).Group.ID;
-			foreignGroup = (await Database.Chat.CreateGroup(db, plain, "Friends", [other])).Group.ID;
+			staffGroup = (await ProbeServices.GroupChanges.CreateStaffGroup(db, chief, "Staff room", [StaffRoles.Moderator, StaffRoles.Admin], [])).Group.ID;
+			foreignGroup = (await ProbeServices.GroupChanges.CreateGroup(db, plain, "Friends", [other])).Group.ID;
 			await s_messages.InsertGroupMessage(db, foreignGroup, plain, ChatMessageTypes.Chat, "between friends");
 			foreignLine = (await s_messages.InsertDirectMessage(db, plain, other, ChatMessageTypes.Chat, "between players")).ID;
 			helpLine = (await s_messages.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "help me please")).ID;
@@ -578,9 +578,9 @@ public class StaffWebChatTests
 		(_, long friend) = await Person(probe, "Friend");
 		(_, long blocked) = await Person(probe, "Blocked");
 		await using AppDbContext db = probe.Open();
-		long busy = (await Database.Chat.CreateGroup(db, me, "Busy", [friend, blocked])).Group.ID;
-		long unreadOnly = (await Database.Chat.CreateGroup(db, me, "Unread", [friend])).Group.ID;
-		long quiet = (await Database.Chat.CreateGroup(db, me, "Quiet", [friend])).Group.ID;
+		long busy = (await ProbeServices.GroupChanges.CreateGroup(db, me, "Busy", [friend, blocked])).Group.ID;
+		long unreadOnly = (await ProbeServices.GroupChanges.CreateGroup(db, me, "Unread", [friend])).Group.ID;
+		long quiet = (await ProbeServices.GroupChanges.CreateGroup(db, me, "Quiet", [friend])).Group.ID;
 		ChatMessage read = await s_messages.InsertGroupMessage(db, busy, friend, ChatMessageTypes.Chat, "read");
 		await s_messages.SetReadMarker(db, me, Database.Chat.GroupConversationKey(busy), read.ID);
 		await s_messages.InsertGroupMessage(db, busy, me, ChatMessageTypes.Chat, "mine");
@@ -642,7 +642,7 @@ public class StaffWebChatTests
 		ChatMessage old, hidden;
 		await using (AppDbContext db = probe.Open())
 		{
-			group = (await Database.Chat.CreateGroup(db, plain, "Friends", [warden, other])).Group.ID;
+			group = (await ProbeServices.GroupChanges.CreateGroup(db, plain, "Friends", [warden, other])).Group.ID;
 			hidden = await s_messages.InsertGroupMessage(db, group, other, ChatMessageTypes.Chat, "from a blocked member");
 			db.Blocks.Add(new UserBlock { UserId = warden, BlockedUserId = other, CreatedAt = DateTime.UtcNow });
 			await db.SaveChangesAsync();
@@ -684,7 +684,7 @@ public class StaffWebChatTests
 			await db.ChatMessages.Where(m => m.ID == line.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "hello friends"));
 			await db.ChatMessages.Where(m => m.ID == old.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, "good night"));
 			// a member who left gets nothing written after that, also before the stream loads the groups again
-			await Database.Chat.LeaveGroup(db, group, warden);
+			await ProbeServices.GroupChanges.LeaveGroup(db, group, warden);
 			await s_messages.InsertGroupMessage(db, group, plain, ChatMessageTypes.Chat, "after the warden left");
 		}
 		await Until(w => w.Contains("hello friends") && w.Contains("good night"));
@@ -851,7 +851,7 @@ public class StaffWebChatTests
 		(_, long plain) = await Person(probe, "Plain");
 		await using AppDbContext db = probe.Open();
 		await StaffRoles.Reload(db);
-		long group = (await Database.Chat.CreateGroup(db, plain, "Friends", [warden])).Group.ID;
+		long group = (await ProbeServices.GroupChanges.CreateGroup(db, plain, "Friends", [warden])).Group.ID;
 		// more translated lines than one batch
 		db.ChatMessages.AddRange(Enumerable.Range(0, StaffChatLogs.LiveBatch + 20).Select(i => new ChatMessage { Kind = ChatMessageKinds.Group, GroupID = group, SenderID = plain, Type = ChatMessageTypes.Chat, Content = "Salut", Translation = "[FR] Hi", CreatedAt = DateTime.UtcNow }));
 		await db.SaveChangesAsync();
@@ -1038,7 +1038,7 @@ public class StaffWebChatTests
 		(_, long rival) = await Person(probe, "Rival");
 		(_, long outsider) = await Person(probe, "Outsider");
 		await StaffRoles.Reload(db);
-		long group = (await Database.Chat.CreateGroup(db, warden, "Friends", [rival, outsider])).Group.ID;
+		long group = (await ProbeServices.GroupChanges.CreateGroup(db, warden, "Friends", [rival, outsider])).Group.ID;
 		ChatMessage before = await s_messages.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "before the match");
 		await db.ChatMessages.Where(m => m.ID == before.ID).ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, DateTime.UtcNow.AddHours(-1)));
 		// written while both were in the lobby, before its match started

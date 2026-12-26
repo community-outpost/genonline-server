@@ -158,11 +158,11 @@ public class StaffClanPagesProbeTests
 	private static async Task<long> Clan(ProbeDatabase probe, long owner, string name, string tag, params long[] members)
 	{
 		await using AppDbContext db = probe.Open();
-		Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, owner, name, tag, "About us", 25);
+		Database.GroupStore.ClanResult created = await ProbeServices.GroupChanges.CreateClan(db, owner, name, tag, "About us", 25);
 		Assert.Null(created.Error);
 		foreach (long member in members)
 		{
-			Assert.Null(await Database.GroupStore.AddClanMember(db, created.Group!.Group.ID, member));
+			Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, created.Group!.Group.ID, member));
 		}
 		return created.Group!.Group.ID;
 	}

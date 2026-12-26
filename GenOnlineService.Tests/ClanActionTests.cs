@@ -46,11 +46,11 @@ public class ClanActionTests
 
 	private static async Task<long> Clan(AppDbContext db, long owner, string name, string tag, params long[] members)
 	{
-		Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, owner, name, tag, "About us", 25);
+		Database.GroupStore.ClanResult created = await ProbeServices.GroupChanges.CreateClan(db, owner, name, tag, "About us", 25);
 		Assert.Null(created.Error);
 		foreach (long member in members)
 		{
-			Assert.Null(await Database.GroupStore.AddClanMember(db, created.Group!.Group.ID, member));
+			Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, created.Group!.Group.ID, member));
 		}
 		return created.Group!.Group.ID;
 	}
@@ -79,7 +79,7 @@ public class ClanActionTests
 		long rival = await LiveControlsRoomProbeTests.AddUser(db, "Rival", 3105);
 		await StaffRoles.Reload(db);
 		long clan = await Clan(db, owner, "Raiders", "RDR", officer, member);
-		await Database.GroupStore.SetRank(db, clan, officer, GroupRank.Officer);
+		await ProbeServices.GroupRows.SetRank(db, clan, officer, GroupRank.Officer);
 		await Clan(db, rival, "Others", "OTH");
 		(ClanService clans, GroupService groups, StaffGroupService staffGroups) = ProbeServices.GroupServices(new ProbeFactory(probe));
 		string before = await Stored(db);
