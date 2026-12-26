@@ -186,10 +186,7 @@ namespace GenOnlineService.Rest
 			List<long> userIDs = rows.Where(IsUserActor).Select(r => r.ActorID!.Value)
 				.Concat(rows.Where(IsUserTarget).Select(r => r.TargetID!.Value))
 				.Distinct().ToList();
-			Dictionary<long, string> names = await db.Users.AsNoTracking()
-				.Where(u => userIDs.Contains(u.ID))
-				.Select(u => new { u.ID, u.Username })
-				.ToDictionaryAsync(u => u.ID, u => u.Username);
+			Dictionary<long, string> names = await Database.Users.UsernamesOf(db, userIDs);
 
 			List<AuditEvent> events = rows.Select(r => new AuditEvent
 			{

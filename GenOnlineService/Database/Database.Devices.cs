@@ -296,6 +296,10 @@ namespace Database
 {
 	public static class UserDevices
 	{
+		// The kept raw value of a device value, when one is kept
+		public static Task<string?> RawValueOf(AppDbContext db, string kind, byte[] hash, CancellationToken cancellationToken = default) =>
+			db.Devices.AsNoTracking().Where(d => d.Kind == kind && d.ValueHmac == hash && d.ValueRaw != null).Select(d => d.ValueRaw).FirstOrDefaultAsync(cancellationToken);
+
 		private static readonly ILogger s_log = AppLog.For(typeof(UserDevices));
 
 		public static Task<int> DeleteOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken = default) =>

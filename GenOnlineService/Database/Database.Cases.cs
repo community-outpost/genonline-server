@@ -171,6 +171,14 @@ namespace Database
 
 	public static class Cases
 	{
+		public static Task<Dictionary<long, ModerationCase>> ByIDs(AppDbContext db, IReadOnlyCollection<long?> caseIDs, CancellationToken cancellationToken = default) =>
+			db.ModerationCases.AsNoTracking().Where(c => caseIDs.Contains(c.ID)).ToDictionaryAsync(c => c.ID, cancellationToken);
+
+		// The first closed case that decided each of the sanctions, by sanction id
+		public static async Task<Dictionary<long, long>> FirstClosedOfSanctions(AppDbContext db, IReadOnlyCollection<long> sanctionIDs) =>
+			(await db.ModerationCases.AsNoTracking().Where(c => c.Status == ModerationCaseStatuses.Closed && c.SanctionID != null && sanctionIDs.Contains(c.SanctionID.Value))
+				.Select(c => new { Sanction = c.SanctionID!.Value, c.ID }).ToListAsync()).GroupBy(c => c.Sanction).ToDictionary(g => g.Key, g => g.Min(c => c.ID));
+
 		// Adds the case to the caller's unit of work, which the caller saves
 		public static void Add(AppDbContext db, ModerationCase moderationCase) => db.ModerationCases.Add(moderationCase);
 

@@ -406,6 +406,39 @@ namespace Database
 		public static Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
 			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID).ToListAsync(cancellationToken);
 
+		public static Task<List<Sanction>> LiftedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.LiftedAt != null).ToListAsync(cancellationToken);
+
+		// The player's sanctions given to linked accounts in one step
+		public static Task<List<Sanction>> GroupedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.GroupID != null).ToListAsync(cancellationToken);
+
+		public static Task<List<Sanction>> OthersInGroups(AppDbContext db, List<Guid?> groups, long userID, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => groups.Contains(s.GroupID) && s.UserID != userID).ToListAsync(cancellationToken);
+
+		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long?> sanctionIDs, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => sanctionIDs.Contains(s.ID)).ToDictionaryAsync(s => s.ID, cancellationToken);
+
+		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long> sanctionIDs, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().Where(s => sanctionIDs.Contains(s.ID)).ToDictionaryAsync(s => s.ID, cancellationToken);
+
+		// The newest sanctions; the primary key orders by creation without an index on created_at
+		public static Task<List<Sanction>> Newest(AppDbContext db, int take, CancellationToken cancellationToken = default) =>
+			db.Sanctions.AsNoTracking().OrderByDescending(s => s.ID).Take(take).ToListAsync(cancellationToken);
+
+		// The sanction_edit audit rows about a player, oldest first
+		public static Task<List<AuditLogEntry>> SanctionEditRowsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.AuditLog.AsNoTracking()
+				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.Action == ModerationActions.SanctionEdit && e.Details != null)
+				.OrderBy(e => e.CreatedAt).ThenBy(e => e.ID)
+				.ToListAsync(cancellationToken);
+
+		// The audit rows an automated rule wrote about a player at the moments
+		public static Task<List<AuditLogEntry>> AutomationRowsAt(AppDbContext db, long userID, List<DateTime> times, CancellationToken cancellationToken = default) =>
+			db.AuditLog.AsNoTracking()
+				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.ActorKind == AuditActorKinds.Automation && times.Contains(e.CreatedAt))
+				.ToListAsync(cancellationToken);
+
 		// the player's sanctions made in the window, oldest first, leaving one out
 		public static Task<List<Sanction>> SanctionsBetween(AppDbContext db, long userID, DateTime since, DateTime until, long? except, CancellationToken cancellationToken = default) =>
 			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.CreatedAt >= since && s.CreatedAt <= until && s.ID != except).OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken);

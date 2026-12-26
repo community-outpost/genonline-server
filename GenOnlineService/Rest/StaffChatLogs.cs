@@ -211,7 +211,7 @@ namespace GenOnlineService.Rest
 				return (null, Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs }));
 			}
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			ChatMessage? row = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.ID == messageID, cancellationToken);
+			ChatMessage? row = await Database.Chat.GetMessage(db, messageID, cancellationToken);
 			if (row == null || row.Kind is not (ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match) || (evidenceOnly && !await IsReportEvidenceAsync(db, messageID, cancellationToken)))
 			{
 				return (null, Result.NotFound("message"));
@@ -244,7 +244,7 @@ namespace GenOnlineService.Rest
 		private static async Task<bool> IsReportEvidenceAsync(AppDbContext db, long messageID, CancellationToken cancellationToken)
 		{
 			string pattern = "\"id\": ?" + messageID.ToString(CultureInfo.InvariantCulture) + "[,}]";
-			List<PlayerReport> candidates = await db.PlayerReports.FromSql($"SELECT * FROM player_reports WHERE evidence::text ~ {pattern}").AsNoTracking().Take(50).ToListAsync(cancellationToken);
+			List<PlayerReport> candidates = await Database.Chat.ReportsWithEvidenceMatching(db, pattern, 50, cancellationToken);
 			return candidates.Any(r =>
 			{
 				Database.Chat.ReportEvidence evidence = Database.Chat.ReadEvidence(r);
@@ -260,12 +260,11 @@ namespace GenOnlineService.Rest
 		public static async Task<PortalChatConversations> ConversationsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, CancellationToken cancellationToken = default)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			List<ChatRoomRow> rooms = await db.ChatRooms.AsNoTracking().OrderBy(r => r.ParentID).ThenBy(r => r.Position).ToListAsync(cancellationToken);
+			List<ChatRoomRow> rooms = await Database.Chat.RoomsInOrder(db, cancellationToken);
 			List<(string Kind, long ID, DateTime LastAt)> recent = await Database.Chat.GetRecentConversations(db, RecentScanned, RecentConversations, cancellationToken);
 
 			List<long> matchIDs = recent.Where(c => c.Kind == ChatMessageKinds.Match).Select(c => c.ID).ToList();
-			Dictionary<long, (string Name, string Map, long? Host)> matches = (await db.Matches.AsNoTracking().Where(m => matchIDs.Contains(m.Id))
-				.Select(m => new { m.Id, m.Name, m.MapName, m.OwnerUserId }).ToListAsync(cancellationToken)).ToDictionary(m => m.Id, m => (m.Name, m.MapName, m.OwnerUserId));
+			Dictionary<long, (string Name, string Map, long? Host)> matches = await Database.MatchHistory.SummariesOf(db, matchIDs, cancellationToken);
 			// a past lobby keeps no name, only a live one has it
 			List<(string Name, string Map, long? Host)> about = recent.Select(c => c.Kind == ChatMessageKinds.Match
 				? matches.GetValueOrDefault(c.ID, ("", "", null))

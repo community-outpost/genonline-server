@@ -408,6 +408,14 @@ namespace Database
 	// TODO_EFCORE: Consider moving to zero-serialization model
 	public static class MatchHistory
 	{
+		// Name, map and host of each match, by match id
+		public static async Task<Dictionary<long, (string Name, string Map, long? Host)>> SummariesOf(AppDbContext db, List<long> matchIDs, CancellationToken cancellationToken = default) =>
+			(await db.Matches.AsNoTracking().Where(m => matchIDs.Contains(m.Id))
+				.Select(m => new { m.Id, m.Name, m.MapName, m.OwnerUserId }).ToListAsync(cancellationToken)).ToDictionary(m => m.Id, m => (m.Name, m.MapName, m.OwnerUserId));
+
+		public static Task<int> FinishedSince(AppDbContext db, DateTime since, CancellationToken cancellationToken = default) =>
+			db.Matches.AsNoTracking().CountAsync(m => m.FinishedAt != null && m.FinishedAt >= since, cancellationToken);
+
 		// Blanks the display name the player's match rows keep, the number of rows changed
 		// One statement on the stored value: it waits for a match writer that holds the row and keeps what that writer saved
 		public static Task<int> RemoveNameOf(AppDbContext db, Int64 userID, CancellationToken cancellationToken) =>
