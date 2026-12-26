@@ -192,6 +192,8 @@ namespace GenOnlineService.Identity
 	public sealed class AccountsSettings
 	{
 		public const string GameScope = "game";
+		// Without the game scope next to it, it opens only the game session of a mobile client
+		public const string PlayScope = "play";
 		public const string DefaultAudience = "genonline-api";
 
 		public bool Enabled { get; init; } = true;

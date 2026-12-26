@@ -71,7 +71,7 @@ namespace GenOnlineService.Identity
 			RegisteredClient? client = ClientRegistry.FindEnabled(TokenHelper.GetClientID(this));
 			string authorizationID = User.FindFirst(SessionTokenHandler.AuthorizationIDClaim)?.Value ?? String.Empty;
 
-			if (userID <= 0 || sessionType == EUserSessionType.None || client == null || client.SessionType != sessionType || authorizationID.Length == 0)
+			if (userID <= 0 || sessionType == EUserSessionType.None || client == null || !client.Allows(sessionType) || authorizationID.Length == 0)
 			{
 				return StatusCode(StatusCodes.Status403Forbidden, Problem("session.forbidden"));
 			}
@@ -158,7 +158,7 @@ namespace GenOnlineService.Identity
 			return Ok(new { tables = client == null ? Array.Empty<string>() : AntiCheatDataRules.Tables(client.Game) });
 		}
 
-		[EndpointSummary("Ends the game session of this sign-in and revokes its refresh tokens.")]
+		[EndpointSummary("Ends the sessions of this sign-in and revokes its refresh tokens. A play pass of a mobile client ends only the game session, and a 503 there means try again.")]
 		[ProducesResponseType(StatusCodes.Status204NoContent)]
 		[HttpDelete("~/api/v1/auth/session")]
 		[Authorize(Roles = "GameClient,ChatClient,GameLauncher")]
@@ -175,6 +175,14 @@ namespace GenOnlineService.Identity
 				await SessionRevocation.CloseRealtime(userID, sessionType);
 				await m_sessions.ClearDataFromUser(userID, sessionType);
 				return NoContent();
+			}
+
+			// the app shares this sign-in and keeps it, so leaving the game ends the game session alone
+			if (User.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim))
+			{
+				bool removed = await GameSessions.RemoveSignInAsync(authorizationID, sessionType);
+				await Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, Realtime.CloseCodes.AuthRevoked, sessionType));
+				return removed ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable, Problem(Rest.RestCodes.ServiceUnavailable, new { what = "game_session" }));
 			}
 
 			// the registration goes first and the revocation before the close, so a connection still opening is refused when it checks again

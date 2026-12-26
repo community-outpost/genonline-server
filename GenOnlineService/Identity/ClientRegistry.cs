@@ -58,14 +58,16 @@ public static class ClientKinds
 	public const string Launcher = "launcher";
 	public const string Chat = "chat";
 	public const string App = "app";
+	public const string Mobile = "mobile";
 
-	public static readonly IReadOnlyList<string> All = new[] { Game, Launcher, Chat, App };
+	public static readonly IReadOnlyList<string> All = new[] { Game, Launcher, Chat, App, Mobile };
 
 	public static EUserSessionType SessionType(string kind) => kind switch
 	{
 		Game => EUserSessionType.GameClient,
 		Launcher => EUserSessionType.GameLauncher,
 		Chat => EUserSessionType.ChatClient,
+		Mobile => EUserSessionType.ChatClient,
 		_ => EUserSessionType.None
 	};
 }
@@ -132,6 +134,12 @@ namespace GenOnlineService.Identity
 	{
 		public EUserSessionType SessionType => ClientKinds.SessionType(Kind);
 
+		// The scopes of a mobile client's token pick its session, see SessionTypeFor
+		public bool Allows(EUserSessionType type) => type != EUserSessionType.None && (type == SessionType || (Kind == ClientKinds.Mobile && type == EUserSessionType.GameClient));
+
+		public EUserSessionType SessionTypeFor(bool bGameScope, bool bPlayScope) =>
+			bGameScope ? SessionType : bPlayScope && Kind == ClientKinds.Mobile ? EUserSessionType.GameClient : EUserSessionType.None;
+
 		// An empty list leaves build identity to the version check's crcfiles and to anti-cheat
 		public bool AcceptsBuild(uint exeCrc, uint iniCrc) => Builds.Count == 0 || Builds.Any(b => b.ExeCrc == exeCrc && b.IniCrc == iniCrc);
 	}
@@ -148,7 +156,7 @@ namespace GenOnlineService.Identity
 		public static readonly Regex ClientIDPattern = new("^[a-z0-9_]{3,32}$", RegexOptions.CultureInvariant);
 
 		// The scopes a player's own sign-in may carry; anything beyond them needs a confidential client
-		public static readonly IReadOnlyList<string> PlayerScopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope };
+		public static readonly IReadOnlyList<string> PlayerScopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope, AccountsSettings.PlayScope };
 
 		public static IReadOnlyCollection<RegisteredClient> All => s_clients.Values;
 
@@ -388,9 +396,9 @@ namespace GenOnlineService.Identity
 				return $"game must be one of {String.Join(", ", ClientGames.All)}.";
 			}
 
-			if ((kind == ClientKinds.Game) != (game != ClientGames.None))
+			if ((kind is ClientKinds.Game or ClientKinds.Mobile) != (game != ClientGames.None))
 			{
-				return "A game client names its game (zerohour or generals); every other kind has game none.";
+				return "A game or mobile client names its game (zerohour or generals); every other kind has game none.";
 			}
 
 			string? unknown = scopes.FirstOrDefault(s => !AccountsSetup.RegisteredScopes.Contains(s));
@@ -412,7 +420,12 @@ namespace GenOnlineService.Identity
 
 			if (kind != ClientKinds.App && !scopes.Contains(AccountsSettings.GameScope))
 			{
-				return "A game, launcher or chat client needs the game scope to open its session.";
+				return "A game, launcher, chat or mobile client needs the game scope to open its session.";
+			}
+
+			if ((kind == ClientKinds.Mobile) != scopes.Contains(AccountsSettings.PlayScope))
+			{
+				return "A mobile client needs the play scope to open its game session; no other kind may hold it.";
 			}
 
 			if (redirectUris.Count == 0)

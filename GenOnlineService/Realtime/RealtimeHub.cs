@@ -166,7 +166,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// The stored registration, so a client registered on another copy (a handover) or before a restart connects here too
-		private async Task<GameSessionRegistration?> LoadRegistrationAsync(Int64 userID, EUserSessionType sessionType)
+		private async Task<GameSessionRegistration?> LoadRegistrationAsync(Int64 userID, EUserSessionType sessionType, bool bAllowCached = true)
 		{
 			try
 			{
@@ -175,17 +175,18 @@ namespace GenOnlineService.Realtime
 			}
 			catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
 			{
-				m_log.LogError(ex, "Reading the game session of user {UserId} failed, using this copy's cached one", userID);
-				return GameSessions.Get(userID, sessionType);
+				m_log.LogError(ex, "Reading the game session of user {UserId} failed, {Outcome}", userID, bAllowCached ? "using this copy's cached one" : "refusing the connection");
+				return bAllowCached ? GameSessions.Get(userID, sessionType) : null;
 			}
 		}
 
-		private async Task<bool> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
+		internal async Task<bool> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
 		{
 			string? authorizationID = RealtimeClaims.AuthorizationID(user);
 			if (sessionType == EUserSessionType.GameClient)
 			{
-				GameSessionRegistration? registration = GameSessions.Get(userID, sessionType);
+				// leaving with a play pass keeps the sign-in valid, so only the stored registration, never the cached one, shows a leave that ran while this connection opened
+				GameSessionRegistration? registration = user.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim) ? await LoadRegistrationAsync(userID, sessionType, bAllowCached: false) : GameSessions.Get(userID, sessionType);
 				if (registration == null || registration.AuthorizationID != authorizationID)
 				{
 					return false;

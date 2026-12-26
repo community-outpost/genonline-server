@@ -139,8 +139,8 @@ namespace GenOnlineService.Realtime
 			new CloseRequest { UserId = userID, SessionType = sessionType, Code = code, AllowReconnect = allowReconnect, Notice = notice };
 
 		// Only the sessions opened with that sign-in, which never reconnect
-		public static CloseRequest ForSignIn(string authorizationID, string code) =>
-			new CloseRequest { AuthorizationId = authorizationID, Code = code };
+		public static CloseRequest ForSignIn(string authorizationID, string code, EUserSessionType? sessionType = null) =>
+			new CloseRequest { AuthorizationId = authorizationID, SessionType = sessionType, Code = code };
 	}
 
 	// Runs close requests on this copy and, with the Redis backplane, publishes them so every other copy closes its own matching sessions
@@ -241,7 +241,7 @@ namespace GenOnlineService.Realtime
 		private static Task<int> CloseLocalAsync(CloseRequest request)
 		{
 			return request.AuthorizationId != null
-				? RealtimeOut.Sessions.DisconnectSignIn(request.AuthorizationId, request.Code)
+				? RealtimeOut.Sessions.DisconnectSignIn(request.AuthorizationId, request.Code, request.SessionType)
 				: RealtimeOut.Sessions.DisconnectUser(request.UserId, request.Code, request.AllowReconnect, request.Notice, request.SessionType);
 		}
 

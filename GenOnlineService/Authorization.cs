@@ -523,6 +523,12 @@ namespace GenOnlineService
 				return Task.CompletedTask;
 			}
 
+			// a play pass of a mobile client is held by the game, which needs no staff permission
+			if (context.User.HasClaim(c => c.Type == GenOnlineService.Identity.SessionTokenHandler.PlayOnlyClaim))
+			{
+				return Task.CompletedTask;
+			}
+
 			string? subject = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => StaffRoles.HasPermission(userID, permission)))
 			{

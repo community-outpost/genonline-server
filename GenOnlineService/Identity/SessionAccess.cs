@@ -345,13 +345,14 @@ namespace GenOnlineService.Identity
 			return Store(db => Database.GameSessionStore.Delete(db, userID, sessionType), "user " + userID);
 		}
 
-		public static Task RemoveSignInAsync(string authorizationID)
+		// False when the stored registration could not be removed
+		public static Task<bool> RemoveSignInAsync(string authorizationID, EUserSessionType? onlySessionType = null)
 		{
-			foreach (var entry in s_sessions.Where(e => e.Value.AuthorizationID == authorizationID))
+			foreach (var entry in s_sessions.Where(e => e.Value.AuthorizationID == authorizationID && (onlySessionType == null || e.Key.Item2 == onlySessionType)))
 			{
 				s_sessions.TryRemove(entry);
 			}
-			return Store(db => Database.GameSessionStore.DeleteSignIn(db, authorizationID), "sign-in " + authorizationID);
+			return Store(db => Database.GameSessionStore.DeleteSignIn(db, authorizationID, onlySessionType), "sign-in " + authorizationID);
 		}
 
 		public static Task RemoveUserAsync(Int64 userID, bool bOnlyForAuthorizations, IReadOnlySet<string>? authorizationIDs = null)
@@ -369,22 +370,25 @@ namespace GenOnlineService.Identity
 
 		internal static void ForgetCached() => s_sessions.Clear();
 
-		// A failed delete is logged: the cache already refuses here, and the revoked sign-in fails the upgrade's sign-in check on every copy
-		private static async Task Store(Func<AppDbContext, Task> write, string what)
+		// A failed delete is logged: the cache already refuses here, and the revoked sign-in fails the upgrade's sign-in check on every copy;
+		// a play pass keeps its sign-in, so leaving with one answers the failure and the game tries again
+		private static async Task<bool> Store(Func<AppDbContext, Task> write, string what)
 		{
 			IDbContextFactory<AppDbContext>? factory = ServiceLocator.Services?.GetService<IDbContextFactory<AppDbContext>>();
 			if (factory == null)
 			{
-				return;
+				return true;
 			}
 			try
 			{
 				await using AppDbContext db = await factory.CreateDbContextAsync();
 				await write(db);
+				return true;
 			}
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "Removing the stored game session of {What} failed", what);
+				return false;
 			}
 		}
 	}
@@ -484,6 +488,8 @@ namespace GenOnlineService.Identity
 		public const string ClientIDClaim = "client_id";
 		// set for a third-party client: its token signs the player in, and never carries the staff permissions of the account
 		public const string ThirdPartyClaim = "go_third_party";
+		// set for a mobile client's token without the game scope: it opens the game session only, and never carries the staff permissions of the account
+		public const string PlayOnlyClaim = "go_play_only";
 		public const string AuthorizationIDClaim = "oi_au_id";
 
 		private const string BanItemKey = "go_play_ban";
@@ -560,10 +566,15 @@ namespace GenOnlineService.Identity
 				claims.Add(new Claim(ThirdPartyClaim, "1"));
 			}
 
-			// game roles come from the registered client's kind and the game scope, never from the token itself
-			EUserSessionType sessionType = client.SessionType;
-			if (token.HasScope(AccountsSettings.GameScope) && sessionType != EUserSessionType.None)
+			// game roles come from the registered client's kind and the game or play scope, never from the token itself
+			bool bGameScope = token.HasScope(AccountsSettings.GameScope);
+			EUserSessionType sessionType = client.SessionTypeFor(bGameScope, token.HasScope(AccountsSettings.PlayScope));
+			if (sessionType != EUserSessionType.None)
 			{
+				if (!bGameScope)
+				{
+					claims.Add(new Claim(PlayOnlyClaim, "1"));
+				}
 				claims.Add(new Claim(SessionTypeClaim, ((int)sessionType).ToString(CultureInfo.InvariantCulture)));
 				claims.Add(new Claim(ClaimTypes.Role, "Player"));
 				claims.Add(new Claim(ClaimTypes.Role, sessionType.ToString()));

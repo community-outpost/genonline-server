@@ -129,7 +129,7 @@ namespace GenOnlineService.Rest
 	}
 
 	[ApiController]
-	// These roles need the game scope, which an app may not hold, so a sign-in to another site never opens the match history
+	// These roles need the game or play scope, which an app may not hold, so a sign-in to another site never opens the match history
 	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName, Roles = RealtimeAdmission.Roles)]
 	public sealed class MeMatchesController : ControllerBase
 	{
