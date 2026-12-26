@@ -2,6 +2,7 @@ using System.Text.Json;
 using GenOnlineService.Api;
 using GenOnlineService.Realtime;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

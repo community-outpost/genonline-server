@@ -1,4 +1,3 @@
-using GenOnlineService.Realtime;
 using GenOnlineService.TextRules;
 using Xunit;
 
@@ -92,5 +91,5 @@ public class TextLevelTests
 	}
 
 	private static string Json(object? parameters) =>
-		System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(parameters, GenOnlineService.Realtime.RealtimeJson.Create())).RootElement.GetProperty("field").GetString()!;
+		System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(parameters, GenOnlineService.Contracts.RealtimeJson.Create())).RootElement.GetProperty("field").GetString()!;
 }

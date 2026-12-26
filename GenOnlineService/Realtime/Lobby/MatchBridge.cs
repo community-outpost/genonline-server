@@ -6,12 +6,9 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime;
-
-public sealed record MatchBridgePeer(
-    [property: JsonPropertyName("peerId")] long PeerId,
-    [property: JsonPropertyName("attempt")] int Attempt);
 
 public sealed record MatchBridgeChange(long Low, long High, int Attempt, bool Opened);
 

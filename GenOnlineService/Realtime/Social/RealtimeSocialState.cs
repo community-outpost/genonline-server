@@ -18,6 +18,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

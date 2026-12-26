@@ -1,15 +1,8 @@
-using GenOnlineService.Realtime;
 using System.Security.Cryptography;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	// Which part of a loaded data table the client hashes, every Parts-th row from Part on
-	public sealed record ContentProbeSelector
-	{
-		public string Table { get; init; } = "";
-		public int Part { get; init; }
-		public int Parts { get; init; } = 1;
-	}
 }
 
 namespace GenOnlineService

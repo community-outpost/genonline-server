@@ -8,6 +8,7 @@ using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests;
 

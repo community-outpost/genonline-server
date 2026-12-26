@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
 using System.Text.Json;
 using GenOnlineService.Api;
 using GenOnlineService.Realtime;

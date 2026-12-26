@@ -20,7 +20,6 @@ using Database;
 using GenOnlineService.Identity;
 using GenOnlineService.Investigation;
 using GenOnlineService.Names;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Xunit;

@@ -401,11 +401,11 @@ namespace GenOnlineService.Identity
 			return client != null && client.SessionType != EUserSessionType.None;
 		}
 
-		public static Task<int> RevokeUser(Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, Realtime.ModerationNoticeEvent? notice = null)
+		public static Task<int> RevokeUser(Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 			=> RevokeUser(ServiceLocator.Services, userID, bOnlyGameClients, reason, ban, notice);
 
 		// notice reaches the realtime connections just before they close, a ban sends its own
-		public static async Task<int> RevokeUser(IServiceProvider services, Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, Realtime.ModerationNoticeEvent? notice = null)
+		public static async Task<int> RevokeUser(IServiceProvider services, Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 		{
 			var revoked = new HashSet<string>(StringComparer.Ordinal);
 
@@ -470,7 +470,7 @@ namespace GenOnlineService.Identity
 			return revoked.Count;
 		}
 
-		public static Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, Realtime.ModerationNoticeEvent? notice = null)
+		public static Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 		{
 			return Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForUser(userID, AuthRevokedCode, allowReconnect: false, notice, onlySessionType));
 		}

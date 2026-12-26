@@ -17,6 +17,7 @@
 */
 
 using GenOnlineService.Realtime;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {

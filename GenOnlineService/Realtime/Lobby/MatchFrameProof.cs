@@ -1,6 +1,7 @@
 using Org.BouncyCastle.Math.EC.Rfc8032;
 using System;
 using System.Buffers.Binary;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime;
 

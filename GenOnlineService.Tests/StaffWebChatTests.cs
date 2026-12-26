@@ -1,3 +1,4 @@
+using GenOnlineService.Contracts;
 using System.Text;
 using System.Text.Json;
 using GenOnlineService.Failover;

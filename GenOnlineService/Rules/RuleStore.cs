@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Catalog;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 

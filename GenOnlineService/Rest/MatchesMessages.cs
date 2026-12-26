@@ -20,6 +20,7 @@ using GenOnlineService.Api;
 using GenOnlineService.Realtime;
 using System.Globalization;
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

@@ -13,6 +13,7 @@ using System.Text;
 using System.Text.Json;
 
 using GenOnlineService.Realtime;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {

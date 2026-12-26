@@ -18,11 +18,11 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

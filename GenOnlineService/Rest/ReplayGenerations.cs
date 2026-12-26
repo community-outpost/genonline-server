@@ -18,7 +18,7 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
+using GenOnlineService.Contracts;
 using System.Globalization;
 
 namespace GenOnlineService.Rest

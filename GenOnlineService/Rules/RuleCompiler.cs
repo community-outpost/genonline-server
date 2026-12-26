@@ -19,6 +19,7 @@
 using GenOnlineService.Realtime;
 using System.Net;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rules
 {

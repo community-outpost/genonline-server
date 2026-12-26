@@ -35,6 +35,7 @@ using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 public class PlaylistMap
 {

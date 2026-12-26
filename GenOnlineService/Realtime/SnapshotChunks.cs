@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
+
 namespace GenOnlineService.Realtime
 {
 	// A snapshot list has no size limit, and a client drops a record above 64 KB. A snapshot therefore goes out as parts

@@ -33,6 +33,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {
@@ -3065,7 +3066,7 @@ public async Task FinalizeACChecks()
 		internal static async Task FinalizeMatch(AppDbContext db, Lobby lobby)
 		{
 			var changes = await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
-			Realtime.RatingChangeEvent.Publish((long)lobby.MatchID, ClientGames.RatedOf(lobby.Game), changes);
+			Realtime.RatingChanges.Publish((long)lobby.MatchID, ClientGames.RatedOf(lobby.Game), changes);
 		}
 
 		public async Task<bool> DeleteLobby(Lobby lobby)

@@ -21,6 +21,7 @@ using GenOnlineService.Failover;
 using GenOnlineService.Realtime;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using GenOnlineService.Contracts;
 
 // The queue as live state: written after every matchmaking tick, restored as tickets that wait for their players to reconnect
 public sealed partial class MatchmakingQueue

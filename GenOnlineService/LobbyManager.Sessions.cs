@@ -19,6 +19,7 @@
 using Database;
 using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.SignalR;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService;
 

@@ -20,6 +20,7 @@ using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
@@ -182,7 +183,7 @@ namespace GenOnlineService.Realtime
 
 		public static PlaylistsResponse Playlists()
 		{
-			Playlist[] playlists = MatchmakingQueue.GetPlaylists().Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new Playlist
+			GenOnlineService.Contracts.Playlist[] playlists = MatchmakingQueue.GetPlaylists().Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new GenOnlineService.Contracts.Playlist
 			{
 				Id = playlist.PlaylistID,
 				Name = playlist.Name,
@@ -194,7 +195,7 @@ namespace GenOnlineService.Realtime
 				AllowArmySelection = playlist.AllowArmySelection,
 				RequireEasyAnticheat = playlist.RequireEasyAnticheat,
 				GracePeriodS = (playlist.GracePeriodAtMinPlayersMSec + 999) / 1000,
-				Maps = playlist.Maps.Select((map, index) => new PlaylistMap
+				Maps = playlist.Maps.Select((map, index) => new GenOnlineService.Contracts.PlaylistMap
 				{
 					Index = index,
 					Name = map.Name,

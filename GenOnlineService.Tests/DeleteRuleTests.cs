@@ -18,7 +18,6 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using GenOnlineService.Rules;
 using Microsoft.AspNetCore.Authorization;

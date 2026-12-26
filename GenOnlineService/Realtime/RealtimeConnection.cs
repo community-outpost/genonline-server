@@ -20,6 +20,7 @@ using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using System.Collections.Concurrent;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {

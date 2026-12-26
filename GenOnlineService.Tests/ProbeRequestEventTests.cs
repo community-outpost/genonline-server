@@ -16,11 +16,11 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Service;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

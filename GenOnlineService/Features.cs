@@ -18,6 +18,7 @@
 
 using GenOnlineService.Realtime;
 using System.Text.RegularExpressions;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {

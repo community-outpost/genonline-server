@@ -1,3 +1,4 @@
+using GenOnlineService.Contracts;
 using System.Data.Common;
 using System.Text.Json;
 using GenOnlineService.Failover;
@@ -26,7 +27,7 @@ public class RatingChangeTests
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
 		{
-			RatingChangeEvent.Publish(77, ClientGames.ZeroHour, [(10, 1500, 1516), (11, 1480, 1464)]);
+			RatingChanges.Publish(77, ClientGames.ZeroHour, [(10, 1500, 1516), (11, 1480, 1464)]);
 		}
 		finally
 		{

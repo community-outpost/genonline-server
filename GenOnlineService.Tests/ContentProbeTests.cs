@@ -1,7 +1,7 @@
-using GenOnlineService.Realtime;
 using Microsoft.Extensions.Configuration;
 using System.Text.Json;
 using Xunit;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Tests
 {

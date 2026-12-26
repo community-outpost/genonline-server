@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
 using System.Security.Claims;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {

@@ -17,6 +17,7 @@
 */
 
 using GenOnlineService.Identity;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService
 {

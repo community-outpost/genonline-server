@@ -1,3 +1,4 @@
+using GenOnlineService.Contracts;
 using GenOnlineService.Identity;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;

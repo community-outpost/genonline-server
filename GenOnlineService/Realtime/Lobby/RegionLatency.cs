@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
+
 namespace GenOnlineService.Realtime
 {
 	// The round trip times a client measured to the ping beacons, kept on its session in memory only

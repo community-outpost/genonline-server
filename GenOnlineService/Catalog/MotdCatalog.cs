@@ -20,6 +20,7 @@ using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Catalog
 {

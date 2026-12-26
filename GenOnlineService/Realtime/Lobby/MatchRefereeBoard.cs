@@ -5,26 +5,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using GenOnlineService.Failover;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime;
-
-public sealed record MatchPeerHealth
-{
-    [JsonPropertyName("userId")]
-    public long UserId { get; init; }
-    [JsonPropertyName("silentMs")]
-    public int SilentMs { get; init; }
-    [JsonPropertyName("linkDown")]
-    public bool LinkDown { get; init; }
-    [JsonPropertyName("bridgeAttempt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int BridgeAttempt { get; init; }
-    [JsonPropertyName("routeReady")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool RouteReady { get; init; }
-
-
-}
 
 public sealed record MatchRefereeReport(long Reporter, uint Frame, DateTimeOffset At, IReadOnlyList<MatchPeerHealth> Peers)
 {

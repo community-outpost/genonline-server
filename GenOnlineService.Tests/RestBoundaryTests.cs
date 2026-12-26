@@ -25,7 +25,25 @@ namespace GenOnlineService.Tests
 	{
 		// A measured count, not a target: the REST, identity and API files that still name the realtime namespace. Most call
 		// the realtime action classes or use its message types, which both transports share. Lower the number as they move.
-		private const int FilesLeft = 49;
+		private const int FilesLeft = 42;
+
+		[Fact]
+		public void TheContractsNameNoTransport()
+		{
+			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
+			{
+				dir = dir.Parent;
+			}
+			Assert.NotNull(dir);
+
+			// the message types both transports send: they may not depend on either transport
+			Regex transport = new(@"\bGenOnlineService\.(Realtime|Rest|Api|Identity)\b");
+			string[] files = Directory.GetFiles(Path.Combine(dir!.FullName, "GenOnlineService", "Contracts"), "*.cs");
+			Assert.NotEmpty(files);
+			string[] naming = files.Where(file => transport.IsMatch(File.ReadAllText(file))).Select(Path.GetFileName).ToArray()!;
+			Assert.True(naming.Length == 0, "Contracts names a transport in " + String.Join(", ", naming));
+		}
 
 		[Fact]
 		public void NoNewRestFileNamesRealtime()

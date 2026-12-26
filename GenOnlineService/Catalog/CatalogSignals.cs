@@ -16,11 +16,11 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Catalog
 {

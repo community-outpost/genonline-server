@@ -320,7 +320,7 @@ namespace GenOnlineService
 					else
 						_logger.LogInformation("The rating of player {UserId} before match {MatchId} is not known, so no rating change is sent", userId, matchId);
 				}
-				Realtime.RatingChangeEvent.Publish(matchId, ClientGames.ZeroHour, changes);
+				Realtime.RatingChanges.Publish(matchId, ClientGames.ZeroHour, changes);
 			}
 
 			foreach ((long userId, EloData data) in savedUpdates)

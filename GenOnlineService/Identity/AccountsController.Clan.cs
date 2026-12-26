@@ -23,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Identity
 {

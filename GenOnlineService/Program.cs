@@ -1110,7 +1110,7 @@ namespace GenOnlineService
 				{
 					Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter(options, new GenOnlineService.Failover.RealtimeFenceFilter());
 				}
-			}).AddJsonProtocol(options => GenOnlineService.Realtime.RealtimeJson.Configure(options.PayloadSerializerOptions));
+			}).AddJsonProtocol(options => GenOnlineService.Contracts.RealtimeJson.Configure(options.PayloadSerializerOptions));
 			if (realtimeBackplane.UsesRedis)
 			{
 				signalR.AddStackExchangeRedis(realtimeBackplane.ConfigureSignalR);

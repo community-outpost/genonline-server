@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime;
 

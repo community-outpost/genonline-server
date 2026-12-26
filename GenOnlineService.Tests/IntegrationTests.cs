@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;

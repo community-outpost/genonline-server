@@ -17,8 +17,8 @@
 */
 
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using System.Text.Json.Serialization;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
 {

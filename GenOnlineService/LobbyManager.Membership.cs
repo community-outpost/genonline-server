@@ -19,6 +19,7 @@
 using Database;
 using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Contracts;
 
 namespace GenOnlineService;
 
