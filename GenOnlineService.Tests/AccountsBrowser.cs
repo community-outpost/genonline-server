@@ -207,9 +207,9 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
 	{
 		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository());
-		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository()),
+		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository()),
 			new ChatTranslation(translator), Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.ChatSending>.Instance);
-		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
+		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
 	}
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());

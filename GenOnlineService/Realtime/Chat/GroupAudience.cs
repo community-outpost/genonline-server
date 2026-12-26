@@ -51,15 +51,15 @@ namespace GenOnlineService.Realtime
 		public static bool Contains(Database.GroupInfo group, long userId) => Contains(group, userId, StaffRoles.RolesOf(userId));
 
 		// The check behind sending, reading history and marking read: an explicit member, or a holder of a role linked to the staff group
-		public static async Task<bool> IsAudienceAsync(AppDbContext db, long groupId, long userId)
+		public static async Task<bool> IsAudienceAsync(GroupRepository groups, AppDbContext db, long groupId, long userId)
 		{
-			if (await Database.Chat.IsGroupMember(db, groupId, userId))
+			if (await groups.IsGroupMember(db, groupId, userId))
 			{
 				return true;
 			}
 
 			string[] roles = StaffRoles.RolesOf(userId).ToArray();
-			return roles.Length > 0 && await db.ChatGroupRoles.AnyAsync(r => r.GroupID == groupId && roles.Contains(r.Role));
+			return roles.Length > 0 && await groups.IsLinkedToAny(db, groupId, roles);
 		}
 	}
 }

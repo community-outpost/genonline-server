@@ -33,16 +33,18 @@ namespace GenOnlineService.Realtime
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly ChatRepository m_messages;
 		private readonly SocialRepository m_social;
+		private readonly GroupRepository m_groups;
 		private readonly Rooms.RoomService m_rooms;
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly ChatTranslation m_translation;
 		private readonly ILogger<ChatSending> m_log;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, ILogger<ChatSending> log)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, ILogger<ChatSending> log)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_social = social;
+			m_groups = groups;
 			m_rooms = rooms;
 			m_textRules = textRules;
 			m_translation = translation;
@@ -114,7 +116,7 @@ namespace GenOnlineService.Realtime
 		internal async Task<(ChatRoute? Route, Failure? Failure)> GroupAsync(Int64 groupID, Int64 author, string storedType, string content, Lobby? lobby)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Database.GroupInfo? group = await Database.Chat.GetGroup(db, groupID);
+			Database.GroupInfo? group = await m_groups.GetGroup(db, groupID);
 			if (group == null || !GroupAudience.Contains(group, author))
 			{
 				return (null, Result.Fail(ErrorCodes.GroupNotMember));

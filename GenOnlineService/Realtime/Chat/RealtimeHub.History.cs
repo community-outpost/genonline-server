@@ -91,7 +91,7 @@ namespace GenOnlineService.Realtime
 			}
 			else if (kind == "group")
 			{
-				if (!await GroupAudience.IsAudienceAsync(db, targetID, me))
+				if (!await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -135,7 +135,7 @@ namespace GenOnlineService.Realtime
 
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				if (kind == "group" && !await GroupAudience.IsAudienceAsync(db, targetID, me))
+				if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -247,9 +247,9 @@ namespace GenOnlineService.Realtime
 				blocked = await BlockedEitherWayAsync(db, me);
 				direct = await ListedDirectConversationsAsync(m_chat, db, me, blocked);
 				friendsSince = await Database.Social.GetFriendsSince(db, me);
-				groups = await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
+				groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
 				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
-				invites = await Database.GroupStore.GetInvitesOf(db, me, DateTime.UtcNow);
+				invites = await m_groups.GetInvitesOf(db, me, DateTime.UtcNow);
 
 				IEnumerable<long> people = direct.Select(c => c.OtherUserID)
 					.Concat(friendsSince.Keys)

@@ -35,6 +35,7 @@ namespace GenOnlineService.Rest
 		private readonly ChatRepository m_messages;
 		private readonly ChatLogRepository m_logs;
 		private readonly SocialRepository m_social;
+		private readonly GroupRepository m_groups;
 		private readonly Rooms.RoomService m_rooms;
 		private readonly ChatLogService m_chatLogs;
 		private readonly ChatSending m_sending;
@@ -42,12 +43,13 @@ namespace GenOnlineService.Rest
 		private readonly LobbyManager? m_lobbies;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ChatLogRepository logs, SocialRepository social, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, LobbyManager? lobbies = null)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_logs = logs;
 			m_social = social;
+			m_groups = groups;
 			m_rooms = rooms;
 			m_chatLogs = chatLogs;
 			m_sending = sending;
@@ -141,7 +143,7 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 			HashSet<long> blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
 
-			List<Database.GroupInfo> groups = await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken);
+			List<Database.GroupInfo> groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken);
 			Dictionary<long, Database.GroupConversation> activity = (await m_messages.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked, cancellationToken)).ToDictionary(c => c.GroupID);
 			rooms.AddRange(groups.Select(g => new PortalWebChatRoom
 			{
@@ -279,7 +281,7 @@ namespace GenOnlineService.Rest
 				}
 				else if (kind == "group")
 				{
-					if (!await GroupAudience.IsAudienceAsync(db, id, me))
+					if (!await GroupAudience.IsAudienceAsync(m_groups, db, id, me))
 					{
 						return (null, Result.Fail(ErrorCodes.GroupNotMember));
 					}
@@ -360,7 +362,7 @@ namespace GenOnlineService.Rest
 			}
 			string key = kind == "dm" ? Database.Chat.DirectConversationKey(target) : Database.Chat.GroupConversationKey(target);
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (kind == "group" && !await GroupAudience.IsAudienceAsync(db, target, me))
+			if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_groups, db, target, me))
 			{
 				return Result.Fail(ErrorCodes.GroupNotMember);
 			}
@@ -385,7 +387,7 @@ namespace GenOnlineService.Rest
 			ChatMessage? row = await m_messages.GetMessage(db, messageID);
 			bool readable = row != null && row.DeletedAt == null && !HeldInMatch(row, me) && Visible(row, me, logs, await RealtimeHub.BlockedEitherWayAsync(db, me)) && row.Kind switch
 			{
-				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(db, row.GroupID ?? -1, me),
+				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me),
 				ChatMessageKinds.Direct => row.SenderID == me || row.RecipientID == me,
 				_ => true
 			};
@@ -559,7 +561,7 @@ namespace GenOnlineService.Rest
 					}
 					async Task ReloadAsync()
 					{
-						groups = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
+						groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
 						blocked = await RealtimeHub.BlockedEitherWayAsync(db, me);
 						groupsAt = now;
 					}

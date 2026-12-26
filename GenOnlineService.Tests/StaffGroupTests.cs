@@ -184,14 +184,14 @@ public class StaffGroupTests
 		Assert.Equal(["moderator"], created.LinkedRoles);
 		Assert.Equal([4L, 5], created.MemberIDs);
 
-		Assert.Contains(id, (await Database.Chat.GetGroupsOf(db, 7, ["moderator"])).Select(g => g.Group.ID));
-		Assert.DoesNotContain(id, (await Database.Chat.GetGroupsOf(db, 7, ["caster"])).Select(g => g.Group.ID));
-		Assert.DoesNotContain(id, (await Database.Chat.GetGroupsOf(db, 7)).Select(g => g.Group.ID));
-		Assert.Contains(id, (await Database.Chat.GetGroupsOf(db, 4)).Select(g => g.Group.ID));
-		Assert.Single(await Database.Chat.GetGroupsOf(db, 4, ["moderator"]), g => g.Group.ID == id);
+		Assert.Contains(id, (await new GroupRepository().GetGroupsOf(db, 7, ["moderator"])).Select(g => g.Group.ID));
+		Assert.DoesNotContain(id, (await new GroupRepository().GetGroupsOf(db, 7, ["caster"])).Select(g => g.Group.ID));
+		Assert.DoesNotContain(id, (await new GroupRepository().GetGroupsOf(db, 7)).Select(g => g.Group.ID));
+		Assert.Contains(id, (await new GroupRepository().GetGroupsOf(db, 4)).Select(g => g.Group.ID));
+		Assert.Single(await new GroupRepository().GetGroupsOf(db, 4, ["moderator"]), g => g.Group.ID == id);
 
-		Assert.True(await GroupAudience.IsAudienceAsync(db, id, 4));
-		Assert.False(await GroupAudience.IsAudienceAsync(db, id, 7));
+		Assert.True(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 4));
+		Assert.False(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 7));
 
 		await Database.Chat.LeaveGroup(db, id, 4);
 		Database.GroupInfo afterLeave = (await Database.Chat.LeaveGroup(db, id, 5)).Remaining!;

@@ -96,18 +96,17 @@ namespace Database
 {
 	public static class GroupStore
 	{
-		// The group of the player's clan slot, null when they are in no clan
-		public static Task<long?> ClanOf(AppDbContext db, long userID) =>
-			db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userID && m.ClanSlot == true).Select(m => (long?)m.GroupID).FirstOrDefaultAsync();
+		// shortcut: the row queries live on GroupRepository; these forward to one shared instance for the clan and group actions, the account
+		// pages and the reloads, which are still static. The methods with a transaction move into the services with those actions
+		private static readonly GroupRepository s_rows = new();
 
-		public static Task<List<ChatGroupMember>> MembersOf(AppDbContext db, long groupID) =>
-			db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupID).OrderBy(m => m.ID).ToListAsync();
+		public static Task<long?> ClanOf(AppDbContext db, long userID) => s_rows.ClanOf(db, userID);
 
-		public static Task<List<ChatGroupInvite>> OpenInvitesOf(AppDbContext db, long groupID, DateTime now) =>
-			db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupID && i.ExpiresAt > now).OrderBy(i => i.CreatedAt).ToListAsync();
+		public static Task<List<ChatGroupMember>> MembersOf(AppDbContext db, long groupID) => s_rows.MembersOf(db, groupID);
 
-		public static Task<int> OpenInviteCountOf(AppDbContext db, long userID, DateTime now) =>
-			db.ChatGroupInvites.AsNoTracking().CountAsync(i => i.UserID == userID && i.ExpiresAt > now);
+		public static Task<List<ChatGroupInvite>> OpenInvitesOf(AppDbContext db, long groupID, DateTime now) => s_rows.OpenInvitesOf(db, groupID, now);
+
+		public static Task<int> OpenInviteCountOf(AppDbContext db, long userID, DateTime now) => s_rows.OpenInviteCountOf(db, userID, now);
 
 		public const int TagMinLength = 2;
 		public const int TagMaxLength = 5;
@@ -202,12 +201,7 @@ namespace Database
 			}
 		}
 
-		// Locks the group row until the transaction ends, so changes of its members and owner from every service copy run one at a time
-		internal static async Task<ChatGroup?> LockGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default)
-		{
-			List<ChatGroup> rows = await db.ChatGroups.FromSqlRaw("SELECT * FROM chat_groups WHERE id = {0} FOR UPDATE", groupId).AsNoTracking().ToListAsync(cancellationToken);
-			return rows.FirstOrDefault();
-		}
+		internal static Task<ChatGroup?> LockGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_rows.LockGroup(db, groupId, cancellationToken);
 
 		// Walks the inner exceptions for the unique key error
 		internal static bool IsUniqueViolation(Exception exception)
@@ -222,19 +216,11 @@ namespace Database
 			return false;
 		}
 
-		public static Task<bool> IsInAClan(AppDbContext db, long userId, CancellationToken cancellationToken = default) =>
-			db.ChatGroupMembers.AnyAsync(m => m.UserID == userId && m.ClanSlot == true, cancellationToken);
+		public static Task<bool> IsInAClan(AppDbContext db, long userId, CancellationToken cancellationToken = default) => s_rows.IsInAClan(db, userId, cancellationToken);
 
-		public static async Task<HashSet<long>> UsersInAClan(AppDbContext db, IReadOnlyCollection<long> userIds, CancellationToken cancellationToken = default)
-		{
-			long[] ids = userIds.ToArray();
-			return (await db.ChatGroupMembers.AsNoTracking().Where(m => m.ClanSlot == true && ids.Contains(m.UserID)).Select(m => m.UserID).ToListAsync(cancellationToken)).ToHashSet();
-		}
+		public static Task<HashSet<long>> UsersInAClan(AppDbContext db, IReadOnlyCollection<long> userIds, CancellationToken cancellationToken = default) => s_rows.UsersInAClan(db, userIds, cancellationToken);
 
-		public static async Task<bool> SetRank(AppDbContext db, long groupId, long userId, GroupRank rank, CancellationToken cancellationToken = default)
-		{
-			return await db.ChatGroupMembers.Where(m => m.GroupID == groupId && m.UserID == userId).ExecuteUpdateAsync(s => s.SetProperty(m => m.Rank, rank), cancellationToken) > 0;
-		}
+		public static Task<bool> SetRank(AppDbContext db, long groupId, long userId, GroupRank rank, CancellationToken cancellationToken = default) => s_rows.SetRank(db, groupId, userId, rank, cancellationToken);
 
 		// The old owner becomes an officer, owner_id follows the member of rank owner. False when the first is no longer the owner or the second no longer a member,
 		// decided under the lock of the group row so an owner leaving at the same time leaves exactly one owner.
@@ -366,39 +352,11 @@ namespace Database
 			await transaction.CommitAsync(cancellationToken);
 		}
 
-		// A role that is deleted leaves every staff group it was linked to
-		public static Task<int> UnlinkRole(AppDbContext db, string role, CancellationToken cancellationToken = default) =>
-			db.ChatGroupRoles.Where(r => r.Role == role).ExecuteDeleteAsync(cancellationToken);
+		public static Task<int> UnlinkRole(AppDbContext db, string role, CancellationToken cancellationToken = default) => s_rows.UnlinkRole(db, role, cancellationToken);
 
-		public static async Task<Dictionary<long, HashSet<string>>> LoadLinkedRoles(AppDbContext db, CancellationToken cancellationToken = default)
-		{
-			var rows = await db.ChatGroupRoles.AsNoTracking().Select(r => new { r.GroupID, r.Role }).ToListAsync(cancellationToken);
-			return rows.GroupBy(r => r.GroupID).ToDictionary(g => g.Key, g => g.Select(r => r.Role).ToHashSet(StringComparer.Ordinal));
-		}
+		public static Task<Dictionary<long, StaffGroupState>> LoadStaffGroups(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.LoadStaffGroups(db, cancellationToken);
 
-		// Every staff group with its explicit members and linked roles
-		public static async Task<Dictionary<long, StaffGroupState>> LoadStaffGroups(AppDbContext db, CancellationToken cancellationToken = default)
-		{
-			List<long> ids = await db.ChatGroups.AsNoTracking().Where(g => g.Kind == GroupKind.Staff).Select(g => g.ID).ToListAsync(cancellationToken);
-			if (ids.Count == 0)
-			{
-				return new Dictionary<long, StaffGroupState>();
-			}
-
-			var members = await db.ChatGroupMembers.AsNoTracking().Where(m => ids.Contains(m.GroupID)).Select(m => new { m.GroupID, m.UserID }).ToListAsync(cancellationToken);
-			var roles = await db.ChatGroupRoles.AsNoTracking().Where(r => ids.Contains(r.GroupID)).Select(r => new { r.GroupID, r.Role }).ToListAsync(cancellationToken);
-			return ids.ToDictionary(id => id, id => new StaffGroupState(
-				members.Where(m => m.GroupID == id).Select(m => m.UserID).ToHashSet(),
-				roles.Where(r => r.GroupID == id).Select(r => r.Role).ToHashSet(StringComparer.Ordinal)));
-		}
-
-		public static async Task<List<ClanMembership>> LoadClanMemberships(AppDbContext db, CancellationToken cancellationToken = default)
-		{
-			return await (from m in db.ChatGroupMembers.AsNoTracking()
-				join g in db.ChatGroups.AsNoTracking() on m.GroupID equals g.ID
-				where m.ClanSlot == true && g.Tag != null
-				select new ClanMembership(m.UserID, g.ID, g.Tag!)).ToListAsync(cancellationToken);
-		}
+		public static Task<List<ClanMembership>> LoadClanMemberships(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.LoadClanMemberships(db, cancellationToken);
 
 		// Error is group.full or group.invite_limit with Max the number it was measured against, else Created holds the invites made
 		public sealed record InviteResult(List<ChatGroupInvite> Created, string? Error, int Max);
@@ -450,49 +408,17 @@ namespace Database
 			}
 		}
 
-		public static async Task<HashSet<long>> OpenInviteTargets(AppDbContext db, long groupId, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			return (await db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupId && i.ExpiresAt > utcNow).Select(i => i.UserID).ToListAsync(cancellationToken)).ToHashSet();
-		}
+		public static Task<HashSet<long>> OpenInviteTargets(AppDbContext db, long groupId, DateTime utcNow, CancellationToken cancellationToken = default) => s_rows.OpenInviteTargets(db, groupId, utcNow, cancellationToken);
 
-		public static Task<ChatGroupInvite?> GetOpenInvite(AppDbContext db, long groupId, long userId, DateTime utcNow, CancellationToken cancellationToken = default) =>
-			db.ChatGroupInvites.AsNoTracking().FirstOrDefaultAsync(i => i.GroupID == groupId && i.UserID == userId && i.ExpiresAt > utcNow, cancellationToken);
+		public static Task<ChatGroupInvite?> GetOpenInvite(AppDbContext db, long groupId, long userId, DateTime utcNow, CancellationToken cancellationToken = default) => s_rows.GetOpenInvite(db, groupId, userId, utcNow, cancellationToken);
 
-		public static async Task<bool> RemoveInvite(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default)
-		{
-			return await db.ChatGroupInvites.Where(i => i.GroupID == groupId && i.UserID == userId).ExecuteDeleteAsync(cancellationToken) > 0;
-		}
+		public static Task<bool> RemoveInvite(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default) => s_rows.RemoveInvite(db, groupId, userId, cancellationToken);
 
-		public static async Task<List<OpenInvite>> GetInvitesOf(AppDbContext db, long userId, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			var rows = await (from i in db.ChatGroupInvites.AsNoTracking()
-				join g in db.ChatGroups.AsNoTracking() on i.GroupID equals g.ID
-				where i.UserID == userId && i.ExpiresAt > utcNow
-				orderby i.CreatedAt
-				select new { Invite = i, Group = g }).ToListAsync(cancellationToken);
-			return rows.Select(r => new OpenInvite(r.Invite, r.Group)).ToList();
-		}
+		public static Task<List<OpenInvite>> GetInvitesOf(AppDbContext db, long userId, DateTime utcNow, CancellationToken cancellationToken = default) => s_rows.GetInvitesOf(db, userId, utcNow, cancellationToken);
 
-		// Deletes the invites that ran out and returns the ones this call deleted, so with several service copies each invite is announced by exactly one
-		public static async Task<List<ChatGroupInvite>> TakeExpiredInvites(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			List<ChatGroupInvite> expired = await db.ChatGroupInvites.AsNoTracking().Where(i => i.ExpiresAt <= utcNow).ToListAsync(cancellationToken);
-			List<ChatGroupInvite> taken = new();
-			foreach (ChatGroupInvite invite in expired)
-			{
-				if (await db.ChatGroupInvites.Where(i => i.GroupID == invite.GroupID && i.UserID == invite.UserID && i.ExpiresAt == invite.ExpiresAt).ExecuteDeleteAsync(cancellationToken) > 0)
-				{
-					taken.Add(invite);
-				}
-			}
-			return taken;
-		}
+		public static Task<List<ChatGroupInvite>> TakeExpiredInvites(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default) => s_rows.TakeExpiredInvites(db, utcNow, cancellationToken);
 
-		// The open invites of a clan, for telling the invitees when the clan goes
-		public static async Task<List<long>> InviteTargets(AppDbContext db, long groupId, CancellationToken cancellationToken = default)
-		{
-			return await db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupId).Select(i => i.UserID).ToListAsync(cancellationToken);
-		}
+		public static Task<List<long>> InviteTargets(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_rows.InviteTargets(db, groupId, cancellationToken);
 
 		// PostgreSQL stores microseconds
 		private static DateTime TruncateToMicroseconds(DateTime value) => new(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
@@ -500,10 +426,5 @@ namespace Database
 		// The reconcile tick announces and deletes an invite when it runs out, the purge only sweeps what it left after this grace
 		public static readonly TimeSpan ExpiredInviteGrace = TimeSpan.FromDays(1);
 
-		public static async Task<int> PurgeExpiredInvites(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime cutoff = utcNow - ExpiredInviteGrace;
-			return await db.ChatGroupInvites.Where(i => i.ExpiresAt < cutoff).ExecuteDeleteAsync(cancellationToken);
-		}
 	}
 }
