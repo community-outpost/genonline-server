@@ -171,6 +171,14 @@ namespace Database
 
 	public static class Cases
 	{
+		// Adds the case to the caller's unit of work, which the caller saves
+		public static void Add(AppDbContext db, ModerationCase moderationCase) => db.ModerationCases.Add(moderationCase);
+
+		// the closed cases each player has had, keyed by player
+		public static Task<Dictionary<long, int>> ClosedCountsOf(AppDbContext db, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default) =>
+			db.ModerationCases.AsNoTracking().Where(c => userIDs.Contains(c.UserID) && c.Status == ModerationCaseStatuses.Closed)
+				.GroupBy(c => c.UserID).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+
 		public static async Task<Dictionary<long, CaseQueueEntry>> Queue(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default)
 		{
 			Dictionary<long, CaseQueueEntry> entries = new();

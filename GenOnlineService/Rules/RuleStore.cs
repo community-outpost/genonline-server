@@ -25,6 +25,9 @@ namespace GenOnlineService.Rules
 	// Each change and its audit row are one save, then every copy reloads the rules
 	public static class RuleStore
 	{
+		public static async Task<Dictionary<long, string>> NamesOf(AppDbContext db, IReadOnlyCollection<long> ruleIDs, CancellationToken cancellationToken = default) =>
+			ruleIDs.Count == 0 ? [] : await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name, cancellationToken);
+
 		public static async Task<List<AutomatedRule>> ListAsync(AppDbContext db, bool archived) =>
 			await db.AutomatedRules.AsNoTracking().Where(r => (r.ArchivedAt != null) == archived).OrderBy(r => r.Name).ThenBy(r => r.ID).ToListAsync();
 

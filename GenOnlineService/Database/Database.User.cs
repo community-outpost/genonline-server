@@ -261,6 +261,27 @@ namespace Database
 
 	public static class Users
 	{
+		// default when there is no such account
+		public static Task<DateTime> CreatedAt(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).Select(u => u.CreatedAt).FirstOrDefaultAsync();
+
+		public static Task<string?> EmailOf(AppDbContext db, Int64 userID) => db.Users.Where(u => u.ID == userID).Select(u => u.Email).FirstOrDefaultAsync();
+
+		public static async Task<List<(Int64 ID, string? Email)>> EmailsOf(AppDbContext db, List<Int64> ids) =>
+			(await db.Users.Where(u => ids.Contains(u.ID)).Select(u => new { u.ID, u.Email }).ToListAsync()).Select(u => (u.ID, u.Email)).ToList();
+
+		public static Task<Dictionary<long, DateTime>> CreatedAtOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
+			db.Users.AsNoTracking().Where(u => ids.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.CreatedAt, cancellationToken);
+
+		public static Task<Dictionary<long, DateTime?>> LastSignInOf(AppDbContext db, IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
+			db.Users.AsNoTracking().Where(u => ids.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.LastSignInAt, cancellationToken);
+
+		// null when the account does not exist
+		public static async Task<(DateTime CreatedAt, DateTime? LastSignInAt)?> SignUpAndSignInOf(AppDbContext db, long userID, CancellationToken cancellationToken = default)
+		{
+			var user = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => new { u.CreatedAt, u.LastSignInAt }).FirstOrDefaultAsync(cancellationToken);
+			return user == null ? null : (user.CreatedAt, user.LastSignInAt);
+		}
+
 		private static readonly ILogger s_log = AppLog.For(typeof(Users));
 
 		private const int FavoriteMapMaxLength = 128;

@@ -579,6 +579,12 @@ namespace Database
 
 	public static class AntiCheat
 	{
+		// the witnesses of each EAC finding, in witness order
+		public static async Task<Dictionary<long, List<AnticheatEacWitness>>> EacWitnessesOf(AppDbContext db, IReadOnlyCollection<long> findingIDs, CancellationToken cancellationToken = default) =>
+			findingIDs.Count == 0 ? [] : (await db.AnticheatEacWitnesses.AsNoTracking()
+				.Where(w => findingIDs.Contains(w.FindingId)).OrderBy(w => w.WitnessId).ToListAsync(cancellationToken))
+				.GroupBy(w => w.FindingId).ToDictionary(g => g.Key, g => g.ToList());
+
 		private static readonly ILogger s_log = AppLog.For(typeof(AntiCheat));
 
 		public const int ModuleNameMaxLength = 128;

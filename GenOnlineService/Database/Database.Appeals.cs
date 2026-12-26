@@ -85,6 +85,9 @@ namespace Database
 {
 	public static class Appeals
 	{
+		public static Task<int> OpenCountOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
+			db.Appeals.AsNoTracking().CountAsync(a => a.UserID == userID && a.Status == AppealStatuses.Open, cancellationToken);
+
 		public const int MaxTextLength = 2000;
 
 		// A player may appeal while the sanction is active and for this long after it ended

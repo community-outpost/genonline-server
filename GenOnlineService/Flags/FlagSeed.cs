@@ -273,8 +273,8 @@ namespace GenOnlineService.Flags
 			{
 				List<FlagDefinition> wanted = FromGroupedConfig((JsonObject)JsonNode.Parse(ServiceConfig)!);
 				await using var tx = await db.Database.BeginTransactionAsync();
-				List<FlagRow> rows = await db.Flags.AsTracking().ToListAsync();
-				FlagRevision? live = await db.FlagRevisions.AsNoTracking().OrderByDescending(r => r.Number).FirstOrDefaultAsync();
+				List<FlagRow> rows = await FlagStore.TrackedRows(db);
+				FlagRevision? live = await FlagStore.LatestRevision(db);
 				if (rows.Count == 0 && live == null)
 				{
 					return;
@@ -290,7 +290,7 @@ namespace GenOnlineService.Flags
 					{
 						if (!byKey.TryGetValue(flag.Key, out FlagRow? row))
 						{
-							db.Flags.Add(new FlagRow { Key = flag.Key, Definition = FlagStore.Serialize(flag), Version = 1, UpdatedBy = Actor, UpdatedAt = now });
+							FlagStore.AddRow(db, new FlagRow { Key = flag.Key, Definition = FlagStore.Serialize(flag), Version = 1, UpdatedBy = Actor, UpdatedAt = now });
 							added.Add(flag);
 						}
 						else if (row.UpdatedBy == Actor && Complete((FlagDefinition?)FlagStore.Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
@@ -351,7 +351,7 @@ namespace GenOnlineService.Flags
 
 		public static async Task EnsureAsync(AppDbContext db)
 		{
-			if (await db.Flags.AnyAsync() || await db.FlagRevisions.AnyAsync())
+			if (await FlagStore.IsSeeded(db))
 			{
 				return;
 			}
