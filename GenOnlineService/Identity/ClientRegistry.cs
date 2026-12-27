@@ -173,8 +173,8 @@ namespace GenOnlineService.Identity
 
 		private static async Task ReloadCore(AppDbContext db)
 		{
-			List<Client> rows = await db.Clients.AsNoTracking().ToListAsync();
-			ILookup<Int64, ClientBuild> builds = (await db.ClientBuilds.AsNoTracking().ToListAsync()).ToLookup(b => b.ClientDbID);
+			List<Client> rows = await ClientStore.All(db);
+			ILookup<Int64, ClientBuild> builds = (await ClientStore.AllBuilds(db)).ToLookup(b => b.ClientDbID);
 
 			Dictionary<string, RegisteredClient> clients = rows.ToDictionary(c => c.ClientID, c => new RegisteredClient(c.ID, c.ClientID, c.Kind, c.Game, c.FirstParty, c.Enabled, c.MinVersion,
 				builds[c.ID].Select(b => new AcceptedBuild((uint)b.ExeCrc, (uint)b.IniCrc)).ToList()), StringComparer.Ordinal);
@@ -249,10 +249,7 @@ namespace GenOnlineService.Identity
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			string valid = Statuses.Valid;
 
-			List<string> disabled = await db.Clients.AsNoTracking()
-				.Where(c => !c.Enabled && db.Set<OpenIddictEntityFrameworkCoreAuthorization>().Any(a => a.Status == valid && a.Application != null && a.Application.ClientId == c.ClientID))
-				.Select(c => c.ClientID)
-				.ToListAsync();
+			List<string> disabled = await ClientStore.DisabledWithValidAuthorizations(db, valid);
 
 			if (disabled.Count == 0)
 			{

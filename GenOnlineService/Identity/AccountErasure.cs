@@ -68,7 +68,7 @@ namespace GenOnlineService.Identity
 		// caseMediaStore holds the case videos and screenshots (CaseMediaSettings.Store); without it their rows still go and the files are logged as left behind
 		public static async Task<ErasureResult> Erase(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live, GenOnlineService.Service.IMatchDataStore? caseMediaStore, CancellationToken cancellationToken = default)
 		{
-			User? user = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == userID, cancellationToken);
+			User? user = await Database.Users.GetTracked(db, userID, cancellationToken);
 			if (user == null)
 			{
 				return new ErasureResult(false, false, false, 0);
@@ -121,24 +121,7 @@ namespace GenOnlineService.Identity
 			await db.SaveChangesAsync(cancellationToken);
 			db.ChangeTracker.Clear();
 
-			await db.UserUsernameHistory.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.NameReservations.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserRecoveryCodes.Where(c => c.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserPasskeys.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserAgreements.Where(a => a.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.UserRoles.Where(r => r.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.ServiceAccountMembers.Where(m => m.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.DiscordBotLinks.Where(l => l.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.Friendships.Where(f => f.UserIdLow == userID || f.UserIdHigh == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.FriendRequests.Where(f => f.FromUserId == userID || f.ToUserId == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.Blocks.Where(b => b.UserId == userID || b.BlockedUserId == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerPreferences.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerNetwork.Where(p => p.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.SessionEvents.Where(e => e.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerNotes.Where(n => n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.PlayerWatches.Where(w => w.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.StaffNotices.Where(n => n.PlayerID == userID || n.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-			await db.MachineAddresses.Where(a => db.Machines.Where(m => m.UserID == userID).Select(m => m.ID).Contains(a.MachineID)).ExecuteDeleteAsync(cancellationToken);
+			await Database.Users.DeletePersonalRows(db, userID, cancellationToken);
 			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
 			IReadOnlyList<string> caseMediaFiles = await Database.CaseMediaStore.DeleteOfUser(db, userID, cancellationToken);
 
@@ -149,15 +132,15 @@ namespace GenOnlineService.Identity
 			else
 			{
 				await db.IdentifierHashes.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-				await db.Devices.Where(d => d.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+				await Database.UserDevices.DeleteOf(db, userID, cancellationToken);
 			}
-			await db.Identities.Where(i => i.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			await Database.Users.DeleteIdentities(db, userID, cancellationToken);
 
-			int matches = await RemoveNameFromMatches(db, userID, cancellationToken);
+			int matches = await Database.MatchHistory.RemoveNameOf(db, userID, cancellationToken);
 
 			// no name: the staff log outlives the erasure
-			db.AuditLog.Add(Database.Moderation.Entry(actor, Action, AuditTargetKinds.User, userID, reason,
-				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now));
+			Database.Moderation.AddEntry(db, actor, Action, AuditTargetKinds.User, userID, reason,
+				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now);
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
 
@@ -178,13 +161,6 @@ namespace GenOnlineService.Identity
 			return new ErasureResult(true, false, banned, matches);
 		}
 
-		// One statement on the stored value: it waits for a match writer that holds the row and keeps what that writer saved
-		private static Task<int> RemoveNameFromMatches(AppDbContext db, Int64 userID, CancellationToken cancellationToken) =>
-			db.Database.ExecuteSqlAsync($$"""
-				UPDATE match_players SET details = jsonb_set(details, '{display_name}', '""')
-				WHERE user_id = {{userID}} AND jsonb_typeof(details) = 'object'
-				""", cancellationToken);
-
 		private static async Task HoldForBan(AppDbContext db, Int64 userID, string? email, DateTime now, CancellationToken cancellationToken)
 		{
 			Int64 banID = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now)
@@ -199,7 +175,7 @@ namespace GenOnlineService.Identity
 				db.IdentifierHashes.Add(new IdentifierHash { UserID = userID, Kind = HashedIdentifierKinds.Email, ValueHmac = address, SanctionID = banID, CreatedAt = now });
 			}
 
-			List<UserIdentity> identities = await db.Identities.AsNoTracking().Where(i => i.UserID == userID).ToListAsync(cancellationToken);
+			List<UserIdentity> identities = await Database.Users.IdentitiesOf(db, userID, cancellationToken);
 			foreach (UserIdentity identity in identities)
 			{
 				string kind = HashedIdentifierKinds.Provider(identity.Provider);
@@ -208,8 +184,7 @@ namespace GenOnlineService.Identity
 			await db.SaveChangesAsync(cancellationToken);
 			db.ChangeTracker.Clear();
 
-			await db.Devices.Where(d => d.UserID == userID)
-				.ExecuteUpdateAsync(s => s.SetProperty(d => d.ValueRaw, (string?)null), cancellationToken);
+			await Database.UserDevices.ClearRawValues(db, userID, cancellationToken);
 		}
 	}
 }

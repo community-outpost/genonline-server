@@ -764,6 +764,9 @@ namespace Database
 		public static Task<int> DeleteTargets(AppDbContext db, List<Int64> targetIDs) => db.SanctionTargets.Where(t => targetIDs.Contains(t.ID)).ExecuteDeleteAsync();
 
 		// Adds one audit row to the caller's unit of work, which the caller saves
+		public static void AddAuditRow(AppDbContext db, AuditLogEntry entry) => db.AuditLog.Add(entry);
+
+		// Adds one audit row to the caller's unit of work, which the caller saves
 		public static void AddEntry(AppDbContext db, ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details, DateTime now) =>
 			db.AuditLog.Add(Entry(actor, action, targetKind, target, reason, details, now));
 

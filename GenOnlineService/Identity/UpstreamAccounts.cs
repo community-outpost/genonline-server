@@ -85,8 +85,8 @@ namespace GenOnlineService.Identity
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
 
-			UserIdentity? identity = await db.Identities.AsTracking().FirstOrDefaultAsync(i => i.Provider == provider.Name && i.ExternUid == subject);
-			User? user = identity == null ? null : await db.Users.AsTracking().FirstOrDefaultAsync(u => u.ID == identity.UserID);
+			UserIdentity? identity = await Database.Users.GetIdentityTracked(db, provider.Name, subject);
+			User? user = identity == null ? null : await Database.Users.GetTracked(db, identity.UserID);
 
 			if (user == null)
 			{
@@ -117,7 +117,7 @@ namespace GenOnlineService.Identity
 					for (int attempt = 1; ; attempt++)
 					{
 						await Database.DisplayNames.AssignNewUser(db, user, attempt);
-						db.Users.Add(user);
+						Database.Users.Add(db, user);
 						try
 						{
 							await db.SaveChangesAsync();
@@ -133,7 +133,7 @@ namespace GenOnlineService.Identity
 				}
 
 				identity = new UserIdentity { UserID = user.ID, Provider = provider.Name, ExternUid = subject, CreatedAt = now };
-				db.Identities.Add(identity);
+				Database.Users.AddIdentity(db, identity);
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -212,8 +212,8 @@ namespace GenOnlineService.Identity
 				&& String.Equals(external.GetClaim(OpenIddictConstants.Claims.EmailVerified), "true", StringComparison.OrdinalIgnoreCase))
 			{
 				string normalized = NameNormalizer.Normalize(email);
-				User? byEmail = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.EmailNormalized == normalized);
-				if (byEmail != null && !await db.Identities.AnyAsync(i => i.UserID == byEmail.ID && i.Provider == provider.Name))
+				User? byEmail = await Database.Users.GetTrackedByEmail(db, normalized);
+				if (byEmail != null && !await Database.Users.HasIdentity(db, byEmail.ID, provider.Name))
 				{
 					return byEmail;
 				}

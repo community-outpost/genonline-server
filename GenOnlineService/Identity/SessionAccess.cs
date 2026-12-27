@@ -102,9 +102,7 @@ namespace GenOnlineService.Identity
 		{
 			DateTime now = DateTime.UtcNow;
 
-			Dictionary<Int64, string> inactive = await db.Users.AsNoTracking()
-				.Where(u => u.State != UserStates.Active)
-				.ToDictionaryAsync(u => u.ID, u => u.State);
+			Dictionary<Int64, string> inactive = await Database.Users.InactiveStates(db);
 
 			List<Sanction> bans = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
 
@@ -118,10 +116,7 @@ namespace GenOnlineService.Identity
 					return new PlayBan(longest.Reason ?? String.Empty, longest.ExpiresAt);
 				});
 
-			HashSet<Int64> nameRequired = (await db.Users.AsNoTracking()
-				.Where(u => u.NameRequiredAt != null && u.State == UserStates.Active)
-				.Select(u => u.ID)
-				.ToListAsync()).ToHashSet();
+			HashSet<Int64> nameRequired = await Database.Users.NameRequiredIDs(db);
 
 			Dictionary<Int64, string> previousInactive = s_inactive;
 			Dictionary<Int64, PlayBan> previousBanned = s_banned;
@@ -169,7 +164,7 @@ namespace GenOnlineService.Identity
 		// The block path and the startup sweep share this, so the two never diverge
 		public static async Task<int> RevokeInactiveUser(AppDbContext db, Int64 userID, string state)
 		{
-			await db.Users.Where(u => u.ID == userID).ExecuteUpdateAsync(s => s.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N")));
+			await Database.Users.RenewSecurityStamp(db, userID);
 			return await SessionRevocation.RevokeUser(userID, false, "account " + state);
 		}
 
@@ -178,11 +173,7 @@ namespace GenOnlineService.Identity
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			string valid = OpenIddictConstants.Statuses.Valid;
 
-			List<string> subjects = await db.Set<OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization>().AsNoTracking()
-				.Where(a => a.Status == valid && db.Users.Any(u => u.State == UserStates.Blocked && u.ID.ToString() == a.Subject))
-				.Select(a => a.Subject!)
-				.Distinct()
-				.ToListAsync();
+			List<string> subjects = await Database.Users.BlockedSubjectsWithValidAuthorizations(db, valid);
 
 			if (subjects.Count == 0)
 			{
