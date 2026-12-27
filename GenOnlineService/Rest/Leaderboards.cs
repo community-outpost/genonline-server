@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
@@ -126,6 +127,7 @@ namespace GenOnlineService.Rest
 	public sealed class LeaderboardsController : ControllerBase
 	{
 		private static readonly TimeSpan s_orderCacheTime = TimeSpan.FromMinutes(1);
+		private static readonly ConcurrentDictionary<string, SemaphoreSlim> s_orderGates = new(StringComparer.Ordinal);
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IMemoryCache m_cache;
@@ -193,16 +195,30 @@ namespace GenOnlineService.Rest
 			}
 
 			// Sites read this board page by page all day, and ranking every player for each page kept the database busy
-			Database.RankedRating[] ranked = (await m_cache.GetOrCreateAsync((typeof(Database.RankedRating), game), entry =>
+			var orderKey = (typeof(Database.RankedRating), game);
+			if (!m_cache.TryGetValue(orderKey, out Database.RankedRating[]? ranked))
 			{
-				entry.AbsoluteExpirationRelativeToNow = s_orderCacheTime;
-				return Database.PlayerRatings.GetRanked(db, game!);
-			}))!;
-			var entries = ranked.Skip(page.Skip).Take(page.PerPage).Select((rating, index) => (Rank: page.Skip + index + 1, Rating: rating)).ToList();
+				// the cache does not hold back requests that miss together, so one reads the order and the others wait for it
+				SemaphoreSlim gate = s_orderGates.GetOrAdd(game!, _ => new SemaphoreSlim(1, 1));
+				await gate.WaitAsync(HttpContext.RequestAborted);
+				try
+				{
+					ranked = await m_cache.GetOrCreateAsync(orderKey, entry =>
+					{
+						entry.AbsoluteExpirationRelativeToNow = s_orderCacheTime;
+						return Database.PlayerRatings.GetRanked(db, game!);
+					});
+				}
+				finally
+				{
+					gate.Release();
+				}
+			}
+			var entries = ranked!.Skip(page.Skip).Take(page.PerPage).Select((rating, index) => (Rank: page.Skip + index + 1, Rating: rating)).ToList();
 			// Names are read now, so a player who was blocked or renamed since the order was read is not shown as before
 			Dictionary<long, Database.PublicPlayer> players = await Database.PublicPlayers.GetBulk(db, entries.Select(e => e.Rating.UserID).ToList());
 
-			Paging.WriteOffsetHeaders(HttpContext, page, ranked.Length);
+			Paging.WriteOffsetHeaders(HttpContext, page, ranked!.Length);
 			return RestResults.Ok(new LeaderboardResponse
 			{
 				Id = id,
