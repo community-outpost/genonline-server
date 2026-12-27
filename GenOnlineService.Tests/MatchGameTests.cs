@@ -224,7 +224,7 @@ public class MatchGameTests
 		Assert.Equal(EloConfig.BaseRating, games[ClientGames.ZeroHour].Rating);
 		Assert.Equal(4, games[ClientGames.Generals].NumMatches);
 
-		Assert.Equal(new[] { gen.ID, zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.Generals, 0, 10)).Page.Select(r => r.UserID).ToArray());
-		Assert.Equal(new[] { zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.ZeroHour, 0, 10)).Page.Select(r => r.UserID).ToArray());
+		Assert.Equal(new[] { gen.ID, zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.Generals)).Select(r => r.UserID).ToArray());
+		Assert.Equal(new[] { zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.ZeroHour)).Select(r => r.UserID).ToArray());
 	}
 }

@@ -124,7 +124,7 @@ namespace Database
 {
 	public readonly record struct PublicPlayer(long ID, string Name, int NameTag, DateTime CreatedAt);
 
-	public readonly record struct RankedPlayer(long UserID, string Name, int NameTag, int Rating, int Matches);
+	public readonly record struct RankedRating(long UserID, int Rating, int Matches);
 
 	// Accounts other players may see: blocked and deactivated accounts are hidden, a play ban does not hide an account
 	public static class PublicPlayers
@@ -138,6 +138,12 @@ namespace Database
 				.Select(u => (PublicPlayer?)new PublicPlayer(u.ID, u.Username, u.NameTag, u.CreatedAt))
 				.FirstOrDefaultAsync();
 		}
+
+		public static Task<Dictionary<long, PublicPlayer>> GetBulk(AppDbContext db, IReadOnlyCollection<long> userIDs) =>
+			Visible(db)
+				.Where(u => userIDs.Contains(u.ID))
+				.Select(u => new PublicPlayer(u.ID, u.Username, u.NameTag, u.CreatedAt))
+				.ToDictionaryAsync(u => u.ID);
 
 		// Case-insensitive prefix match on the normalized name; StartsWith becomes an escaped LIKE
 		public static async Task<(int Total, List<PublicPlayer> Page)> Search(AppDbContext db, string prefix, int skip, int take)
@@ -158,24 +164,13 @@ namespace Database
 
 	public static class PlayerRatings
 	{
-		public static async Task<(int Total, List<RankedPlayer> Page)> GetRanked(AppDbContext db, string game, int skip, int take)
-		{
-			var ranked =
-				from rating in db.PlayerRatings.AsNoTracking()
-				join user in PublicPlayers.Visible(db) on rating.UserID equals user.ID
-				where rating.Game == game && rating.Kind == RatingKinds.AllTime && rating.MatchesPlayed > 0
-				select new { rating.UserID, user.Username, user.NameTag, rating.Rating, rating.MatchesPlayed };
-
-			int total = await ranked.CountAsync();
-			List<RankedPlayer> page = await ranked
-				.OrderByDescending(r => r.Rating)
-				.ThenBy(r => r.UserID)
-				.Skip(skip)
-				.Take(take)
-				.Select(r => new RankedPlayer(r.UserID, r.Username, r.NameTag, r.Rating, r.MatchesPlayed))
-				.ToListAsync();
-			return (total, page);
-		}
+		// The whole board without names, highest rating first, ties by user id
+		public static Task<RankedRating[]> GetRanked(AppDbContext db, string game) =>
+			(from rating in db.PlayerRatings.AsNoTracking()
+			 join user in PublicPlayers.Visible(db) on rating.UserID equals user.ID
+			 where rating.Game == game && rating.Kind == RatingKinds.AllTime && rating.MatchesPlayed > 0
+			 orderby rating.Rating descending, rating.UserID
+			 select new RankedRating(rating.UserID, rating.Rating, rating.MatchesPlayed)).ToArrayAsync();
 
 		public static async Task<Dictionary<long, EloData>> GetBulk(AppDbContext db, List<long> userIds, string game)
 		{

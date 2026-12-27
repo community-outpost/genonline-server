@@ -21,6 +21,8 @@ using GenOnlineService.Portal.Client;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 using static GenOnlineService.Tests.MatchesLegacyHttpTests;
 
@@ -30,12 +32,13 @@ public class LeaderboardAdminTests
 {
 	private sealed record Answer(int Status, JsonElement Body, IHeaderDictionary Headers);
 
-	private static async Task<Answer> Get(ProbeDatabase probe, string query)
+	private static async Task<Answer> Get(ProbeDatabase probe, string query, IMemoryCache? cache = null)
 	{
+		using MemoryCache own = new(new MemoryCacheOptions());
 		DefaultHttpContext http = new DefaultHttpContext();
 		http.Request.Path = "/api/v1/leaderboards/elo";
 		http.Request.QueryString = new QueryString(query);
-		LeaderboardsController controller = new LeaderboardsController(new OneContextFactory(probe)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		LeaderboardsController controller = new LeaderboardsController(new OneContextFactory(probe), cache ?? own) { ControllerContext = new ControllerContext { HttpContext = http } };
 		(int status, JsonElement body) = Read(await controller.Get("elo"));
 		return new Answer(status, body, http.Response.Headers);
 	}
@@ -87,6 +90,61 @@ public class LeaderboardAdminTests
 		Assert.Equal(new long[] { 2, 1, 3 }, Ids(await Get(probe, "?period=month")));
 		Assert.Equal(new long[] { 2, 1, 3 }, Ids(await Get(probe, "?period=year&game=zerohour")));
 		Assert.Equal(new long[] { 5 }, Ids(await Get(probe, "?period=day&game=generals")));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheRatingBoardPagesThroughEveryRankOnce(string provider)
+	{
+		await using ProbeDatabase? probe = await Seeded(provider);
+		if (probe == null) return;
+		await using (AppDbContext db = probe.Open())
+		{
+			// 3 ties with 1, 4 has no rated match and 6 is blocked
+			foreach ((long id, int rating, int matches) in new[] { (3L, 1300, 1), (4L, 1900, 0), (6L, 2000, 5) })
+			{
+				db.PlayerRatings.Add(new PlayerRating { UserID = id, Game = ClientGames.ZeroHour, Kind = RatingKinds.AllTime, Rating = rating, MatchesPlayed = matches, UpdatedAt = DateTime.UtcNow });
+			}
+			await db.SaveChangesAsync();
+		}
+
+		Answer first = await Get(probe, "?per_page=2");
+		Assert.Equal(new long[] { 2, 1 }, Ids(first));
+		Assert.Equal(("3", "2"), (first.Headers["X-Total"].ToString(), first.Headers["X-Next-Page"].ToString()));
+		JsonElement top = first.Body.GetProperty("entries")[0];
+		Assert.Equal((1, "p2", 1400, 9), (top.GetProperty("rank").GetInt32(), top.GetProperty("name").GetString(), top.GetProperty("rating").GetInt32(), top.GetProperty("matches").GetInt32()));
+
+		Answer second = await Get(probe, "?per_page=2&page=2");
+		Assert.Equal(new long[] { 3 }, Ids(second));
+		Assert.Equal(3, second.Body.GetProperty("entries")[0].GetProperty("rank").GetInt32());
+		Answer past = await Get(probe, "?per_page=2&page=3");
+		Assert.Empty(Ids(past));
+		Assert.Equal("3", past.Headers["X-Total"].ToString());
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheRatingOrderIsKeptBetweenReadsButABlockedPlayerLeavesAtOnce(string provider)
+	{
+		await using ProbeDatabase? probe = await Seeded(provider);
+		if (probe == null) return;
+		using MemoryCache cache = new(new MemoryCacheOptions());
+		Assert.Equal(new long[] { 2, 1 }, Ids(await Get(probe, "", cache)));
+
+		await using (AppDbContext db = probe.Open())
+		{
+			db.PlayerRatings.Add(new PlayerRating { UserID = 3, Game = ClientGames.ZeroHour, Kind = RatingKinds.AllTime, Rating = 1900, MatchesPlayed = 1, UpdatedAt = DateTime.UtcNow });
+			db.PlayerRatings.Add(new PlayerRating { UserID = 5, Game = ClientGames.Generals, Kind = RatingKinds.AllTime, Rating = 1100, MatchesPlayed = 1, UpdatedAt = DateTime.UtcNow });
+			await db.SaveChangesAsync();
+			await db.Users.Where(u => u.ID == 2).ExecuteUpdateAsync(s => s.SetProperty(u => u.State, UserStates.Blocked));
+			await db.Users.Where(u => u.ID == 1).ExecuteUpdateAsync(s => s.SetProperty(u => u.Username, "renamed"));
+		}
+
+		Answer kept = await Get(probe, "", cache);
+		JsonElement only = Assert.Single(kept.Body.GetProperty("entries").EnumerateArray());
+		Assert.Equal((1L, 2, "renamed"), (only.GetProperty("user_id").GetInt64(), only.GetProperty("rank").GetInt32(), only.GetProperty("name").GetString()));
+		Assert.Equal(new long[] { 5 }, Ids(await Get(probe, "?game=generals", cache)));
+		Assert.Equal(new long[] { 3, 1 }, Ids(await Get(probe, "")));
 	}
 
 	[ProbeTheory]
