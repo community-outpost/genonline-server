@@ -88,6 +88,8 @@ namespace Database
 {
 	public static class Offences
 	{
+		public static Task<SanctionOffence?> GetEnabled(AppDbContext db, Int64 offenceID) => db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+
 		public const int CodeMaxLength = 32;
 		public const int TitleMaxLength = 64;
 		public const int MaxSteps = 10;

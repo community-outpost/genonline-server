@@ -102,7 +102,7 @@ namespace GenOnlineService.Rest
 		{
 			List<PlayerWatch> watches = await Database.PlayerWatches.List(db, cancellationToken);
 			long[] ids = watches.Select(w => w.UserID).ToArray();
-			Dictionary<long, DateTime?> seen = await db.Users.AsNoTracking().Where(u => ids.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.LastSignInAt, cancellationToken);
+			Dictionary<long, DateTime?> seen = await Database.Users.LastSignInOf(db, ids, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, watches.SelectMany(w => new[] { w.UserID, w.AddedByID }).ToHashSet());
 			return new WatchlistResponse
 			{

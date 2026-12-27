@@ -348,11 +348,10 @@ namespace GenOnlineService.Rest
 			List<Database.CaseQueueEntry> page = ordered.Skip(skip).Take(take).ToList();
 			long[] pageIDs = page.Select(e => e.UserID).ToArray();
 
-			Dictionary<long, DateTime> created = await db.Users.AsNoTracking().Where(u => pageIDs.Contains(u.ID)).ToDictionaryAsync(u => u.ID, u => u.CreatedAt, cancellationToken);
+			Dictionary<long, DateTime> created = await Database.Users.CreatedAtOf(db, pageIDs, cancellationToken);
 			HashSet<long> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 			HashSet<long> muted = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			Dictionary<long, int> prior = await db.ModerationCases.AsNoTracking().Where(c => pageIDs.Contains(c.UserID) && c.Status == ModerationCaseStatuses.Closed)
-				.GroupBy(c => c.UserID).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+			Dictionary<long, int> prior = await Database.Cases.ClosedCountsOf(db, pageIDs, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, pageIDs
 				.Concat(page.SelectMany(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? new[] { c.ClaimedByID ?? 0, c.EscalatedByID ?? 0 } : [])).Where(id => id > 0).ToHashSet());
 
@@ -437,9 +436,7 @@ namespace GenOnlineService.Rest
 			people.UnionWith(rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID));
 			people.UnionWith(evidence.Values.SelectMany(e => e.SenderIDs));
 			long[] eacIDs = rows.Where(r => r.Kind == AntiCheatReviewKinds.Eac).Select(r => r.ID).ToArray();
-			Dictionary<long, List<AnticheatEacWitness>> witnesses = eacIDs.Length == 0 ? [] : (await db.AnticheatEacWitnesses.AsNoTracking()
-				.Where(w => eacIDs.Contains(w.FindingId)).OrderBy(w => w.WitnessId).ToListAsync(cancellationToken))
-				.GroupBy(w => w.FindingId).ToDictionary(g => g.Key, g => g.ToList());
+			Dictionary<long, List<AnticheatEacWitness>> witnesses = await Database.AntiCheat.EacWitnessesOf(db, eacIDs, cancellationToken);
 			people.UnionWith(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId));
 			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0, c.EscalatedByID ?? 0 }).Where(id => id > 0));
 			Dictionary<Database.CaseSignalKey, List<CaseMedia>> media = await Database.CaseMediaStore.Of(db, rows.Select(r => new Database.CaseSignalKey(r.Kind, r.ID)).ToArray(), cancellationToken);
@@ -448,11 +445,10 @@ namespace GenOnlineService.Rest
 			long[] reporterIDs = rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID).Concat(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId)).Distinct().ToArray();
 			Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, reporterIDs, cancellationToken);
 			long[] lineIDs = evidence.Values.SelectMany(e => (e.Message == null ? e.Messages.Concat(e.MatchMessages) : e.Before.Append(e.Message).Concat(e.After))).Select(m => m.ID).Distinct().ToArray();
-			Dictionary<long, string> translations = lineIDs.Length == 0 ? [] : (await db.ChatMessages.AsNoTracking().Where(m => lineIDs.Contains(m.ID) && m.Translation != null)
-				.Select(m => new { m.ID, Text = m.Translation! }).ToListAsync(cancellationToken)).ToDictionary(m => m.ID, m => m.Text);
+			Dictionary<long, string> translations = await Database.Chat.TranslationsOf(db, lineIDs, cancellationToken);
 
 			long[] ruleIDs = rows.Where(r => r.RuleMatch != null).Select(r => r.RuleMatch!.RuleID).Distinct().ToArray();
-			Dictionary<long, string> ruleNames = ruleIDs.Length == 0 ? [] : await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name, cancellationToken);
+			Dictionary<long, string> ruleNames = await RuleStore.NamesOf(db, ruleIDs, cancellationToken);
 
 			List<MatchResponse> matches = new();
 			foreach (long matchID in rows.Where(r => r.MatchID > 0).Select(r => r.MatchID!.Value).Distinct().Take(MatchesShown))
@@ -491,7 +487,7 @@ namespace GenOnlineService.Rest
 			DateTime until = shown?.ClosedAt ?? DateTime.MaxValue;
 			long? own = shown?.SanctionID;
 			// the same standing rule as the reporter score, so the banner and the score agree
-			List<Sanction> standing = (await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.CreatedAt >= since && s.CreatedAt <= until && s.ID != own).OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken))
+			List<Sanction> standing = (await Database.Moderation.SanctionsBetween(db, userID, since, until, own, cancellationToken))
 				.Where(Database.ReporterScores.Standing).ToList();
 			HashSet<long> lifted = await Database.ReporterScores.LiftedOnAppeal(db, standing.Select(s => s.ID).ToArray(), cancellationToken);
 			return standing.Where(s => !lifted.Contains(s.ID))
@@ -501,9 +497,9 @@ namespace GenOnlineService.Rest
 		private static async Task<CaseStanding> StandingAsync(AppDbContext db, long userID, List<ModerationCase> history, Dictionary<long, (string Name, int Tag)> names, CancellationToken cancellationToken)
 		{
 			DateTime now = DateTime.UtcNow;
-			var user = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => new { u.CreatedAt, u.LastSignInAt }).FirstOrDefaultAsync(cancellationToken);
-			List<Sanction> sanctions = await db.Sanctions.AsNoTracking().Where(s => s.UserID == userID).ToListAsync(cancellationToken);
-			int openAppeals = await db.Appeals.AsNoTracking().CountAsync(a => a.UserID == userID && a.Status == AppealStatuses.Open, cancellationToken);
+			(DateTime CreatedAt, DateTime? LastSignInAt)? user = await Database.Users.SignUpAndSignInOf(db, userID, cancellationToken);
+			List<Sanction> sanctions = await Database.Moderation.SanctionsOf(db, userID, cancellationToken);
+			int openAppeals = await Database.Appeals.OpenCountOf(db, userID, cancellationToken);
 			return new CaseStanding
 			{
 				AccountCreatedAt = user?.CreatedAt ?? DateTime.UnixEpoch,
@@ -1027,7 +1023,7 @@ namespace GenOnlineService.Rest
 			long? report = request.Signals!.Where(s => s.Kind == CaseSignalKinds.Report).Select(s => (long?)s.Id).FirstOrDefault();
 			if (sanctionID != null && report != null)
 			{
-				await db.Sanctions.Where(s => s.ID == sanctionID && s.ReportID == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.ReportID, report), HttpContext.RequestAborted);
+				await Database.Moderation.LinkReport(db, sanctionID.Value, report.Value, HttpContext.RequestAborted);
 			}
 			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
 				new { user_id = userID, outcome = request.Outcome, decided, sanction_id = sanctionID, signals = request.Signals!.Select(s => $"{s.Kind}:{s.Id}").ToArray() });

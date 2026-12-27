@@ -143,7 +143,7 @@ namespace GenOnlineService.Realtime
 			List<Sanction> warnings;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				warnings = await SanctionActions.UnacknowledgedWarningsAsync(db, userID);
+				warnings = await Database.Moderation.UnacknowledgedWarnings(db, userID);
 			}
 			foreach (Sanction warning in warnings)
 			{

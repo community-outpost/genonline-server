@@ -163,6 +163,20 @@ namespace GenOnlineService.Flags
 
 		public static DraftFlag ToDraft(FlagRow row) => new(Deserialize(row.Definition), row.ArchivedAt != null, row.Version, row.UpdatedBy, row.UpdatedAt);
 
+		// every stored flag, tracked so the caller can change them in its transaction
+		public static Task<List<FlagRow>> TrackedRows(AppDbContext db) => db.Flags.AsTracking().ToListAsync();
+
+		public static void AddRow(AppDbContext db, FlagRow row) => db.Flags.Add(row);
+
+		public static Task<FlagRevision?> LatestRevision(AppDbContext db) => db.FlagRevisions.AsNoTracking().OrderByDescending(r => r.Number).FirstOrDefaultAsync();
+
+		// 0 before the first publish
+		public static async Task<int> LatestRevisionNumber(AppDbContext db) => await db.FlagRevisions.AsNoTracking().Select(r => (int?)r.Number).MaxAsync() ?? 0;
+
+		public static Task<string> RevisionDocument(AppDbContext db, int number) => db.FlagRevisions.AsNoTracking().Where(r => r.Number == number).Select(r => r.Document).SingleAsync();
+
+		public static async Task<bool> IsSeeded(AppDbContext db) => await db.Flags.AnyAsync() || await db.FlagRevisions.AnyAsync();
+
 		public static string ETagOf(int version) => "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
 
 		public static async Task<List<DraftFlag>> ListDraft(AppDbContext db)

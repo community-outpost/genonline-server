@@ -121,7 +121,7 @@ namespace GenOnlineService.Flags
 
 		public static async Task Reload(AppDbContext db)
 		{
-			int latest = await db.FlagRevisions.AsNoTracking().Select(r => (int?)r.Number).MaxAsync() ?? 0;
+			int latest = await FlagStore.LatestRevisionNumber(db);
 			if (latest == s_current.Revision)
 			{
 				return;
@@ -130,7 +130,7 @@ namespace GenOnlineService.Flags
 			FlagSnapshot next = FlagSnapshot.Empty;
 			if (latest > 0)
 			{
-				string document = await db.FlagRevisions.AsNoTracking().Where(r => r.Number == latest).Select(r => r.Document).SingleAsync();
+				string document = await FlagStore.RevisionDocument(db, latest);
 				next = FlagSnapshot.Parse(latest, document);
 			}
 			Install(next);
