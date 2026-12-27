@@ -111,7 +111,7 @@ namespace GenOnlineService
 			};
 			ModerationNoticeEvent notice = new ModerationNoticeEvent { Action = noticeAction, Reason = String.IsNullOrEmpty(reason) ? null : reason, ExpiresAt = expiresAt };
 
-			return await RealtimeControl.RequestClose(CloseRequest.ForUser(userID, closeCode, allowReconnect, notice, onlySessionType), confirmRemote);
+			return (await RealtimeControl.RequestClose(CloseRequest.ForUser(userID, closeCode, allowReconnect, notice, onlySessionType), confirmRemote)).Closed;
 		}
 	}
 }

@@ -934,7 +934,7 @@ namespace GenOnlineService
 		private ELobbyState? LobbyStateIn(LobbyManager? lobbies) => currentLobbyID == -1 ? null : lobbies?.GetLobby(currentLobbyID)?.State;
 
 		// A dropped player's session stays for the reconnect grace, but only a running match still waits for the player
-		public bool IsConnectedOrInMatch(SessionRegistry sessions) => sessions.GetWebSocketForSession(this) != null || LobbyStateIn(sessions.Lobbies) == ELobbyState.INGAME;
+		public bool IsConnectedOrInMatch(SessionRegistry sessions) => sessions.GetWebSocketForSession(this) is { IsOpen: true } || LobbyStateIn(sessions.Lobbies) == ELobbyState.INGAME;
 
 		public string GetFullCountryName()
 		{

@@ -181,8 +181,8 @@ namespace GenOnlineService.Identity
 			if (User.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim))
 			{
 				bool removed = await GameSessions.RemoveSignInAsync(authorizationID, sessionType);
-				await Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, Realtime.CloseCodes.AuthRevoked, sessionType));
-				return removed ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable, Problem(Rest.RestCodes.ServiceUnavailable, new { what = "game_session" }));
+				Realtime.CloseResult close = await Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, Realtime.CloseCodes.AuthRevoked, sessionType));
+				return removed && close.Published ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable, Problem(Rest.RestCodes.ServiceUnavailable, new { what = "game_session" }));
 			}
 
 			// the registration goes first and the revocation before the close, so a connection still opening is refused when it checks again

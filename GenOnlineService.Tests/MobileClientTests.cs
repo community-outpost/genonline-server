@@ -477,10 +477,10 @@ public sealed class MobileClientTests : IAsyncLifetime
 		var hub = new RealtimeHub(services.GetRequiredService<IDbContextFactory<AppDbContext>>(), null!, null!, scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictAuthorizationManager>(), NullLogger<RealtimeHub>.Instance, null!, SessionRegistry.Shared, MatchmakingQueue.Shared) { Context = new Caller() };
 		Assert.True(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
 
-		// the cached registration may be one another copy already deleted, so a failed read refuses
+		// the cached registration may be one another copy already deleted, so a failed read refuses without calling it a leave
 		await RenameStore(probe, "game_sessions", "game_sessions_away");
 		Assert.NotNull(GameSessions.Get(user.ID, EUserSessionType.GameClient));
-		Assert.False(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
+		Assert.Null(await hub.IsSignInStillValidAsync(caller, user.ID, EUserSessionType.GameClient));
 		await RenameStore(probe, "game_sessions_away", "game_sessions");
 
 		// the connection read the registration just before the leave deleted it, so this copy's cache still holds it
@@ -544,6 +544,43 @@ public sealed class MobileClientTests : IAsyncLifetime
 		Assert.Null(await StoredSession(probe, user.ID, EUserSessionType.GameClient));
 		await AssertSignInEnded(browser, play, refresh);
 		Assert.Equal(401, (await browser.Get("/api/v1/me", Bearer(chat))).Status);
+	}
+
+	private sealed class NoDatabase : IDbContextFactory<AppDbContext>
+	{
+		public AppDbContext CreateDbContext() => throw new InvalidOperationException("no database");
+	}
+
+	[Fact]
+	public async Task AFailedRegistrationReadIsNotALeave()
+	{
+		var hub = new RealtimeHub(new NoDatabase(), null!, null!, null!, NullLogger<RealtimeHub>.Instance, null!, SessionRegistry.Shared, MatchmakingQueue.Shared) { Context = new Caller() };
+		var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(SessionTokenHandler.PlayOnlyClaim, "1"), new Claim(SessionTokenHandler.AuthorizationIDClaim, "a")], SessionTokenHandler.AuthenticationType));
+		Assert.Null(await hub.IsSignInStillValidAsync(caller, 987002, EUserSessionType.GameClient));
+	}
+
+	public class DeadSubscriber : DispatchProxy
+	{
+		protected override object? Invoke(MethodInfo? method, object?[]? args) => throw new InvalidOperationException("redis is away");
+	}
+
+	[Fact]
+	public async Task ACloseThatIsNotPublishedSaysSo()
+	{
+		CloseRequest nobody = CloseRequest.ForSignIn("no-such-sign-in", CloseCodes.AuthRevoked, EUserSessionType.GameClient);
+		Assert.Equal(new CloseResult(false, true), await RealtimeControl.RequestClose(nobody));
+
+		FieldInfo subscriber = typeof(RealtimeControl).GetField("s_subscriber", BindingFlags.NonPublic | BindingFlags.Static)!;
+		object? previous = subscriber.GetValue(null);
+		subscriber.SetValue(null, DispatchProxy.Create<StackExchange.Redis.ISubscriber, DeadSubscriber>());
+		try
+		{
+			Assert.Equal(new CloseResult(false, false), await RealtimeControl.RequestClose(nobody));
+		}
+		finally
+		{
+			subscriber.SetValue(null, previous);
+		}
 	}
 
 	[Fact]

@@ -143,6 +143,9 @@ namespace GenOnlineService.Realtime
 			new CloseRequest { AuthorizationId = authorizationID, SessionType = sessionType, Code = code };
 	}
 
+	// Closed: a copy had a matching session. Published: false when the other copies could not be told
+	public readonly record struct CloseResult(bool Closed, bool Published);
+
 	// Runs close requests on this copy and, with the Redis backplane, publishes them so every other copy closes its own matching sessions
 	public static class RealtimeControl
 	{
@@ -195,15 +198,15 @@ namespace GenOnlineService.Realtime
 			s_log.LogInformation("Realtime backplane redis started on copy {CopyId}", s_copyID);
 		}
 
-		// Closes the matching sessions here first, keeping the single copy order, then on every other copy; true when a copy had one
-		public static async Task<bool> RequestClose(CloseRequest request, bool confirmRemote = false)
+		// Closes the matching sessions here first, keeping the single copy order, then on every other copy
+		public static async Task<CloseResult> RequestClose(CloseRequest request, bool confirmRemote = false)
 		{
 			bool closedHere = await CloseLocalAsync(request) > 0;
 
 			ISubscriber? subscriber = Volatile.Read(ref s_subscriber);
 			if (subscriber == null)
 			{
-				return closedHere;
+				return new CloseResult(closedHere, true);
 			}
 
 			// only a request nobody here matched waits for another copy to confirm
@@ -221,16 +224,16 @@ namespace GenOnlineService.Realtime
 				await subscriber.PublishAsync(s_closeChannel, JsonSerializer.Serialize(published, s_json));
 				if (ack == null)
 				{
-					return closedHere;
+					return new CloseResult(closedHere, true);
 				}
 
 				Task done = await Task.WhenAny(ack.Task, Task.Delay(s_ackTimeout));
-				return done == ack.Task;
+				return new CloseResult(done == ack.Task, true);
 			}
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "Publishing a close request for user {UserId} failed, only this copy closed its sessions", request.UserId);
-				return closedHere;
+				return new CloseResult(closedHere, false);
 			}
 			finally
 			{

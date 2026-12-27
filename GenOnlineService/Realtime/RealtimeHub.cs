@@ -109,7 +109,14 @@ namespace GenOnlineService.Realtime
 			UserSession session = connection.OwnerSession;
 
 			// a logout that ran while this connection was opening found no session to close, so the sign-in is checked again once installed
-			if (!await IsSignInStillValidAsync(user, userID, sessionType))
+			bool? stillValid = await IsSignInStillValidAsync(user, userID, sessionType);
+			if (stillValid == null)
+			{
+				// nothing says the player left, so the session keeps its reconnect grace and its lobby
+				await connection.CloseAsync(CloseCodes.ServiceUnavailable, allowReconnect: true);
+				return;
+			}
+			if (stillValid == false)
 			{
 				// only this connection closes, a newer sign-in that already took the session over keeps it
 				await connection.CloseAsync(CloseCodes.AuthRevoked, allowReconnect: false);
@@ -166,27 +173,39 @@ namespace GenOnlineService.Realtime
 		}
 
 		// The stored registration, so a client registered on another copy (a handover) or before a restart connects here too
-		private async Task<GameSessionRegistration?> LoadRegistrationAsync(Int64 userID, EUserSessionType sessionType, bool bAllowCached = true)
+		private async Task<GameSessionRegistration?> LoadRegistrationAsync(Int64 userID, EUserSessionType sessionType)
+		{
+			(bool read, GameSessionRegistration? registration) = await ReadRegistrationAsync(userID, sessionType);
+			return read ? registration : GameSessions.Get(userID, sessionType);
+		}
+
+		// Read is false when the store could not be read, which says nothing about the registration
+		private async Task<(bool Read, GameSessionRegistration? Registration)> ReadRegistrationAsync(Int64 userID, EUserSessionType sessionType)
 		{
 			try
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(Context.ConnectionAborted);
-				return await GameSessions.LoadAsync(db, userID, sessionType, Context.ConnectionAborted);
+				return (true, await GameSessions.LoadAsync(db, userID, sessionType, Context.ConnectionAborted));
 			}
 			catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
 			{
-				m_log.LogError(ex, "Reading the game session of user {UserId} failed, {Outcome}", userID, bAllowCached ? "using this copy's cached one" : "refusing the connection");
-				return bAllowCached ? GameSessions.Get(userID, sessionType) : null;
+				m_log.LogError(ex, "Reading the game session of user {UserId} failed", userID);
+				return (false, null);
 			}
 		}
 
-		internal async Task<bool> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
+		// Null when the stored registration could not be read
+		internal async Task<bool?> IsSignInStillValidAsync(ClaimsPrincipal user, Int64 userID, EUserSessionType sessionType)
 		{
 			string? authorizationID = RealtimeClaims.AuthorizationID(user);
 			if (sessionType == EUserSessionType.GameClient)
 			{
 				// leaving with a play pass keeps the sign-in valid, so only the stored registration, never the cached one, shows a leave that ran while this connection opened
-				GameSessionRegistration? registration = user.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim) ? await LoadRegistrationAsync(userID, sessionType, bAllowCached: false) : GameSessions.Get(userID, sessionType);
+				(bool read, GameSessionRegistration? registration) = user.HasClaim(c => c.Type == SessionTokenHandler.PlayOnlyClaim) ? await ReadRegistrationAsync(userID, sessionType) : (true, GameSessions.Get(userID, sessionType));
+				if (!read)
+				{
+					return null;
+				}
 				if (registration == null || registration.AuthorizationID != authorizationID)
 				{
 					return false;
