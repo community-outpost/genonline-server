@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 		// A measured count, not a target: the reads of a table through a context outside the Database folder and the module
 		// stores. A query of a table one module owns goes into that module's <Module>Store.cs, a query of a shared table into
 		// a Database method; lower the number as queries move.
-		private const int TableReadsLeft = 312;
+		private const int TableReadsLeft = 352;
 
 		[Fact]
 		public void NoNewQueryRunsOutsideDatabase()
@@ -44,7 +44,7 @@ namespace GenOnlineService.Tests
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}") && !file.Contains($"{slash}Migrations{slash}"))
 				.ToArray();
 			// the tables are the DbSet properties of the context, wherever its partial parts declare them
-			string[] tables = sources.SelectMany(file => Regex.Matches(File.ReadAllText(file), @"DbSet<\w+>\s+(\w+)").Select(m => m.Groups[1].Value)).Distinct().ToArray();
+			string[] tables = sources.SelectMany(file => Regex.Matches(File.ReadAllText(file), @"DbSet<[\w.]+>\s+(\w+)").Select(m => m.Groups[1].Value)).Distinct().ToArray();
 			Assert.NotEmpty(tables);
 			Regex read = new(@"(?<![\w.])(db|m_db)\.(" + String.Join("|", tables) + @")\b");
 
