@@ -121,6 +121,46 @@ namespace Database
 	{
 		public sealed record SignalState(long UserID, long? CaseID, bool Waiting);
 
+		public sealed record SignalRow(long Id, DateTime At, bool Waiting, long? CaseId, long? MatchId, string? Category);
+
+		// The player's signals of one kind, newest first
+		public static async Task<List<SignalRow>> SignalRowsOf(AppDbContext db, string kind, long userID, int take, CancellationToken cancellationToken) => kind switch
+		{
+			CaseSignalKinds.Report => await db.PlayerReports.AsNoTracking().Where(r => r.ReportedUserID == userID).OrderByDescending(r => r.CreatedAt).Take(take)
+				.Select(r => new SignalRow(r.ID, r.CreatedAt, r.Status == PlayerReportStatuses.Open, r.CaseID, r.MatchID, r.Category)).ToListAsync(cancellationToken),
+			CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == userID && m.ReviewState != GenOnlineService.Rules.RuleReviewStates.None).OrderByDescending(m => m.MatchedAt).Take(take)
+				.Select(m => new SignalRow(m.ID, m.MatchedAt, m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending, m.CaseID, null, null)).ToListAsync(cancellationToken),
+			_ => await AntiCheatReviews.Rows(db, kind).Where(r => r.UserID == userID).OrderByDescending(r => r.ReportedAt).Take(take)
+				.Select(r => new SignalRow(r.ReportID, r.ReportedAt ?? DateTime.UnixEpoch, r.ReviewedAt == null, r.CaseID, r.MatchID > 0 ? r.MatchID : null, null)).ToListAsync(cancellationToken)
+		};
+
+		// One page of the player's media on signals of the kinds, or on none, newest first, and how many there are
+		public static async Task<(int Total, List<CaseMedia> Rows)> HistoryPage(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken)
+		{
+			IQueryable<CaseMedia> query = db.CaseMedia.AsNoTracking().Where(m => m.UserID == userID && (m.SignalKind == null || signalKinds.Contains(m.SignalKind)));
+			if (kind != null)
+			{
+				query = query.Where(m => m.Kind == kind);
+			}
+			return (await query.CountAsync(cancellationToken), await query.OrderByDescending(m => m.AddedAt).ThenByDescending(m => m.ID).Skip(skip).Take(take).ToListAsync(cancellationToken));
+		}
+
+		public static Task<CaseMedia?> Get(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) =>
+			db.CaseMedia.AsNoTracking().FirstOrDefaultAsync(m => m.ID == mediaID, cancellationToken);
+
+		public static Task<CaseMedia> GetExisting(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) =>
+			db.CaseMedia.AsNoTracking().FirstAsync(m => m.ID == mediaID, cancellationToken);
+
+		public static void Add(AppDbContext db, CaseMedia media) => db.CaseMedia.Add(media);
+
+		public static Task<int> Delete(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) =>
+			db.CaseMedia.Where(m => m.ID == mediaID).ExecuteDeleteAsync(cancellationToken);
+
+		// Links an unlinked media to the signal and its case; 0 when it was linked meanwhile
+		public static Task<int> LinkUnlinked(AppDbContext db, long mediaID, string signalKind, long signalID, long? caseID, CancellationToken cancellationToken = default) =>
+			db.CaseMedia.Where(m => m.ID == mediaID && m.SignalKind == null)
+				.ExecuteUpdateAsync(s => s.SetProperty(m => m.SignalKind, signalKind).SetProperty(m => m.SignalID, signalID).SetProperty(m => m.CaseID, caseID), cancellationToken);
+
 		// The owner, deciding case and review state of signals of one kind; a purged signal is missing
 		public static async Task<Dictionary<long, SignalState>> SignalStatesAsync(AppDbContext db, string kind, long[] ids, CancellationToken cancellationToken) => kind switch
 		{
