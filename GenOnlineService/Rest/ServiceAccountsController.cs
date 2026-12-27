@@ -50,10 +50,10 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			int total = await db.ServiceAccounts.CountAsync();
-			List<ServiceAccount> accounts = await db.ServiceAccounts.AsNoTracking().OrderBy(a => a.Name).Skip(page.Skip).Take(page.PerPage).ToListAsync();
+			int total = await Database.Integrations.Count(db);
+			List<ServiceAccount> accounts = await Database.Integrations.PageByName(db, page.Skip, page.PerPage);
 			List<Int64> ids = accounts.Select(a => a.ID).ToList();
-			ILookup<Int64, string> grants = (await db.ServiceAccountPermissions.AsNoTracking().Where(p => ids.Contains(p.ServiceAccountID)).ToListAsync())
+			ILookup<Int64, string> grants = (await Database.Integrations.PermissionsAmong(db, ids))
 				.ToLookup(p => p.ServiceAccountID, p => p.Permission);
 
 			Dictionary<Int64, TokenSummary> summaries = await SummariesOf(db, ids);
@@ -90,13 +90,13 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
 			}
 
-			List<string> grants = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == accountID).Select(p => p.Permission).ToListAsync();
+			List<string> grants = await Database.Integrations.PermissionsOf(db, accountID);
 			return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [accountID])).GetValueOrDefault(accountID)));
 		}
 
@@ -153,7 +153,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.GetTracked(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
@@ -197,7 +197,7 @@ namespace GenOnlineService.Rest
 
 				await db.SaveChangesAsync();
 				await ApiTokenCache.Reload(db);
-				List<string> grants = await db.ServiceAccountPermissions.AsNoTracking().Where(p => p.ServiceAccountID == account.ID).Select(p => p.Permission).ToListAsync();
+				List<string> grants = await Database.Integrations.PermissionsOf(db, account.ID);
 				return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [account.ID])).GetValueOrDefault(account.ID)));
 			});
 		}
@@ -214,7 +214,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
 			return account == null ? RestResults.NotFound("service_account") : await ListTokens(db, ApiTokenOwner.Service(account));
 		}
 
@@ -231,7 +231,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == accountID);
+			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
 			return account == null ? RestResults.NotFound("service_account") : await MintToken(db, ApiTokenOwner.Service(account));
 		}
 
@@ -270,7 +270,7 @@ namespace GenOnlineService.Rest
 
 		private static Task<ApiToken?> FindAccountToken(AppDbContext db, long accountID, long tokenID)
 		{
-			return db.ApiTokens.AsTracking().FirstOrDefaultAsync(t => t.ID == tokenID && t.OwnerServiceID == accountID);
+			return Database.Tokens.GetTrackedOfService(db, tokenID, accountID);
 		}
 
 		private readonly record struct TokenSummary(int Active, DateTime? LastUsedAt);
@@ -279,10 +279,7 @@ namespace GenOnlineService.Rest
 		private static async Task<Dictionary<Int64, TokenSummary>> SummariesOf(AppDbContext db, List<Int64> accountIDs)
 		{
 			DateTime now = DateTime.UtcNow;
-			var rows = await db.ApiTokens.AsNoTracking()
-				.Where(t => t.OwnerServiceID != null && accountIDs.Contains(t.OwnerServiceID.Value))
-				.Select(t => new { Owner = t.OwnerServiceID!.Value, t.ExpiresAt, t.RevokedAt, t.LastUsedAt })
-				.ToListAsync();
+			var rows = await Database.Tokens.UsageOfServices(db, accountIDs);
 			return rows.GroupBy(r => r.Owner).ToDictionary(g => g.Key, g => new TokenSummary(
 				g.Count(r => r.ExpiresAt > now && (r.RevokedAt == null || r.RevokedAt > now)),
 				g.Max(r => r.LastUsedAt)));
