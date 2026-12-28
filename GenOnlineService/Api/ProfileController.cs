@@ -21,7 +21,6 @@ using GenOnlineService.Names;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -31,18 +30,18 @@ namespace GenOnlineService.Api
 
 	public sealed class ProfileController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlayerNames m_names;
-		private readonly LobbyManager m_lobbyManager;
+		private readonly MatchReportService m_reports;
+		private readonly GenOnlineService.Service.MatchFileService m_matchFiles;
 		private readonly MatchChat m_matchChat;
 		private readonly FeedbackService m_feedback;
 
-		public ProfileController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat, FeedbackService feedback) : base(authorization)
+		public ProfileController(MatchReportService reports, GenOnlineService.Service.MatchFileService matchFiles, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat, FeedbackService feedback) : base(authorization)
 		{
 			m_feedback = feedback;
-			m_dbFactory = dbFactory;
 			m_names = names;
-			m_lobbyManager = lobbyManager;
+			m_reports = reports;
+			m_matchFiles = matchFiles;
 			m_matchChat = matchChat;
 		}
 
@@ -71,7 +70,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await MatchActions.SubmitResultAsync(m_dbFactory, m_lobbyManager, Me, matchID, body ?? new MatchResultRequest()));
+			return ApiResults.Answer(await m_reports.SubmitResultAsync(Me, matchID, body ?? new MatchResultRequest()));
 		}
 
 		[EndpointSummary("Mirrors one line of the in-game chat of a match the caller plays in.")]
@@ -117,7 +116,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await MatchEventActions.SubmitAsync(m_dbFactory, Me, matchID, body ?? new MatchEventsRequest()));
+			return ApiResults.NoContent(await m_reports.SubmitEventsAsync(Me, matchID, body ?? new MatchEventsRequest()));
 		}
 
 		// A repeated report changes nothing, and only the storage can make a file uploaded
@@ -132,7 +131,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await GenOnlineService.Service.MatchFileUploads.ReportAsync(m_dbFactory, S3CredentialManager.Store, Me, matchID, body ?? new GenOnlineService.Service.MatchFileReportRequest(), DateTime.UtcNow));
+			return ApiResults.Answer(await m_matchFiles.ReportAsync(S3CredentialManager.Store, Me, matchID, body ?? new GenOnlineService.Service.MatchFileReportRequest(), DateTime.UtcNow));
 		}
 
 		[EndpointSummary("Lists the matchmaking playlists; If-None-Match with the ETag answers 304.")]

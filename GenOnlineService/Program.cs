@@ -1652,8 +1652,7 @@ namespace GenOnlineService
 				{
 					await RunObservedBackgroundJobAsync("match_file_check", app.Logger, async () =>
 					{
-						var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-						await GenOnlineService.Service.MatchFileUploads.CheckDueAsync(factory, S3CredentialManager.Store, DateTime.UtcNow);
+						await app.Services.GetRequiredService<GenOnlineService.Service.MatchFileService>().CheckDueAsync(S3CredentialManager.Store, DateTime.UtcNow);
 					}, stopping, leaseHolderOnly: true);
 				});
 
@@ -1661,7 +1660,7 @@ namespace GenOnlineService
 				{
 					try
 					{
-						await GenOnlineService.Service.MatchFileUploads.RecoverAsync(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), DateTime.UtcNow);
+						await app.Services.GetRequiredService<GenOnlineService.Service.MatchFileService>().RecoverAsync(DateTime.UtcNow);
 					}
 					catch (Exception ex)
 					{

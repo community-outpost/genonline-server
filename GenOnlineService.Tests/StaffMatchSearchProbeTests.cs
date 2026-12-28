@@ -49,6 +49,11 @@ public class StaffMatchSearchProbeTests
 		Assert.Empty((await Search(probe, new StaffMatchListArgs { Player = "nobody" })).Ids);
 		Assert.Equal(new long[] { 3, 2 }, (await Search(probe, new StaffMatchListArgs { From = start.AddMinutes(90), To = start.AddMinutes(210) })).Ids);
 
+		// the lookup of the staff top bar finds a match by its id
+		var lookup = new StaffLookupService(new ProbeFactory(probe), new StaffPlayerRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()), SessionRegistry.Shared);
+		Assert.Equal(3, (await lookup.LookupAsync("3", antiCheat: false, DateTime.UtcNow)).Match?.Id);
+		Assert.Null((await lookup.LookupAsync("999", antiCheat: false, DateTime.UtcNow)).Match);
+
 		// an unreviewed anti-cheat report is a flag only for who may review it
 		(ids, Database.StaffMatchList flagged) = await Search(probe, new StaffMatchListArgs { Flagged = true });
 		Assert.Equal([3], ids);

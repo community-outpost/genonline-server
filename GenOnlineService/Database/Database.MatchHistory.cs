@@ -407,20 +407,13 @@ namespace Database
 	// TODO_EFCORE: Consider moving to zero-serialization model
 	public static class MatchHistory
 	{
-		// shortcut: the rows live on the match repositories; these use one shared instance of each for the lobbies, the
-		// match pages, the match actions and the uploads, delete a line when its last caller takes the repository by constructor
+		// shortcut: the rows live on the match repositories; these use one shared instance of each for the lobbies
+		// and the upload signer, delete a line when its last caller takes the repository by constructor
 		private static readonly MatchRepository s_matches = new();
 		private static readonly MatchFileRepository s_files = new();
 
 		public static Task<ulong> CreatePlaceholderMatchHistory(AppDbContext db, GenOnlineService.Lobby lobby, MatchIdGenerator matchIds) => s_matches.CreatePlaceholderMatchHistory(db, lobby, matchIds);
-		public static Task<bool> CommitPlayerOutcome(AppDbContext db, int slotIndex, ulong matchId, int side, int buildingsBuilt, int buildingsKilled, int buildingsLost, int unitsBuilt, int unitsKilled, int unitsLost, int totalMoney, bool won, bool desynced, uint duration) =>
-			s_matches.CommitPlayerOutcome(db, slotIndex, matchId, side, buildingsBuilt, buildingsKilled, buildingsLost, unitsBuilt, unitsKilled, unitsLost, totalMoney, won, desynced, duration);
 		public static Task AttachMatchHistoryMetadata(AppDbContext db, ulong matchId, int slotIndex, string fileName, string fileKey, EMetadataFileType fileType, DateTime expiresAt) => s_files.AttachMatchHistoryMetadata(db, matchId, slotIndex, fileName, fileKey, fileType, expiresAt);
-		public static Task<MemberMetadataModel?> GetFile(AppDbContext db, long matchId, int slotIndex, string fileKey, CancellationToken cancellationToken = default) => s_files.GetFile(db, matchId, slotIndex, fileKey, cancellationToken);
-		public static Task SetFile(AppDbContext db, long matchId, int slotIndex, MemberMetadataModel updated, CancellationToken cancellationToken = default) => s_files.SetFile(db, matchId, slotIndex, updated, cancellationToken);
-		public static Task<bool> IsLoadScreenUploaded(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default) => s_files.IsLoadScreenUploaded(db, matchId, slotIndex, cancellationToken);
-		public static Task<List<MemberMetadataModel>> GetLoadScreensToCheck(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default) => s_files.GetLoadScreensToCheck(db, matchId, slotIndex, cancellationToken);
-		public static Task<List<(long MatchId, int Slot, MemberMetadataModel File)>> ListFilesToCheck(AppDbContext db, DateTime startedAfter, CancellationToken cancellationToken = default) => s_files.ListFilesToCheck(db, startedAfter, cancellationToken);
 
 		internal const int SlotCount = 8;
 

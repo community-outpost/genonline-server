@@ -36,20 +36,26 @@ public class MatchReportsProbeTests
 		}
 	}
 
+	private static MatchFileService Files(ProbeDatabase probe) => new(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository());
+
+	private static MatchReportService Reports(ProbeDatabase probe) => new(new ProbeFactory(probe),
+		new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!),
+		SessionRegistry.Shared, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe));
+
 	private static Task<Result<MatchResultResponse>> Submit(ProbeDatabase probe, long me, MatchResultRequest request) =>
-		MatchActions.SubmitResultAsync(new ProbeFactory(probe), new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!), me, MatchID, request);
+		Reports(probe).SubmitResultAsync(me, MatchID, request);
 
 	private static Task<Result<Empty>> Events(ProbeDatabase probe, long me, params MatchEventItem[] events) =>
-		MatchEventActions.SubmitAsync(new ProbeFactory(probe), me, MatchID, new MatchEventsRequest { Events = events });
+		Reports(probe).SubmitEventsAsync(me, MatchID, new MatchEventsRequest { Events = events });
 
 	private static Task<Result<MatchFileReportResponse>> Report(ProbeDatabase probe, IMatchDataStore? store, long me, MatchFileReportRequest request) =>
-		MatchFileUploads.ReportAsync(new ProbeFactory(probe), store, me, MatchID, request, DateTime.UtcNow);
+		Files(probe).ReportAsync(store, me, MatchID, request, DateTime.UtcNow);
 
-	private static Task<bool> VerifyLoadScreen(ProbeDatabase probe, IMatchDataStore? store) => MatchFileUploads.VerifyLoadScreenAsync(new ProbeFactory(probe), store, MatchID, 0, DateTime.UtcNow);
+	private static Task<bool> VerifyLoadScreen(ProbeDatabase probe, IMatchDataStore? store) => Files(probe).VerifyLoadScreenAsync(store, MatchID, 0, DateTime.UtcNow);
 
-	private static Task Recover(ProbeDatabase probe) => MatchFileUploads.RecoverAsync(new ProbeFactory(probe), DateTime.UtcNow);
+	private static Task Recover(ProbeDatabase probe) => Files(probe).RecoverAsync(DateTime.UtcNow);
 
-	private static Task<int> CheckDue(ProbeDatabase probe, IMatchDataStore? store, DateTime now) => MatchFileUploads.CheckDueAsync(new ProbeFactory(probe), store, now);
+	private static Task<int> CheckDue(ProbeDatabase probe, IMatchDataStore? store, DateTime now) => Files(probe).CheckDueAsync(store, now);
 
 	private static async Task<(long First, long Second)> Seed(AppDbContext db, DateTime finished)
 	{

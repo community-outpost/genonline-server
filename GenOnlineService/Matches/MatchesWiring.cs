@@ -35,6 +35,8 @@ namespace GenOnlineService
 			services.TryAddSingleton<AntiCheatRepository>();
 			services.TryAddSingleton<InspectionRepository>();
 			services.TryAddSingleton<StaffMatchRepository>();
+			services.TryAddSingleton<Service.MatchFileService>();
+			services.TryAddSingleton<MatchReportService>();
 			services.TryAddSingleton<MatchReadService>();
 			return services;
 		}

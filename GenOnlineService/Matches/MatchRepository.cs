@@ -34,6 +34,25 @@ namespace GenOnlineService
 			(await db.Matches.AsNoTracking().Where(m => matchIDs.Contains(m.Id))
 				.Select(m => new { m.Id, m.Name, m.MapName, m.OwnerUserId }).ToListAsync(cancellationToken)).ToDictionary(m => m.Id, m => (m.Name, m.MapName, m.OwnerUserId));
 
+		// null when the user did not play in the match
+		public async Task<(int Slot, DateTime StartedAt, DateTime? FinishedAt)?> FindSeat(AppDbContext db, Int64 matchID, Int64 me)
+		{
+			var seat = await db.MatchPlayers.AsNoTracking()
+				.Where(player => player.MatchId == matchID && player.UserId == me)
+				.Join(db.Matches.AsNoTracking(), player => player.MatchId, match => match.Id, (player, match) => new { player.Slot, match.StartedAt, match.FinishedAt })
+				.FirstOrDefaultAsync();
+			if (seat == null)
+			{
+				return null;
+			}
+			DateTime? finishedAt = seat.FinishedAt == null ? null : DateTime.SpecifyKind(seat.FinishedAt.Value, DateTimeKind.Utc);
+			return (seat.Slot, DateTime.SpecifyKind(seat.StartedAt, DateTimeKind.Utc), finishedAt);
+		}
+
+		// The accounts that play or played in the match
+		public Task<List<long>> GetRoster(AppDbContext db, long matchID) =>
+			db.MatchPlayers.AsNoTracking().Where(p => p.MatchId == matchID && p.UserId != null).Select(p => p.UserId!.Value).ToListAsync();
+
 		public Task<int> FinishedSince(AppDbContext db, DateTime since, CancellationToken cancellationToken = default) =>
 			db.Matches.AsNoTracking().CountAsync(m => m.FinishedAt != null && m.FinishedAt >= since, cancellationToken);
 
