@@ -57,6 +57,9 @@ namespace GenOnlineService
 		public Task<int> LinkReport(AppDbContext db, long sanctionID, long reportID, CancellationToken cancellationToken = default) =>
 			db.Sanctions.Where(s => s.ID == sanctionID && s.ReportID == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.ReportID, reportID), cancellationToken);
 
+		public async Task<HashSet<long>> ActiveAmong(AppDbContext db, string type, long[] ids, DateTime now, CancellationToken cancellationToken = default) =>
+			(await ActiveSanctions(db, type, now).Where(s => ids.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
+
 		public IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
 		{
 			return db.Sanctions.AsNoTracking().Where(s => s.Type == type && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now));

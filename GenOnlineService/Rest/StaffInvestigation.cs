@@ -22,7 +22,6 @@ using GenOnlineService.Investigation;
 using GenOnlineService.Portal.Client;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rest
 {
@@ -32,103 +31,17 @@ namespace GenOnlineService.Rest
 		{
 			return facts == null ? null : new PortalAddressFacts { Country = facts.Country, City = facts.City, Asn = facts.Asn, NetworkOwner = facts.NetworkOwner };
 		}
-
-		// The banned accounts of the page come first and keep the search order among themselves, as do the others
-		public static async Task<List<PortalInvestigationAccount>> AccountsOf(AppDbContext db, IReadOnlyList<Database.IdentifierAccount> accounts, Func<long, bool> online, DateTime now, CancellationToken cancellationToken = default)
-		{
-			long[] ids = accounts.Select(a => a.UserID).ToArray();
-			HashSet<long> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => ids.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			HashSet<long> muted = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => ids.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			return accounts.Select(a => new PortalInvestigationAccount
-			{
-				Id = a.UserID,
-				Name = a.Name,
-				Tag = PlayerTags.Of(a.NameTag),
-				State = a.State,
-				FirstSeenAt = a.FirstSeenAt,
-				LastSeenAt = a.LastSeenAt,
-				Events = a.Events,
-				Banned = banned.Contains(a.UserID),
-				Muted = muted.Contains(a.UserID),
-				Online = online(a.UserID)
-			}).OrderByDescending(a => a.Banned).ToList();
-		}
-
-		// Searches first and writes the audit row with the number of accounts found; a failed audit write shows nothing.
-		// With raw (a device key search only) the answer also carries the value the client sent, after a device_reveal row
-		public static async Task<(Result<PortalInvestigation> Answer, bool HasNext)> SearchAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, StaffEnrichment enrichment, Database.ModerationActor actor, IdentifierQuery query, OffsetPage page, CancellationToken cancellationToken = default, bool raw = false)
-		{
-			if (query.Kind == IdentifierKinds.Country && (long)page.Page * page.PerPage > IdentifierSearch.MaximumCountryAccounts)
-			{
-				return (Result.Fail(ErrorCodes.InvalidArgument, new { Field = "page", MaximumAccounts = IdentifierSearch.MaximumCountryAccounts }), false);
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			string? fingerprint = null;
-			if (query.Kind == IdentifierKinds.Fingerprint)
-			{
-				// the answer names the device kind and its whole key, as a key search of the player page does
-				List<(string Kind, byte[] Hash)> devices = await Database.IdentifierAccounts.ByHashPrefix(db, query.HashPrefix!, cancellationToken);
-				if (devices.Count > 1)
-				{
-					return (Result.Fail(ErrorCodes.InvalidArgument, new { Field = "value", Ambiguous = true }), false);
-				}
-				if (devices.Count == 0)
-				{
-					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
-						new { kind = query.Kind, value = query.Value, page = page.Page, results = 0 });
-					return (Result.Success(new PortalInvestigation { Kind = query.Kind, Value = query.Value }), false);
-				}
-				fingerprint = query.Value;
-				query = new IdentifierQuery { Kind = devices[0].Kind, Value = Database.StaffInspection.KeyOf(devices[0].Hash), Hashes = [devices[0].Hash] };
-			}
-
-			(List<Database.IdentifierAccount> Accounts, bool HasNext)? found = await Database.IdentifierAccounts.Find(db, query, page.Skip, page.PerPage, cancellationToken);
-			if (found == null)
-			{
-				return (Result.Fail(ErrorCodes.InvalidArgument, new { Field = "value", MaximumRows = Database.IdentifierAccounts.MaximumRangeRows }), false);
-			}
-
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
-				fingerprint == null
-					? new { kind = query.Kind, value = query.Value, page = page.Page, results = found.Value.Accounts.Count }
-					: (object)new { kind = query.Kind, value = query.Value, fingerprint, page = page.Page, results = found.Value.Accounts.Count });
-
-			List<Database.IdentifierMatch> matches = await Database.IdentifierAccounts.MatchesOf(db, query, cancellationToken);
-
-			string? rawValue = null;
-			if (raw)
-			{
-				byte[] hash = query.Hashes[0];
-				rawValue = await Database.UserDevices.RawValueOf(db, query.Kind, hash, cancellationToken);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.Investigation, null, null,
-					new { kind = query.Kind, key = query.Value, found = rawValue != null });
-			}
-
-			return (Result.Success(new PortalInvestigation
-			{
-				Kind = query.Kind,
-				Value = query.Value,
-				Vendor = query.Kind == IdentifierKinds.Mac ? enrichment.Vendors.VendorOf(query.Value) : null,
-				Network = query.Kind == IdentifierKinds.Ip ? FactsOf(enrichment.Addresses.Lookup(query.Value)) : null,
-				RawValue = rawValue,
-				Accounts = await AccountsOf(db, found.Value.Accounts, userID => sessions.GetSharedDataForUser(userID) != null, DateTime.UtcNow, cancellationToken),
-				Matches = matches.Select(m => new PortalInvestigationMatch { MatchId = m.MatchID, StartedAt = m.StartedAt, PlayerId = m.UserID, Name = m.Name, Tag = PlayerTags.Of(m.NameTag) }).ToList()
-			}), found.Value.HasNext);
-		}
 	}
 
 	[ApiController]
 	[Authorize]
 	public sealed class StaffInvestigationController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly SessionRegistry m_sessions;
+		private readonly StaffInvestigationService m_investigation;
 
-		public StaffInvestigationController(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions)
+		public StaffInvestigationController(StaffInvestigationService investigation)
 		{
-			m_dbFactory = dbFactory;
-			m_sessions = sessions;
+			m_investigation = investigation;
 		}
 
 		// ?kind=&value= (or &key= for a device of the inspection), offset paged; every search writes an audit row. &raw=true
@@ -157,7 +70,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Invalid("raw"));
 			}
 
-			(Result<PortalInvestigation> answer, bool hasNext) = await StaffInvestigation.SearchAsync(m_dbFactory, m_sessions, StaffEnrichment.Of(HttpContext.RequestServices), CallerActors.Of(User), query!, page, HttpContext.RequestAborted, raw);
+			(Result<PortalInvestigation> answer, bool hasNext) = await m_investigation.SearchAsync(StaffEnrichment.Of(HttpContext.RequestServices), CallerActors.Of(User), query!, page, HttpContext.RequestAborted, raw);
 			if (answer.Ok)
 			{
 				Paging.WriteOffsetHeaders(HttpContext, page, hasNext);

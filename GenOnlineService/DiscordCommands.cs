@@ -198,7 +198,7 @@ public static class DiscordCommands
 			}
 			case "player":
 			{
-				Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(dbFactory, services.GetRequiredService<SanctionService>(), services.GetRequiredService<GameSessions>(), target);
+				Result<PortalPlayer> read = await services.GetRequiredService<GenOnlineService.Rest.StaffPlayerService>().GetAsync(target);
 				if (!read.Ok)
 				{
 					return Explain(read.Code, read.Params, "The lookup");

@@ -49,12 +49,12 @@ public class StaffPlayerWaitingTests
 		db.AnticheatModuleReports.Add(new AnticheatModuleReport { UserId = suspect.ID, MatchId = 0, ModuleName = "seen.dll", ModulePath = "C:\\tmp\\", ModuleSize = 4096, CreatedAt = now, ReviewedAt = now });
 		await db.SaveChangesAsync();
 
-		Assert.Equal(3, await Database.StaffPlayerLists.WaitingSignalsAsync(db, suspect.ID, antiCheat: true));
-		Assert.Equal(2, await Database.StaffPlayerLists.WaitingSignalsAsync(db, suspect.ID, antiCheat: false));
-		Assert.Equal(0, await Database.StaffPlayerLists.WaitingSignalsAsync(db, clean.ID, antiCheat: true));
+		Assert.Equal(3, await new StaffPlayerRepository().WaitingSignalsAsync(db, suspect.ID, antiCheat: true));
+		Assert.Equal(2, await new StaffPlayerRepository().WaitingSignalsAsync(db, suspect.ID, antiCheat: false));
+		Assert.Equal(0, await new StaffPlayerRepository().WaitingSignalsAsync(db, clean.ID, antiCheat: true));
 
-		Database.StaffPlayerList list = await Database.StaffPlayerLists.ListAsync(db, new Database.StaffPlayerQuery { OnlyIDs = [suspect.ID, clean.ID], AntiCheat = true }, now, 0, 10);
-		Database.StaffPlayerFacts page = await Database.StaffPlayerLists.FactsOfAsync(db, suspect.ID, antiCheat: true, now);
+		Database.StaffPlayerList list = await new StaffPlayerRepository().ListAsync(db, new Database.StaffPlayerQuery { OnlyIDs = [suspect.ID, clean.ID], AntiCheat = true }, now, 0, 10);
+		Database.StaffPlayerFacts page = await new StaffPlayerRepository().FactsOfAsync(db, suspect.ID, antiCheat: true, now);
 		Assert.True(page.Flagged);
 		Assert.Equal(list.Facts[suspect.ID].Matches, page.Matches);
 		Assert.True(list.Facts[suspect.ID].Flagged);

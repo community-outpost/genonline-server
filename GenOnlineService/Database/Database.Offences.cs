@@ -88,9 +88,6 @@ namespace Database
 {
 	public static class Offences
 	{
-		// shortcut: a static way in for the staff player page, gone when that page takes the repository
-		public static Task<Dictionary<Int64, string>> TitlesByID(AppDbContext db, CancellationToken cancellationToken = default) => new GenOnlineService.OffenceRepository().TitlesByID(db, cancellationToken);
-
 		public const int CodeMaxLength = 32;
 		public const int TitleMaxLength = 64;
 		public const int MaxSteps = 10;

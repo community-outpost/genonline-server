@@ -102,7 +102,7 @@ public class LinkedSanctionProbeTests
 		await using AppDbContext db = probe.Open();
 		Accounts seeded = await Seed(db);
 
-		List<Database.DuplicateAccount> duplicates = await Database.StaffInspection.GetDuplicates(db, seeded.Player);
+		List<Database.DuplicateAccount> duplicates = await new InspectionRepository().GetDuplicates(db, seeded.Player);
 
 		Database.DuplicateAccount device = Assert.Single(duplicates, d => d.UserID == seeded.DeviceAlt);
 		Assert.Equal(Database.DuplicateMatches.Device, device.Match);
@@ -147,10 +147,10 @@ public class LinkedSanctionProbeTests
 			Assert.Equal(3, details.GetProperty("size").GetInt32());
 		});
 
-		Dictionary<long, List<PortalMember>> together = await GenOnlineService.Rest.StaffPlayerActions.SanctionedTogetherAsync(db, seeded.DeviceAlt);
+		Dictionary<long, List<PortalMember>> together = await ProbeServices.StaffPlayers(new ProbeFactory(probe)).SanctionedTogetherAsync(db, seeded.DeviceAlt);
 		List<PortalMember> others = Assert.Single(together).Value;
 		Assert.Equal(new[] { seeded.Player, seeded.AddressAlt }.Order(), others.Select(m => m.Id));
-		Assert.Empty(await GenOnlineService.Rest.StaffPlayerActions.SanctionedTogetherAsync(db, seeded.Stranger));
+		Assert.Empty(await ProbeServices.StaffPlayers(new ProbeFactory(probe)).SanctionedTogetherAsync(db, seeded.Stranger));
 	}
 
 	[ProbeTheory]
@@ -163,7 +163,7 @@ public class LinkedSanctionProbeTests
 		Accounts seeded = await Seed(db);
 		var request = new CreateLinkedSanctionsRequest { UserIds = [seeded.Player, seeded.DeviceAlt, seeded.AddressAlt], Type = SanctionType.Ban, DurationS = 7 * 86400, Reason = "alt accounts" };
 		Assert.True((await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all))).Ok);
-		Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(new OneContextFactory(probe), ProbeServices.Sanctions(new OneContextFactory(probe)), new GenOnlineService.Identity.GameSessions(null), seeded.DeviceAlt);
+		Result<PortalPlayer> read = await ProbeServices.StaffPlayers(new OneContextFactory(probe)).GetAsync(seeded.DeviceAlt);
 		Assert.True(read.Ok);
 
 		PortalSanction inspected = Assert.Single(GenOnlineService.Rest.StaffPlayerActions.ForCaller(read.Data!, canInspect: true).Sanctions);

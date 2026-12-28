@@ -39,11 +39,11 @@ public class MachineTests
 		await UserDevices.RegisterUserDevice(db, id, Guid, OtherMac, Volume, "192.0.2.1");
 		await UserDevices.RegisterUserDevice(db, id, Guid, "NONE", Volume, "");
 
-		List<InspectedDevice> devices = await StaffInspection.GetDevices(db, id);
+		List<InspectedDevice> devices = await new InspectionRepository().GetDevices(db, id);
 		Assert.Equal(4, devices.Count);
 		string KeyOf(string kind, string raw) => devices.Single(d => d.Kind == kind && d.ValueRaw == DeviceHasher.NormalizeRaw(raw)).Key;
 
-		List<InspectedMachine> machines = await StaffInspection.GetMachines(db, id);
+		List<InspectedMachine> machines = await new InspectionRepository().GetMachines(db, id);
 		Assert.Equal(3, machines.Count);
 		InspectedMachine first = machines.Single(m => m.Keys.Contains(KeyOf(DeviceKinds.Mac, Mac)));
 		Assert.Equal(new[] { KeyOf(DeviceKinds.MachineGuid, Guid), KeyOf(DeviceKinds.Mac, Mac), KeyOf(DeviceKinds.VolumeSerial, Volume) }, first.Keys);
@@ -101,7 +101,7 @@ public class MachineTests
 		await Database.Moderation.AddSanction(db, clean, SanctionTypes.Ban, "lifted", null, Operator);
 		await Database.Moderation.LiftActiveSanctions(db, clean, SanctionTypes.Ban, "appeal", Operator);
 
-		List<DuplicateAccount> duplicates = await StaffInspection.GetDuplicates(db, id);
+		List<DuplicateAccount> duplicates = await new InspectionRepository().GetDuplicates(db, id);
 		DuplicateAccount found = duplicates.Single(d => d.UserID == evader);
 		Assert.Equal(new[] { SanctionTypes.Ban, SanctionTypes.Mute }, found.Sanctions.Select(s => s.Type));
 		Assert.Null(found.Sanctions[0].ExpiresAt);

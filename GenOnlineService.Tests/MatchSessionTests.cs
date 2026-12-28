@@ -116,7 +116,7 @@ public class MatchSessionTests
 		Assert.Empty(await db.SessionEvents.ToListAsync());
 		Assert.Equal(2, await db.MatchPlayers.CountAsync(p => p.MatchId == matchID));
 		Assert.All(await db.MatchPlayers.ToListAsync(), p => Assert.Null(p.SessionEventId));
-		Assert.Empty(await StaffInspection.GetMatchSessions(db, matchID));
+		Assert.Empty(await new InspectionRepository().GetMatchSessions(db, matchID));
 	}
 
 	[ProbeTheory]
@@ -137,27 +137,27 @@ public class MatchSessionTests
 		SessionRegistry.Shared.GetSessionFromUser(second, EUserSessionType.GameClient)!.SessionEventID = await db.SessionEvents.Where(e => e.UserID == second).Select(e => e.ID).SingleAsync();
 		long matchID = await PlayMatch(db, first, second);
 
-		Dictionary<long, MatchSession> sessions = await StaffInspection.GetMatchSessions(db, matchID);
+		Dictionary<long, MatchSession> sessions = await new InspectionRepository().GetMatchSessions(db, matchID);
 		Assert.Equal(new[] { DeviceKinds.MachineGuid, DeviceKinds.Mac, DeviceKinds.VolumeSerial }, sessions[first].Devices.Select(d => d.Kind));
 		Assert.Equal((Address, "NL"), (sessions[first].Ip, sessions[first].Country));
 		Assert.Equal("198.51.100.4", sessions[second].Ip);
 
 		// the device key of the first player finds the match with the first player only, the shared Mac with both
-		List<InspectedDevice> devices = await StaffInspection.GetDevices(db, first);
+		List<InspectedDevice> devices = await new InspectionRepository().GetDevices(db, first);
 		string guidKey = devices.Single(d => d.Kind == DeviceKinds.MachineGuid).Key;
-		List<IdentifierMatch> byDevice = await IdentifierAccounts.MatchesOf(db, IdentifierSearch.Read("machine_guid", null, guidKey).Query!);
+		List<IdentifierMatch> byDevice = await new IdentifierRepository().MatchesOf(db, IdentifierSearch.Read("machine_guid", null, guidKey).Query!);
 		Assert.Equal((matchID, first), (byDevice.Single().MatchID, byDevice.Single().UserID));
 		string macKey = devices.Single(d => d.Kind == DeviceKinds.Mac).Key;
-		Assert.Equal(2, (await IdentifierAccounts.MatchesOf(db, IdentifierSearch.Read("mac", null, macKey).Query!)).Count);
+		Assert.Equal(2, (await new IdentifierRepository().MatchesOf(db, IdentifierSearch.Read("mac", null, macKey).Query!)).Count);
 
-		List<IdentifierMatch> byAddress = await IdentifierAccounts.MatchesOf(db, IdentifierSearch.Read("ip", Address, null).Query!);
+		List<IdentifierMatch> byAddress = await new IdentifierRepository().MatchesOf(db, IdentifierSearch.Read("ip", Address, null).Query!);
 		Assert.Equal("Hunter", byAddress.Single().Name);
-		List<IdentifierMatch> byRange = await IdentifierAccounts.MatchesOf(db, IdentifierSearch.Read("ip_range", "192.0.2.0/24", null).Query!);
+		List<IdentifierMatch> byRange = await new IdentifierRepository().MatchesOf(db, IdentifierSearch.Read("ip_range", "192.0.2.0/24", null).Query!);
 		Assert.Equal(first, byRange.Single().UserID);
-		Assert.Empty(await IdentifierAccounts.MatchesOf(db, IdentifierSearch.Read("country", "NL", null).Query!));
+		Assert.Empty(await new IdentifierRepository().MatchesOf(db, IdentifierSearch.Read("country", "NL", null).Query!));
 
 		// the player page lists the match on the machine it was played on
-		InspectedMachine machine = Assert.Single(await StaffInspection.GetMachines(db, first));
+		InspectedMachine machine = Assert.Single(await new InspectionRepository().GetMachines(db, first));
 		Assert.Equal(matchID, Assert.Single(machine.Matches).MatchID);
 	}
 
