@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
 namespace GenOnlineService.Rest
@@ -29,13 +28,13 @@ namespace GenOnlineService.Rest
 	[Authorize]
 	public abstract class ApiTokenAdminControllerBase : ControllerBase
 	{
-		protected ApiTokenAdminControllerBase(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+		protected ApiTokenAdminControllerBase(TokenService tokens, IConfiguration configuration)
 		{
-			DbFactory = dbFactory;
+			Tokens = tokens;
 			Settings = ApiTokenSettings.Read(configuration);
 		}
 
-		protected IDbContextFactory<AppDbContext> DbFactory { get; }
+		protected TokenService Tokens { get; }
 
 		protected ApiTokenSettings Settings { get; }
 
@@ -125,7 +124,7 @@ namespace GenOnlineService.Rest
 		private static IReadOnlyList<string> AllowedIPsOf(ApiToken token) =>
 			String.IsNullOrWhiteSpace(token.AllowedIPs) ? [] : token.AllowedIPs.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-		protected async Task<IActionResult> ListTokens(AppDbContext db, ApiTokenOwner owner)
+		protected async Task<IActionResult> ListTokens(bool bService, Int64 ownerID)
 		{
 			(OffsetPage page, Failure? badPage) = Paging.ReadOffset(Request);
 			if (badPage != null)
@@ -133,13 +132,13 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(badPage.Value);
 			}
 
-			(int total, List<ApiToken> tokens) = await Database.Tokens.PageOf(db, owner.Kind == ApiTokenOwnerKinds.ServiceAccount, owner.ID, page.Skip, page.PerPage);
+			(int total, List<ApiToken> tokens) = await Tokens.PageOf(bService, ownerID, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(new PersonalAccessTokensResponse { PersonalAccessTokens = tokens.Select(InfoOf).ToList() });
 		}
 
 		// Privileged scopes stay CLI only
-		protected async Task<IActionResult> MintToken(AppDbContext db, ApiTokenOwner owner)
+		protected async Task<IActionResult> MintToken(ApiTokenOwner owner)
 		{
 			(CreatePersonalAccessTokenRequest? body, Failure? malformed) = await ReadBodyAsync<CreatePersonalAccessTokenRequest>();
 			if (malformed != null)
@@ -153,36 +152,29 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				(ApiToken token, string secret) = await ApiTokenAdmin.Mint(db, Settings, Actor, owner, (body.Name ?? String.Empty).Trim(), scopes, allowedIPs,
-					() => ApiTokenAdmin.ParseExpiresAt(body.ExpiresAt), bFromHost: false);
-				// Other instances follow on the reconcile tick
-				await ApiTokenCache.Reload(db);
+				(ApiToken token, string secret) = await Tokens.MintOverHttp(Settings, Actor, owner, (body.Name ?? String.Empty).Trim(), scopes, allowedIPs,
+					() => ApiTokenAdmin.ParseExpiresAt(body.ExpiresAt));
 				return RestResults.Created(CreatedOf(token, secret));
 			});
 		}
 
 		// ?overlap_minutes= (0 to 1440, default 0) keeps the old token working that long; ?expires_at= replaces the old lifetime
-		protected async Task<IActionResult> RotateToken(AppDbContext db, ApiToken old)
+		// A token of another owner answers not_found {what: token}
+		protected async Task<IActionResult> RotateToken(bool bService, Int64 ownerID, Int64 tokenID)
 		{
 			return await Answer(async () =>
 			{
-				(ApiToken token, string secret) = await ApiTokenAdmin.Rotate(db, Settings, Actor, old,
+				(ApiToken Token, string Secret)? rotated = await Tokens.RotateOwned(Settings, Actor, bService, ownerID, tokenID,
 					() => ApiTokenAdmin.CheckOverlap(QueryValue("overlap_minutes")),
-					() => QueryValue("expires_at") is string text ? ApiTokenAdmin.ParseExpiresAt(text) : null, bFromHost: false);
-				await ApiTokenCache.Reload(db);
-				return RestResults.Created(CreatedOf(token, secret));
+					() => QueryValue("expires_at") is string text ? ApiTokenAdmin.ParseExpiresAt(text) : null);
+				return rotated is (ApiToken token, string secret) ? RestResults.Created(CreatedOf(token, secret)) : RestResults.NotFound("token");
 			});
 		}
 
 		// 204 also for a token revoked before, which changes nothing
-		protected async Task<IActionResult> RevokeToken(AppDbContext db, ApiToken token)
+		protected async Task<IActionResult> RevokeToken(bool bService, Int64 ownerID, Int64 tokenID)
 		{
-			return await Answer(async () =>
-			{
-				await ApiTokenAdmin.Revoke(db, Actor, token, String.Empty);
-				await ApiTokenCache.Reload(db);
-				return NoContent();
-			});
+			return await Answer(async () => await Tokens.RevokeOwned(Actor, bService, ownerID, tokenID) == null ? RestResults.NotFound("token") : NoContent());
 		}
 	}
 }

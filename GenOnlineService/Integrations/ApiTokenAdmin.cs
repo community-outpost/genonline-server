@@ -59,9 +59,6 @@ namespace GenOnlineService.Rest
 	// Shared by the CLI and /api/v1; only the CLI is a caller with bFromHost
 	public static class ApiTokenAdmin
 	{
-		// shortcut: one shared instance for the static token code, gone when the tokens become a service that takes it by constructor
-		internal static readonly IntegrationRepository Integrations = new IntegrationRepository();
-
 		public const int MaximumOverlapMinutes = 1440;
 
 		private static readonly Regex s_serviceAccountName = new("^[a-z0-9][a-z0-9_-]{0,63}$", RegexOptions.CultureInvariant);
@@ -297,219 +294,18 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		public static async Task<HashSet<string>> OwnerPermissions(AppDbContext db, ApiTokenOwner owner)
-		{
-			if (owner.Kind == ApiTokenOwnerKinds.ServiceAccount)
-			{
-				return (await Integrations.PermissionsOf(db, owner.ID))
-					.ToHashSet(StringComparer.Ordinal);
-			}
-
-			List<string> roles = await Database.StoredRoles.RolesOf(db, owner.ID);
-			return StaffRoles.PermissionsFor(roles);
-		}
-
 		public static IQueryable<ApiToken> OwnedBy(IQueryable<ApiToken> tokens, ApiTokenOwner owner)
 		{
 			return owner.Kind == ApiTokenOwnerKinds.ServiceAccount ? tokens.Where(t => t.OwnerServiceID == owner.ID) : tokens.Where(t => t.OwnerUserID == owner.ID);
 		}
 
-		public static async Task CheckActiveLimit(AppDbContext db, ApiTokenSettings settings, ApiTokenOwner owner)
-		{
-			DateTime now = DateTime.UtcNow;
-			CheckActiveCount(await Database.Tokens.LiveCountOf(db, owner.Kind == ApiTokenOwnerKinds.ServiceAccount, owner.ID, now), settings, owner.Label);
-		}
-
-		private static ApiToken NewToken(ApiTokenActor actor, ApiTokenOwner owner, string name, string scopes, string? allowedIPs, DateTime expiresAt, out string secret, string? prepared = null)
-		{
-			secret = prepared ?? ApiTokenFormat.Generate();
-			return new ApiToken
-			{
-				OwnerUserID = owner.Kind == ApiTokenOwnerKinds.User ? owner.ID : null,
-				OwnerServiceID = owner.Kind == ApiTokenOwnerKinds.ServiceAccount ? owner.ID : null,
-				Name = name,
-				TokenHash = ApiTokenFormat.Hash(secret),
-				TokenLast4 = ApiTokenFormat.Last4(secret),
-				Scopes = scopes,
-				AllowedIPs = String.IsNullOrWhiteSpace(allowedIPs) ? null : allowedIPs,
-				CreatedBy = actor.Label,
-				CreatedAt = DateTime.UtcNow,
-				ExpiresAt = expiresAt
-			};
-		}
-
-		// Checks every rule in the CLI's order; the secret is returned once and never stored
-		public static async Task<(ApiToken Token, string Secret)> Mint(AppDbContext db, ApiTokenSettings settings, ApiTokenActor actor, ApiTokenOwner owner, string name, List<string> scopes, string? allowedIPs, Func<DateTime> readExpiresAt, bool bFromHost, string? prepared = null)
-		{
-			CheckTokenName(name);
-			CheckScopes(owner.Kind, scopes, await OwnerPermissions(db, owner), owner.Label, bFromHost);
-			CheckAllowedIPs(allowedIPs);
-			DateTime expiresAt = readExpiresAt();
-			CheckLifetime(settings, scopes, allowedIPs, expiresAt, DateTime.UtcNow);
-			await CheckActiveLimit(db, settings, owner);
-
-			ApiToken token = NewToken(actor, owner, name, String.Join(' ', scopes), allowedIPs, expiresAt, out string secret, prepared);
-			Database.Tokens.Add(db, token);
-			await using (var tx = await db.Database.BeginTransactionAsync())
-			{
-				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, Audit(actor, "token_mint", AuditTargetKinds.Token, token.ID, new { name, owner = owner.Label, scopes, expires_at = expiresAt, allowed_ips = token.AllowedIPs }));
-				await db.SaveChangesAsync();
-				await tx.CommitAsync();
-			}
-
-			return (token, secret);
-		}
-
-		public static async Task<ApiTokenOwner> OwnerOf(AppDbContext db, ApiToken token)
-		{
-			return token.OwnerServiceID != null
-				? new ApiTokenOwner(ApiTokenOwnerKinds.ServiceAccount, token.OwnerServiceID.Value, "service:" + (await Integrations.NameOf(db, token.OwnerServiceID.Value)))
-				: ApiTokenOwner.User(token.OwnerUserID!.Value);
-		}
-
-		// A null expiry keeps the old lifetime; the old token stops after the overlap
-		// A token with a privileged scope rotates only from the host, as it is minted
-		public static async Task<(ApiToken Token, string Secret)> Rotate(AppDbContext db, ApiTokenSettings settings, ApiTokenActor actor, ApiToken old, Func<int> readOverlap, Func<DateTime?> readExpiresAt, bool bFromHost)
-		{
-			DateTime now = DateTime.UtcNow;
-			if (old.ExpiresAt <= now || old.RevokedAt != null)
-			{
-				throw new ApiTokenAdminException($"Token {old.ID} is revoked, expired or already rotated; rotate its replacement or create a new one.", Result.Fail(RestCodes.Conflict));
-			}
-
-			string? privileged = bFromHost ? null : ApiTokenFormat.ParseScopes(old.Scopes).FirstOrDefault(Permissions.IsPrivileged);
-			if (privileged != null)
-			{
-				throw Forbidden(privileged, $"{privileged} is privileged; tokens carrying it are rotated through the CLI on the host.");
-			}
-
-			int overlap = readOverlap();
-			ApiTokenOwner owner = await OwnerOf(db, old);
-			List<string> scopes = ApiTokenFormat.ParseScopes(old.Scopes);
-			DateTime newExpiresAt = readExpiresAt() ?? now + (old.ExpiresAt - old.CreatedAt);
-			CheckLifetime(settings, scopes, old.AllowedIPs, newExpiresAt, now);
-			if (overlap > 0)
-			{
-				await CheckActiveLimit(db, settings, owner);
-			}
-
-			ApiToken token = NewToken(actor, owner, old.Name, old.Scopes, old.AllowedIPs, newExpiresAt, out string secret);
-			old.RevokedAt = now.AddMinutes(overlap);
-			old.RevokedBy = actor.Label;
-			Database.Tokens.Add(db, token);
-			await using (var tx = await db.Database.BeginTransactionAsync())
-			{
-				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, Audit(actor, "token_rotate", AuditTargetKinds.Token, token.ID, new { old_token_id = old.ID, overlap_minutes = overlap, expires_at = newExpiresAt }));
-				await db.SaveChangesAsync();
-				await tx.CommitAsync();
-			}
-
-			return (token, secret);
-		}
-
-		// False when the token is already revoked; a token inside a rotation overlap stops now
-		public static async Task<bool> Revoke(AppDbContext db, ApiTokenActor actor, ApiToken token, string reason)
-		{
-			if (reason.Length > ModerationManager.MaximumReasonLength)
-			{
-				throw Invalid("reason", $"The reason must be {ModerationManager.MaximumReasonLength} characters or fewer.");
-			}
-
-			DateTime now = DateTime.UtcNow;
-			if (token.RevokedAt != null && token.RevokedAt <= now)
-			{
-				return false;
-			}
-
-			token.RevokedAt = now;
-			token.RevokedBy = actor.Label;
-			Database.Moderation.AddAuditRow(db, Audit(actor, "token_revoke", AuditTargetKinds.Token, token.ID, new { reason }, reason));
-			await db.SaveChangesAsync();
-			return true;
-		}
-
-		public static async Task<ServiceAccount> CreateServiceAccount(AppDbContext db, ApiTokenActor actor, string name, string description)
-		{
-			CheckServiceAccountName(name);
-			CheckDescription(description);
-
-			if (await Integrations.NameTaken(db, name))
-			{
-				throw new ApiTokenAdminException($"Service account {name} already exists.", Result.Fail(RestCodes.Conflict));
-			}
-
-			var account = new ServiceAccount { Name = name, Description = description, CreatedBy = actor.Label, CreatedAt = DateTime.UtcNow };
-			Integrations.Add(db, account);
-			await using (var tx = await db.Database.BeginTransactionAsync())
-			{
-				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, Audit(actor, "sa_create", AuditTargetKinds.ServiceAccount, account.ID, new { name, description }));
-				await db.SaveChangesAsync();
-				await tx.CommitAsync();
-			}
-
-			return account;
-		}
-
 		// A staff-only permission never goes to a service account, over HTTP or on the host
-		private static void RefuseStaffOnly(string permission)
+		internal static void RefuseStaffOnly(string permission)
 		{
 			if (Permissions.IsPortalOnly(permission))
 			{
 				throw Forbidden(permission, $"{permission} is for staff on the staff pages and is never granted to a service account.");
 			}
-		}
-
-		// False when the account already holds it
-		public static async Task<bool> StageGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
-		{
-			RefuseStaffOnly(permission);
-			if (await Integrations.HasPermission(db, account.ID, permission))
-			{
-				return false;
-			}
-
-			Integrations.AddPermission(db, new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
-			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
-			return true;
-		}
-
-		// False when the account does not hold it
-		public static async Task<bool> StageRevokeGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
-		{
-			ServiceAccountPermission? existing = await Integrations.GetPermissionTracked(db, account.ID, permission);
-			if (existing == null)
-			{
-				return false;
-			}
-
-			Integrations.RemovePermission(db, existing);
-			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
-			return true;
-		}
-
-		// False when the description does not change
-		public static bool StageDescription(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string description)
-		{
-			CheckDescription(description);
-			if (account.Description == description)
-			{
-				return false;
-			}
-
-			string old = account.Description;
-			account.Description = description;
-			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_update", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name, old_description = old, description }));
-			return true;
-		}
-
-		// The entry is written even when the state does not change, as the CLI does
-		public static void StageSetDisabled(AppDbContext db, ApiTokenActor actor, ServiceAccount account, bool bDisabled)
-		{
-			account.DisabledAt = bDisabled ? DateTime.UtcNow : null;
-			Database.Moderation.AddAuditRow(db, Audit(actor, bDisabled ? "sa_disable" : "sa_enable", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name }));
 		}
 	}
 }

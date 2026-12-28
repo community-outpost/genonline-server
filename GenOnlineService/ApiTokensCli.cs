@@ -80,6 +80,13 @@ namespace GenOnlineService
 
 		private static readonly ApiTokenActor s_actor = ApiTokenActor.Cli();
 
+		private sealed class ConfiguredDbContextFactory : IDbContextFactory<AppDbContext>
+		{
+			public AppDbContext CreateDbContext() => Program.OpenConfiguredDbContext();
+		}
+
+		private static readonly TokenService s_tokens = new TokenService(new ConfiguredDbContextFactory(), new TokenRepository(), new IntegrationRepository());
+
 		private static async Task<int> Run(Func<Task<int>> command)
 		{
 			try
@@ -153,7 +160,7 @@ namespace GenOnlineService
 					{
 						string name = parsed.Positional[1];
 						string description = parsed.Options.GetValueOrDefault("--description", String.Empty).Trim();
-						ServiceAccount account = await ApiTokenAdmin.CreateServiceAccount(db, s_actor, name, description);
+						ServiceAccount account = await s_tokens.CreateServiceAccount(db, s_actor, name, description);
 						Console.WriteLine($"Created service account {name} ({account.ID}).");
 						return 0;
 					}
@@ -166,7 +173,7 @@ namespace GenOnlineService
 
 						if (command == "grant")
 						{
-							if (!await ApiTokenAdmin.StageGrant(db, s_actor, account, permission))
+							if (!await s_tokens.StageGrant(db, s_actor, account, permission))
 							{
 								Console.WriteLine($"{account.Name} already holds {permission}.");
 								return 0;
@@ -174,7 +181,7 @@ namespace GenOnlineService
 						}
 						else
 						{
-							if (!await ApiTokenAdmin.StageRevokeGrant(db, s_actor, account, permission))
+							if (!await s_tokens.StageRevokeGrant(db, s_actor, account, permission))
 							{
 								Console.WriteLine($"{account.Name} does not hold {permission}.");
 								return 0;
@@ -190,7 +197,7 @@ namespace GenOnlineService
 					case "enable" when parsed.Positional.Count == 2:
 					{
 						ServiceAccount account = await RequireServiceAccount(db, parsed.Positional[1]);
-						ApiTokenAdmin.StageSetDisabled(db, s_actor, account, command == "disable");
+						s_tokens.StageSetDisabled(db, s_actor, account, command == "disable");
 						await db.SaveChangesAsync();
 						Console.WriteLine($"{account.Name} is {(command == "disable" ? "disabled" : "enabled")}.");
 						return 0;
@@ -271,7 +278,7 @@ namespace GenOnlineService
 
 			string? prepared = PreparedToken(Environment.GetEnvironmentVariable(TokenVariable));
 
-			(ApiToken token, string secret) = await ApiTokenAdmin.Mint(db, settings, s_actor, owner, name, scopes, allowedIPs,
+			(ApiToken token, string secret) = await s_tokens.Mint(db, settings, s_actor, owner, name, scopes, allowedIPs,
 				() => ParseExpiry(parsed.Options.GetValueOrDefault("--expires") ?? throw new CliException("--expires is required.")), bFromHost: true, prepared);
 
 			if (prepared != null)
@@ -313,7 +320,7 @@ namespace GenOnlineService
 			ApiToken old = await RequireToken(db, parsed.Positional[1]);
 			int overlap = 0;
 
-			(ApiToken token, string secret) = await ApiTokenAdmin.Rotate(db, settings, s_actor, old,
+			(ApiToken token, string secret) = await s_tokens.Rotate(db, settings, s_actor, old,
 				() => overlap = ApiTokenAdmin.CheckOverlap(parsed.Options.GetValueOrDefault("--overlap-minutes")),
 				() => parsed.Options.TryGetValue("--expires", out string? expiresText) ? ParseExpiry(expiresText) : null, bFromHost: true);
 
@@ -327,7 +334,7 @@ namespace GenOnlineService
 			ApiToken token = await RequireToken(db, parsed.Positional[1]);
 			string reason = parsed.Options.GetValueOrDefault("--reason", String.Empty).Trim();
 
-			Console.WriteLine(await ApiTokenAdmin.Revoke(db, s_actor, token, reason) ? $"Token {token.ID} is revoked." : $"Token {token.ID} is already revoked.");
+			Console.WriteLine(await TokenService.Revoke(db, s_actor, token, reason) ? $"Token {token.ID} is revoked." : $"Token {token.ID} is already revoked.");
 			return 0;
 		}
 

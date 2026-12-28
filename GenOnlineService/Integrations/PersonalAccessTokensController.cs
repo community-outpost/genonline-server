@@ -18,13 +18,12 @@
 
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rest
 {
 	public sealed class PersonalAccessTokensController : ApiTokenAdminControllerBase
 	{
-		public PersonalAccessTokensController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
+		public PersonalAccessTokensController(TokenService tokens, IConfiguration configuration) : base(tokens, configuration)
 		{
 		}
 
@@ -38,8 +37,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			return await ListTokens(db, ApiTokenOwner.User(Me));
+			return await ListTokens(false, Me);
 		}
 
 		[EndpointSummary("Creates a personal access token; the answer is the only time the secret is shown.")]
@@ -53,8 +51,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			return await MintToken(db, ApiTokenOwner.User(Me));
+			return await MintToken(ApiTokenOwner.User(Me));
 		}
 
 		[EndpointSummary("Reads the personal access token the call is made with.")]
@@ -68,8 +65,7 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("token");
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? token = await Database.Tokens.Get(db, tokenID.Value);
+			ApiToken? token = await Tokens.Get(tokenID.Value);
 			return token == null ? RestResults.NotFound("token") : RestResults.Ok(InfoOf(token));
 		}
 
@@ -83,9 +79,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? old = await FindOwn(db, tokenID);
-			return old == null ? RestResults.NotFound("token") : await RotateToken(db, old);
+			return await RotateToken(false, Me, tokenID);
 		}
 
 		// Revoking needs no staff permission, so a user who lost their role can still stop their own tokens
@@ -99,15 +93,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? token = await FindOwn(db, tokenID);
-			return token == null ? RestResults.NotFound("token") : await RevokeToken(db, token);
-		}
-
-		private Task<ApiToken?> FindOwn(AppDbContext db, long tokenID)
-		{
-			Int64 me = Me;
-			return Database.Tokens.GetTrackedOfUser(db, tokenID, me);
+			return await RevokeToken(false, Me, tokenID);
 		}
 	}
 }
