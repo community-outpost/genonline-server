@@ -21,6 +21,7 @@ using GenOnlineService.Names;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System.Text;
+using System.Globalization;
 
 namespace GenOnlineService.Identity
 {
@@ -251,6 +252,25 @@ namespace GenOnlineService.Identity
 				s_log.LogError(ex, "GetUserBanStatus failed");
 				return null;
 			}
+		}
+
+		// Every account a typed id, name or name#tag stands for
+		public async Task<List<long>> PlayersNamed(AppDbContext db, string text, CancellationToken cancellationToken = default)
+		{
+			if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long id))
+			{
+				return [id];
+			}
+
+			int hash = text.LastIndexOf('#');
+			if (hash > 0 && Int32.TryParse(text.AsSpan(hash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int tag) && text.Length - hash - 1 <= 4)
+			{
+				string tagged = NameNormalizer.Normalize(text.Substring(0, hash).Trim());
+				return await db.Users.AsNoTracking().Where(u => u.UsernameNormalized == tagged && u.NameTag == tag).Select(u => u.ID).ToListAsync(cancellationToken);
+			}
+
+			string name = NameNormalizer.Normalize(text);
+			return await db.Users.AsNoTracking().Where(u => u.UsernameNormalized == name).Select(u => u.ID).ToListAsync(cancellationToken);
 		}
 
 		public async Task<bool> Exists(AppDbContext db, long userId)

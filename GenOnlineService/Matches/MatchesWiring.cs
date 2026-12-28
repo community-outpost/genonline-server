@@ -30,6 +30,12 @@ namespace GenOnlineService
 			services.TryAddSingleton<MatchPublicationRepository>();
 			services.TryAddSingleton<MatchEventRepository>();
 			services.TryAddSingleton<MatchResultService>();
+			services.TryAddSingleton<Identity.UserRepository>();
+			services.TryAddSingleton<Names.DisplayNameRepository>();
+			services.TryAddSingleton<AntiCheatRepository>();
+			services.TryAddSingleton<InspectionRepository>();
+			services.TryAddSingleton<StaffMatchRepository>();
+			services.TryAddSingleton<MatchReadService>();
 			return services;
 		}
 	}

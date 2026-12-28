@@ -337,6 +337,8 @@ namespace Database
 
 		public static Task<bool> Exists(AppDbContext db, long userId) => s_rows.Exists(db, userId);
 
+		public static Task<List<long>> PlayersNamed(AppDbContext db, string text, CancellationToken cancellationToken = default) => s_rows.PlayersNamed(db, text, cancellationToken);
+
 		public static Task<User?> Find(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_rows.Find(db, userID, cancellationToken);
 
 		public static Task<List<UserIdentity>> IdentitiesByProvider(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_rows.IdentitiesByProvider(db, userID, cancellationToken);

@@ -17,10 +17,6 @@
 */
 
 using GenOnlineService.Api;
-using GenOnlineService.OpenApi;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using GenOnlineService.Contracts;
 
@@ -149,27 +145,6 @@ namespace GenOnlineService.Rest
 			return (null, false);
 		}
 
-		public static async Task<(Database.StaffMatchList List, StaffMatchListResponse Response)> ListAsync(IDbContextFactory<AppDbContext> dbFactory, StaffMatchListArgs args, bool antiCheat, int skip, int take, CancellationToken cancellationToken = default)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			List<long>? playerIDs = args.Player == null ? null : await Database.StaffMatchLists.PlayersNamed(db, args.Player, cancellationToken);
-			Database.StaffMatchList list = await Database.StaffMatchLists.ListAsync(db, new Database.StaffMatchQuery
-			{
-				Type = args.Type,
-				Map = args.Map,
-				PlayerIDs = playerIDs,
-				From = args.From,
-				To = args.To,
-				Flagged = args.Flagged,
-				AntiCheat = antiCheat
-			}, skip, take, cancellationToken: cancellationToken);
-
-			return (list, new StaffMatchListResponse
-			{
-				Matches = list.Matches.Select(SummaryOf).ToArray()
-			});
-		}
-
 		public static StaffMatchSummary SummaryOf(Database.StaffMatchRow match) => new StaffMatchSummary
 		{
 			Id = match.Id,
@@ -195,50 +170,5 @@ namespace GenOnlineService.Rest
 			}).ToArray(),
 			Flags = match.Flags
 		};
-	}
-
-	[ApiController]
-	[Authorize]
-	public sealed class StaffMatchesController : ControllerBase
-	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly IAuthorizationService m_authorization;
-
-		public StaffMatchesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
-		{
-			m_dbFactory = dbFactory;
-			m_authorization = authorization;
-		}
-
-		// Running and finished matches, newest first, offset paged; past 10,000 rows the answer carries no X-Total
-		[AllowSignInCookie]
-		[EndpointSummary("Searches matches for the staff pages.")]
-		[ProducesResponseType<StaffMatchListResponse>(StatusCodes.Status200OK)]
-		[RequirePermission(PermissionGroups.PlayerRecords)]
-		[HttpGet("~/api/v1/matches/search")]
-		public async Task<IActionResult> Search()
-		{
-			(StaffMatchListArgs args, Failure? failure) = StaffMatchActions.ReadList(Request.Query);
-			if (failure == null)
-			{
-				(OffsetPage page, Failure? pageFailure) = Paging.ReadOffset(Request);
-				if (pageFailure == null)
-				{
-					bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-					(Database.StaffMatchList list, StaffMatchListResponse response) = await StaffMatchActions.ListAsync(m_dbFactory, args, antiCheat, page.Skip, page.PerPage, HttpContext.RequestAborted);
-					if (list.Total is int total)
-					{
-						Paging.WriteOffsetHeaders(HttpContext, page, total);
-					}
-					else
-					{
-						Paging.WriteOffsetHeaders(HttpContext, page, list.HasNext);
-					}
-					return RestResults.Ok(response);
-				}
-				failure = pageFailure;
-			}
-			return RestResults.Fail(failure.Value);
-		}
 	}
 }

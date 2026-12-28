@@ -244,6 +244,9 @@ internal static class ProbeServices
 
 	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository());
 
+	public static MatchReadService MatchReads(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, new MatchRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new AntiCheatRepository(), new InspectionRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()));
+
 	public static readonly FeedbackRepository FeedbackRows = new();
 	public static readonly FeedbackRateLimiter FeedbackLimiter = new();
 

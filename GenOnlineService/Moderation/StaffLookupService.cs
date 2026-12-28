@@ -22,14 +22,14 @@ using System.Globalization;
 namespace GenOnlineService.Rest
 {
 	// The suggestions of the staff top bar
-	public sealed class StaffLookupService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, SessionRegistry sessions)
+	public sealed class StaffLookupService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, StaffMatchRepository matches, SessionRegistry sessions)
 	{
 		public async Task<StaffLookupResponse> LookupAsync(string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			Database.StaffPlayerLookup players = await lists.LookupAsync(db, term, antiCheat, utcNow, StaffLookupActions.MaxPlayers, cancellationToken);
 			Database.StaffMatchRow? match = long.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out long matchID) && matchID > 0
-				? await Database.StaffMatchLists.OneAsync(db, matchID, antiCheat, cancellationToken)
+				? await matches.OneAsync(db, matchID, antiCheat, cancellationToken)
 				: null;
 
 			StaffLookupPlayer PlayerOf(Database.StaffPlayerRow row)
