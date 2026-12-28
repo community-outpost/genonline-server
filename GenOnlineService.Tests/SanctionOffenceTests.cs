@@ -121,16 +121,16 @@ public class OffenceSuggestionRuleTests
 	[Fact]
 	public void AnOffenceNeedsACodeATextALookbackAndAValidLadder()
 	{
-		Assert.Null(OffenceActions.Validate(Valid()));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Code = "Chat Abuse" }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { PlayerText = " " }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { LookbackDays = 0 }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { LookbackDays = Database.Offences.MaxLookbackDays + 1 }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Ladder = [] }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Mute, Permanent = true }] }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Mute, DurationS = 90 }] }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Ban, DurationS = 3600, Permanent = true }] }));
-		Assert.NotNull(OffenceActions.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Kick, DurationS = 60 }] }));
+		Assert.Null(OffenceService.Validate(Valid()));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Code = "Chat Abuse" }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { PlayerText = " " }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { LookbackDays = 0 }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { LookbackDays = Database.Offences.MaxLookbackDays + 1 }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Ladder = [] }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Mute, Permanent = true }] }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Mute, DurationS = 90 }] }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Ban, DurationS = 3600, Permanent = true }] }));
+		Assert.NotNull(OffenceService.Validate(Valid() with { Ladder = [new OffenceStep { Type = SanctionType.Kick, DurationS = 60 }] }));
 	}
 
 	[Fact]
@@ -214,26 +214,26 @@ public class SanctionOffenceProbeTests
 		Func<string, Task<Failure?>> moderator = Granting(Permissions.ModerationKick, Permissions.ModerationMute);
 		Func<string, Task<Failure?>> manager = Granting(Permissions.ModerationOffencesManage);
 
-		Assert.Equal(ErrorCodes.Forbidden, (await OffenceActions.CreateAsync(factory, actor, ChatAbuse, moderator)).Code);
-		Result<OffencesResponse> created = await OffenceActions.CreateAsync(factory, actor, ChatAbuse, manager);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Offences(factory).CreateAsync(actor, ChatAbuse, moderator)).Code);
+		Result<OffencesResponse> created = await ProbeServices.Offences(factory).CreateAsync(actor, ChatAbuse, manager);
 		Assert.True(created.Ok, created.Code);
 		long first = created.Data!.Offences.Single().Id;
-		long second = (await OffenceActions.CreateAsync(factory, actor, ChatAbuse with { Code = "griefing", Title = "Griefing" }, manager)).Data!.Offences[1].Id;
-		Assert.Equal(GenOnlineService.Rest.RestCodes.Conflict, (await OffenceActions.CreateAsync(factory, actor, ChatAbuse, manager)).Code);
+		long second = (await ProbeServices.Offences(factory).CreateAsync(actor, ChatAbuse with { Code = "griefing", Title = "Griefing" }, manager)).Data!.Offences[1].Id;
+		Assert.Equal(GenOnlineService.Rest.RestCodes.Conflict, (await ProbeServices.Offences(factory).CreateAsync(actor, ChatAbuse, manager)).Code);
 
-		Assert.Equal(ErrorCodes.Forbidden, (await OffenceActions.UpdateAsync(factory, actor, first, ChatAbuse with { Enabled = false }, moderator)).Code);
-		Assert.Equal(ErrorCodes.Forbidden, (await OffenceActions.ReorderAsync(factory, actor, new OffenceReorderRequest { Ids = [second, first] }, moderator)).Code);
-		Assert.Equal(ErrorCodes.Forbidden, (await OffenceActions.DeleteAsync(factory, actor, second, moderator)).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Offences(factory).UpdateAsync(actor, first, ChatAbuse with { Enabled = false }, moderator)).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Offences(factory).ReorderAsync(actor, new OffenceReorderRequest { Ids = [second, first] }, moderator)).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Offences(factory).DeleteAsync(actor, second, moderator)).Code);
 
-		Assert.False((await OffenceActions.UpdateAsync(factory, actor, first, ChatAbuse with { Enabled = false }, manager)).Data!.Offences.Single(o => o.Id == first).Enabled);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await OffenceActions.ReorderAsync(factory, actor, new OffenceReorderRequest { Ids = [second] }, manager)).Code);
-		Assert.Equal([second, first], (await OffenceActions.ReorderAsync(factory, actor, new OffenceReorderRequest { Ids = [second, first] }, manager)).Data!.Offences.Select(o => o.Id));
-		Assert.True((await OffenceActions.DeleteAsync(factory, actor, second, manager)).Ok);
+		Assert.False((await ProbeServices.Offences(factory).UpdateAsync(actor, first, ChatAbuse with { Enabled = false }, manager)).Data!.Offences.Single(o => o.Id == first).Enabled);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await ProbeServices.Offences(factory).ReorderAsync(actor, new OffenceReorderRequest { Ids = [second] }, manager)).Code);
+		Assert.Equal([second, first], (await ProbeServices.Offences(factory).ReorderAsync(actor, new OffenceReorderRequest { Ids = [second, first] }, manager)).Data!.Offences.Select(o => o.Id));
+		Assert.True((await ProbeServices.Offences(factory).DeleteAsync(actor, second, manager)).Ok);
 
-		Result<OffencesResponse> listed = await OffenceActions.ListAsync(factory, moderator);
+		Result<OffencesResponse> listed = await ProbeServices.Offences(factory).ListAsync(moderator);
 		Assert.True(listed.Ok, listed.Code);
 		Assert.Equal(ChatAbuse.Ladder, listed.Data!.Offences.Single().Ladder);
-		Assert.Equal(ErrorCodes.Forbidden, (await OffenceActions.ListAsync(factory, Granting(Permissions.ChatLogs))).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Offences(factory).ListAsync(Granting(Permissions.ChatLogs))).Code);
 
 		string[] actions = await db.AuditLog.AsNoTracking().Where(e => e.TargetKind == AuditTargetKinds.Offence).OrderBy(e => e.ID).Select(e => e.Action).ToArrayAsync();
 		Assert.Equal([ModerationActions.OffenceCreate, ModerationActions.OffenceCreate, ModerationActions.OffenceUpdate, ModerationActions.OffenceReorder, ModerationActions.OffenceDelete], actions);
@@ -248,10 +248,10 @@ public class SanctionOffenceProbeTests
 		await using AppDbContext db = probe.Open();
 		(long admin, long player) = await Seed(db);
 		var factory = new OneContextFactory(probe);
-		long offence = (await OffenceActions.CreateAsync(factory, SanctionActions.ApiActorOf(admin), ChatAbuse, Granting(Permissions.ModerationOffencesManage))).Data!.Offences.Single().Id;
+		long offence = (await ProbeServices.Offences(factory).CreateAsync(SanctionActions.ApiActorOf(admin), ChatAbuse, Granting(Permissions.ModerationOffencesManage))).Data!.Offences.Single().Id;
 		await AddEarlier(db, player, admin, offence, 30);
 
-		Result<OffenceSuggestionResponse> suggested = await OffenceActions.SuggestAsync(factory, player, offence, Granting(Permissions.ModerationMute));
+		Result<OffenceSuggestionResponse> suggested = await ProbeServices.Offences(factory).SuggestAsync(player, offence, Granting(Permissions.ModerationMute));
 		Assert.True(suggested.Ok, suggested.Code);
 		Assert.Equal(1, suggested.Data!.Step);
 		Assert.Equal(1, suggested.Data.Count);
@@ -284,7 +284,7 @@ public class SanctionOffenceProbeTests
 		(long admin, long player) = await Seed(db);
 		var factory = new OneContextFactory(probe);
 		Func<string, Task<Failure?>> manager = Granting(Permissions.ModerationOffencesManage);
-		long offence = (await OffenceActions.CreateAsync(factory, SanctionActions.ApiActorOf(admin), ChatAbuse, manager)).Data!.Offences.Single().Id;
+		long offence = (await ProbeServices.Offences(factory).CreateAsync(SanctionActions.ApiActorOf(admin), ChatAbuse, manager)).Data!.Offences.Single().Id;
 		Sanction deleted = await AddEarlier(db, player, admin, offence, 10);
 		Assert.True(await Database.Moderation.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
 
@@ -296,12 +296,12 @@ public class SanctionOffenceProbeTests
 		Assert.Equal(0, details.GetProperty("step").GetInt32());
 		Assert.Equal(JsonValueKind.Null, details.GetProperty("suggested").ValueKind);
 
-		await OffenceActions.UpdateAsync(factory, SanctionActions.ApiActorOf(admin), offence, ChatAbuse with { Enabled = false }, manager);
+		await ProbeServices.Offences(factory).UpdateAsync(SanctionActions.ApiActorOf(admin), offence, ChatAbuse with { Enabled = false }, manager);
 		Result<CreateSanctionResponse> refused = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "again", OffenceId = offence }, Granting(Permissions.ModerationBan));
 		Assert.Equal(ErrorCodes.InvalidArgument, refused.Code);
 		SanctionOffence disabled = await db.SanctionOffences.AsNoTracking().SingleAsync(o => o.ID == offence);
-		Assert.Equal(new OffenceSuggestion(1, 1), await Database.Offences.SuggestAsync(db, disabled, player, DateTime.UtcNow));
-		Assert.Equal(GenOnlineService.Rest.RestCodes.Conflict, (await OffenceActions.DeleteAsync(factory, SanctionActions.ApiActorOf(admin), offence, manager)).Code);
+		Assert.Equal(new OffenceSuggestion(1, 1), await new OffenceRepository().SuggestAsync(db, disabled, player, DateTime.UtcNow));
+		Assert.Equal(GenOnlineService.Rest.RestCodes.Conflict, (await ProbeServices.Offences(factory).DeleteAsync(SanctionActions.ApiActorOf(admin), offence, manager)).Code);
 	}
 }

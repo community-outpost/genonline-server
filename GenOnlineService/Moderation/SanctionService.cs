@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, UserRepository users, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -123,7 +123,7 @@ namespace GenOnlineService
 			}
 			if (request.OffenceId is long offenceID)
 			{
-				SanctionOffence? offence = await Database.Offences.GetEnabled(db, offenceID);
+				SanctionOffence? offence = await offences.GetEnabled(db, offenceID);
 				if (offence == null)
 				{
 					return Result.Invalid("offence_id");
@@ -179,13 +179,13 @@ namespace GenOnlineService
 		private async Task<(SanctionOffence? Offence, OffenceChoice? Choice)> ChooseOffenceAsync(Int64 offenceID, Int64 target, SanctionType type, CreateSanctionRequest request)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			SanctionOffence? offence = await Database.Offences.GetEnabled(db, offenceID);
+			SanctionOffence? offence = await offences.GetEnabled(db, offenceID);
 			if (offence == null)
 			{
 				return (null, null);
 			}
 
-			OffenceSuggestion suggestion = await Database.Offences.SuggestAsync(db, offence, target, DateTime.UtcNow);
+			OffenceSuggestion suggestion = await offences.SuggestAsync(db, offence, target, DateTime.UtcNow);
 			OffenceStep step = Database.Offences.LadderOf(offence)[suggestion.Step];
 			long? durationS = type == SanctionType.Kick ? null : request.DurationS;
 			bool departs = !step.Matches(type, durationS);

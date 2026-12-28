@@ -213,7 +213,9 @@ internal static class ProbeServices
 	}
 
 	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, new SanctionRepository(), new UserRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
+		new(factory, new SanctionRepository(), new OffenceRepository(), new UserRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
+
+	public static OffenceService Offences(IDbContextFactory<AppDbContext> factory) => new(factory, new OffenceRepository(), new UserRepository());
 
 	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), new SanctionRepository());
 

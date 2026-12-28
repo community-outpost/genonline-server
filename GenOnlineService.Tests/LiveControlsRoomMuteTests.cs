@@ -38,7 +38,7 @@ public class LiveControlsRoomMuteRuleTests
 			LookbackDays = 30,
 			Ladder = [new OffenceStep { Type = SanctionType.RoomMute, DurationS = 3600 }]
 		};
-		Assert.NotNull(OffenceActions.Validate(request));
+		Assert.NotNull(OffenceService.Validate(request));
 	}
 
 	[Fact]
