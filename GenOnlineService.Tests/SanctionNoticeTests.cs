@@ -196,13 +196,13 @@ namespace GenOnlineService.Tests
 			await db.SaveChangesAsync();
 			await StaffRoles.Reload(db);
 
-			Result<CreateSanctionResponse> withContext = await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player,
+			Result<CreateSanctionResponse> withContext = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player,
 				new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 3600, Reason = "toxic", Context = new SanctionContext { MatchId = "77" } }, _ => Task.FromResult<Failure?>(null));
 			Assert.True(withContext.Ok, withContext.Code);
-			Result<CreateSanctionResponse> without = await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player,
+			Result<CreateSanctionResponse> without = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player,
 				new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "toxic" }, _ => Task.FromResult<Failure?>(null));
 			Assert.True(without.Ok, without.Code);
-			Result<CreateSanctionResponse> invalid = await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player,
+			Result<CreateSanctionResponse> invalid = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player,
 				new CreateSanctionRequest { Type = SanctionType.Kick, Context = new SanctionContext { ChannelId = 1, LobbyId = 2 } }, _ => Task.FromResult<Failure?>(null));
 			Assert.False(invalid.Ok);
 			Assert.Equal(ErrorCodes.InvalidArgument, invalid.Code);
@@ -237,7 +237,7 @@ namespace GenOnlineService.Tests
 			string browser = Convert.ToHexString(Enumerable.Repeat((byte)8, Device.ValueHmacLength).ToArray());
 
 			async Task<string?> Refused(CreateSanctionRequest request) =>
-				(await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player, request, _ => Task.FromResult<Failure?>(null))).Code;
+				(await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player, request, _ => Task.FromResult<Failure?>(null))).Code;
 			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 3600, Reason = "toxic", Devices = [key] }));
 			// a browser is no hardware, an unknown key no device, and an address block needs its own short end
 			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", Devices = [browser] }));
@@ -246,7 +246,7 @@ namespace GenOnlineService.Tests
 			Assert.Equal(ErrorCodes.InvalidArgument, await Refused(new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "x", BlockedAddresses = ["203.0.113.9"], AddressBlockS = 8 * 86400 }));
 			Assert.Empty(await db.Sanctions.AsNoTracking().ToListAsync());
 
-			Result<CreateSanctionResponse> ban = await SanctionActions.CreateAsync(new OneContextFactory(probe), admin, player,
+			Result<CreateSanctionResponse> ban = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player,
 				new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "cheat maker", Devices = [key.ToUpperInvariant()], BlockedAddresses = ["203.0.113.9"], AddressBlockS = 86400 }, _ => Task.FromResult<Failure?>(null));
 			Assert.True(ban.Ok, ban.Code);
 
@@ -257,7 +257,7 @@ namespace GenOnlineService.Tests
 			JsonElement details = JsonDocument.Parse(entry.Details!).RootElement;
 			Assert.Equal(key, details.GetProperty("devices")[0].GetProperty("key").GetString());
 			Assert.Equal("203.0.113.9", details.GetProperty("addresses")[0].GetProperty("ip").GetString());
-			Assert.True(Assert.Single((await SanctionActions.ListAsync(new OneContextFactory(probe), player, activeOnly: true)).Data!.Sanctions).Hardware);
+			Assert.True(Assert.Single((await ProbeServices.Sanctions(new OneContextFactory(probe)).ListAsync(player, activeOnly: true)).Data!.Sanctions).Hardware);
 		}
 
 		[Fact]

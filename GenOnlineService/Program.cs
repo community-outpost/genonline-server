@@ -1083,6 +1083,25 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
+
+			IConfigurationSection evasion = builder.Configuration.GetSection("Evasion");
+			var evasionSettings = new EvasionSettings
+			{
+				Enabled = evasion.GetValue("enabled", true),
+				AutoBan = evasion.GetValue("auto_ban", true),
+				AutoThreshold = evasion.GetValue("auto_threshold", 60),
+				ReviewThreshold = evasion.GetValue("review_threshold", 30),
+				IpWindowHours = evasion.GetValue("ip_window_hours", 24),
+				MachineGuidWeight = evasion.GetValue("machine_guid_weight", 40),
+				VolumeSerialWeight = evasion.GetValue("volume_serial_weight", 25),
+				MacWeight = evasion.GetValue("mac_weight", 15),
+				BrowserFingerprintWeight = evasion.GetValue("browser_fingerprint_weight", 15),
+				EmailWeight = evasion.GetValue("email_weight", 20),
+				IpWeight = evasion.GetValue("ip_weight", 10),
+				MaxSharedOwners = evasion.GetValue("max_shared_owners", 3)
+			};
+			builder.Services.AddSingleton(evasionSettings);
+
 			GenOnlineService.TextRules.TextRuleWiring.AddTextRules(builder.Services);
 			GenOnlineService.Rooms.RoomWiring.AddRooms(builder.Services);
 			GenOnlineService.ChatWiring.AddChat(builder.Services);
@@ -1418,28 +1437,10 @@ namespace GenOnlineService
 			GenOnlineService.Investigation.MaxMindAddressDirectory addressDirectory = GenOnlineService.Investigation.MaxMindAddressDirectory.Default;
 			app.Logger.LogInformation("Staff enrichment: GeoIP city {HasCity}, GeoIP ASN {HasAsn}, {OuiBlocks} OUI blocks", addressDirectory.HasCity, addressDirectory.HasAsn, GenOnlineService.Investigation.OuiRegistry.Default.Count);
 
-			IConfigurationSection evasion = builder.Configuration.GetSection("Evasion");
-			var evasionSettings = new EvasionSettings
-			{
-				Enabled = evasion.GetValue("enabled", true),
-				AutoBan = evasion.GetValue("auto_ban", true),
-				AutoThreshold = evasion.GetValue("auto_threshold", 60),
-				ReviewThreshold = evasion.GetValue("review_threshold", 30),
-				IpWindowHours = evasion.GetValue("ip_window_hours", 24),
-				MachineGuidWeight = evasion.GetValue("machine_guid_weight", 40),
-				VolumeSerialWeight = evasion.GetValue("volume_serial_weight", 25),
-				MacWeight = evasion.GetValue("mac_weight", 15),
-				BrowserFingerprintWeight = evasion.GetValue("browser_fingerprint_weight", 15),
-				EmailWeight = evasion.GetValue("email_weight", 20),
-				IpWeight = evasion.GetValue("ip_weight", 10),
-				MaxSharedOwners = evasion.GetValue("max_shared_owners", 3)
-			};
-			EvasionCheck.Configure(evasionSettings, app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
-
 			IConfigurationSection automatedRules = builder.Configuration.GetSection("AutomatedRules");
 			GenOnlineService.Rules.RuleRunner.DuplicateWindow = TimeSpan.FromSeconds(automatedRules.GetValue("duplicate_window_s", 600));
 			GenOnlineService.Rules.RuleRunner.BreakerLimitPerHour = automatedRules.GetValue("breaker_actions_per_hour", 20);
-			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default));
+			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>()));
 
 			if (useForwardedHeaders)
 			{

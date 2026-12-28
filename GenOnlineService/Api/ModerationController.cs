@@ -32,14 +32,14 @@ namespace GenOnlineService.Api
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlayerNames m_names;
 		private readonly MessageService m_messages;
-		private readonly LobbyManager? m_lobbyManager;
+		private readonly SanctionService m_sanctions;
 
-		public ModerationController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerNames names, MessageService messages, LobbyManager? lobbyManager = null) : base(authorization)
+		public ModerationController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerNames names, MessageService messages, SanctionService sanctions) : base(authorization)
 		{
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_messages = messages;
-			m_lobbyManager = lobbyManager;
+			m_sanctions = sanctions;
 		}
 
 		[AllowSignInCookie]
@@ -88,7 +88,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await SanctionActions.CreateAsync(m_dbFactory, Me, userID, body ?? new CreateSanctionRequest(), RequirePermissionAsync, m_lobbyManager));
+			return ApiResults.Answer(await m_sanctions.CreateAsync(Me, userID, body ?? new CreateSanctionRequest(), RequirePermissionAsync, lobbyLines: true));
 		}
 
 		[AllowSignInCookie]
@@ -104,7 +104,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await SanctionActions.CreateLinkedAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), userID, body ?? new CreateLinkedSanctionsRequest(), RequirePermissionAsync));
+			return ApiResults.Answer(await m_sanctions.CreateLinkedAsync(SanctionActions.ApiActorOf(Me), userID, body ?? new CreateLinkedSanctionsRequest(), RequirePermissionAsync));
 		}
 
 		// everyone who decides about a player reads the list
@@ -119,7 +119,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(Result.Invalid("active"));
 			}
-			return ApiResults.Answer(await SanctionActions.ListAsync(m_dbFactory, userID, activeOnly));
+			return ApiResults.Answer(await m_sanctions.ListAsync(userID, activeOnly));
 		}
 
 		[AllowSignInCookie]
@@ -136,7 +136,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SanctionActions.LiftAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body?.Reason, RequirePermissionAsync, body?.RemoveHardware == true));
+			return ApiResults.NoContent(await m_sanctions.LiftAsync(SanctionActions.ApiActorOf(Me), sanctionID, body?.Reason, RequirePermissionAsync, body?.RemoveHardware == true));
 		}
 
 		[AllowSignInCookie]
@@ -146,7 +146,7 @@ namespace GenOnlineService.Api
 		[HttpGet("~/api/v1/sanctions/{sanctionID:long}/targets")]
 		public async Task<IActionResult> GetSanctionTargets(long sanctionID)
 		{
-			return ApiResults.Answer(await SanctionActions.TargetsAsync(m_dbFactory, sanctionID, RequirePermissionAsync));
+			return ApiResults.Answer(await m_sanctions.TargetsAsync(sanctionID, RequirePermissionAsync));
 		}
 
 		// The ban stays; a device removed here no longer bans a new account at sign-in
@@ -163,7 +163,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SanctionActions.RemoveTargetAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, targetID, body?.Reason, RequirePermissionAsync));
+			return ApiResults.NoContent(await m_sanctions.RemoveTargetAsync(SanctionActions.ApiActorOf(Me), sanctionID, targetID, body?.Reason, RequirePermissionAsync));
 		}
 
 		// Repeat key for several devices
@@ -174,7 +174,7 @@ namespace GenOnlineService.Api
 		[HttpGet("~/api/v1/sanction_targets")]
 		public async Task<IActionResult> GetDeviceBans([FromQuery] string[] key)
 		{
-			return ApiResults.Answer(await SanctionActions.DeviceBansAsync(m_dbFactory, key, RequirePermissionAsync));
+			return ApiResults.Answer(await m_sanctions.DeviceBansAsync(key, RequirePermissionAsync));
 		}
 
 		[AllowSignInCookie]
@@ -190,7 +190,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SanctionActions.EditAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EditSanctionRequest(), RequirePermissionAsync));
+			return ApiResults.NoContent(await m_sanctions.EditAsync(SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EditSanctionRequest(), RequirePermissionAsync));
 		}
 
 		[AllowSignInCookie]
@@ -206,7 +206,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await SanctionActions.EscalateAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EscalateSanctionRequest(), RequirePermissionAsync));
+			return ApiResults.Answer(await m_sanctions.EscalateAsync(SanctionActions.ApiActorOf(Me), sanctionID, body ?? new EscalateSanctionRequest(), RequirePermissionAsync));
 		}
 
 		[AllowSignInCookie]
@@ -222,7 +222,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await SanctionActions.DeleteAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), sanctionID, body?.Reason, S3CredentialManager.Store, RequirePermissionAsync));
+			return ApiResults.NoContent(await m_sanctions.DeleteAsync(SanctionActions.ApiActorOf(Me), sanctionID, body?.Reason, S3CredentialManager.Store, RequirePermissionAsync));
 		}
 
 		// Kept until 90 days after the sanction ends; needs the permission of the sanction's type

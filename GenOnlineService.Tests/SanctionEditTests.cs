@@ -141,7 +141,7 @@ public class SanctionEditProbeTests
 		Sanction mute = await AddSanction(db, player, admin, SanctionTypes.Mute, oldEnd);
 		DateTime newEnd = DateTime.UtcNow.AddDays(7);
 
-		Result<Empty> edited = await SanctionActions.EditAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(moderator), mute.ID,
+		Result<Empty> edited = await ProbeServices.Sanctions(new OneContextFactory(probe)).EditAsync(SanctionActions.ApiActorOf(moderator), mute.ID,
 			new EditSanctionRequest { ExpiresAt = newEnd, Reason = "spam", ChangeReason = "repeat offence" }, Granting(Permissions.ModerationMute));
 
 		Assert.True(edited.Ok, edited.Code);
@@ -172,7 +172,7 @@ public class SanctionEditProbeTests
 		(long admin, _, long player) = await Seed(db);
 		Sanction ban = await AddSanction(db, player, admin, SanctionTypes.Ban, DateTime.UtcNow.AddDays(1));
 
-		Result<Empty> edited = await SanctionActions.EditAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(admin), ban.ID,
+		Result<Empty> edited = await ProbeServices.Sanctions(new OneContextFactory(probe)).EditAsync(SanctionActions.ApiActorOf(admin), ban.ID,
 			new EditSanctionRequest { Permanent = true, ChangeReason = "cheating confirmed" }, Granting(Permissions.ModerationBan));
 
 		Assert.True(edited.Ok, edited.Code);
@@ -202,7 +202,7 @@ public class SanctionEditProbeTests
 
 		async Task<string?> Refusal(long sanctionID, EditSanctionRequest request, long by, params string[] permissions)
 		{
-			Result<Empty> result = await SanctionActions.EditAsync(factory, SanctionActions.ApiActorOf(by), sanctionID, request, Granting(permissions));
+			Result<Empty> result = await ProbeServices.Sanctions(factory).EditAsync(SanctionActions.ApiActorOf(by), sanctionID, request, Granting(permissions));
 			Assert.False(result.Ok);
 			return result.Code;
 		}

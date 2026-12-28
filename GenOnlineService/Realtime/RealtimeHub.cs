@@ -56,9 +56,11 @@ namespace GenOnlineService.Realtime
 		private readonly ChatRepository m_chat;
 		private readonly GroupRepository m_groups;
 		private readonly GroupService m_groupRules;
+		private readonly SanctionService m_playerSanctions;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions)
 		{
+			m_playerSanctions = playerSanctions;
 			m_groupRules = groupRules;
 			m_groups = groups;
 			m_social = social;
@@ -169,7 +171,7 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		public Task<Result<Empty>> AcknowledgeWarning(AcknowledgeWarningRequest request) => SanctionActions.AcknowledgeWarningAsync(m_dbFactory, UserID, request.SanctionId);
+		public Task<Result<Empty>> AcknowledgeWarning(AcknowledgeWarningRequest request) => m_playerSanctions.AcknowledgeWarningAsync(UserID, request.SanctionId);
 
 		public override async Task OnDisconnectedAsync(Exception? exception)
 		{

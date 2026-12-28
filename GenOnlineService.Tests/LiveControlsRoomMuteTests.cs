@@ -44,7 +44,7 @@ public class LiveControlsRoomMuteRuleTests
 	[Fact]
 	public async Task AnAutomatedRuleCannotGiveARoomMute()
 	{
-		Result<CreateSanctionResponse> applied = await SanctionActions.ApplyAsync(null!, SanctionActions.ApiActorOf(1), 2, SanctionType.RoomMute, 3600, "spam");
+		Result<CreateSanctionResponse> applied = await ProbeServices.Sanctions(null!).ApplyAsync(SanctionActions.ApiActorOf(1), 2, SanctionType.RoomMute, 3600, "spam");
 		Assert.Equal(ErrorCodes.InvalidArgument, applied.Code);
 	}
 }
@@ -75,7 +75,7 @@ public class LiveControlsRoomMuteProbeTests
 	}
 
 	private static Task<Result<CreateSanctionResponse>> RoomMute(ProbeDatabase probe, long by, long target, long? roomID, long? durationS = 3600, params string[] permissions) =>
-		SanctionActions.CreateAsync(new OneContextFactory(probe), by, target, new CreateSanctionRequest { Type = SanctionType.RoomMute, RoomId = roomID, DurationS = durationS, Reason = "flooding" },
+		ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(by, target, new CreateSanctionRequest { Type = SanctionType.RoomMute, RoomId = roomID, DurationS = durationS, Reason = "flooding" },
 			Granting(permissions.Length == 0 ? [Permissions.ModerationMute] : permissions));
 
 	[ProbeTheory]
@@ -111,7 +111,7 @@ public class LiveControlsRoomMuteProbeTests
 			Assert.InRange(told.ExpiresAt!.Value, mute.ExpiresAt!.Value.AddSeconds(-1), mute.ExpiresAt.Value.AddSeconds(1));
 			Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Mute, Reason = "flooding", ExpiresAt = told.ExpiresAt, ChannelId = Database.Chat.ChannelConversationKey(RoomID) }, told);
 
-			Result<SanctionsResponse> history = await SanctionActions.ListAsync(new OneContextFactory(probe), player, activeOnly: true);
+			Result<SanctionsResponse> history = await ProbeServices.Sanctions(new OneContextFactory(probe)).ListAsync(player, activeOnly: true);
 			SanctionInfo listed = Assert.Single(history.Data!.Sanctions);
 			Assert.Equal((SanctionType.RoomMute, (long?)RoomID), (listed.Type, listed.RoomId));
 		}
@@ -135,7 +135,7 @@ public class LiveControlsRoomMuteProbeTests
 		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomMute(probe, moderator, player, 999)).Code);
 		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomMute(probe, moderator, player, RoomID, durationS: null)).Code);
 		Assert.Equal(ErrorCodes.ModerationTargetOutranks, (await RoomMute(probe, player, moderator, RoomID)).Code);
-		Result<CreateSanctionResponse> muteWithRoom = await SanctionActions.CreateAsync(new OneContextFactory(probe), moderator, player,
+		Result<CreateSanctionResponse> muteWithRoom = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(moderator, player,
 			new CreateSanctionRequest { Type = SanctionType.Mute, RoomId = RoomID, DurationS = 3600 }, Granting(Permissions.ModerationMute));
 		Assert.Equal(ErrorCodes.InvalidArgument, muteWithRoom.Code);
 		Assert.False(await db.Sanctions.AnyAsync());
@@ -157,13 +157,13 @@ public class LiveControlsRoomMuteProbeTests
 			long id = (await RoomMute(probe, moderator, player, RoomID)).Data!.SanctionId;
 			DateTime later = DateTime.UtcNow.AddDays(1);
 
-			Result<Empty> edited = await SanctionActions.EditAsync(factory, SanctionActions.ApiActorOf(moderator), id, new EditSanctionRequest { ExpiresAt = later, ChangeReason = "kept going" }, Granting(Permissions.ModerationMute));
+			Result<Empty> edited = await ProbeServices.Sanctions(factory).EditAsync(SanctionActions.ApiActorOf(moderator), id, new EditSanctionRequest { ExpiresAt = later, ChangeReason = "kept going" }, Granting(Permissions.ModerationMute));
 			Assert.True(edited.Ok, edited.Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await SanctionActions.EditAsync(factory, SanctionActions.ApiActorOf(moderator), id, new EditSanctionRequest { Permanent = true, ChangeReason = "forever" }, Granting(Permissions.ModerationMute))).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await ProbeServices.Sanctions(factory).EditAsync(SanctionActions.ApiActorOf(moderator), id, new EditSanctionRequest { Permanent = true, ChangeReason = "forever" }, Granting(Permissions.ModerationMute))).Code);
 			ModerationNoticeEvent extended = Assert.IsType<ModerationNoticeEvent>(sent[^1].Event);
 			Assert.Equal(Database.Chat.ChannelConversationKey(RoomID), extended.ChannelId);
 
-			Result<Empty> lifted = await SanctionActions.LiftAsync(factory, moderator, id, "calmed down", Granting(Permissions.ModerationMute));
+			Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(moderator, id, "calmed down", Granting(Permissions.ModerationMute));
 			Assert.True(lifted.Ok, lifted.Code);
 			Assert.Null(await Database.Moderation.GetActiveRoomMute(db, player, RoomID));
 			Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Unmute, ChannelId = Database.Chat.ChannelConversationKey(RoomID) }, sent[^1].Event);

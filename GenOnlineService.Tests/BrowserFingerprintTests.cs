@@ -47,7 +47,7 @@ public class BrowserFingerprintTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		var upstream = new UpstreamAccounts(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());
+		var upstream = new UpstreamAccounts(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), ProbeServices.Evasion(new ProbeFactory(probe)));
 
 		UpstreamSignInResult first = await upstream.SignIn(s_discord, Discord("1001"), VisitorId.ToUpperInvariant());
 		Assert.NotNull(first.User);

@@ -163,7 +163,7 @@ public class SanctionWarningProbeTests
 	}
 
 	private static Task<Result<CreateSanctionResponse>> Warn(ProbeDatabase probe, long by, long target, string? reason, long? durationS = null, params string[] permissions) =>
-		SanctionActions.CreateAsync(new OneContextFactory(probe), by, target, new CreateSanctionRequest { Type = SanctionType.Warn, Reason = reason, DurationS = durationS },
+		ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(by, target, new CreateSanctionRequest { Type = SanctionType.Warn, Reason = reason, DurationS = durationS },
 			Granting(permissions.Length == 0 ? [Permissions.ModerationWarn] : permissions));
 
 	// The process-wide rank cache and RealtimeOut are shared, so these run one at a time
@@ -247,10 +247,10 @@ public class SanctionWarningProbeTests
 		Assert.Null(AccessControl.Shared.GetPlayBan(player));
 
 		// a later mute is not refused as already active
-		Result<CreateSanctionResponse> mute = await SanctionActions.ApplyAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(moderator), player, SanctionType.Mute, 3600, "spam");
+		Result<CreateSanctionResponse> mute = await ProbeServices.Sanctions(new OneContextFactory(probe)).ApplyAsync(SanctionActions.ApiActorOf(moderator), player, SanctionType.Mute, 3600, "spam");
 		Assert.True(mute.Ok, mute.Code);
 
-		Result<SanctionsResponse> history = await SanctionActions.ListAsync(new OneContextFactory(probe), player, activeOnly: false);
+		Result<SanctionsResponse> history = await ProbeServices.Sanctions(new OneContextFactory(probe)).ListAsync(player, activeOnly: false);
 		SanctionInfo listed = history.Data!.Sanctions.Single(s => s.Type == SanctionType.Warn);
 		Assert.Null(listed.ExpiresAt);
 		Assert.Null(listed.AcknowledgedAt);
@@ -275,11 +275,11 @@ public class SanctionWarningProbeTests
 			Assert.Equal([first, second], (await Database.Moderation.UnacknowledgedWarnings(db, player)).Select(s => s.ID));
 		}
 
-		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, first)).Ok);
+		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, first)).Ok);
 		List<Sanction> pending = await Database.Moderation.UnacknowledgedWarnings(db, player);
 		Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Warn, Reason = "second", SanctionId = second }, SanctionActions.WarningNotice(Assert.Single(pending)));
 
-		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, second)).Ok);
+		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, second)).Ok);
 		Assert.Empty(await Database.Moderation.UnacknowledgedWarnings(db, player));
 		Assert.Single(await Database.Moderation.UnacknowledgedWarnings(db, other));
 	}
@@ -295,23 +295,23 @@ public class SanctionWarningProbeTests
 		var factory = new OneContextFactory(probe);
 		long mine = (await Warn(probe, moderator, player, "spam")).Data!.SanctionId;
 		long theirs = (await Warn(probe, moderator, other, "spam")).Data!.SanctionId;
-		long mute = (await SanctionActions.ApplyAsync(factory, SanctionActions.ApiActorOf(moderator), player, SanctionType.Mute, 3600, "spam")).Data!.SanctionId;
+		long mute = (await ProbeServices.Sanctions(factory).ApplyAsync(SanctionActions.ApiActorOf(moderator), player, SanctionType.Mute, 3600, "spam")).Data!.SanctionId;
 
-		Assert.Equal(ErrorCodes.InvalidArgument, (await SanctionActions.AcknowledgeWarningAsync(factory, player, 0)).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await SanctionActions.AcknowledgeWarningAsync(factory, player, -1)).Code);
-		Assert.Equal(ErrorCodes.NotFound, (await SanctionActions.AcknowledgeWarningAsync(factory, player, theirs + 1000)).Code);
-		Assert.Equal(ErrorCodes.NotFound, (await SanctionActions.AcknowledgeWarningAsync(factory, player, theirs)).Code);
-		Assert.Equal(ErrorCodes.NotFound, (await SanctionActions.AcknowledgeWarningAsync(factory, player, mute)).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, 0)).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, -1)).Code);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, theirs + 1000)).Code);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, theirs)).Code);
+		Assert.Equal(ErrorCodes.NotFound, (await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, mute)).Code);
 		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == theirs)).AcknowledgedAt);
 		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mute)).AcknowledgedAt);
 
-		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, mine)).Ok);
+		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, mine)).Ok);
 		DateTime acknowledged = (await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mine)).AcknowledgedAt!.Value;
 		Assert.Equal(DateTime.UtcNow, acknowledged, TimeSpan.FromMinutes(1));
 
-		Assert.True((await SanctionActions.AcknowledgeWarningAsync(factory, player, mine)).Ok);
+		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, mine)).Ok);
 		Assert.Equal(acknowledged, (await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mine)).AcknowledgedAt);
-		Assert.Equal(acknowledged, (await SanctionActions.ListAsync(factory, player, activeOnly: false)).Data!.Sanctions.Single(s => s.Id == mine).AcknowledgedAt);
+		Assert.Equal(acknowledged, (await ProbeServices.Sanctions(factory).ListAsync(player, activeOnly: false)).Data!.Sanctions.Single(s => s.Id == mine).AcknowledgedAt);
 	}
 
 	[ProbeTheory]
@@ -326,10 +326,10 @@ public class SanctionWarningProbeTests
 		long warning = (await Warn(probe, moderator, player, "spam")).Data!.SanctionId;
 		Func<string, Task<Failure?>> everything = Granting(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan);
 
-		Result<Empty> edited = await SanctionActions.EditAsync(factory, SanctionActions.ApiActorOf(moderator), warning,
+		Result<Empty> edited = await ProbeServices.Sanctions(factory).EditAsync(SanctionActions.ApiActorOf(moderator), warning,
 			new EditSanctionRequest { ExpiresAt = DateTime.UtcNow.AddDays(1), Reason = "other", ChangeReason = "why" }, everything);
-		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, moderator, warning, "why", everything);
-		Result<CreateSanctionResponse> escalated = await SanctionActions.EscalateAsync(factory, SanctionActions.ApiActorOf(moderator), warning,
+		Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(moderator, warning, "why", everything);
+		Result<CreateSanctionResponse> escalated = await ProbeServices.Sanctions(factory).EscalateAsync(SanctionActions.ApiActorOf(moderator), warning,
 			new EscalateSanctionRequest { Permanent = true, Reason = "cheating", ChangeReason = "why" }, everything);
 
 		Assert.Equal(ErrorCodes.NotFound, edited.Code);

@@ -357,7 +357,6 @@ namespace Database
 	// Block filtering stays with the caller; the queries only take ids to leave out.
 	public static class Chat
 	{
-		public static Task<bool> RoomExists(AppDbContext db, long roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
 
 		// shortcut: forwards for the static clan and group actions, gone when they take the repository by constructor
 		private static readonly GroupRepository s_groups = new();

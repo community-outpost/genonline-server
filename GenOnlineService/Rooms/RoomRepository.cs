@@ -26,7 +26,7 @@ namespace GenOnlineService.Rooms
 	{
 		public Task<bool> AnyAsync(AppDbContext db) => db.ChatRooms.AnyAsync();
 
-		public Task<bool> ExistsAsync(AppDbContext db, int roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
+		public Task<bool> ExistsAsync(AppDbContext db, long roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
 
 		public Task<bool> HasEnabledChildrenAsync(AppDbContext db, int roomID) => db.ChatRooms.AnyAsync(r => r.ParentID == roomID && r.Enabled);
 

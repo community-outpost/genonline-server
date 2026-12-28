@@ -203,9 +203,11 @@ namespace GenOnlineService.Rest
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
 		private readonly AccessControl m_access;
+		private readonly SanctionService m_sanctions;
 
-		public StaffAppealsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccessControl access) : base(authorization)
+		public StaffAppealsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccessControl access, SanctionService sanctions) : base(authorization)
 		{
+			m_sanctions = sanctions;
 			m_access = access;
 			m_dbFactory = dbFactory;
 		}
@@ -301,14 +303,14 @@ namespace GenOnlineService.Rest
 			}
 
 			// the devices are found before the decision and removed in its transaction, so a refused or lost claim removes nothing
-			SanctionActions.HardwareUnlock? unlock = null;
+			HardwareUnlock? unlock = null;
 			if (body.RemoveHardware == true)
 			{
 				if (status != AppealStatuses.Lifted || sanction.Type != SanctionTypes.Ban || sanction.Source != AuthoritySources.Local)
 				{
 					return RestResults.Invalid("remove_hardware");
 				}
-				unlock = await SanctionActions.HardwareUnlock.FindAsync(db, sanction, DateTime.UtcNow);
+				unlock = await m_sanctions.FindHardwareUnlockAsync(db, sanction, DateTime.UtcNow);
 				if (unlock.Refusal(Me) is Failure refused)
 				{
 					return ApiResults.Fail(refused);

@@ -258,7 +258,7 @@ namespace GenOnlineService.Rules
 
 		private static async Task<bool> ApplyAsync(RuleEnvironment environment, CompiledRule rule, RuleEvent ev, SanctionType type, RuleNode action)
 		{
-			Result<CreateSanctionResponse> applied = await SanctionActions.ApplyAsync(environment.Factory, rule.Actor, ev.UserID, type, action.DurationS, action.Reason);
+			Result<CreateSanctionResponse> applied = await environment.Sanctions.ApplyAsync(rule.Actor, ev.UserID, type, action.DurationS, action.Reason);
 			if (!applied.Ok && applied.Code != ErrorCodes.ModerationTargetOffline && applied.Code != GenOnlineService.Rest.RestCodes.Conflict)
 			{
 				s_log.LogWarning("Automated rule {RuleId} could not {Action} user {UserId}: {Code}", rule.RuleID, action.Action, ev.UserID, applied.Code);

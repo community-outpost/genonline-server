@@ -173,7 +173,8 @@ public static class DiscordCommands
 	// The staff routes' own code runs, so every rule, rank check and audit row is the same as on the staff pages
 	public static async Task<string> RunAsync(string name, IReadOnlyCollection<SocketSlashCommandDataOption> command, Database.ModerationActor actor)
 	{
-		IDbContextFactory<AppDbContext> dbFactory = ServiceLocator.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+		IServiceProvider services = ServiceLocator.Services;
+		IDbContextFactory<AppDbContext> dbFactory = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
 		Func<string, Task<Failure?>> requirePermission = permission => Task.FromResult<Failure?>(StaffRoles.HasPermission(actor.UserID!.Value, permission) ? null : Result.Forbidden(permission));
 		long target = Option<long>(command, "user_id");
 		string? reason = Option<string>(command, "reason");
@@ -185,7 +186,7 @@ public static class DiscordCommands
 				TimeSpan uptime = DateTime.UtcNow.Subtract(Program.g_LastStartTime);
 				return $"Up since {When(Program.g_LastStartTime)} ({uptime.Days}d {uptime.Hours}h {uptime.Minutes}m). "
 					+ $"{RealtimeOut.Sessions.GetNumberOfUsersOnline()} players online, peak {RealtimeOut.Sessions.g_PeakConnectionCount} since the start, "
-					+ $"{ServiceLocator.Services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
+					+ $"{services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
 			}
 			case "whois":
 			{
@@ -197,7 +198,7 @@ public static class DiscordCommands
 			}
 			case "player":
 			{
-				Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(dbFactory, target);
+				Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(dbFactory, services.GetRequiredService<SanctionService>(), services.GetRequiredService<GameSessions>(), target);
 				if (!read.Ok)
 				{
 					return Explain(read.Code, read.Params, "The lookup");
@@ -234,7 +235,7 @@ public static class DiscordCommands
 				}
 
 				var request = new CreateSanctionRequest { Type = type, DurationS = duration, Reason = String.IsNullOrWhiteSpace(reason) ? null : reason.Trim() };
-				Result<CreateSanctionResponse> applied = await SanctionActions.CreateAsync(dbFactory, actor, target, request, requirePermission);
+				Result<CreateSanctionResponse> applied = await services.GetRequiredService<SanctionService>().CreateAsync(actor, target, request, requirePermission);
 				if (!applied.Ok)
 				{
 					return Explain(applied.Code, applied.Params, $"The {name}");
@@ -264,18 +265,18 @@ public static class DiscordCommands
 					return $"User {target} has no active {type} to lift.";
 				}
 
-				Result<Empty> lifted = await SanctionActions.LiftAsync(dbFactory, actor, sanctionID.Value, reason, requirePermission);
+				Result<Empty> lifted = await services.GetRequiredService<SanctionService>().LiftAsync(actor, sanctionID.Value, reason, requirePermission);
 				return lifted.Ok ? $"The {type} of user {target} is lifted." : Explain(lifted.Code, lifted.Params, $"The {name}");
 			}
 			case "rename":
 			{
 				string newName = Option<string>(command, "name") ?? String.Empty;
-				Result<Empty> renamed = await ServiceLocator.Services.GetRequiredService<GenOnlineService.Names.PlayerNames>().RenameByStaffAsync(actor, target, newName, reason);
+				Result<Empty> renamed = await services.GetRequiredService<GenOnlineService.Names.PlayerNames>().RenameByStaffAsync(actor, target, newName, reason);
 				return renamed.Ok ? $"User {target} is now named {newName}." : Explain(renamed.Code, renamed.Params, "The rename");
 			}
 			case "resetname":
 			{
-				Result<Empty> reset = await ServiceLocator.Services.GetRequiredService<GenOnlineService.Names.PlayerNames>().ResetNameByStaffAsync(actor, target, reason);
+				Result<Empty> reset = await services.GetRequiredService<GenOnlineService.Names.PlayerNames>().ResetNameByStaffAsync(actor, target, reason);
 				return reset.Ok ? $"The name of user {target} is reset; they choose a new one at their next sign-in." : Explain(reset.Code, reset.Params, "The name reset");
 			}
 			case "announce":
