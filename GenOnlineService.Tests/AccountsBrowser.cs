@@ -225,7 +225,17 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, CaseRows, CaseMediaRows, ReporterRows, new SanctionRepository(new SanctionEvidenceRepository()), Sanctions(factory), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
-			new GenOnlineService.Realtime.RealtimeCaseNotices());
+			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows);
+
+	public static readonly AppealRepository AppealRows = new();
+
+	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), CaseRows, Sanctions(factory), AccessControl.Shared);
+
+	public static readonly FeedbackRepository FeedbackRows = new();
+	public static readonly FeedbackRateLimiter FeedbackLimiter = new();
+
+	public static FeedbackService Feedback(IDbContextFactory<AppDbContext> factory) => new(factory, FeedbackRows, FeedbackLimiter);
 
 	public static GenOnlineService.Rest.CaseMediaService CaseMedia(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, CaseMediaRows, CaseRows, new SanctionRepository(new SanctionEvidenceRepository()), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());

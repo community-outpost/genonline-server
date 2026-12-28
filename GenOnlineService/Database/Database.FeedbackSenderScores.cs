@@ -16,8 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.EntityFrameworkCore;
-
 namespace Database
 {
 	public static class FeedbackSenderBands
@@ -40,25 +38,5 @@ namespace Database
 			: 4 * (Kept + 2) >= 3 * (Decided + 4) ? FeedbackSenderBands.Reliable
 			: 10 * (Kept + 2) < 3 * (Decided + 4) ? FeedbackSenderBands.OftenSpam
 			: FeedbackSenderBands.Mixed;
-	}
-
-	public static class FeedbackSenderScores
-	{
-		// A report counts once staff kept it or marked it as spam, and a sender without one is missing from the result
-		public static async Task<Dictionary<long, FeedbackSenderScore>> For(AppDbContext db, IReadOnlyCollection<long> reporterIDs, CancellationToken cancellationToken = default)
-		{
-			long[] ids = reporterIDs.Distinct().ToArray();
-			if (ids.Length == 0)
-			{
-				return [];
-			}
-
-			var counts = await db.FeedbackReports.AsNoTracking()
-				.Where(r => ids.Contains(r.ReporterID) && (r.Status == FeedbackStatuses.Kept || r.Status == FeedbackStatuses.Spam))
-				.GroupBy(r => r.ReporterID)
-				.Select(g => new { Reporter = g.Key, Kept = g.Count(r => r.Status == FeedbackStatuses.Kept), Decided = g.Count() })
-				.ToListAsync(cancellationToken);
-			return counts.ToDictionary(c => c.Reporter, c => new FeedbackSenderScore(c.Kept, c.Decided));
-		}
 	}
 }

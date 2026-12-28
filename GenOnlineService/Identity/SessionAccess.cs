@@ -155,7 +155,7 @@ namespace GenOnlineService.Identity
 			foreach (Int64 userID in nameRequired.Where(id => !previousNameRequired.Contains(id) && IsConnectedHere(id)))
 			{
 				s_log.LogInformation("User {UserId} must choose a new name: ending their sessions", userID);
-				await revocation.RevokeUser(userID, false, "name reset", notice: Names.PlayerNames.ResetNotice((await Database.Moderation.NameResetEntry(db, userID))?.Reason));
+				await revocation.RevokeUser(userID, false, "name reset", notice: Names.PlayerNames.ResetNotice((await users.NameResetEntry(db, userID))?.Reason));
 			}
 		}
 

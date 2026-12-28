@@ -84,6 +84,12 @@ namespace GenOnlineService.Rest
 		public Task<List<ServiceAccount>> IntegrationsOfAsync(AppDbContext db, long userID) =>
 			integrations.OfMember(db, userID);
 
+		public async Task<List<ServiceAccount>> IntegrationsOfAsync(long userID)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			return await IntegrationsOfAsync(db, userID);
+		}
+
 		public async Task<IntegrationMemberInfo> AddAsync(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string? player)
 		{
 			long userID = await SocialPlayers.FindAsync(db, player) ?? throw NotFound("user");
@@ -124,7 +130,11 @@ namespace GenOnlineService.Rest
 		}
 
 		// Whether the player is linked to any integration, for the profile pages' menu
-		public Task<bool> IsLinkedAsync(AppDbContext db, long userID) => integrations.IsMember(db, userID);
+		public async Task<bool> IsLinkedAsync(long userID)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			return await integrations.IsMember(db, userID);
+		}
 
 		// Null when there is no such integration
 		public async Task<List<IntegrationMemberInfo>?> List(long integrationID)

@@ -69,11 +69,7 @@ namespace GenOnlineService.Identity
 				return redirect!;
 			}
 
-			List<ServiceAccount> integrations;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				integrations = await m_integrationMembers.IntegrationsOfAsync(db, user.ID);
-			}
+			List<ServiceAccount> integrations = await m_integrationMembers.IntegrationsOfAsync(user.ID);
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.Intro(T("Integrations.Intro")));
@@ -93,7 +89,7 @@ namespace GenOnlineService.Identity
 			return user == null ? redirect! : await IntegrationView(200, user, id, answer, null);
 		}
 
-		private async Task<IActionResult> IntegrationPost(long id, Func<User, AppDbContext, Task<IActionResult>> act)
+		private async Task<IActionResult> IntegrationPost(long id, Func<User, Task<IActionResult>> act)
 		{
 			if (!await ValidForm())
 			{
@@ -109,10 +105,9 @@ namespace GenOnlineService.Identity
 				return await IntegrationView(429, user, id, null, T("Integrations.Error.TooMany"));
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			try
 			{
-				return await act(user, db);
+				return await act(user);
 			}
 			catch (ApiTokenAdminException ex)
 			{
@@ -163,7 +158,7 @@ namespace GenOnlineService.Identity
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/tokens")]
 		public Task<IActionResult> IntegrationTokenCreate(long id, [FromForm(Name = IntegrationTokenNameField)] string? name, [FromForm(Name = IntegrationScopeField)] string[]? scopes,
-			[FromForm(Name = IntegrationDaysField)] string? days, [FromForm(Name = IntegrationAllowedIpsField)] string? allowedIps) => IntegrationPost(id, async (user, db) =>
+			[FromForm(Name = IntegrationDaysField)] string? days, [FromForm(Name = IntegrationAllowedIpsField)] string? allowedIps) => IntegrationPost(id, async user =>
 		{
 			ApiTokenSettings settings = IntegrationTokenSettings;
 			if (!Int32.TryParse(days, NumberStyles.None, CultureInfo.InvariantCulture, out int lifetime) || lifetime < 1 || lifetime > settings.MaxLifetimeDays)
@@ -171,44 +166,39 @@ namespace GenOnlineService.Identity
 				throw new ApiTokenAdminException("days", Result.Invalid("expires_at"));
 			}
 
-			(_, string secret) = await m_integrations.MintAsync(db, settings, id, user.ID, (name ?? String.Empty).Trim(), ApiTokenFormat.ParseScopes(String.Join(' ', scopes ?? [])),
+			string secret = await m_integrations.MintAsync(settings, id, user.ID, (name ?? String.Empty).Trim(), ApiTokenFormat.ParseScopes(String.Join(' ', scopes ?? [])),
 				String.IsNullOrWhiteSpace(allowedIps) ? null : allowedIps.Trim(), DateTime.UtcNow.AddDays(lifetime));
-			// other instances follow on the reconcile tick, as after a change on the staff pages
-			await ApiTokenCache.Reload(db);
 			return await IntegrationSecret(user, id, T("Integrations.Secret.Token.Title"), [(T("Integrations.Secret.Token"), secret)]);
 		});
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/tokens/rotate")]
-		public Task<IActionResult> IntegrationTokenRotate(long id, [FromForm(Name = IntegrationTokenField)] string? token) => IntegrationPost(id, async (user, db) =>
+		public Task<IActionResult> IntegrationTokenRotate(long id, [FromForm(Name = IntegrationTokenField)] string? token) => IntegrationPost(id, async user =>
 		{
 			if (!TryID(token, out long tokenID))
 			{
 				return IntegrationMissing();
 			}
-			(_, string secret) = await m_integrations.RotateAsync(db, IntegrationTokenSettings, id, user.ID, tokenID, IntegrationRotateOverlapMinutes);
-			await ApiTokenCache.Reload(db);
+			string secret = await m_integrations.RotateAsync(IntegrationTokenSettings, id, user.ID, tokenID, IntegrationRotateOverlapMinutes);
 			return await IntegrationSecret(user, id, T("Integrations.Secret.Token.Title"), [(T("Integrations.Secret.Token"), secret)], T("Integrations.Secret.Rotated", IntegrationRotateOverlapMinutes));
 		});
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/tokens/revoke")]
-		public Task<IActionResult> IntegrationTokenRevoke(long id, [FromForm(Name = IntegrationTokenField)] string? token) => IntegrationPost(id, async (user, db) =>
+		public Task<IActionResult> IntegrationTokenRevoke(long id, [FromForm(Name = IntegrationTokenField)] string? token) => IntegrationPost(id, async user =>
 		{
 			if (!TryID(token, out long tokenID))
 			{
 				return IntegrationMissing();
 			}
-			await m_integrations.RevokeAsync(db, id, user.ID, tokenID);
-			await ApiTokenCache.Reload(db);
+			await m_integrations.RevokeAsync(id, user.ID, tokenID);
 			return LocalRedirect($"{IntegrationPath(id)}?{AnswerField}=revoked");
 		});
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/apps")]
 		public Task<IActionResult> IntegrationAppCreate(long id, [FromForm(Name = IntegrationClientField)] string? clientID, [FromForm(Name = IntegrationAppNameField)] string? name,
-			[FromForm(Name = IntegrationAppTypeField)] string? type, [FromForm(Name = IntegrationRedirectUrisField)] string? redirectUris) => IntegrationPost(id, async (user, db) =>
+			[FromForm(Name = IntegrationAppTypeField)] string? type, [FromForm(Name = IntegrationRedirectUrisField)] string? redirectUris) => IntegrationPost(id, async user =>
 		{
-			(IntegrationClientInfo client, string? secret) = await m_integrations.CreateAppAsync(db, id, user.ID, clientID?.Trim(), name?.Trim(),
+			(IntegrationClientInfo client, string? secret) = await m_integrations.CreateAppAsync(id, user.ID, clientID?.Trim(), name?.Trim(),
 				type == OpenIddictConstants.ClientTypes.Confidential, Lines(redirectUris));
-			await ClientRegistry.Reload(db);
 			return secret == null
 				? LocalRedirect($"{IntegrationPath(id)}?{AnswerField}=app_added")
 				: await IntegrationSecret(user, id, T("Integrations.Secret.App.Title"), [(T("Integrations.Secret.ClientId"), client.ClientId), (T("Integrations.Secret.ClientSecret"), secret)]);
@@ -216,27 +206,24 @@ namespace GenOnlineService.Identity
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/apps/update")]
 		public Task<IActionResult> IntegrationAppUpdate(long id, [FromForm(Name = IntegrationClientField)] string? clientID, [FromForm(Name = IntegrationAppNameField)] string? name,
-			[FromForm(Name = IntegrationRedirectUrisField)] string? redirectUris) => IntegrationPost(id, async (user, db) =>
+			[FromForm(Name = IntegrationRedirectUrisField)] string? redirectUris) => IntegrationPost(id, async user =>
 		{
-			await m_integrations.UpdateAppAsync(db, id, user.ID, clientID ?? String.Empty, name: (name ?? String.Empty).Trim(), redirectUris: Lines(redirectUris));
-			await ClientRegistry.Reload(db);
+			await m_integrations.UpdateAppAsync(id, user.ID, clientID ?? String.Empty, name: (name ?? String.Empty).Trim(), redirectUris: Lines(redirectUris));
 			return LocalRedirect($"{IntegrationPath(id)}?{AnswerField}=app_saved");
 		});
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/apps/state")]
-		public Task<IActionResult> IntegrationAppState(long id, [FromForm(Name = IntegrationClientField)] string? clientID, [FromForm(Name = IntegrationEnabledField)] string? enabled) => IntegrationPost(id, async (user, db) =>
+		public Task<IActionResult> IntegrationAppState(long id, [FromForm(Name = IntegrationClientField)] string? clientID, [FromForm(Name = IntegrationEnabledField)] string? enabled) => IntegrationPost(id, async user =>
 		{
 			bool bEnabled = enabled == "1";
-			await m_integrations.UpdateAppAsync(db, id, user.ID, clientID ?? String.Empty, bEnabled: bEnabled);
-			await ClientRegistry.Reload(db);
+			await m_integrations.UpdateAppAsync(id, user.ID, clientID ?? String.Empty, bEnabled: bEnabled);
 			return LocalRedirect($"{IntegrationPath(id)}?{AnswerField}={(bEnabled ? "app_on" : "app_off")}");
 		});
 
 		[HttpPost("~" + IntegrationsPath + "/{id:long}/apps/secret")]
-		public Task<IActionResult> IntegrationAppSecret(long id, [FromForm(Name = IntegrationClientField)] string? clientID) => IntegrationPost(id, async (user, db) =>
+		public Task<IActionResult> IntegrationAppSecret(long id, [FromForm(Name = IntegrationClientField)] string? clientID) => IntegrationPost(id, async user =>
 		{
-			(IntegrationClientInfo client, string? secret) = await m_integrations.UpdateAppAsync(db, id, user.ID, clientID ?? String.Empty, bRotateSecret: true);
-			await ClientRegistry.Reload(db);
+			(IntegrationClientInfo client, string? secret) = await m_integrations.UpdateAppAsync(id, user.ID, clientID ?? String.Empty, bRotateSecret: true);
 			return await IntegrationSecret(user, id, T("Integrations.Secret.App.Title"), [(T("Integrations.Secret.ClientId"), client.ClientId), (T("Integrations.Secret.ClientSecret"), secret ?? String.Empty)]);
 		});
 
@@ -261,29 +248,16 @@ namespace GenOnlineService.Identity
 
 		private async Task<IActionResult> IntegrationView(int status, User user, long id, string? code, string? error)
 		{
-			ServiceAccount? integration;
-			List<string> permissions;
-			List<ApiToken> tokens;
 			DateTime now = DateTime.UtcNow;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
+			if (await m_integrations.OverviewAsync(id, user.ID, now) is not (ServiceAccount integration, List<string> permissions, List<ApiToken> tokens))
 			{
-				integration = await m_integrations.FindAsync(db, id, user.ID);
-				if (integration == null)
-				{
-					return IntegrationMissing();
-				}
-				permissions = await m_integrations.PermissionsOf(db, id);
-				tokens = await m_integrations.LiveTokensOf(db, id, now);
+				return IntegrationMissing();
 			}
 			List<IntegrationClientInfo> apps = await m_integrationClients.ListClients(id);
 			ApiTokenSettings settings = IntegrationTokenSettings;
 			bool writable = integration.DisabledAt == null;
 			List<string> mintable = permissions.Where(IntegrationSelfService.IsMintable).ToList();
-			HashSet<string> offByStaff;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				offByStaff = await m_integrations.TurnedOffByStaffAsync(db, id, apps.Select(a => a.ClientId).ToList());
-			}
+			HashSet<string> offByStaff = await m_integrations.TurnedOffByStaffAsync(id, apps.Select(a => a.ClientId).ToList());
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.WayOn(IntegrationsPath, T("Integrations.Back")));

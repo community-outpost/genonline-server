@@ -183,7 +183,6 @@ namespace Database
 		// constructor yet, delete a line when its last caller does
 		private static readonly CaseRepository s_cases = new(new CaseMediaRepository());
 
-		public static Task<Dictionary<long, long>> FirstClosedOfSanctions(AppDbContext db, IReadOnlyCollection<long> sanctionIDs) => s_cases.FirstClosedOfSanctions(db, sanctionIDs);
 		public static Task<Dictionary<long, CaseQueueEntry>> Queue(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.Queue(db, kinds, cancellationToken);
 		public static Task<int> WaitingPlayers(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.WaitingPlayers(db, kinds, cancellationToken);
 		public static Task<int> Escalated(AppDbContext db, CancellationToken cancellationToken = default) => s_cases.Escalated(db, cancellationToken);

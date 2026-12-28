@@ -115,10 +115,10 @@ public class AppealsProbeTests
 	}
 
 	private static MeAppealsController PlayerSide(ProbeDatabase probe, long caller, object? body = null) =>
-		new(new OneContextFactory(probe)) { ControllerContext = new ControllerContext { HttpContext = ContextOf(caller, body) } };
+		new(ProbeServices.Appeals(new OneContextFactory(probe))) { ControllerContext = new ControllerContext { HttpContext = ContextOf(caller, body) } };
 
 	private static StaffAppealsController StaffSide(ProbeDatabase probe, object? body, params string[] permissions) =>
-		new(new OneContextFactory(probe), new Grants(permissions), GenOnlineService.Identity.AccessControl.Shared, ProbeServices.Sanctions(new OneContextFactory(probe))) { ControllerContext = new ControllerContext { HttpContext = ContextOf(Reviewer, body) } };
+		new(ProbeServices.Appeals(new OneContextFactory(probe)), new Grants(permissions)) { ControllerContext = new ControllerContext { HttpContext = ContextOf(Reviewer, body) } };
 
 	private static (int Status, JsonElement Body) Read(IActionResult result)
 	{
@@ -170,9 +170,9 @@ public class AppealsProbeTests
 		only = Assert.Single(list.GetProperty("sanctions").EnumerateArray());
 		Assert.False(only.GetProperty("can_appeal").GetBoolean());
 		Assert.Equal("open", only.GetProperty("appeal").GetProperty("status").GetString());
-		Assert.Equal(1, await Database.Appeals.Count(db, AppealStatuses.Open));
-		Assert.Equal(0, await Database.Appeals.Count(db, AppealStatuses.Upheld));
-		Assert.Equal(1, await Database.Appeals.Count(db, null));
+		Assert.Equal(1, await ProbeServices.AppealRows.Count(db, AppealStatuses.Open));
+		Assert.Equal(0, await ProbeServices.AppealRows.Count(db, AppealStatuses.Upheld));
+		Assert.Equal(1, await ProbeServices.AppealRows.Count(db, null));
 		Assert.Equal(1, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.AppealOpen && e.ActorID == Player));
 	}
 
@@ -204,9 +204,9 @@ public class AppealsProbeTests
 		Sanction ban = await Add(db, Player, SanctionTypes.Ban);
 		Sanction mute = await Add(db, Player, SanctionTypes.Mute, expires: DateTime.UtcNow.AddDays(10));
 		Sanction held = await Add(db, Player, SanctionTypes.Mute, expires: DateTime.UtcNow.AddDays(10));
-		long banAppeal = (await Database.Appeals.Open(db, Player, ban.ID, "please", DateTime.UtcNow)).Appeal!.ID;
-		long muteAppeal = (await Database.Appeals.Open(db, Player, mute.ID, "please", DateTime.UtcNow)).Appeal!.ID;
-		long heldAppeal = (await Database.Appeals.Open(db, Player, held.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+		long banAppeal = (await ProbeServices.AppealRows.Open(db, Player, ban.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+		long muteAppeal = (await ProbeServices.AppealRows.Open(db, Player, mute.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+		long heldAppeal = (await ProbeServices.AppealRows.Open(db, Player, held.ID, "please", DateTime.UtcNow)).Appeal!.ID;
 
 		(int status, JsonElement queue) = Read(await StaffSide(probe, null, Permissions.AppealsReview).List(AppealStatuses.Open));
 		Assert.Equal(200, status);
@@ -229,7 +229,7 @@ public class AppealsProbeTests
 		Assert.NotNull((await Database.Moderation.GetSanction(db, ban.ID))!.LiftedAt);
 
 		Assert.Equal(409, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "uphold", Reason = "no" }, Permissions.AppealsReview).Decide(banAppeal)).Status);
-		Assert.Equal("lifted", (await Database.Appeals.Get(db, banAppeal))!.Status);
+		Assert.Equal("lifted", (await ProbeServices.AppealRows.Get(db, banAppeal))!.Status);
 
 		var past = new DecideAppealRequest { Decision = "shorten", Reason = "r", ExpiresAt = DateTime.UtcNow.AddDays(-1) };
 		var later = new DecideAppealRequest { Decision = "shorten", Reason = "r", ExpiresAt = DateTime.UtcNow.AddDays(20) };
@@ -255,10 +255,10 @@ public class AppealsProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		Sanction mine = await Add(db, Reviewer, SanctionTypes.Mute, expires: DateTime.UtcNow.AddDays(10));
-		long appeal = (await Database.Appeals.Open(db, Reviewer, mine.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+		long appeal = (await ProbeServices.AppealRows.Open(db, Reviewer, mine.ID, "please", DateTime.UtcNow)).Appeal!.ID;
 
 		Assert.Equal(400, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "uphold", Reason = "ok" }, Permissions.AppealsReview).Decide(appeal)).Status);
-		Assert.Equal("open", (await Database.Appeals.Get(db, appeal))!.Status);
+		Assert.Equal("open", (await ProbeServices.AppealRows.Get(db, appeal))!.Status);
 	}
 
 	[ProbeTheory]
@@ -279,7 +279,7 @@ public class AppealsProbeTests
 		await db.SaveChangesAsync();
 		foreach ((long user, long sanction) in new[] { (Player, decided.ID), (Other, escalated.ID), (Reviewer + 1, direct.ID) })
 		{
-			await Database.Appeals.Open(db, user, sanction, "please", DateTime.UtcNow);
+			await ProbeServices.AppealRows.Open(db, user, sanction, "please", DateTime.UtcNow);
 		}
 
 		(_, JsonElement queue) = Read(await StaffSide(probe, null, Permissions.AppealsReview).List(AppealStatuses.Open));

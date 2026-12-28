@@ -18,7 +18,6 @@
 
 using System.Collections.Concurrent;
 using GenOnlineService.Api;
-using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService
@@ -80,31 +79,6 @@ namespace GenOnlineService
 			});
 		}
 
-		public static async Task<Result<FeedbackResponse>> SubmitAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, FeedbackRequest request)
-		{
-			Result<FeedbackReport> report = Validate(request);
-			if (!report.Ok)
-			{
-				return new Failure(report.Code!, report.Params!);
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			long dailyRetryAfterMs = await FeedbackDailyCap.RetryAfterMsAsync(db, me, DateTime.UtcNow);
-			if (dailyRetryAfterMs > 0)
-			{
-				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = dailyRetryAfterMs });
-			}
-			if (!FeedbackRateLimiter.TryConsume(me, out long retryAfterMs))
-			{
-				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });
-			}
-
-			FeedbackReport row = report.Data!;
-			row.ReporterID = me;
-			long id = await global::Database.Feedback.Add(db, row);
-			return Result.Success(new FeedbackResponse { FeedbackId = id });
-		}
-
 		private static string? Clip(string? value, int length)
 		{
 			if (String.IsNullOrWhiteSpace(value))
@@ -148,28 +122,20 @@ namespace GenOnlineService
 			DateTime leaves = newestFirst[cap - 1] + Window;
 			return Math.Max(1, (long)Math.Ceiling((leaves - utcNow).TotalMilliseconds));
 		}
-
-		public static async Task<long> RetryAfterMsAsync(AppDbContext db, long reporterID, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			global::Database.FeedbackSenderScore score = (await global::Database.FeedbackSenderScores.For(db, [reporterID], cancellationToken)).GetValueOrDefault(reporterID);
-			int cap = For(score);
-			List<DateTime> recent = await global::Database.Feedback.RecentTimes(db, reporterID, utcNow - Window, cap, cancellationToken);
-			return RetryAfterMs(recent, cap, utcNow);
-		}
 	}
 
 	// POST /api/v1/feedback allows 5 reports per user in any 10 minute window
-	internal static class FeedbackRateLimiter
+	public sealed class FeedbackRateLimiter
 	{
 		public const int Reports = 5;
 		public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
-		private static readonly ConcurrentDictionary<long, Queue<DateTime>> s_recent = new();
+		private readonly ConcurrentDictionary<long, Queue<DateTime>> m_recent = new();
 
-		public static bool TryConsume(long userID, out long retryAfterMs)
+		public bool TryConsume(long userID, out long retryAfterMs)
 		{
 			DateTime now = DateTime.UtcNow;
-			Queue<DateTime> recent = s_recent.GetOrAdd(userID, _ => new Queue<DateTime>());
+			Queue<DateTime> recent = m_recent.GetOrAdd(userID, _ => new Queue<DateTime>());
 			lock (recent)
 			{
 				while (recent.Count > 0 && now - recent.Peek() >= Window)
@@ -188,9 +154,9 @@ namespace GenOnlineService
 		}
 
 		// For tests
-		internal static void Reset()
+		internal void Reset()
 		{
-			s_recent.Clear();
+			m_recent.Clear();
 		}
 	}
 }

@@ -18,10 +18,8 @@
 
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
@@ -84,11 +82,11 @@ namespace GenOnlineService.Rest
 	{
 		public const int MaximumSearchLength = 100;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly FeedbackService m_feedback;
 
-		public StaffFeedbackController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public StaffFeedbackController(FeedbackService feedback, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_feedback = feedback;
 		}
 
 		// Unknown values are refused, so a mistyped filter never reads as no reports
@@ -150,10 +148,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(failure.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<FeedbackReport> rows = await Database.Feedback.List(db, filter!, page.Skip, page.PerPage, HttpContext.RequestAborted);
-			Paging.WriteOffsetHeaders(HttpContext, page, await Database.Feedback.Count(db, filter!, HttpContext.RequestAborted));
-			return RestResults.Ok(new StaffFeedbackReports { Reports = await Describe(db, rows) });
+			(int total, StaffFeedbackReports response) = await m_feedback.ListAsync(filter!, page, HttpContext.RequestAborted);
+			Paging.WriteOffsetHeaders(HttpContext, page, total);
+			return RestResults.Ok(response);
 		}
 
 		[AllowSignInCookie]
@@ -163,13 +160,8 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/feedback_reports/{reportID:long}")]
 		public async Task<IActionResult> Get(long reportID)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			FeedbackReport? report = await Database.Feedback.Get(db, reportID, HttpContext.RequestAborted);
-			if (report == null)
-			{
-				return RestResults.NotFound("feedback_report");
-			}
-			return RestResults.Ok((await Describe(db, [report]))[0]);
+			StaffFeedbackReport? report = await m_feedback.GetAsync(reportID, HttpContext.RequestAborted);
+			return report == null ? RestResults.NotFound("feedback_report") : RestResults.Ok(report);
 		}
 
 		[AllowSignInCookie]
@@ -185,12 +177,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("status");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (!await Database.Feedback.SetStatus(db, reportID, status, Me, DateTime.UtcNow, HttpContext.RequestAborted))
-			{
-				return RestResults.NotFound("feedback_report");
-			}
-			return NoContent();
+			return await m_feedback.SetStatusAsync(Me, reportID, status, HttpContext.RequestAborted) ? NoContent() : RestResults.NotFound("feedback_report");
 		}
 
 		[AllowSignInCookie]
@@ -200,35 +187,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/feedback_reports/client_versions")]
 		public async Task<IActionResult> ClientVersions()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			return RestResults.Ok(new StaffFeedbackVersions { ClientVersions = await Database.Feedback.ClientVersions(db, cancellationToken: HttpContext.RequestAborted) });
-		}
-
-		private static async Task<StaffFeedbackReport[]> Describe(AppDbContext db, List<FeedbackReport> reports)
-		{
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, reports.Select(r => r.ReporterID).Concat(reports.Select(r => r.ReviewedBy).OfType<long>()).Distinct());
-			Dictionary<long, Database.FeedbackSenderScore> scores = await Database.FeedbackSenderScores.For(db, reports.Select(r => r.ReporterID).ToArray());
-			return reports.Select(r => new StaffFeedbackReport
-			{
-				Id = r.ID,
-				Reporter = RealtimeMembers.StaffOf(r.ReporterID, names),
-				Category = r.Category,
-				Faction = r.Faction,
-				Description = r.Description,
-				ClientVersion = r.ClientVersion,
-				Game = r.Game,
-				ExeCrc = r.ExeCrc,
-				IniCrc = r.IniCrc,
-				MatchId = r.MatchID,
-				Map = r.Map,
-				Army = r.Army,
-				Frame = r.Frame,
-				CreatedAt = r.CreatedAt,
-				Status = r.Status,
-				ReviewedBy = r.ReviewedBy is long reviewer ? RealtimeMembers.StaffOf(reviewer, names) : null,
-				ReviewedAt = r.ReviewedAt,
-				SenderScore = FeedbackSenderScoreView.Of(scores.GetValueOrDefault(r.ReporterID))
-			}).ToArray();
+			return RestResults.Ok(new StaffFeedbackVersions { ClientVersions = await m_feedback.ClientVersionsAsync(HttpContext.RequestAborted) });
 		}
 	}
 }

@@ -28,15 +28,24 @@ namespace GenOnlineService.Names
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly DisplayNameRepository m_names;
+		private readonly UserRepository m_users;
 		private readonly SessionRevocation m_revocation;
 		private readonly AccessControl m_access;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, SessionRevocation revocation, AccessControl access)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access)
 		{
+			m_users = users;
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_revocation = revocation;
 			m_access = access;
+		}
+
+		// The staff name reset that left the player owing a name, null when no name is owed or a new account owes one
+		public async Task<AuditLogEntry?> OwedResetAsync(long userID)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_users.NameResetEntry(db, userID);
 		}
 
 		public async Task<Result<Empty>> RenameSelfAsync(Int64 me, string? requested)

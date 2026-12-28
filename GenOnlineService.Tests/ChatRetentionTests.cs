@@ -12,7 +12,7 @@ public class ChatRetentionTests
 	private readonly ChatRepository m_chat = new();
 	private readonly ReportRepository m_reports = new();
 
-	private Task<ChatPurgeCounts> Purge(AppDbContext db, DateTime now) => new ChatRetention(m_chat, m_reports, new GroupRepository()).PurgeAsync(db, now);
+	private Task<ChatPurgeCounts> Purge(AppDbContext db, DateTime now) => new ChatRetention(m_chat, m_reports, new GroupRepository(), ProbeServices.FeedbackRows).PurgeAsync(db, now);
 
 	// Only the hourly job asks for it, so nothing else would notice a missing registration
 	[Fact]

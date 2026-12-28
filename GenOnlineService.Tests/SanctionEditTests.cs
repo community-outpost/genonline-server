@@ -234,12 +234,12 @@ public class SanctionEditProbeTests
 		await using AppDbContext db = probe.Open();
 		(long admin, _, long player) = await Seed(db);
 		Sanction ban = await AddSanction(db, player, admin, SanctionTypes.Ban, null);
-		(_, Appeal? appeal) = await Database.Appeals.Open(db, player, ban.ID, "please", DateTime.UtcNow);
+		(_, Appeal? appeal) = await ProbeServices.AppealRows.Open(db, player, ban.ID, "please", DateTime.UtcNow);
 		DateTime now = DateTime.UtcNow;
 
-		Assert.Equal(AppealOutcome.InvalidExpiry, await Database.Appeals.Decide(db, appeal!.ID, AppealStatuses.Shortened, "no", now.AddSeconds(SanctionActions.MaximumDurationS + 60), SanctionActions.ApiActorOf(admin), now));
-		Assert.Equal(AppealOutcome.InvalidExpiry, await Database.Appeals.Decide(db, appeal.ID, AppealStatuses.Shortened, "no", now.AddMinutes(-1), SanctionActions.ApiActorOf(admin), now));
-		Assert.Equal(AppealOutcome.Done, await Database.Appeals.Decide(db, appeal.ID, AppealStatuses.Shortened, "ok", now.AddDays(7), SanctionActions.ApiActorOf(admin), now));
+		Assert.Equal(AppealOutcome.InvalidExpiry, await ProbeServices.AppealRows.Decide(db, appeal!.ID, AppealStatuses.Shortened, "no", now.AddSeconds(SanctionActions.MaximumDurationS + 60), SanctionActions.ApiActorOf(admin), now));
+		Assert.Equal(AppealOutcome.InvalidExpiry, await ProbeServices.AppealRows.Decide(db, appeal.ID, AppealStatuses.Shortened, "no", now.AddMinutes(-1), SanctionActions.ApiActorOf(admin), now));
+		Assert.Equal(AppealOutcome.Done, await ProbeServices.AppealRows.Decide(db, appeal.ID, AppealStatuses.Shortened, "ok", now.AddDays(7), SanctionActions.ApiActorOf(admin), now));
 
 		Sanction saved = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID);
 		Assert.Equal(now.AddDays(7), saved.ExpiresAt!.Value, TimeSpan.FromSeconds(1));

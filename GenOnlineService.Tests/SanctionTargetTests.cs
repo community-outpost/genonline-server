@@ -295,7 +295,7 @@ public class LiftHardwareProbeTests
 		http.Request.Body = new MemoryStream(json);
 		http.Request.ContentLength = json.Length;
 		http.Request.ContentType = "application/json";
-		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan), GenOnlineService.Identity.AccessControl.Shared, ProbeServices.Sanctions(new OneContextFactory(probe))) { ControllerContext = new ControllerContext { HttpContext = http } };
+		var controller = new StaffAppealsController(ProbeServices.Appeals(new OneContextFactory(probe)), new Grants(Permissions.AppealsReview, Permissions.ModerationBan)) { ControllerContext = new ControllerContext { HttpContext = http } };
 		return await controller.Decide(appealID) switch
 		{
 			JsonResult result => result.StatusCode ?? 200,
@@ -313,7 +313,7 @@ public class LiftHardwareProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		(long moderator, long player, long alt, Sanction ban, Sanction altBan) = await Seed(probe, db);
-		long appeal = (await Database.Appeals.Open(db, player, ban.ID, "that was my brother", DateTime.UtcNow)).Appeal!.ID;
+		long appeal = (await ProbeServices.AppealRows.Open(db, player, ban.ID, "that was my brother", DateTime.UtcNow)).Appeal!.ID;
 
 		// only a lift of a ban unlocks devices
 		Assert.Equal(400, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "uphold", Reason = "no", RemoveHardware = true }));
@@ -341,7 +341,7 @@ public class LiftHardwareProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		(long moderator, long player, _, Sanction ban, Sanction altBan) = await Seed(probe, db);
-		long appeal = (await Database.Appeals.Open(db, player, ban.ID, "please", DateTime.UtcNow)).Appeal!.ID;
+		long appeal = (await ProbeServices.AppealRows.Open(db, player, ban.ID, "please", DateTime.UtcNow)).Appeal!.ID;
 
 		Assert.Equal(200, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "fine" }));
 
@@ -506,7 +506,7 @@ public class LiftHardwareProbeTests
 		await AddDevice(db, admin, DeviceKinds.MachineGuid, 7);
 		Sanction appealed = await AddBan(db, admin, moderator, (DeviceKinds.MachineGuid, 7));
 		Sanction other = await AddBan(db, admin, moderator, (DeviceKinds.MachineGuid, 7));
-		long appeal = (await Database.Appeals.Open(db, admin, appealed.ID, "not me", DateTime.UtcNow)).Appeal!.ID;
+		long appeal = (await ProbeServices.AppealRows.Open(db, admin, appealed.ID, "not me", DateTime.UtcNow)).Appeal!.ID;
 
 		Assert.Equal(403, await DecideAppeal(probe, moderator, appeal, new DecideAppealRequest { Decision = "lift", Reason = "fine", RemoveHardware = true }));
 		Assert.Null((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == appealed.ID)).LiftedAt);
