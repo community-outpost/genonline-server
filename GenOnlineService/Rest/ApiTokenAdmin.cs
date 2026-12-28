@@ -59,6 +59,9 @@ namespace GenOnlineService.Rest
 	// Shared by the CLI and /api/v1; only the CLI is a caller with bFromHost
 	public static class ApiTokenAdmin
 	{
+		// shortcut: one shared instance for the static token code, gone when the tokens become a service that takes it by constructor
+		internal static readonly IntegrationRepository Integrations = new IntegrationRepository();
+
 		public const int MaximumOverlapMinutes = 1440;
 
 		private static readonly Regex s_serviceAccountName = new("^[a-z0-9][a-z0-9_-]{0,63}$", RegexOptions.CultureInvariant);
@@ -298,7 +301,7 @@ namespace GenOnlineService.Rest
 		{
 			if (owner.Kind == ApiTokenOwnerKinds.ServiceAccount)
 			{
-				return (await Database.Integrations.PermissionsOf(db, owner.ID))
+				return (await Integrations.PermissionsOf(db, owner.ID))
 					.ToHashSet(StringComparer.Ordinal);
 			}
 
@@ -361,7 +364,7 @@ namespace GenOnlineService.Rest
 		public static async Task<ApiTokenOwner> OwnerOf(AppDbContext db, ApiToken token)
 		{
 			return token.OwnerServiceID != null
-				? new ApiTokenOwner(ApiTokenOwnerKinds.ServiceAccount, token.OwnerServiceID.Value, "service:" + (await Database.Integrations.NameOf(db, token.OwnerServiceID.Value)))
+				? new ApiTokenOwner(ApiTokenOwnerKinds.ServiceAccount, token.OwnerServiceID.Value, "service:" + (await Integrations.NameOf(db, token.OwnerServiceID.Value)))
 				: ApiTokenOwner.User(token.OwnerUserID!.Value);
 		}
 
@@ -432,13 +435,13 @@ namespace GenOnlineService.Rest
 			CheckServiceAccountName(name);
 			CheckDescription(description);
 
-			if (await Database.Integrations.NameTaken(db, name))
+			if (await Integrations.NameTaken(db, name))
 			{
 				throw new ApiTokenAdminException($"Service account {name} already exists.", Result.Fail(RestCodes.Conflict));
 			}
 
 			var account = new ServiceAccount { Name = name, Description = description, CreatedBy = actor.Label, CreatedAt = DateTime.UtcNow };
-			Database.Integrations.Add(db, account);
+			Integrations.Add(db, account);
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
@@ -463,12 +466,12 @@ namespace GenOnlineService.Rest
 		public static async Task<bool> StageGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
 		{
 			RefuseStaffOnly(permission);
-			if (await Database.Integrations.HasPermission(db, account.ID, permission))
+			if (await Integrations.HasPermission(db, account.ID, permission))
 			{
 				return false;
 			}
 
-			Database.Integrations.AddPermission(db, new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
+			Integrations.AddPermission(db, new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
 			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
 			return true;
 		}
@@ -476,13 +479,13 @@ namespace GenOnlineService.Rest
 		// False when the account does not hold it
 		public static async Task<bool> StageRevokeGrant(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string permission)
 		{
-			ServiceAccountPermission? existing = await Database.Integrations.GetPermissionTracked(db, account.ID, permission);
+			ServiceAccountPermission? existing = await Integrations.GetPermissionTracked(db, account.ID, permission);
 			if (existing == null)
 			{
 				return false;
 			}
 
-			Database.Integrations.RemovePermission(db, existing);
+			Integrations.RemovePermission(db, existing);
 			Database.Moderation.AddAuditRow(db, Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
 			return true;
 		}
