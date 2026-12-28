@@ -2807,12 +2807,13 @@ public async Task FinalizeACChecks()
 		private readonly LobbyIdAllocator m_lobbyIds;
 		private readonly SessionRegistry m_sessions;
 		private readonly MatchmakingQueue m_matchmaking;
+		private readonly MatchResultService m_results;
 		internal MatchmakingQueue Matchmaking => m_matchmaking;
 
 		private readonly IServiceProvider _services;
 		private readonly ILogger<LobbyManager> _logger;
 
-		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking)
+		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results)
 		{
 			_services = services;
 			_logger = logger;
@@ -2821,6 +2822,7 @@ public async Task FinalizeACChecks()
 			m_lobbyIds = lobbyIds;
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
+			m_results = results;
         }
 
         public async Task Cleanup()
@@ -3063,9 +3065,9 @@ public async Task FinalizeACChecks()
 			return lstLobbies;
 		}
 
-		internal static async Task FinalizeMatch(AppDbContext db, Lobby lobby)
+		internal static async Task FinalizeMatch(MatchResultService results, AppDbContext db, Lobby lobby)
 		{
-			var changes = await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+			var changes = await results.FinishAsync(db, lobby);
 			Realtime.RatingChanges.Publish((long)lobby.MatchID, ClientGames.RatedOf(lobby.Game), changes);
 		}
 
@@ -3084,7 +3086,7 @@ public async Task FinalizeACChecks()
 				await lobby.FinalizeGate.WaitAsync();
 				try
 				{
-					await FinalizeMatch(db, lobby);
+					await FinalizeMatch(m_results, db, lobby);
 				}
 				finally
 				{
@@ -3132,9 +3134,9 @@ public async Task FinalizeACChecks()
 				{
 					// the lobby may have started another match while this report waited, and reports that leave the winner open are
 					// settled by who left first, which only the lobby's deletion knows
-					if (lobby.MatchID == matchID && await Database.MatchHistory.IsDecidedByReports(db, (long)matchID))
+					if (lobby.MatchID == matchID && await m_results.IsDecidedByReports(db, (long)matchID))
 					{
-						await FinalizeMatch(db, lobby);
+						await FinalizeMatch(m_results, db, lobby);
 					}
 				}
 				finally

@@ -93,7 +93,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 			services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
 			services.AddSignalR();
 			services.AddSingleton(new PermissionTickets(null, null, "test"));
-			services.AddSingleton(sp => new LobbyManager(sp, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared));
+			services.AddSingleton(sp => new LobbyManager(sp, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!));
 		}, [.. s_clients, .. settings ?? []]);
 		ServiceLocator.Services = browser.Services;
 		SessionRegistry.Shared.Lobbies = browser.Services.GetRequiredService<LobbyManager>();

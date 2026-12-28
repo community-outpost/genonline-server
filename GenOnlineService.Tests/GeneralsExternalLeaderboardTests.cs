@@ -138,7 +138,7 @@ public class GeneralsExternalLeaderboardTests
 			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive { SlotIndex = index, SlotState = (int)EPlayerType.SLOT_OPEN, UserId = -1 }).ToList()
 		});
 		await using AppDbContext db = probe.Open();
-		await MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+		await ProbeServices.Results.FinishAsync(db, lobby);
 	}
 
 	private static Task<int> Publish(ProbeDatabase probe) =>

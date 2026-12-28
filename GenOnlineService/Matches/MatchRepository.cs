@@ -21,6 +21,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService
 {
+	public sealed record MatchTimes(bool HasAi, DateTime StartedAt, DateTime? FinishedAt);
+
 	// The stored matches and their players: the lists and pages read from them, and each write of a match from its start to its end
 	public sealed class MatchRepository
 	{
@@ -269,6 +271,12 @@ namespace GenOnlineService
 			return new MatchAnticheatState(requireAnticheat, slots);
 		}
 
+		public async Task<MatchTimes?> GetTimes(AppDbContext db, long matchId, CancellationToken cancellationToken = default) =>
+			await db.Matches.AsNoTracking().Where(m => m.Id == matchId).Select(m => new MatchTimes(m.HasAi, m.StartedAt, m.FinishedAt)).FirstOrDefaultAsync(cancellationToken);
+
+		public Task<string?> GetRosterType(AppDbContext db, long matchId, CancellationToken cancellationToken = default) =>
+			db.Matches.Where(m => m.Id == matchId).Select(m => (string?)m.RosterType).FirstOrDefaultAsync(cancellationToken);
+
 		public async Task<Dictionary<int, MatchdataMemberModel>> LoadMembersBySlot(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
 		{
 			var players = await db.MatchPlayers.AsNoTracking()
@@ -277,9 +285,6 @@ namespace GenOnlineService
 
 			return players.ToDictionary(p => (int)p.Slot, MatchHistory.ToMemberModel);
 		}
-
-		public async Task<bool> IsDecidedByReports(AppDbContext db, long matchId, CancellationToken cancellationToken = default) =>
-			MatchHistory.IsDecidedByReports(await LoadMembersBySlot(db, matchId, cancellationToken));
 
 		private static MatchHistory_Entry ToEntry(Match match, IEnumerable<MatchPlayer> players)
 		{

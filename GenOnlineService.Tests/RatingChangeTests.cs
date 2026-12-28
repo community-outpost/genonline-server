@@ -54,7 +54,7 @@ public class RatingChangeTests
 			for (int finish = 0; finish < 2; ++finish)
 			{
 				await using AppDbContext db = probe.Open();
-				await LobbyManager.FinalizeMatch(db, FinishedLobby(ClientGames.Generals));
+				await LobbyManager.FinalizeMatch(ProbeServices.Results, db, FinishedLobby(ClientGames.Generals));
 			}
 		}, winner, loser);
 
@@ -63,6 +63,26 @@ public class RatingChangeTests
 		await using AppDbContext check = probe.Open();
 		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(check, [winner, loser], ClientGames.Generals);
 		Assert.Equal((1511, 1389), (stored[winner].Rating, stored[loser].Rating));
+	}
+
+	// Two service copies hold the lobby and finish it together: only one of them counts and rates the match
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TwoCopiesFinishingTheSameMatchCountItOnce(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(long winner, long loser) = await SeedMatch(probe, ClientGames.Generals);
+		await SeedStandings(probe, FinishedLobby(ClientGames.Generals), winner, loser);
+
+		int[] rated = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+		{
+			await using AppDbContext db = probe.Open();
+			return (await ProbeServices.Results.FinishAsync(db, FinishedLobby(ClientGames.Generals))).Count;
+		})));
+
+		Assert.Equal([0, 0, 0, 2], rated.Order());
+		Assert.Equal((true, 6, 1511, 1389), await State(probe, winner, loser));
 	}
 
 	// Zero Hour ratings come from the external leaderboard, and only a quick match counts as rated for the player
@@ -106,13 +126,13 @@ public class RatingChangeTests
 		Assert.Empty(await Recorded(async () =>
 		{
 			await using AppDbContext db = new FailingReadFactory(probe).CreateDbContext();
-			await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(db, lobby));
+			await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(ProbeServices.Results, db, lobby));
 		}, winner, loser));
 		Assert.Equal((false, 0, 1500, 1400), await State(probe, winner, loser));
 
 		await using AppDbContext retry = probe.Open();
 		Assert.Equal([(winner, Change(ClientGames.Generals, 1500, 1511)), (loser, Change(ClientGames.Generals, 1400, 1389))],
-			await Recorded(() => LobbyManager.FinalizeMatch(retry, lobby), winner, loser));
+			await Recorded(() => LobbyManager.FinalizeMatch(ProbeServices.Results, retry, lobby), winner, loser));
 		Assert.Equal((true, 6, 1511, 1389), await State(probe, winner, loser));
 	}
 
@@ -133,14 +153,14 @@ public class RatingChangeTests
 
 		Assert.Empty(await Recorded(async () =>
 		{
-			for (int attempt = 1; attempt < Database.MatchHistory.MaxRatingAttempts; ++attempt)
+			for (int attempt = 1; attempt < MatchResultService.MaxRatingAttempts; ++attempt)
 			{
 				await using AppDbContext db = probe.Open();
-				await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(db, lobby));
+				await Assert.ThrowsAnyAsync<Exception>(() => LobbyManager.FinalizeMatch(ProbeServices.Results, db, lobby));
 			}
 			Assert.Equal((false, 0, 1500, 1400), await State(probe, winner, loser));
 			await using AppDbContext last = probe.Open();
-			await LobbyManager.FinalizeMatch(last, lobby);
+			await LobbyManager.FinalizeMatch(ProbeServices.Results, last, lobby);
 		}, winner, loser));
 		Assert.Equal((true, 0, 1500, 1400), await State(probe, winner, loser));
 	}

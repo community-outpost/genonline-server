@@ -28,7 +28,7 @@ public class DesyncResultTests
 		=> new MatchdataMemberModel { user_id = 100, side = side, team = team, desynced = desynced };
 
 	private static bool Confirmed(params MatchdataMemberModel[] slots)
-		=> Database.MatchHistory.IsConfirmedDesync(slots.Select((m, i) => (i, m)).ToDictionary(p => p.i, p => p.m));
+		=> MatchOutcomes.IsConfirmedDesync(slots.Select((m, i) => (i, m)).ToDictionary(p => p.i, p => p.m));
 
 	[Fact]
 	public void ALoneReportDoesNotVoidTheMatch()
