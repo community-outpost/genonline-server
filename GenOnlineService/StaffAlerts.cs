@@ -16,10 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
-using System.Text.Json;
 
 namespace GenOnlineService
 {
@@ -34,46 +31,6 @@ namespace GenOnlineService
 		public static readonly TimeSpan Period = TimeSpan.FromSeconds(60);
 		// A watermark older than this is from before a stop, so it is moved without an alert and old cases are not posted late
 		public static readonly TimeSpan Stale = TimeSpan.FromMinutes(5);
-
-		private static readonly string[] s_kinds = [CaseSignalKinds.Report, .. CaseSignalKinds.AntiCheat, CaseSignalKinds.RuleMatch];
-
-		// Null when nothing is new, when the watermark was set or reset, or when another copy moved it first
-		public static async Task<StaffAlert?> CheckAsync(AppDbContext db, DateTime now, CancellationToken cancellationToken = default)
-		{
-			// the value column holds JSON
-			string stamp = JsonSerializer.Serialize(now.ToString("O", CultureInfo.InvariantCulture));
-			ApplicationSetting? mark = await db.ApplicationSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == WatermarkKey, cancellationToken);
-			if (mark == null)
-			{
-				db.ApplicationSettings.Add(new ApplicationSetting { Key = WatermarkKey, Value = stamp, UpdatedBy = "staff_alerts", UpdatedAt = now });
-				try
-				{
-					await db.SaveChangesAsync(cancellationToken);
-				}
-				catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-				{
-				}
-				db.ChangeTracker.Clear();
-				return null;
-			}
-
-			int moved = await db.ApplicationSettings.Where(s => s.Key == WatermarkKey && s.Value == mark.Value)
-				.ExecuteUpdateAsync(set => set.SetProperty(s => s.Value, stamp).SetProperty(s => s.UpdatedAt, now), cancellationToken);
-			if (moved == 0 || !DateTime.TryParse(JsonSerializer.Deserialize<string>(mark.Value), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime since) || now - since > Stale)
-			{
-				return null;
-			}
-
-			List<Database.CaseQueueEntry> fresh = (await Database.Cases.Queue(db, s_kinds, cancellationToken)).Values
-				.Where(e => e.FirstAt is DateTime first && first > since && first <= now)
-				.OrderByDescending(e => e.FirstAt).ToList();
-			if (fresh.Count == 0)
-			{
-				return null;
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, fresh.Take(Named).Select(e => e.UserID).ToHashSet());
-			return new StaffAlert(fresh.Count, fresh.Take(Named).Select(e => RealtimeMembers.Of(e.UserID, names)).Select(m => m.Tag == null ? m.Name : m.Name + "#" + m.Tag).ToArray());
-		}
 
 		// Names only: no evidence, no report text and no reporter, because the channel may be read by more people than the portal
 		public static string MessageOf(StaffAlert alert, string? portalOrigin)

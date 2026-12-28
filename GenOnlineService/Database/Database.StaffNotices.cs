@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -70,22 +69,5 @@ namespace Database
 	{
 		public const int Shown = 20;
 		public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
-
-		// Unseen first, then the newest seen ones up to Shown
-		public static async Task<List<StaffNotice>> Recent(AppDbContext db, long userID, CancellationToken cancellationToken = default)
-		{
-			List<StaffNotice> unseen = await db.StaffNotices.AsNoTracking().Where(n => n.UserID == userID && n.SeenAt == null).OrderByDescending(n => n.ID).ToListAsync(cancellationToken);
-			List<StaffNotice> seen = await db.StaffNotices.AsNoTracking().Where(n => n.UserID == userID && n.SeenAt != null).OrderByDescending(n => n.ID).Take(Math.Max(0, Shown - unseen.Count)).ToListAsync(cancellationToken);
-			return [.. unseen, .. seen];
-		}
-
-		public static Task<int> Unseen(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.StaffNotices.AsNoTracking().CountAsync(n => n.UserID == userID && n.SeenAt == null, cancellationToken);
-
-		public static Task<int> MarkSeen(AppDbContext db, long userID, DateTime now, CancellationToken cancellationToken = default) =>
-			db.StaffNotices.Where(n => n.UserID == userID && n.SeenAt == null).ExecuteUpdateAsync(set => set.SetProperty(n => n.SeenAt, now), cancellationToken);
-
-		public static Task<int> Purge(AppDbContext db, DateTime now, CancellationToken cancellationToken = default) =>
-			db.StaffNotices.Where(n => n.CreatedAt < now - Kept).ExecuteDeleteAsync(cancellationToken);
 	}
 }

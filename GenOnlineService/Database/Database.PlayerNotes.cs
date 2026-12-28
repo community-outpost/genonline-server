@@ -56,45 +56,5 @@ namespace Database
 	public static class PlayerNotes
 	{
 		public const int TextMaxLength = 1000;
-
-		public static Task<List<PlayerNote>> List(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.PlayerNotes.AsNoTracking().Where(n => n.UserID == userID && n.DeletedAt == null).OrderByDescending(n => n.ID).ToListAsync(cancellationToken);
-
-		public static Task<int> Count(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.PlayerNotes.AsNoTracking().CountAsync(n => n.UserID == userID && n.DeletedAt == null, cancellationToken);
-
-		public static Task<PlayerNote?> Get(AppDbContext db, long userID, long noteID, CancellationToken cancellationToken = default) =>
-			db.PlayerNotes.AsNoTracking().FirstOrDefaultAsync(n => n.ID == noteID && n.UserID == userID && n.DeletedAt == null, cancellationToken);
-
-		// The note and its audit row are saved together, so no note exists without its audit row
-		public static async Task<PlayerNote> Add(AppDbContext db, ModerationActor actor, long userID, long authorID, string text, DateTime now)
-		{
-			PlayerNote note = new() { UserID = userID, AuthorID = authorID, Text = text, CreatedAt = now };
-			await using var transaction = await db.Database.BeginTransactionAsync();
-			db.PlayerNotes.Add(note);
-			await db.SaveChangesAsync();
-			db.AuditLog.Add(Moderation.Entry(actor, ModerationActions.PlayerNoteAdd, AuditTargetKinds.User, userID, null, new { note_id = note.ID }, now));
-			await db.SaveChangesAsync();
-			await transaction.CommitAsync();
-			db.ChangeTracker.Clear();
-			return note;
-		}
-
-		// False when the note was removed meanwhile
-		public static async Task<bool> Remove(AppDbContext db, ModerationActor actor, long userID, long noteID, long removerID, DateTime now)
-		{
-			await using var transaction = await db.Database.BeginTransactionAsync();
-			int removed = await db.PlayerNotes.Where(n => n.ID == noteID && n.UserID == userID && n.DeletedAt == null)
-				.ExecuteUpdateAsync(set => set.SetProperty(n => n.DeletedAt, now).SetProperty(n => n.DeletedByID, removerID));
-			if (removed == 0)
-			{
-				return false;
-			}
-			db.AuditLog.Add(Moderation.Entry(actor, ModerationActions.PlayerNoteDelete, AuditTargetKinds.User, userID, null, new { note_id = noteID }, now));
-			await db.SaveChangesAsync();
-			await transaction.CommitAsync();
-			db.ChangeTracker.Clear();
-			return true;
-		}
 	}
 }

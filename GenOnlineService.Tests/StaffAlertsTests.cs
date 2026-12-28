@@ -16,8 +16,7 @@ public class StaffAlertsTests
 
 	private static async Task<StaffAlert?> CheckAsync(ProbeDatabase probe, DateTime now)
 	{
-		await using AppDbContext db = probe.Open();
-		return await StaffAlerts.CheckAsync(db, now);
+		return await new StaffAlertService(new ProbeFactory(probe), new StaffAlertRepository(), ProbeServices.CaseRows, new GenOnlineService.Names.DisplayNameRepository()).CheckAsync(now);
 	}
 
 	[ProbeTheory]

@@ -20,7 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using GenOnlineService.Contracts;
 
@@ -61,75 +60,19 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<StaffOverviewSanction> RecentSanctions { get; init; } = [];
 	}
 
-	public static class StaffOverview
-	{
-		public const int RecentCount = 5;
-
-		// playersOnline and lobbiesOpen are this process's live counts, the rest comes from the database.
-		// Matches today are the ones finished since 00:00 UTC, the day of the faction numbers of /api/v1/stats/global,
-		// counted on the finished_at index rather than a scan of every match ever started.
-		public static async Task<StaffOverviewResponse> GetAsync(IDbContextFactory<AppDbContext> dbFactory, CaseService cases, int playersOnline, int lobbiesOpen, IReadOnlyCollection<string> kinds, long me, DateTime utcNow, bool appeals, CancellationToken cancellationToken = default, bool recentSanctions = true)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
-			int matchesToday = await Database.MatchHistory.FinishedSince(db, dayStart, cancellationToken);
-			int openAppeals = appeals ? await Database.Appeals.Count(db, AppealStatuses.Open, cancellationToken) : 0;
-
-			Dictionary<long, Database.CaseQueueEntry> queue = await Database.Cases.Queue(db, kinds, cancellationToken);
-			List<StaffOverviewQueue> waiting = kinds.Select(kind => new StaffOverviewQueue { Kind = kind, Waiting = queue.Values.Sum(e => e.Waiting.GetValueOrDefault(kind)) }).ToList();
-			(_, CasesResponse next) = await cases.QueueAsync(db, kinds, me, "all", 0, RecentCount, cancellationToken);
-
-			// only for staff who read players' records (PermissionGroups.PlayerRecords)
-			List<Sanction> sanctions = recentSanctions ? await Database.Moderation.Newest(db, RecentCount, cancellationToken) : [];
-
-			HashSet<long> userIDs = sanctions.Select(s => s.UserID)
-				.Concat(sanctions.Where(s => s.CreatedByID != null).Select(s => s.CreatedByID!.Value))
-				.ToHashSet();
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, userIDs);
-
-			return new StaffOverviewResponse
-			{
-				PlayersOnline = playersOnline,
-				LobbiesOpen = lobbiesOpen,
-				MatchesToday = matchesToday,
-				PlayersToReview = queue.Count,
-				Waiting = waiting,
-				OpenAppeals = openAppeals,
-				NextCases = next.Cases,
-				RecentSanctions = sanctions.Select(s => new StaffOverviewSanction
-				{
-					Id = s.ID,
-					Type = s.Type,
-					Player = RealtimeMembers.StaffOf(s.UserID, names),
-					Reason = String.IsNullOrEmpty(s.Reason) ? null : s.Reason,
-					CreatedAt = s.CreatedAt,
-					ExpiresAt = s.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : s.ExpiresAt,
-					LiftedAt = s.LiftedAt,
-					CreatedBy = s.CreatedByID is long creator ? RealtimeMembers.StaffOf(creator, names) : null,
-					// a kick or a warning ends as it starts, so it is never active
-					Active = s.Type is not (SanctionTypes.Kick or SanctionTypes.Warn) && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > utcNow)
-				}).ToList()
-			};
-		}
-	}
-
 	// Any staff permission; the anti-cheat and rule match numbers need anticheat.review, as in the inbox. A cookie answer is never cached (ApiAuthentication)
 	[ApiController]
 	[Authorize]
 	public sealed class StaffOverviewController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly StaffWebChatService m_webChat;
+		private readonly StaffOverviewService m_overview;
 		private readonly IAuthorizationService m_authorization;
 		private readonly SessionRegistry m_sessions;
-		private readonly CaseService m_cases;
 
-		public StaffOverviewController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, StaffWebChatService webChat, CaseService cases)
+		public StaffOverviewController(StaffOverviewService overview, IAuthorizationService authorization, SessionRegistry sessions)
 		{
-			m_cases = cases;
-			m_webChat = webChat;
 			m_sessions = sessions;
-			m_dbFactory = dbFactory;
+			m_overview = overview;
 			m_authorization = authorization;
 		}
 
@@ -144,7 +87,7 @@ namespace GenOnlineService.Rest
 			int lobbies = HttpContext.RequestServices.GetService<LobbyManager>()?.GetNumLobbies() ?? 0;
 			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
 			bool records = await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.PlayerRecords);
-			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, m_cases, m_sessions.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
+			return RestResults.Ok(await m_overview.GetAsync(m_sessions.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
 		}
 
 		// The waiting case kinds the caller works, as the case queue counts them: none for staff who work no cases
@@ -183,7 +126,7 @@ namespace GenOnlineService.Rest
 				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.ModerationEscalations))).Succeeded);
 			try
 			{
-				await StaffCounts.StreamAsync(m_dbFactory, m_webChat, scope, Response, TimeProvider.System, StaffCounts.Duration, HttpContext.RequestAborted);
+				await m_overview.StreamCountsAsync(scope, Response, TimeProvider.System, StaffCounts.Duration, HttpContext.RequestAborted);
 			}
 			catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
 			{

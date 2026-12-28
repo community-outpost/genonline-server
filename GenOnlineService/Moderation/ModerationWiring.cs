@@ -40,6 +40,11 @@ namespace GenOnlineService
 				.AddSingleton<ReporterRepository>()
 				.AddSingleton<AppealRepository>()
 				.AddSingleton<OffenceRepository>()
+				.AddSingleton<PlayerNoteRepository>()
+				.AddSingleton<PlayerWatchRepository>()
+				.AddSingleton<StaffNoticeRepository>()
+				.AddSingleton<StaffAlertRepository>()
+				.AddSingleton<ModeratorStatsRepository>()
 				.AddSingleton<OffenceService>()
 				.AddSingleton<SanctionService>()
 				.AddSingleton<SanctionEvidenceService>()
@@ -47,6 +52,12 @@ namespace GenOnlineService
 				.AddSingleton<Rest.CaseService>()
 				.AddSingleton<Rest.CaseMediaService>()
 				.AddSingleton<Rest.ReporterService>()
+				.AddSingleton<Rest.PlayerNoteService>()
+				.AddSingleton<Rest.WatchlistService>()
+				.AddSingleton<Rest.StaffNoticeService>()
+				.AddSingleton<Rest.ModeratorStatsService>()
+				.AddSingleton<Rest.StaffOverviewService>()
+				.AddSingleton<StaffAlertService>()
 				.AddSingleton<EvasionCheck>();
 		}
 	}

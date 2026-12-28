@@ -20,7 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
@@ -65,30 +64,6 @@ namespace GenOnlineService.Rest
 
 		// The author removes a note, and so does staff ranked above the author, the rank rule of the moderation actions
 		public static bool MayRemove(long me, int myRank, long author, int authorRank) => author == me || myRank > authorRank;
-
-		public static async Task<PlayerNotesResponse> ListAsync(AppDbContext db, long userID, long me, CancellationToken cancellationToken)
-		{
-			List<PlayerNote> notes = await Database.PlayerNotes.List(db, userID, cancellationToken);
-			HashSet<long> authors = notes.Select(n => n.AuthorID).ToHashSet();
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, authors);
-			int myRank = await RoleRules.RankAsync(db, me);
-			Dictionary<long, int> ranks = new();
-			foreach (long author in authors)
-			{
-				ranks[author] = await RoleRules.RankAsync(db, author);
-			}
-			return new PlayerNotesResponse
-			{
-				Notes = notes.Select(n => new PlayerNoteView
-				{
-					Id = n.ID,
-					Author = RealtimeMembers.StaffOf(n.AuthorID, names),
-					Text = n.Text,
-					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
-					CanRemove = MayRemove(me, myRank, n.AuthorID, ranks[n.AuthorID])
-				}).ToArray()
-			};
-		}
 	}
 
 	// Never shown to the player. Any staff member reads and adds, and each add and removal is audited
@@ -97,14 +72,14 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class PlayerNotesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly IAuthorizationService m_authorization;
+		private readonly PlayerNoteService m_notes;
 
-		public PlayerNotesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public PlayerNotesController(PlayerNoteService notes)
 		{
-			m_dbFactory = dbFactory;
-			m_authorization = authorization;
+			m_notes = notes;
 		}
+
+		private static IActionResult Answer(Result<PlayerNotesResponse> result) => result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 
 		// A note has a person as author, so a service account token is refused rather than given an id that may name a player
 		private long? Me => RoleRules.AccountOf(CallerActors.Of(User));
@@ -122,12 +97,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(denied);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			return RestResults.Ok(await PlayerNoteActions.ListAsync(db, userID, Me!.Value, HttpContext.RequestAborted));
+			return Answer(await m_notes.ListAsync(userID, Me!.Value, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Adds a staff note about a player.")]
@@ -155,13 +125,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(invalid.Value);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			await Database.PlayerNotes.Add(db, CallerActors.Of(User), userID, Me!.Value, text!, DateTime.UtcNow);
-			return RestResults.Ok(await PlayerNoteActions.ListAsync(db, userID, Me!.Value, HttpContext.RequestAborted));
+			return Answer(await m_notes.AddAsync(CallerActors.Of(User), userID, Me!.Value, text!, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Removes a staff note about a player. The author and staff ranked above the author may.")]
@@ -174,22 +138,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(denied);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			PlayerNote? note = await Database.PlayerNotes.Get(db, userID, noteID, HttpContext.RequestAborted);
-			if (note == null)
-			{
-				return RestResults.NotFound("note");
-			}
-			long me = Me!.Value;
-			if (!PlayerNoteActions.MayRemove(me, await RoleRules.RankAsync(db, me), note.AuthorID, await RoleRules.RankAsync(db, note.AuthorID)))
-			{
-				return RestResults.Fail(Result.Fail(ErrorCodes.ModerationTargetOutranks));
-			}
-			if (!await Database.PlayerNotes.Remove(db, CallerActors.Of(User), userID, noteID, me, DateTime.UtcNow))
-			{
-				return RestResults.NotFound("note");
-			}
-			return NoContent();
+			return await m_notes.RemoveAsync(CallerActors.Of(User), userID, noteID, Me!.Value, HttpContext.RequestAborted) is Failure refused ? RestResults.Fail(refused) : NoContent();
 		}
 	}
 }

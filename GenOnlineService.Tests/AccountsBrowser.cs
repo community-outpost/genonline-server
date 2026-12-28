@@ -229,6 +229,9 @@ internal static class ProbeServices
 
 	public static readonly AppealRepository AppealRows = new();
 
+	public static GenOnlineService.Rest.StaffOverviewService Overview(ProbeDatabase probe) =>
+		new(new ProbeFactory(probe), Cases(new ProbeFactory(probe)), CaseRows, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), new StaffNoticeRepository(), new GenOnlineService.Names.DisplayNameRepository(), WebChat(probe));
+
 	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), CaseRows, Sanctions(factory), AccessControl.Shared);
 

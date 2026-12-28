@@ -178,13 +178,5 @@ namespace Database
 
 		// Another staff member holds a live claim, so the case is theirs to decide
 		public static bool HeldByOther(ModerationCase c, long staffID, DateTime now) => c.ClaimedByID is long holder && holder != staffID && IsLive(c, now);
-
-		// shortcut: the queries live on CaseRepository; these forward to one shared instance for the callers that do not take it by
-		// constructor yet, delete a line when its last caller does
-		private static readonly CaseRepository s_cases = new(new CaseMediaRepository());
-
-		public static Task<Dictionary<long, CaseQueueEntry>> Queue(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.Queue(db, kinds, cancellationToken);
-		public static Task<int> WaitingPlayers(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.WaitingPlayers(db, kinds, cancellationToken);
-		public static Task<int> Escalated(AppDbContext db, CancellationToken cancellationToken = default) => s_cases.Escalated(db, cancellationToken);
 	}
 }

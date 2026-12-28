@@ -16,12 +16,10 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 using GenOnlineService.Contracts;
 
@@ -48,40 +46,17 @@ namespace GenOnlineService.Rest
 		public IReadOnlyList<StaffNoticeView> Notices { get; init; } = [];
 	}
 
-	public static class StaffNoticeActions
-	{
-		public static async Task<StaffNoticesResponse> ListAsync(AppDbContext db, long me, CancellationToken cancellationToken)
-		{
-			List<StaffNotice> notices = await Database.StaffNotices.Recent(db, me, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, notices.SelectMany(n => new[] { n.PlayerID, n.ActorID ?? 0 }).Where(id => id > 0).ToHashSet());
-			return new StaffNoticesResponse
-			{
-				Unseen = notices.Count(n => n.SeenAt == null),
-				Notices = notices.Select(n => new StaffNoticeView
-				{
-					Id = n.ID,
-					Kind = n.Kind,
-					Player = RealtimeMembers.StaffOf(n.PlayerID, names),
-					CaseId = n.CaseID,
-					Actor = n.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null,
-					Note = n.Note,
-					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
-					Seen = n.SeenAt != null
-				}).ToArray()
-			};
-		}
-	}
-
 	// Only the caller's own notices are read, so a player without notices gets an empty list
 	[ApiController]
 	[Authorize]
 	[AllowSignInCookie]
 	public sealed class StaffNoticesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		public StaffNoticesController(IDbContextFactory<AppDbContext> dbFactory)
+		private readonly StaffNoticeService m_notices;
+
+		public StaffNoticesController(StaffNoticeService notices)
 		{
-			m_dbFactory = dbFactory;
+			m_notices = notices;
 		}
 
 		private long? Me => RoleRules.AccountOf(CallerActors.Of(User));
@@ -96,8 +71,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			return RestResults.Ok(await StaffNoticeActions.ListAsync(db, me, HttpContext.RequestAborted));
+			return RestResults.Ok(await m_notices.ListAsync(me, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Marks every staff notice of the caller seen.")]
@@ -110,8 +84,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			await Database.StaffNotices.MarkSeen(db, me, DateTime.UtcNow, HttpContext.RequestAborted);
+			await m_notices.MarkSeenAsync(me, HttpContext.RequestAborted);
 			return NoContent();
 		}
 	}

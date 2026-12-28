@@ -109,10 +109,5 @@ namespace Database
 			DateTime? ended = EndedAt(s, now);
 			return ended == null || now - ended.Value <= Window;
 		}
-
-		// shortcut: for the staff counts and the overview, gone when they take the repository by constructor
-		private static readonly AppealRepository s_appeals = new();
-
-		public static Task<int> Count(AppDbContext db, string? status, CancellationToken cancellationToken = default) => s_appeals.Count(db, status, cancellationToken);
 	}
 }
