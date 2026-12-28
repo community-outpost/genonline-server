@@ -126,5 +126,8 @@ namespace GenOnlineService
 				.ToListAsync(cancellationToken);
 			return counts.ToDictionary(c => c.Reporter, c => new global::Database.FeedbackSenderScore(c.Kept, c.Decided));
 		}
+
+		public Task<int> DeleteOf(AppDbContext db, long userId, CancellationToken cancellationToken = default) =>
+			db.FeedbackReports.Where(e => e.ReporterID == userId).ExecuteDeleteAsync(cancellationToken);
 	}
 }

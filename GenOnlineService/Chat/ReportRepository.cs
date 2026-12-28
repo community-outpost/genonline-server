@@ -151,5 +151,9 @@ namespace GenOnlineService
 
 		public Task<int> DeleteResolvedBefore(AppDbContext db, DateTime cutoff, CancellationToken cancellationToken = default) =>
 			db.PlayerReports.Where(r => r.Status != PlayerReportStatuses.Open && r.ResolvedAt != null && r.ResolvedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+
+		// Open reports keep their evidence until resolved, then the normal purge removes them
+		public Task<int> DeleteResolvedOf(AppDbContext db, long reporterId, CancellationToken cancellationToken = default) =>
+			db.PlayerReports.Where(r => r.ReporterID == reporterId && r.Status != PlayerReportStatuses.Open).ExecuteDeleteAsync(cancellationToken);
 	}
 }

@@ -489,5 +489,15 @@ namespace GenOnlineService
 		{
 			return await ConversationOf(db, message).Where(m => m.ID > message.ID).OrderBy(m => m.ID).Take(Chat.SnapshotContextMessages).ToListAsync(cancellationToken);
 		}
+
+		public Task<int> DeleteMessagesOf(AppDbContext db, long userId, CancellationToken cancellationToken = default) =>
+			db.ChatMessages.Where(m => m.SenderID == userId).ExecuteDeleteAsync(cancellationToken);
+
+		// The user's own markers and those of others in a direct conversation with the user
+		public Task<int> DeleteReadMarkersOf(AppDbContext db, long userId, CancellationToken cancellationToken = default)
+		{
+			string conversationWithUser = Chat.DirectConversationKey(userId);
+			return db.ChatReadMarkers.Where(r => r.UserID == userId || r.Conversation == conversationWithUser).ExecuteDeleteAsync(cancellationToken);
+		}
 	}
 }

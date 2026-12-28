@@ -259,7 +259,7 @@ public class FeedbackTests
 		long otherID = await ProbeServices.FeedbackRows.Add(db, other);
 
 		Assert.Equal(0, await ProbeServices.FeedbackRows.PurgeExpired(db, DateTime.UtcNow));
-		Assert.Equal(1, await global::Database.Feedback.DeleteUserData(db, 5));
+		Assert.Equal(1, await new FeedbackRepository().DeleteOf(db, 5));
 		Assert.Equal(new[] { otherID }, await db.FeedbackReports.AsNoTracking().Select(r => r.ID).ToArrayAsync());
 		Assert.Equal(1, await ProbeServices.FeedbackRows.PurgeExpired(db, DateTime.UtcNow + global::Database.Feedback.Retention + TimeSpan.FromMinutes(1)));
 	}

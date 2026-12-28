@@ -216,7 +216,7 @@ public class MatchSessionTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		AntiCheatReviewRow row = Assert.Single(await AntiCheatReviews.ModulesOfMatch(db, matchID, [first, second]));
+		AntiCheatReviewRow row = Assert.Single(await new AntiCheatRepository().ModulesOfMatch(db, matchID, [first, second]));
 		Assert.Equal((first, "d3d8.dll", "/users/dev/source/repos/build/d3d8.dll", (long?)4096), (row.UserID, row.ModuleName, row.ModulePath, row.ModuleSize));
 	}
 

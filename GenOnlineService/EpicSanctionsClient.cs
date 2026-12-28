@@ -58,6 +58,7 @@ namespace GenOnlineService
 		private readonly IDbContextFactory<AppDbContext>? m_dbFactory;
 		private readonly HttpClient m_http;
 		private readonly TimeProvider m_time;
+		private readonly AntiCheatRepository m_antiCheat;
 
 		private readonly SemaphoreSlim m_tokenLock = new SemaphoreSlim(1, 1);
 		private string? m_token;
@@ -73,12 +74,13 @@ namespace GenOnlineService
 
 		public Settings? Config { get; }
 
-		public EpicSanctionsClient(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory) : this(Load(config), dbFactory, s_httpClient.Value, TimeProvider.System)
+		public EpicSanctionsClient(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory, AntiCheatRepository antiCheat) : this(Load(config), dbFactory, s_httpClient.Value, TimeProvider.System, antiCheat)
 		{
 		}
 
-		internal EpicSanctionsClient(Settings? settings, IDbContextFactory<AppDbContext>? dbFactory, HttpClient http, TimeProvider time)
+		internal EpicSanctionsClient(Settings? settings, IDbContextFactory<AppDbContext>? dbFactory, HttpClient http, TimeProvider time, AntiCheatRepository antiCheat)
 		{
+			m_antiCheat = antiCheat;
 			Config = settings;
 			m_dbFactory = dbFactory;
 			m_http = http;
@@ -108,7 +110,7 @@ namespace GenOnlineService
 					return;
 				}
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				await Database.AntiCheat.RecordEpicSanctions(db, userId, sanctions, m_time.GetUtcNow().UtcDateTime);
+				await m_antiCheat.RecordEpicSanctions(db, userId, sanctions, m_time.GetUtcNow().UtcDateTime);
 			}
 			catch (Exception ex)
 			{

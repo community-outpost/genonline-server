@@ -43,7 +43,7 @@ namespace GenOnlineService.Tests
 		{
 			FakeEpic epic = new();
 			Clock clock = new(Start);
-			return (new EpicSanctionsClient(settings ?? Config, null, new HttpClient(epic), clock), epic, clock);
+			return (new EpicSanctionsClient(settings ?? Config, null, new HttpClient(epic), clock, new AntiCheatRepository()), epic, clock);
 		}
 
 		[Fact]
@@ -132,7 +132,7 @@ namespace GenOnlineService.Tests
 		public async Task AnUnconfiguredClientNeverCallsEpic()
 		{
 			FakeEpic epic = new();
-			EpicSanctionsClient client = new(null, null, new HttpClient(epic), new Clock(Start));
+			EpicSanctionsClient client = new(null, null, new HttpClient(epic), new Clock(Start), new AntiCheatRepository());
 
 			Assert.Null(await client.GetActiveAsync(Puid));
 			await client.CheckAsync(7, Puid);
@@ -204,11 +204,11 @@ namespace GenOnlineService.Tests
 			foreach (IReadOnlyList<EpicSanction> seen in new[] { [ban], [ban, restrict], new List<EpicSanction>() })
 			{
 				await using AppDbContext db = probe.Open();
-				Assert.True(await Database.AntiCheat.RecordEpicSanctions(db, 7, seen, Start));
+				Assert.True(await new AntiCheatRepository().RecordEpicSanctions(db, 7, seen, Start));
 			}
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True(await Database.AntiCheat.RecordEacEvent(db, new EacEventReport(1, 7, 50, 0, "action_required", 1, 6, 0, "seen", Start)));
+				Assert.True(await new AntiCheatRepository().RecordEacEvent(db, new EacEventReport(1, 7, 50, 0, "action_required", 1, 6, 0, "seen", Start)));
 			}
 
 			await using AppDbContext read = probe.Open();
@@ -217,12 +217,12 @@ namespace GenOnlineService.Tests
 				findings.Select(f => (f.ReferenceId, f.SanctionAction, f.PlacedAt, f.ExpiresAt)));
 			Assert.All(findings, f => Assert.Equal(7L, f.UserId));
 
-			Assert.Equal(1, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7));
-			Assert.Equal(2, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Epic).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
+			Assert.Equal(1, await new AntiCheatRepository().Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7));
+			Assert.Equal(2, await new AntiCheatRepository().Rows(read, AntiCheatReviewKinds.Epic).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
 			List<CaseSignalRow> signals = await ProbeServices.CaseRows.Signals(read, 7, null, [AntiCheatReviewKinds.Epic]);
 			Assert.Equal(["ref-1", "ref-2"], signals.OrderBy(s => s.ID).Select(s => s.EpicReferenceId));
-			Assert.Equal(1, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Epic, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
-			Assert.Equal(0, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Eac, [findings[1].ReportId], 7, 99, 5, DateTime.UtcNow));
+			Assert.Equal(1, await new AntiCheatRepository().Decide(read, AntiCheatReviewKinds.Epic, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
+			Assert.Equal(0, await new AntiCheatRepository().Decide(read, AntiCheatReviewKinds.Eac, [findings[1].ReportId], 7, 99, 5, DateTime.UtcNow));
 		}
 
 		[Fact]
