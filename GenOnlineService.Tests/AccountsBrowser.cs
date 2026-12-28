@@ -253,7 +253,7 @@ internal static class ProbeServices
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
-	public static readonly AccountDataDeletion DataDeletion = new(new ChatRepository(), new ReportRepository(), FeedbackRows, GroupRows, GroupChanges);
+	public static readonly AccountDataDeletion DataDeletion = new(new ChatRepository(), new ReportRepository(), FeedbackRows, GroupRows, GroupChanges, new MatchEventRepository());
 
 	public static (ClanService Clans, GroupService Groups, StaffGroupService StaffGroups) GroupServices(IDbContextFactory<AppDbContext> factory)
 	{

@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Identity
 {
 	// The rows an erased account leaves in the chat, reports, matches, feedback and groups
-	public sealed class AccountDataDeletion(ChatRepository messages, ReportRepository reports, FeedbackRepository feedback, GroupRepository groups, GroupChanges groupChanges)
+	public sealed class AccountDataDeletion(ChatRepository messages, ReportRepository reports, FeedbackRepository feedback, GroupRepository groups, GroupChanges groupChanges, MatchEventRepository matchEvents)
 	{
 		// Account deletion removes rows instead of anonymising: sent messages, read markers, resolved reports filed, group memberships and connection reports
 		// Open reports keep their evidence until resolved, then the normal purge removes them
@@ -35,7 +35,7 @@ namespace GenOnlineService.Identity
 			removed += await messages.DeleteReadMarkersOf(db, userId, cancellationToken);
 			removed += await reports.DeleteResolvedOf(db, userId, cancellationToken);
 			removed += await Database.ConnectionReports.DeleteUserData(db, userId, cancellationToken);
-			removed += await Database.MatchEvents.DeleteUserData(db, userId, cancellationToken);
+			removed += await matchEvents.DeleteUserData(db, userId, cancellationToken);
 			removed += await feedback.DeleteOf(db, userId, cancellationToken);
 			removed += await groups.DeleteInvitesOf(db, userId, cancellationToken);
 

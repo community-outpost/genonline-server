@@ -142,7 +142,7 @@ public class GeneralsExternalLeaderboardTests
 	}
 
 	private static Task<int> Publish(ProbeDatabase probe) =>
-		new ExternalLeaderboardPublicationWorker(new ProbeFactory(probe), NullLogger<ExternalLeaderboardPublicationWorker>.Instance, null!).PublishPendingMatches(CancellationToken.None);
+		new ExternalLeaderboardPublicationWorker(new ProbeFactory(probe), NullLogger<ExternalLeaderboardPublicationWorker>.Instance, null!, new MatchRepository(), new MatchPublicationRepository()).PublishPendingMatches(CancellationToken.None);
 
 	private static async Task<EloData?> Stored(ProbeDatabase probe, long user, string game = ClientGames.Generals)
 	{

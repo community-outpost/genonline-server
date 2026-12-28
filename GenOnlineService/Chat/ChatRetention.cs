@@ -21,7 +21,7 @@ using Database;
 namespace GenOnlineService
 {
 	// Removes what the chat keeps for a limited time, and the other records that expire with it. Open reports are never purged.
-	public sealed class ChatRetention(ChatRepository messages, ReportRepository reports, GroupRepository groups, FeedbackRepository feedback)
+	public sealed class ChatRetention(ChatRepository messages, ReportRepository reports, GroupRepository groups, FeedbackRepository feedback, MatchEventRepository matchEvents)
 	{
 		private const int FillBatchSize = 100;
 
@@ -37,7 +37,7 @@ namespace GenOnlineService
 				await reports.DeleteResolvedBefore(db, utcNow - Chat.ResolvedReportRetention, cancellationToken),
 				await ConnectionReports.PurgeExpired(db, utcNow, cancellationToken),
 				await groups.PurgeExpiredInvites(db, utcNow, cancellationToken),
-				await MatchEvents.PurgeExpired(db, utcNow, cancellationToken),
+				await matchEvents.PurgeExpired(db, utcNow, cancellationToken),
 				await feedback.PurgeExpired(db, utcNow, cancellationToken));
 		}
 

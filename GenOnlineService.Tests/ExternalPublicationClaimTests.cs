@@ -26,8 +26,8 @@ public class ExternalPublicationClaimTests
 		await using (AppDbContext a = probe.Open())
 		await using (AppDbContext b = probe.Open())
 		{
-			Assert.True(await Database.MatchHistory.ClaimExternalPublication(a, item, Now, lease, CancellationToken.None));
-			Assert.False(await Database.MatchHistory.ClaimExternalPublication(b, item, Now, lease, CancellationToken.None));
+			Assert.True(await new MatchPublicationRepository().ClaimExternalPublication(a, item, Now, lease, CancellationToken.None));
+			Assert.False(await new MatchPublicationRepository().ClaimExternalPublication(b, item, Now, lease, CancellationToken.None));
 		}
 
 		await using (AppDbContext db = probe.Open())
@@ -38,8 +38,8 @@ public class ExternalPublicationClaimTests
 			Assert.Null(row.PublishedAt);
 
 			Database.ExternalPublicationWorkItem retry = new(77, 2);
-			Assert.False(await Database.MatchHistory.ClaimExternalPublication(db, retry, Now, lease, CancellationToken.None));
-			Assert.True(await Database.MatchHistory.ClaimExternalPublication(db, retry, Now + lease, lease, CancellationToken.None));
+			Assert.False(await new MatchPublicationRepository().ClaimExternalPublication(db, retry, Now, lease, CancellationToken.None));
+			Assert.True(await new MatchPublicationRepository().ClaimExternalPublication(db, retry, Now + lease, lease, CancellationToken.None));
 		}
 	}
 
@@ -65,7 +65,7 @@ public class ExternalPublicationClaimTests
 
 		await using (AppDbContext db = probe.Open())
 		{
-			Assert.Equal(Now.AddMinutes(-3), await Database.MatchHistory.GetOldestUnpublishedMatchTime(db, CancellationToken.None));
+			Assert.Equal(Now.AddMinutes(-3), await new MatchPublicationRepository().GetOldestUnpublishedMatchTime(db, CancellationToken.None));
 		}
 	}
 }
