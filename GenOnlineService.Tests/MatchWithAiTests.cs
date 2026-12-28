@@ -39,7 +39,7 @@ public class MatchWithAiTests
 	// one generator, so two matches of a test never share an id
 	private static readonly MatchIdGenerator s_matchIds = new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test");
 
-	private static Task<ulong> Start(AppDbContext db, Lobby lobby) => MatchHistory.CreatePlaceholderMatchHistory(db, lobby, s_matchIds);
+	private static Task<ulong> Start(AppDbContext db, Lobby lobby) => new MatchRepository().CreatePlaceholderMatchHistory(db, lobby, s_matchIds);
 
 	[Theory]
 	[InlineData(2, 0, true)]
@@ -196,7 +196,7 @@ public class MatchWithAiTests
 
 		Lobby lobby = LobbyOf(null, Human(0, Alice, team: 0), Human(1, Bob, team: 0), Ai(2, EPlayerType.SLOT_BRUTAL_AI, team: 1));
 		long matchID = (long)await Start(db, lobby);
-		await MatchHistory.UpdateMatchHistorySetWinFlag(db, (ulong)matchID, 0, true);
+		await new MatchRepository().UpdateMatchHistorySetWinFlag(db, (ulong)matchID, 0, true);
 
 		await MatchHistory.DetermineLobbyWinnerIfNotPresent(db, lobby);
 

@@ -61,8 +61,8 @@ public class MatchHistorySchemaTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		await Database.MatchHistory.FinishMatch(db, 10, default);
-		await Database.MatchHistory.FinishMatch(db, 11, default);
+		await new MatchRepository().FinishMatch(db, 10, default);
+		await new MatchRepository().FinishMatch(db, 11, default);
 
 		Match first = await db.Matches.SingleAsync(m => m.Id == 10);
 		Assert.Equal((short)2, first.TeamSize);
@@ -74,7 +74,7 @@ public class MatchHistorySchemaTests
 		Assert.False(second.Desynced);
 
 		// A desync the player reports after the finish still marks the match
-		await Database.MatchHistory.CommitPlayerOutcome(db, 1, 11, 2, 0, 0, 0, 0, 0, 0, 0, false, true, 600);
+		await new MatchRepository().CommitPlayerOutcome(db, 1, 11, 2, 0, 0, 0, 0, 0, 0, 0, false, true, 600);
 		Assert.True((await db.Matches.SingleAsync(m => m.Id == 11)).Desynced);
 	}
 

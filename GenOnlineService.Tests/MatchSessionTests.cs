@@ -65,7 +65,7 @@ public class MatchSessionTests
 				UserId = index == 0 ? first : index == 1 ? second : -1
 			}).ToList()
 		};
-		return (long)await MatchHistory.CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+		return (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
 	}
 
 	[ProbeTheory]
@@ -187,7 +187,7 @@ public class MatchSessionTests
 		// a later registration and the sign-out leave the match as it started
 		await GameSessionStore.Save(db, first, EUserSessionType.GameClient, new GameSessionRegistration("auth-1", "genonline_generals", "generals", DateTime.UtcNow, 7, 8, 9481));
 		await GameSessionStore.Delete(db, first, EUserSessionType.GameClient);
-		MatchAnticheatState state = await MatchHistory.LoadAnticheatStateAsync(db, required);
+		MatchAnticheatState state = await new MatchRepository().LoadAnticheatStateAsync(db, required);
 		Assert.True(state.RequireAnticheat);
 
 		MatchResponse response = MatchesController.WithAnticheat(new MatchResponse { Slots = [new MatchSlot { UserId = second }, new MatchSlot(), new MatchSlot { UserId = first }] }, state);

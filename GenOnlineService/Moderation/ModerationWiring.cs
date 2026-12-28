@@ -32,6 +32,7 @@ namespace GenOnlineService
 			services.TryAddSingleton<ChatLogRepository>();
 			services.TryAddSingleton<ISanctionNotices, Realtime.RealtimeSanctionNotices>();
 			services.TryAddSingleton<ICaseNotices, Realtime.RealtimeCaseNotices>();
+			services.AddMatches();
 			return services
 				.AddSingleton<SanctionRepository>()
 				.AddSingleton<SanctionEvidenceRepository>()
