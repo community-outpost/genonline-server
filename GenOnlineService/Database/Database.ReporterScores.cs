@@ -49,12 +49,5 @@ namespace Database
 		// A case closed as handled elsewhere is upheld by such a sanction too and otherwise no decision about the reporter at all, so it never scores worse than no action.
 		// A sanction stands when it is no kick and no staff lifted it, a mute an escalation replaced stands, and one an appeal lifted does not.
 		public static bool Standing(Sanction s) => s.Type != SanctionTypes.Kick && (s.LiftedAt == null || s.LiftReason == Moderation.EscalatedLiftReason);
-
-		// shortcut: the queries live on ReporterRepository; these forward to one shared instance for the callers that do not take it by
-		// constructor yet, delete a line when its last caller does
-		private static readonly ReporterRepository s_reporters = new();
-
-		public static Task<HashSet<long>> LiftedOnAppeal(AppDbContext db, IReadOnlyCollection<long> sanctionIDs, CancellationToken cancellationToken = default) => s_reporters.LiftedOnAppeal(db, sanctionIDs, cancellationToken);
-		public static Task<Dictionary<long, ReporterScore>> For(AppDbContext db, IReadOnlyCollection<long> reporterIDs, CancellationToken cancellationToken = default) => s_reporters.For(db, reporterIDs, cancellationToken);
 	}
 }

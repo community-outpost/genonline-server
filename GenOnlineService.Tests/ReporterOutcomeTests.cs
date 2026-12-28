@@ -66,12 +66,12 @@ public class ReporterOutcomeProbeTests
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
 		{
-			(_, ModerationCase? sanctioned, _) = await Database.Cases.Close(db, suspect, [new(CaseSignalKinds.Report, first), new(CaseSignalKinds.Report, second)],
+			(_, ModerationCase? sanctioned, _) = await ProbeServices.CaseRows.Close(db, suspect, [new(CaseSignalKinds.Report, first), new(CaseSignalKinds.Report, second)],
 				moderator, AuditActorKinds.User, ModerationCaseOutcomes.Sanctioned, "staff note", ban, now);
-			await CaseActions.TellReportersAsync(db, sanctioned!.ID);
-			(_, ModerationCase? cleared, _) = await Database.Cases.Close(db, innocent, [new(CaseSignalKinds.Report, dismissed)],
+			await ProbeServices.Cases(new ProbeFactory(probe)).TellReportersAsync(db, sanctioned!.ID);
+			(_, ModerationCase? cleared, _) = await ProbeServices.CaseRows.Close(db, innocent, [new(CaseSignalKinds.Report, dismissed)],
 				moderator, AuditActorKinds.User, ModerationCaseOutcomes.NoAction, null, null, now);
-			await CaseActions.TellReportersAsync(db, cleared!.ID);
+			await ProbeServices.Cases(new ProbeFactory(probe)).TellReportersAsync(db, cleared!.ID);
 		}
 		finally
 		{
@@ -83,11 +83,11 @@ public class ReporterOutcomeProbeTests
 			sent.Select(s => (s.Group, Assert.IsType<ReportOutcomeEvent>(s.Event).ReportId, ((ReportOutcomeEvent)s.Event!).Outcome)).ToArray());
 		Assert.All(sent, s => Assert.Equal(nameof(IRealtimeClient.ReportOutcome), s.Method));
 
-		List<Database.ReporterReport> mine = await Database.ReportOutcomeQueries.Mine(db, witness);
+		List<Database.ReporterReport> mine = await ProbeServices.ReporterRows.Mine(db, witness);
 		Assert.Equal([(dismissed, ReportOutcomes.NoAction), (first, ReportOutcomes.ActionTaken)], mine.Select(r => (r.ID, r.Outcome)).ToArray());
 		Assert.All(mine, r => Assert.NotNull(r.DecidedAt));
-		Assert.Equal(ReportOutcomes.ActionTaken, Assert.Single(await Database.ReportOutcomeQueries.Mine(db, other)).Outcome);
-		Assert.Empty(await Database.ReportOutcomeQueries.Mine(db, suspect));
+		Assert.Equal(ReportOutcomes.ActionTaken, Assert.Single(await ProbeServices.ReporterRows.Mine(db, other)).Outcome);
+		Assert.Empty(await ProbeServices.ReporterRows.Mine(db, suspect));
 	}
 
 	[ProbeTheory]
@@ -110,7 +110,7 @@ public class ReporterOutcomeProbeTests
 			long suspect = await LiveControlsRoomProbeTests.AddUser(db, "Suspect", 4012);
 			long report = await Report(db, me.ID, suspect, PlayerReportCategories.Harassment, DateTime.UtcNow.AddHours(-1));
 			await Report(db, me.ID, moderator, PlayerReportCategories.Other, DateTime.UtcNow);
-			await Database.Cases.Close(db, suspect, [new(CaseSignalKinds.Report, report)], moderator, AuditActorKinds.User, ModerationCaseOutcomes.Sanctioned, "staff note", null, DateTime.UtcNow);
+			await ProbeServices.CaseRows.Close(db, suspect, [new(CaseSignalKinds.Report, report)], moderator, AuditActorKinds.User, ModerationCaseOutcomes.Sanctioned, "staff note", null, DateTime.UtcNow);
 		}
 
 		PageResponse page = await reporter.Get(AccountsController.ReportsPath);

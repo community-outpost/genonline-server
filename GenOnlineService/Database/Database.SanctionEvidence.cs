@@ -74,17 +74,3 @@ public sealed record EvidenceResult(EvidenceOutcome Outcome, IReadOnlyList<strin
 {
 	public static EvidenceResult Failed(EvidenceOutcome outcome) => new(outcome, Array.Empty<string>(), 0);
 }
-
-namespace Database
-{
-	public static class SanctionEvidenceStore
-	{
-		// shortcut: the queries live on SanctionEvidenceRepository; these forward to one shared instance for the callers that do not take it by
-		// constructor yet, delete a line when its last caller does
-		private static readonly SanctionEvidenceRepository s_evidence = new();
-
-		public static Task<EvidenceResult> HoldMatchScreenshots(AppDbContext db, IMatchDataStore? store, Int64 sanctionID, Int64 matchID, ModerationActor actor, DateTime utcNow, CancellationToken cancellationToken = default) => s_evidence.HoldMatchScreenshots(db, store, sanctionID, matchID, actor, utcNow, cancellationToken);
-		public static Task<(int Rows, IReadOnlyList<string> Released)> ReleaseAsync(AppDbContext db, Int64 sanctionID, CancellationToken cancellationToken = default) => s_evidence.ReleaseAsync(db, sanctionID, cancellationToken);
-		public static Task<int> PurgeExpired(AppDbContext db, IMatchDataStore? store, DateTime utcNow, CancellationToken cancellationToken = default) => s_evidence.PurgeExpired(db, store, utcNow, cancellationToken);
-	}
-}

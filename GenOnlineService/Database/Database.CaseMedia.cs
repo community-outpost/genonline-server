@@ -114,30 +114,3 @@ public class CaseMediaConfiguration : IEntityTypeConfiguration<CaseMedia>
 		entity.HasIndex(e => new { e.Source, e.ExternalMediaID }).IsUnique().HasDatabaseName("ux_case_media_source_external");
 	}
 }
-
-namespace Database
-{
-	public static class CaseMediaStore
-	{
-		// shortcut: the queries live on CaseMediaRepository; these forward to one shared instance for the callers that do not take it by
-		// constructor yet, delete a line when its last caller does
-		private static readonly CaseMediaRepository s_media = new();
-
-		public static Task<List<CaseMediaRepository.SignalRow>> SignalRowsOf(AppDbContext db, string kind, long userID, int take, CancellationToken cancellationToken) => s_media.SignalRowsOf(db, kind, userID, take, cancellationToken);
-		public static Task<(int Total, List<CaseMedia> Rows)> HistoryPage(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken) => s_media.HistoryPage(db, userID, signalKinds, kind, skip, take, cancellationToken);
-		public static Task<CaseMedia?> Get(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) => s_media.Get(db, mediaID, cancellationToken);
-		public static Task<CaseMedia> GetExisting(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) => s_media.GetExisting(db, mediaID, cancellationToken);
-		public static void Add(AppDbContext db, CaseMedia media) => s_media.Add(db, media);
-		public static Task<int> Delete(AppDbContext db, long mediaID, CancellationToken cancellationToken = default) => s_media.Delete(db, mediaID, cancellationToken);
-		public static Task<int> LinkUnlinked(AppDbContext db, long mediaID, string signalKind, long signalID, long? caseID, CancellationToken cancellationToken = default) => s_media.LinkUnlinked(db, mediaID, signalKind, signalID, caseID, cancellationToken);
-		public static Task<Dictionary<long, CaseMediaRepository.SignalState>> SignalStatesAsync(AppDbContext db, string kind, long[] ids, CancellationToken cancellationToken) => s_media.SignalStatesAsync(db, kind, ids, cancellationToken);
-		public static Task<Dictionary<CaseSignalKey, List<CaseMedia>>> Of(AppDbContext db, IReadOnlyCollection<CaseSignalKey> signals, CancellationToken cancellationToken = default) => s_media.Of(db, signals, cancellationToken);
-		public static Task<int> CountOf(AppDbContext db, string signalKind, long signalID, CancellationToken cancellationToken = default) => s_media.CountOf(db, signalKind, signalID, cancellationToken);
-		public static Task<int> CountUnlinked(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_media.CountUnlinked(db, userID, cancellationToken);
-		public static Task<int> LinkToCase(AppDbContext db, long userID, string signalKind, long[] signalIDs, long caseID, CancellationToken cancellationToken = default) => s_media.LinkToCase(db, userID, signalKind, signalIDs, caseID, cancellationToken);
-		public static Task<CaseMedia?> FindExternal(AppDbContext db, string source, string externalID, CancellationToken cancellationToken = default) => s_media.FindExternal(db, source, externalID, cancellationToken);
-		public static Task<IReadOnlyList<string>> DeleteOfUser(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_media.DeleteOfUser(db, userID, cancellationToken);
-		public static Task<int> DeleteFiles(IMatchDataStore? store, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) => s_media.DeleteFiles(store, keys, cancellationToken);
-		public static Task<int> PurgeExpired(AppDbContext db, IMatchDataStore? store, DateTime utcNow, CancellationToken cancellationToken = default) => s_media.PurgeExpired(db, store, utcNow, cancellationToken);
-	}
-}

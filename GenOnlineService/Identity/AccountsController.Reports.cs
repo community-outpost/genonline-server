@@ -37,11 +37,7 @@ namespace GenOnlineService.Identity
 				return redirect!;
 			}
 
-			List<Database.ReporterReport> reports;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				reports = await Database.ReportOutcomeQueries.Mine(db, user.ID);
-			}
+			List<Database.ReporterReport> reports = await m_reporters.MineAsync(user.ID);
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.Intro(T("Reports.Intro")));

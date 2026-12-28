@@ -46,13 +46,11 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class ReporterScoresController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly IAuthorizationService m_authorization;
+		private readonly ReporterService m_reporters;
 
-		public ReporterScoresController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public ReporterScoresController(ReporterService reporters)
 		{
-			m_dbFactory = dbFactory;
-			m_authorization = authorization;
+			m_reporters = reporters;
 		}
 
 		[EndpointSummary("Reads how often the decided reports of one player ended in a sanction.")]
@@ -61,13 +59,8 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/players/{userID:long}/reporter_score")]
 		public async Task<IActionResult> Read(long userID)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			Database.ReporterScore score = (await Database.ReporterScores.For(db, [userID], HttpContext.RequestAborted)).GetValueOrDefault(userID);
-			return RestResults.Ok(new ReporterScoreResponse { ReporterScore = ReporterScoreView.Of(score) });
+			Result<ReporterScoreResponse> score = await m_reporters.ScoreAsync(userID, HttpContext.RequestAborted);
+			return score.Ok ? RestResults.Ok(score.Data!) : RestResults.Fail(new Failure(score.Code!, score.Params!));
 		}
 	}
 }

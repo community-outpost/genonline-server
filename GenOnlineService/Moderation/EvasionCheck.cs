@@ -68,7 +68,7 @@ namespace GenOnlineService
 	}
 
 	// settings is missing in a host that runs no checks
-	public sealed class EvasionCheck(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctions, SanctionRepository repository, EvasionSettings? settings = null)
+	public sealed class EvasionCheck(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctions, SanctionRepository repository, CaseRepository cases, EvasionSettings? settings = null)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(EvasionCheck));
 
@@ -304,7 +304,7 @@ namespace GenOnlineService
 
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
-			Database.Cases.Add(db, new ModerationCase
+			cases.Add(db, new ModerationCase
 			{
 				UserID = userID, Status = ModerationCaseStatuses.Closed, OpenedAt = now, ClosedAt = now, Outcome = ModerationCaseOutcomes.Sanctioned,
 				SanctionID = applied.Data!.SanctionId, Note = Cap($"{reason}, {evidence}")
@@ -315,16 +315,16 @@ namespace GenOnlineService
 		}
 
 		// A pending rule match is what puts a player in the staff queue, and the staff claim opens the case. A pair gets one review, so a dismissal stays dismissed.
-		private static async Task OpenReviewAsync(AppDbContext db, Int64 userID, BannedAccount original, string evidence, DateTime now)
+		private async Task OpenReviewAsync(AppDbContext db, Int64 userID, BannedAccount original, string evidence, DateTime now)
 		{
 						// Facts is a JSON column on some providers, which reorder its keys and have no text search on it
-			List<string> pending = await db.AutomatedRuleMatches.Where(m => m.UserID == userID && m.Trigger == ReviewTrigger).Select(m => m.Facts).ToListAsync();
+			List<string> pending = await cases.RuleMatchFactsOf(db, userID, ReviewTrigger);
 			if (pending.Any(f => System.Text.Json.JsonDocument.Parse(f).RootElement.TryGetProperty("alt_of", out var id) && id.GetInt64() == original.UserID))
 			{
 				return;
 			}
 			string note = Cap($"possible alt of #{original.UserID}, {evidence}");
-			db.AutomatedRuleMatches.Add(new AutomatedRuleMatch
+			cases.AddRuleMatch(db, new AutomatedRuleMatch
 			{
 				RuleID = 0, RuleVersion = 0, UserID = userID, Trigger = ReviewTrigger, MatchedAt = now, Mode = RuleModes.Flag, Outcome = RuleOutcomes.Flagged,
 				ReviewState = RuleReviewStates.Pending, Facts = System.Text.Json.JsonSerializer.Serialize(new { alt_of = original.UserID, note })

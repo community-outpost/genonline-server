@@ -50,11 +50,11 @@ namespace GenOnlineService.Rest
 	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName)]
 	public sealed class MeReportsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly ReporterService m_reporters;
 
-		public MeReportsController(IDbContextFactory<AppDbContext> dbFactory)
+		public MeReportsController(ReporterService reporters)
 		{
-			m_dbFactory = dbFactory;
+			m_reporters = reporters;
 		}
 
 		[EndpointSummary("Lists the reports of the caller with their outcome, newest first.")]
@@ -63,8 +63,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/me/reports")]
 		public async Task<IActionResult> List()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<Database.ReporterReport> rows = await Database.ReportOutcomeQueries.Mine(db, RealtimeClaims.UserID(User), cancellationToken: HttpContext.RequestAborted);
+			List<Database.ReporterReport> rows = await m_reporters.MineAsync(RealtimeClaims.UserID(User), HttpContext.RequestAborted);
 			return RestResults.Ok(new MyReportsResponse { Reports = rows.Select(MyReportResponse.Of).ToArray() });
 		}
 	}

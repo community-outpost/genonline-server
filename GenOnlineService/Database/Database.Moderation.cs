@@ -729,7 +729,7 @@ namespace Database
 
 		// shortcut: the queries of the sanctions live on SanctionRepository; these forward to one shared instance for the callers
 		// that do not take it by constructor yet, delete a line when its last caller does
-		private static readonly SanctionRepository s_sanctions = new();
+		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
 
 		public static Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.SanctionsOf(db, userID, cancellationToken);
 

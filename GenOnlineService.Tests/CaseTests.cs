@@ -220,8 +220,8 @@ public class CaseTests
 		await using AppDbContext first = probe.Open();
 		await using AppDbContext second = probe.Open();
 		ModerationCase?[] claimed = await Task.WhenAll(
-			CaseActions.ClaimNextAsync(first, [CaseSignalKinds.Report], warden, false, CancellationToken.None),
-			CaseActions.ClaimNextAsync(second, [CaseSignalKinds.Report], chief, false, CancellationToken.None));
+			ProbeServices.Cases(new ProbeFactory(probe)).ClaimNextAsync(first, [CaseSignalKinds.Report], warden, false, CancellationToken.None),
+			ProbeServices.Cases(new ProbeFactory(probe)).ClaimNextAsync(second, [CaseSignalKinds.Report], chief, false, CancellationToken.None));
 
 		Assert.All(claimed, c => Assert.NotNull(c));
 		Assert.NotEqual(claimed[0]!.UserID, claimed[1]!.UserID);
@@ -244,14 +244,14 @@ public class CaseTests
 		long chief = await IdOf(probe, "chief@example.org");
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.Cases.Claim(db, staff.Player.ID, chief, DateTime.UtcNow);
+			await ProbeServices.CaseRows.Claim(db, staff.Player.ID, chief, DateTime.UtcNow);
 		}
 
 		await using (AppDbContext db = probe.Open())
 		{
-			Assert.Null(await CaseActions.ClaimNextAsync(db, [CaseSignalKinds.Report], warden, false, CancellationToken.None));
+			Assert.Null(await ProbeServices.Cases(new ProbeFactory(probe)).ClaimNextAsync(db, [CaseSignalKinds.Report], warden, false, CancellationToken.None));
 			// the queue read already skips the claimed player, so the claim itself is tried directly
-			Assert.Null(await Database.Cases.ClaimNext(db, [staff.Player.ID], [CaseSignalKinds.Report], warden, DateTime.UtcNow));
+			Assert.Null(await ProbeServices.CaseRows.ClaimNext(db, [staff.Player.ID], [CaseSignalKinds.Report], warden, DateTime.UtcNow));
 		}
 		Dictionary<string, string> csrf = await staff.Moderator.Csrf();
 		Assert.Equal(204, (await staff.Moderator.SendJson("POST", "/api/v1/admin/cases/claim-next", new { }, csrf)).Status);
@@ -273,11 +273,11 @@ public class CaseTests
 		long warden = await IdOf(probe, "warden@example.org");
 		long chief = await IdOf(probe, "chief@example.org");
 		await using AppDbContext db = probe.Open();
-		ModerationCase own = (await Database.Cases.Claim(db, staff.Player.ID, warden, DateTime.UtcNow)).Case;
+		ModerationCase own = (await ProbeServices.CaseRows.Claim(db, staff.Player.ID, warden, DateTime.UtcNow)).Case;
 
-		ModerationCase? mine = await CaseActions.ClaimNextAsync(db, [CaseSignalKinds.Report], warden, true, CancellationToken.None);
+		ModerationCase? mine = await ProbeServices.Cases(new ProbeFactory(probe)).ClaimNextAsync(db, [CaseSignalKinds.Report], warden, true, CancellationToken.None);
 		Assert.Equal(own.ID, mine?.ID);
-		Assert.Null(await CaseActions.ClaimNextAsync(db, [CaseSignalKinds.Report], chief, true, CancellationToken.None));
+		Assert.Null(await ProbeServices.Cases(new ProbeFactory(probe)).ClaimNextAsync(db, [CaseSignalKinds.Report], chief, true, CancellationToken.None));
 		Assert.Equal(1, await db.ModerationCases.CountAsync(c => c.Status == ModerationCaseStatuses.Open));
 
 		Dictionary<string, string> csrf = await staff.Moderator.Csrf();

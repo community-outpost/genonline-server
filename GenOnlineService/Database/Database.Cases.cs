@@ -183,25 +183,9 @@ namespace Database
 		// constructor yet, delete a line when its last caller does
 		private static readonly CaseRepository s_cases = new(new CaseMediaRepository());
 
-		public static Task<Dictionary<long, ModerationCase>> ByIDs(AppDbContext db, IReadOnlyCollection<long?> caseIDs, CancellationToken cancellationToken = default) => s_cases.ByIDs(db, caseIDs, cancellationToken);
 		public static Task<Dictionary<long, long>> FirstClosedOfSanctions(AppDbContext db, IReadOnlyCollection<long> sanctionIDs) => s_cases.FirstClosedOfSanctions(db, sanctionIDs);
-		public static void Add(AppDbContext db, ModerationCase moderationCase) => s_cases.Add(db, moderationCase);
-		public static Task<Dictionary<long, int>> ClosedCountsOf(AppDbContext db, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default) => s_cases.ClosedCountsOf(db, userIDs, cancellationToken);
 		public static Task<Dictionary<long, CaseQueueEntry>> Queue(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.Queue(db, kinds, cancellationToken);
 		public static Task<int> WaitingPlayers(AppDbContext db, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.WaitingPlayers(db, kinds, cancellationToken);
 		public static Task<int> Escalated(AppDbContext db, CancellationToken cancellationToken = default) => s_cases.Escalated(db, cancellationToken);
-		public static Task<List<CaseSignalRow>> Signals(AppDbContext db, long userID, long? caseID, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) => s_cases.Signals(db, userID, caseID, kinds, cancellationToken);
-		public static Task<ModerationCase?> GetOpen(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_cases.GetOpen(db, userID, cancellationToken);
-		public static Task<ModerationCase?> Get(AppDbContext db, long caseID, CancellationToken cancellationToken = default) => s_cases.Get(db, caseID, cancellationToken);
-		public static Task<Dictionary<long, ModerationCase>> OpenOf(AppDbContext db, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default) => s_cases.OpenOf(db, userIDs, cancellationToken);
-		public static Task<List<ModerationCase>> History(AppDbContext db, long userID, int limit, CancellationToken cancellationToken = default) => s_cases.History(db, userID, limit, cancellationToken);
-		public static Task<CaseClaim> Claim(AppDbContext db, long userID, long staffID, DateTime now, bool takeOver = false, string? note = null, bool senior = false, CancellationToken cancellationToken = default) => s_cases.Claim(db, userID, staffID, now, takeOver, note, senior, cancellationToken);
-		public static Task<ModerationCase?> ClaimNext(AppDbContext db, IReadOnlyList<long> candidates, IReadOnlyCollection<string> kinds, long staffID, DateTime now, bool senior = false, CancellationToken cancellationToken = default) => s_cases.ClaimNext(db, candidates, kinds, staffID, now, senior, cancellationToken);
-		public static Task<int> Touch(AppDbContext db, long userID, long staffID, DateTime now, CancellationToken cancellationToken = default) => s_cases.Touch(db, userID, staffID, now, cancellationToken);
-		public static Task<bool> Release(AppDbContext db, long userID, long staffID, CancellationToken cancellationToken = default) => s_cases.Release(db, userID, staffID, cancellationToken);
-		public static Task<CaseEscalateResult> Escalate(AppDbContext db, long userID, long staffID, string note, DateTime now, CancellationToken cancellationToken = default) => s_cases.Escalate(db, userID, staffID, note, now, cancellationToken);
-		public static Task<CaseEscalateResult> Return(AppDbContext db, long userID, long seniorID, string? note, DateTime now, CancellationToken cancellationToken = default) => s_cases.Return(db, userID, seniorID, note, now, cancellationToken);
-		public static Task<(CaseCloseResult Result, ModerationCase? Case, int Decided)> Close(AppDbContext db, long userID, IReadOnlyCollection<CaseSignalKey> signals, long staffID, string resolvedByKind, string outcome, string? note, long? sanctionID, DateTime now, CancellationToken cancellationToken = default) => s_cases.Close(db, userID, signals, staffID, resolvedByKind, outcome, note, sanctionID, now, cancellationToken);
-		public static Task LockPlayer(AppDbContext db, long userID, CancellationToken cancellationToken) => s_cases.LockPlayer(db, userID, cancellationToken);
 	}
 }
