@@ -50,7 +50,7 @@ public class StaffMatchSearchProbeTests
 		Assert.Equal(new long[] { 3, 2 }, (await Search(probe, new StaffMatchListArgs { From = start.AddMinutes(90), To = start.AddMinutes(210) })).Ids);
 
 		// the lookup of the staff top bar finds a match by its id
-		var lookup = new StaffLookupService(new ProbeFactory(probe), new StaffPlayerRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()), SessionRegistry.Shared);
+		var lookup = ProbeServices.StaffLookup(new ProbeFactory(probe));
 		Assert.Equal(3, (await lookup.LookupAsync("3", antiCheat: false, DateTime.UtcNow)).Match?.Id);
 		Assert.Null((await lookup.LookupAsync("999", antiCheat: false, DateTime.UtcNow)).Match);
 
