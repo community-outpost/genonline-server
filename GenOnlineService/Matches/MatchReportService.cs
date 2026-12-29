@@ -95,7 +95,7 @@ namespace GenOnlineService
 
 			DateTime? urlExpiry = S3CredentialManager.UrlExpiry();
 			MatchResultResponse answer = await MatchActions.BuildAnswerAsync(
-				(fileType, screenshotType) => S3CredentialManager.GetUploadTarget(fileType, screenshotType, matchID, me, slotIndexInLobby, lobbyCreationTime),
+				(fileType, screenshotType) => uploads.IssueAsync(fileType, screenshotType, matchID, me, slotIndexInLobby, lobbyCreationTime),
 				MatchActions.WantsStatsURL(GenOnlineService.Flags.FlagCatalog.Get(MatchActions.StatsUploadFlag, true), request),
 				GenOnlineService.Flags.FlagCatalog.Get(MatchActions.ReplayUploadFlag, true),
 				urlExpiry,

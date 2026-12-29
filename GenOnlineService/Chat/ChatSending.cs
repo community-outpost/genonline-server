@@ -38,8 +38,9 @@ namespace GenOnlineService.Realtime
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly ChatTranslation m_translation;
 		private readonly IChatDelivery m_delivery;
+		private readonly DiscordBot? m_discord;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, DiscordBot? discord = null)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
@@ -49,6 +50,7 @@ namespace GenOnlineService.Realtime
 			m_textRules = textRules;
 			m_translation = translation;
 			m_delivery = delivery;
+			m_discord = discord;
 		}
 
 		internal async Task<ChatRoute> ChannelAsync(Int64 channelID, Int64 author, string storedType, string content)
@@ -198,9 +200,9 @@ namespace GenOnlineService.Realtime
 				await m_delivery.MentionedAsync(author, route.TargetID, message, mentions, () => BlockedOfAsync(author));
 			}
 
-			if (channel && Program.g_Discord != null)
+			if (channel && m_discord != null)
 			{
-				RealtimeOut.Fire(Program.g_Discord.SendNetworkRoomChat((int)route.TargetID, author, displayName, content));
+				RealtimeOut.Fire(m_discord.SendNetworkRoomChat((int)route.TargetID, author, displayName, content));
 			}
 
 			return Result.Success(new SendMessageData { MessageId = messageID });

@@ -41,7 +41,7 @@ namespace GenOnlineService.Tests
 
 		// The reads of RealtimeOut.Sessions in the service: static code that has no constructor. New code takes a
 		// SessionRegistry by its constructor; lower the number as callers move.
-		private const int StaticUsesLeft = 31;
+		private const int StaticUsesLeft = 27;
 
 		// A player without a connection on this copy may be online on another one, so pages, sign-in and staff tools ask PlayerPresence
 		[Fact]

@@ -1970,14 +1970,9 @@ namespace GenOnlineService
 			return String.Equals(Program.g_Config?.GetSection("MatchData").GetValue<string>(modeSetting), "post", StringComparison.OrdinalIgnoreCase);
 		}
 
-		public static async Task<UploadTarget?> GetUploadTarget(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, int slotIndex, DateTime matchStartTime, string modeSetting = "upload_mode")
+		// A signed target for one file of a match, the caller records the row it belongs to. No mode setting means a PUT URL
+		internal static async Task<SignedUpload?> SignAsync(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, DateTime matchStartTime, string? modeSetting)
 		{
-			if (!UsesPostForms(modeSetting))
-			{
-				string? url = await GetPresignedURL(fileType, screenshotTypeIfScreenshot, matchID, userID, slotIndex, matchStartTime);
-				return url == null ? null : new UploadTarget(url);
-			}
-
 			if (!s_uploadsEnabled || m_s3client == null)
 			{
 				return null;
@@ -1990,62 +1985,32 @@ namespace GenOnlineService
 			}
 
 			GetS3Config(out int TTL, out string access_key, out string secret_key, out string bucket_name, out string client_endpoint);
-			IConfigurationSection section = Program.g_Config!.GetSection("MatchData");
-			string region = section.GetValue<string>("s3_region") ?? throw new Exception("s3_region missing in config");
-			long maxBytes = section.GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
-
 			string objectKey = ObjectKey(fileType, file.Value.FileName, matchID, userID, matchStartTime);
-			S3PostForm form = S3PostPolicy.Create(client_endpoint, bucket_name, region, access_key, secret_key, objectKey, file.Value.ContentType,
-				1, maxBytes, DateTime.UtcNow, TimeSpan.FromMinutes(TTL), section.GetValue<string>("s3_object_acl"));
 
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-			await Database.MatchHistory.AttachMatchHistoryMetadata(db, matchID, slotIndex, file.Value.FileName, objectKey, fileType, form.ExpiresAt);
-			MatchFileUploads.Track((long)matchID, slotIndex, objectKey, form.ExpiresAt);
-
-			return new UploadTarget(form.Url, form.Fields.ToDictionary(f => f.Key, f => f.Value));
-		}
-
-		public static async Task<string?> GetPresignedURL(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, int slotIndex, DateTime matchStartTime)
-		{
-			if (!s_uploadsEnabled || m_s3client == null)
+			if (modeSetting != null && UsesPostForms(modeSetting))
 			{
-				return null;
+				IConfigurationSection section = Program.g_Config!.GetSection("MatchData");
+				string region = section.GetValue<string>("s3_region") ?? throw new Exception("s3_region missing in config");
+				long maxBytes = section.GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
+
+				S3PostForm form = S3PostPolicy.Create(client_endpoint, bucket_name, region, access_key, secret_key, objectKey, file.Value.ContentType,
+					1, maxBytes, DateTime.UtcNow, TimeSpan.FromMinutes(TTL), section.GetValue<string>("s3_object_acl"));
+				return new SignedUpload(new UploadTarget(form.Url, form.Fields.ToDictionary(f => f.Key, f => f.Value)), file.Value.FileName, objectKey, form.ExpiresAt);
 			}
-
-			GetS3Config(out int TTL, out string access_key, out string secret_key, out string bucket_name, out string client_endpoint);
-			TimeSpan expiresIn = TimeSpan.FromMinutes(TTL);
-
-			(string FileName, string ContentType)? file = Describe(fileType, screenshotTypeIfScreenshot, matchID, userID);
-			if (file == null)
-			{
-				return null;
-			}
-
-			string objectKey = ObjectKey(fileType, file.Value.FileName, matchID, userID, matchStartTime);
 
 			var request = new GetPreSignedUrlRequest
 			{
 				BucketName = bucket_name,
 				Key = objectKey,
 				Verb = HttpVerb.PUT,
-				Expires = DateTime.UtcNow.Add(expiresIn),
+				Expires = DateTime.UtcNow.AddMinutes(TTL),
 				ContentType = file.Value.ContentType
 			};
-
-			// anytime we get an S3 uri, register the metadata
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-
-			await Database.MatchHistory.AttachMatchHistoryMetadata(db, matchID, slotIndex, file.Value.FileName, objectKey, fileType, request.Expires!.Value);
-			MatchFileUploads.Track((long)matchID, slotIndex, objectKey, request.Expires!.Value);
-
-			return await m_s3client.GetPreSignedURLAsync(request);
+			return new SignedUpload(new UploadTarget(await m_s3client.GetPreSignedURLAsync(request)), file.Value.FileName, objectKey, request.Expires!.Value);
 		}
 	}
 
+	internal sealed record SignedUpload(UploadTarget Target, string FileName, string ObjectKey, DateTime ExpiresAt);
 
 	public static class TURNCredentialManager
 	{

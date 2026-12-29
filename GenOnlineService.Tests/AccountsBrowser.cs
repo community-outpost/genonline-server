@@ -225,7 +225,7 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
 		new(factory, new StaffPlayerRepository(), new InspectionRepository(), Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(),
-			new GameSessions(null), registry ?? SessionRegistry.Shared, new PlayerPresence(registry ?? SessionRegistry.Shared), RatingRows);
+			new GameSessions(null), registry ?? SessionRegistry.Shared, new PlayerPresence(registry ?? SessionRegistry.Shared), RatingRows, new DiscordLinkRepository());
 
 	public static GenOnlineService.Rest.StaffInvestigationService Investigation(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new IdentifierRepository(), new InspectionRepository(), new SanctionRepository(new SanctionEvidenceRepository()), new PlayerPresence(SessionRegistry.Shared));

@@ -316,6 +316,7 @@ namespace GenOnlineService.Identity
 				.AddSingleton<Names.DisplayNameRepository>()
 				.AddSingleton<AccountDataDeletion>()
 				.AddSingleton<AccountSupportService>()
+				.AddSingleton<DiscordLinkService>()
 				.AddSingleton<AgreementService>()
 				.AddSingleton<GameSessionService>()
 				.AddSocial()

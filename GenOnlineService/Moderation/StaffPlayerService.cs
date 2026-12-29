@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
 	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
-		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows)
+		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
 		{
@@ -362,7 +362,7 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			int callerRank = await RoleRules.CallerRankAsync(db, actor);
 			int targetRank = await RoleRules.RankAsync(db, player.Id);
-			Int64? discordBotUser = await Database.DiscordBotLinks.Get(db, player.Id);
+			Int64? discordBotUser = await discordLinks.Get(db, player.Id);
 			return player with
 			{
 				AssignableRoles = RoleRules.Assignable(actor, callerRank, player.Id, targetRank),
