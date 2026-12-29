@@ -92,7 +92,7 @@ public static class DiscordCommands
 		new("resetname", "Takes away a display name; the player chooses a new one at the next sign-in", Permissions.ModerationRename,
 			b => Reason(Player(b), required: false, "Reason kept in the audit log")),
 		new("announce", "Sends an announcement to every online player", Permissions.AnnouncementsSend,
-			b => b.AddOption("message", ApplicationCommandOptionType.String, "Announcement text", isRequired: true, maxLength: Announcements.MaximumLength)),
+			b => b.AddOption("message", ApplicationCommandOptionType.String, "Announcement text", isRequired: true, maxLength: AnnouncementService.MaximumLength)),
 	];
 
 	public static DiscordCommand? Find(string name) => All.FirstOrDefault(c => c.Name == name);
@@ -282,11 +282,10 @@ public static class DiscordCommands
 			case "announce":
 			{
 				string? message = Option<string>(command, "message");
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				(int deliveredTo, Failure? failure) = await Announcements.SendAsync(db, actor, message);
-				return failure != null
-					? $"An announcement is 1 to {Announcements.MaximumLength} characters."
-					: $"The announcement reached {deliveredTo} players.";
+				Result<AnnouncementResponse> sent = await services.GetRequiredService<AnnouncementService>().SendAsync(actor, message);
+				return sent.Ok
+					? $"The announcement reached {sent.Data!.DeliveredTo} players."
+					: $"An announcement is 1 to {AnnouncementService.MaximumLength} characters.";
 			}
 			default:
 				return "Unknown command.";

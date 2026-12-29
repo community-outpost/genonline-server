@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
@@ -26,8 +25,6 @@ namespace GenOnlineService.Catalog
 {
 	public static partial class CatalogStartup
 	{
-		static partial void RegisterMotd() => CatalogSignals.Register(CatalogResources.Motd, MotdUpdates.ReloadAsync);
-
 		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(MotdSeed.EnsureAsync);
 	}
 
@@ -64,52 +61,38 @@ namespace GenOnlineService.Catalog
 		}
 	}
 
-	public static class MotdUpdates
+	// The message of the day this copy last read, so only a changed one is sent
+	public sealed class MotdUpdates
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(MotdUpdates));
-		private static readonly object s_lock = new();
+		private readonly IBroadcastNotices m_notices;
+		private readonly object m_lock = new();
+		private bool m_loaded;
+		private string? m_template;
 
-		private static bool s_loaded;
-		private static string? s_template;
+		public MotdUpdates(IBroadcastNotices notices)
+		{
+			m_notices = notices;
+		}
 
 		public static MotdUpdateEvent Build(string? template, int playersOnline) =>
 			new() { Motd = template == null ? null : ConfigSources.FormatMotd(template, playersOnline) };
 
 		// Every copy reloads on the catalog signal and sends only to its own connections
-		public static async Task ReloadAsync(AppDbContext db)
+		public async Task ReloadAsync(AppDbContext db)
 		{
 			ConfigSources.TryReadMotdSetting(await Database.Upstream.GetSetting(db, SettingKeys.Motd), out string? template);
 
 			bool changed;
-			lock (s_lock)
+			lock (m_lock)
 			{
-				changed = s_loaded && s_template != template;
-				s_loaded = true;
-				s_template = template;
+				changed = m_loaded && m_template != template;
+				m_loaded = true;
+				m_template = template;
 			}
 
 			if (changed)
 			{
-				Publish(template);
-			}
-		}
-
-		private static void Publish(string? template)
-		{
-			try
-			{
-				MotdUpdateEvent update = Build(template, RealtimeOut.Sessions.GetNumberOfUsersOnline());
-				foreach (UserSession session in RealtimeAudience.AllSessions())
-				{
-					if (RealtimeAudience.ConnectionOf(session) != null)
-					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).MotdUpdate(update));
-					}
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogWarning(ex, "MotdUpdate failed");
+				m_notices.MotdChanged(template);
 			}
 		}
 	}

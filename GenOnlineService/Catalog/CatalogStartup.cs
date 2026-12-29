@@ -24,7 +24,6 @@ namespace GenOnlineService.Catalog
 
 		public static async Task RunAsync(AppDbContext db)
 		{
-			RegisterMotd();
 			RegisterPlaylists();
 			RegisterBroadcasts();
 
@@ -40,7 +39,6 @@ namespace GenOnlineService.Catalog
 			await CatalogSignals.ReloadAllAsync(db);
 		}
 
-		static partial void RegisterMotd();
 		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds);
 		static partial void RegisterPlaylists();
 		static partial void RegisterBroadcasts();

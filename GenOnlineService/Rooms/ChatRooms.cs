@@ -426,7 +426,7 @@ namespace GenOnlineService.Catalog
 
 namespace GenOnlineService
 {
-	internal sealed class RoomCatalogEntry
+	public sealed class RoomCatalogEntry
 	{
 		public required int ID { get; init; }
 		public required string Name { get; init; }
@@ -438,7 +438,7 @@ namespace GenOnlineService
 		public string? Game { get; init; }
 	}
 
-	internal sealed class RoomCatalogData
+	public sealed class RoomCatalogData
 	{
 		// The enabled rooms whose parents are enabled too, in the order clients list them
 		public required IReadOnlyList<RoomCatalogEntry> Rooms { get; init; }

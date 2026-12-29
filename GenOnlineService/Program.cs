@@ -1881,6 +1881,7 @@ namespace GenOnlineService
 				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
 				await rooms.SeedAsync();
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
+				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
 				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
 				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
 			}

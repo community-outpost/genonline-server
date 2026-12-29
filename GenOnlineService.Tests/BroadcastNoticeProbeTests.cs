@@ -127,16 +127,15 @@ public class BroadcastNoticeProbeTests
 	// The callers, apart from the checks above
 	private static async Task<(int Reached, string? Code)> Announce(ProbeDatabase probe, string? message)
 	{
-		await using AppDbContext db = probe.Open();
-		(int reached, Failure? failure) = await Announcements.SendAsync(db, s_staff, message);
-		return (reached, failure?.Code);
+		Result<AnnouncementResponse> sent = await new AnnouncementService(new ProbeFactory(probe), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared)).SendAsync(s_staff, message);
+		return (sent.Data?.DeliveredTo ?? 0, sent.Code);
 	}
 
-	private static Func<AppDbContext, Task> Motd() => MotdUpdates.ReloadAsync;
+	private static Func<AppDbContext, Task> Motd() => new MotdUpdates(new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared)).ReloadAsync;
 
-	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository());
+	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
 
-	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices());
+	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
 
 	private static object? Mine(List<(string Group, string Method, object? Event)> sent, string method) =>
 		Assert.Single(sent, s => s.Group == RealtimeGroups.UserGame(Player) && s.Method == method).Event;

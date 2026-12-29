@@ -36,14 +36,16 @@ namespace GenOnlineService.Rooms
 		private readonly RoomRepository m_rooms;
 		private readonly ChatRepository m_chat;
 		private readonly IMessageNotices m_notices;
+		private readonly IBroadcastNotices m_broadcasts;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts)
 		{
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
 			m_chat = chat;
 			m_notices = notices;
+			m_broadcasts = broadcasts;
 		}
 
 		internal RoomCatalogData Current => Volatile.Read(ref m_current)
@@ -85,7 +87,7 @@ namespace GenOnlineService.Rooms
 			RoomCatalogData? previous = Interlocked.Exchange(ref m_current, next);
 			if (previous != null && !previous.Channels().SequenceEqual(next.Channels()))
 			{
-				await RealtimeHub.PublishChannelsAsync(next);
+				await m_broadcasts.RoomsChangedAsync(next);
 			}
 		}
 
@@ -236,7 +238,7 @@ namespace GenOnlineService.Rooms
 
 	public static class RoomWiring
 	{
-		public static IServiceCollection AddRooms(this IServiceCollection services) => services
+		public static IServiceCollection AddRooms(this IServiceCollection services) => services.AddBroadcasts()
 			.AddSingleton<RoomRepository>()
 			.AddSingleton<RoomService>();
 	}
