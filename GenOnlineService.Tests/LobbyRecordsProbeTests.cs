@@ -1,6 +1,9 @@
 using Database;
 using GenOnlineService.Failover;
+using GenOnlineService.Realtime;
+using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
+using System.Reflection;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -32,6 +35,46 @@ public class LobbyRecordsProbeTests
 		}).ToList()
 	}, records: records);
 
+	public class Quiet : DispatchProxy
+	{
+		protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Task.CompletedTask;
+	}
+
+	private sealed class Provider(string name) : ILinkedAccountProvider
+	{
+		public string Name => name;
+
+		public Result<SignInToken> IssueSignInToken(long userID, string displayName) => throw new NotSupportedException();
+
+		public Task<Failure?> LinkAsync(long userID, EUserSessionType sessionType, string proof) => throw new NotSupportedException();
+	}
+
+	// Two players who list the same transport race it against the direct one, but only when it belongs to a registered provider
+	[Theory]
+	[InlineData("eos", ConnectionOrder.RaceStep)]
+	[InlineData("other", ConnectionOrder.DirectStep)]
+	public async Task OnlyTheTransportOfARegisteredProviderIsShared(string registered, int step)
+	{
+		const long Host = 97_411, Guest = 97_412;
+		var records = new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, ProbeServices.SocialSets, null!, null!, ProbeServices.Access, () => [new Provider(registered)]);
+		Lobby lobby = LobbyOf(Host, Guest, records);
+		List<UserSession> sessions = new(); // the lobby holds its sessions weakly
+		foreach (long id in new[] { Host, Guest })
+		{
+			var session = new UserSession(id, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
+			object connection = new();
+			session.ResetPeerTransports(connection);
+			Assert.True(session.SetPeerTransports(connection, ["eos"]));
+			lobby.GetMemberFromUserID(id)!.AttachSession(session);
+			sessions.Add(session);
+		}
+
+		await lobby.RequestSignallingAsync(Host, Guest, null, DispatchProxy.Create<IRealtimeClient, Quiet>());
+
+		Assert.Equal(step, Assert.Single(lobby.CaptureLiveLocked().PeerPairs).Step);
+		GC.KeepAlive(sessions);
+	}
+
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task ALobbyStoresItsMatchItsSuspectsAndTheFavouritesOfItsPlayers(string provider)
@@ -44,7 +87,7 @@ public class LobbyRecordsProbeTests
 		await db.SaveChangesAsync();
 		var matchIds = new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test");
 		var records = new LobbyRecords(new ProbeFactory(probe), new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, new Names.DisplayNameRepository(), ProbeServices.SocialRows, ProbeServices.SocialSets, matchIds,
-			new Service.MatchFileService(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository()));
+			new Service.MatchFileService(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository()), ProbeServices.Access, () => []);
 		Lobby lobby = LobbyOf(host.ID, guest.ID, records);
 
 		await lobby.UpdateState(ELobbyState.INGAME);

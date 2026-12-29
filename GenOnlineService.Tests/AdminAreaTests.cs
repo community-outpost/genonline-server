@@ -92,7 +92,7 @@ internal sealed class AdminBrowser
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
-		services.AddSingleton(SessionRegistry.Shared);
+		services.AddSingleton(ProbeServices.Sessions);
 		services.AddSingleton<PlayerPresence>();
 		services.AddSingleton(ProbeServices.Queue);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);

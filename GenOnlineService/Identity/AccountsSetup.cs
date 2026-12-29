@@ -255,6 +255,7 @@ namespace GenOnlineService.Identity
 			services.TryAddSingleton<SignUpCaptcha>();
 			services.TryAddSingleton<SignUpLimiter>();
 			Realtime.PresenceWiring.AddPresence(services);
+			TextRules.TextRuleWiring.AddTextRules(services);
 			services.TryAddSingleton<Names.PlayerNames>();
 
 			// the device flow's slow_down check reads this clock and cache

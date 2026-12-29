@@ -31,6 +31,7 @@ namespace GenOnlineService.Realtime
 	public sealed class ChatSending
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatRepository m_messages;
 		private readonly SocialRepository m_social;
 		private readonly GroupRepository m_groups;
@@ -42,11 +43,12 @@ namespace GenOnlineService.Realtime
 		private readonly SanctionRepository m_sanctions;
 		private readonly Identity.UserRepository m_users;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
 		{
 			m_users = users;
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_messages = messages;
 			m_social = social;
 			m_groups = groups;
@@ -171,7 +173,7 @@ namespace GenOnlineService.Realtime
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				// mentions resolve on the text as stored and delivered
-				mentions = await ChatMentions.ResolveAsync(db, content, route.Mentionable(), outsidersByTag: channel);
+				mentions = await ChatMentions.ResolveAsync(db, m_liveNames, content, route.Mentionable(), outsidersByTag: channel);
 				stored = await route.Store(db, mentions);
 
 				// ids only, the audit row never holds the chat text

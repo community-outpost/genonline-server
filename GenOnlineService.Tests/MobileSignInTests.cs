@@ -66,7 +66,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 
 	private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 	private readonly object? m_previousHub = s_hub.GetValue(null);
-	private readonly LobbyManager m_previousLobbies = SessionRegistry.Shared.Lobbies;
+	private readonly LobbyManager m_previousLobbies = ProbeServices.Sessions.Lobbies;
 	private readonly LobbyManager m_previousQueueLobbies = ProbeServices.Queue.Lobbies;
 	private readonly IConfiguration? m_previousConfig = Program.g_Config;
 	private long m_userID;
@@ -86,10 +86,10 @@ public sealed class MobileSignInTests : IAsyncLifetime
 	{
 		if (m_userID != 0)
 		{
-			await SessionRegistry.Shared.DisconnectUser(m_userID, CloseCodes.AuthRevoked, false);
+			await ProbeServices.Sessions.DisconnectUser(m_userID, CloseCodes.AuthRevoked, false);
 		}
 		ServiceLocator.Services = m_previousServices;
-		SessionRegistry.Shared.Lobbies = m_previousLobbies;
+		ProbeServices.Sessions.Lobbies = m_previousLobbies;
 		ProbeServices.Queue.Lobbies = m_previousQueueLobbies;
 		s_hub.SetValue(null, m_previousHub);
 		Program.g_Config = m_previousConfig;
@@ -104,11 +104,11 @@ public sealed class MobileSignInTests : IAsyncLifetime
 			services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
 			services.AddSignalR();
 			services.AddSingleton(new PermissionTickets(null, null, "test"));
-			services.AddSingleton(sp => new LobbyManager(ProbeServices.NoRecords, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients));
+			services.AddSingleton(sp => new LobbyManager(ProbeServices.NoRecords, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients));
 		}, [.. s_clients, .. settings ?? []]);
 		ServiceLocator.Services = browser.Services;
-		SessionRegistry.Shared.Lobbies = browser.Services.GetRequiredService<LobbyManager>();
-		ProbeServices.Queue.Lobbies = SessionRegistry.Shared.Lobbies;
+		ProbeServices.Sessions.Lobbies = browser.Services.GetRequiredService<LobbyManager>();
+		ProbeServices.Queue.Lobbies = ProbeServices.Sessions.Lobbies;
 		RealtimeOut.Initialize(browser.Services.GetRequiredService<IHubContext<RealtimeHub, IRealtimeClient>>());
 		await browser.SeedClients();
 		await browser.SignUp("Ranger", "ranger@example.org");
@@ -173,7 +173,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 		Assert.Null(await RealtimeAdmission.CheckAsync(true, caller, null, () => Registrations(browser).LoadAsync(db, userID, type)));
 		var pipes = new Pipes(new Pipe().Reader, new Pipe().Writer);
 		var transport = new HubConnectionContext(new DefaultConnectionContext($"mobile-{type}-{Guid.NewGuid():N}", pipes, pipes), new HubConnectionContextOptions(), NullLoggerFactory.Instance) { Protocol = new JsonHubProtocol() };
-		return (await SessionRegistry.Shared.CreateSession(db, type, false, userID, RealtimeClaims.ClientID(caller), "", "", "", 0, 0, transport, RealtimeClaims.AuthorizationID(caller)))!;
+		return (await ProbeServices.Sessions.CreateSession(db, type, false, userID, RealtimeClaims.ClientID(caller), "", "", "", 0, 0, transport, RealtimeClaims.AuthorizationID(caller)))!;
 	}
 
 	private static async Task<string?> StoredSession(ProbeDatabase probe, long userID, EUserSessionType type)

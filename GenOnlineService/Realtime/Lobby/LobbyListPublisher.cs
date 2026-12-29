@@ -96,7 +96,7 @@ namespace GenOnlineService.Realtime
 			foreach (Watcher watcher in s_watchers.Values)
 			{
 				// a watcher ends with its connection, the hub only learns of it here
-				if (RealtimeLobbies.ConnectionOf(watcher.Session) != watcher.ConnectionID)
+				if (lobbyManager.Sessions.ConnectionOf(watcher.Session) != watcher.ConnectionID)
 				{
 					s_watchers.TryRemove(new KeyValuePair<string, Watcher>(watcher.ConnectionID, watcher));
 					continue;
@@ -125,7 +125,7 @@ namespace GenOnlineService.Realtime
 
 		private static void Publish(LobbyManager lobbyManager, Watcher watcher, IEnumerable<Int64> lobbyIDs)
 		{
-			IRealtimeClient client = RealtimeOut.Session(watcher.Session);
+			IRealtimeClient client = RealtimeOut.Session(lobbyManager.Sessions, watcher.Session);
 			lock (watcher.Lock)
 			{
 				foreach (Int64 lobbyID in lobbyIDs)

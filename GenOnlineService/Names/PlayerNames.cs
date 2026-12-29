@@ -31,9 +31,11 @@ namespace GenOnlineService.Names
 		private readonly SessionRevocation m_revocation;
 		private readonly AccessControl m_access;
 		private readonly INameNotices m_notices;
+		private readonly TextRules.TextRuleService m_textRules;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
 		{
+			m_textRules = textRules;
 			m_users = users;
 			m_dbFactory = dbFactory;
 			m_names = names;
@@ -214,7 +216,7 @@ namespace GenOnlineService.Names
 
 		// reserved words apply unless the owner holds names.protected or the chooser (owner or renaming staff) holds names.unrestricted,
 		// which still never allows the name of an erased account
-		private static Failure? CheckRules(Int64 owner, Int64? actor, string name)
+		private Failure? CheckRules(Int64 owner, Int64? actor, string name)
 		{
 			Failure? invalid = ProfileActions.CheckNameRules(name);
 			if (invalid != null)
@@ -228,7 +230,7 @@ namespace GenOnlineService.Names
 			}
 			if (!StaffRoles.HasPermission(owner, Permissions.NamesProtected))
 			{
-				if (ProfileActions.ReservedNameRefusal(name, owner) is Failure reserved)
+				if (ProfileActions.ReservedNameRefusal(m_textRules.Current, name, owner) is Failure reserved)
 				{
 					return reserved;
 				}

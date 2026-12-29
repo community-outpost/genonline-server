@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -34,14 +36,15 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void TheStaticCallersReadTheSharedRegistry()
+		public async Task ACloseRequestEndsOnlyTheSessionsOfItsOwnRegistry()
 		{
-			Assert.Same(SessionRegistry.Shared, GenOnlineService.Realtime.RealtimeOut.Sessions);
-		}
+			SessionRegistry registry = new SessionRegistry();
+			using IDisposable online = AgreementGateTests.Connected(9_104, "Closing", registry);
+			CloseRequest request = CloseRequest.ForUser(9_104, CloseCodes.AuthRevoked, allowReconnect: false);
 
-		// The reads of RealtimeOut.Sessions in the service: static code that has no constructor. New code takes a
-		// SessionRegistry by its constructor; lower the number as callers move.
-		private const int StaticUsesLeft = 9;
+			Assert.False(await new RealtimeControl(new SessionRegistry()).RequestClose(request));
+			Assert.True(await new RealtimeControl(registry).RequestClose(request));
+		}
 
 		// A player without a connection on this copy may be online on another one, so pages, sign-in and staff tools ask PlayerPresence
 		[Fact]
@@ -65,16 +68,13 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void NoNewCodeReadsTheSessionsStatically()
+		public void NoServiceKeepsASharedInstance()
 		{
 			string service = ServiceFolder();
 			char slash = Path.DirectorySeparatorChar;
-			int uses = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
+			Assert.Empty(Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}"))
-				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bRealtimeOut\.Sessions\b").Count);
-
-			Assert.True(uses <= StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions, {StaticUsesLeft} allowed: take a SessionRegistry by the constructor");
-			Assert.True(uses == StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions are left: lower StaticUsesLeft to {uses}");
+				.Where(file => Regex.IsMatch(File.ReadAllText(file), @"public static \w+\?? Shared \{")).Select(Path.GetFileName));
 		}
 	}
 }

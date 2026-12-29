@@ -42,7 +42,7 @@ public class NameNoticeProbeTests
 			Assert.Equal([(s_audience, "MemberUpdate"), (s_audience, "Notice")], sent.Select(s => (s.Group, s.Method)));
 			Assert.Equal((Player, "Newname"), (((MemberUpdateEvent)sent[0].Event!).Member.Id, ((MemberUpdateEvent)sent[0].Event!).Member.Name));
 			Assert.Equal($"{{\"user_id\":{Player},\"old_name\":\"Oldname\",\"new_name\":\"Newname\"}}", JsonSerializer.Serialize(((NoticeEvent)sent[1].Event!).Params, RealtimeJson.Create()));
-			Assert.Equal("Newname", SessionRegistry.Shared.GetSharedDataForUser(Player)!.m_strDisplayName);
+			Assert.Equal("Newname", ProbeServices.Sessions.GetSharedDataForUser(Player)!.m_strDisplayName);
 
 			sent.Clear();
 			Assert.True((await names.RenameByStaffAsync(s_console, Player, "Thirdname", null)).Ok);
@@ -91,9 +91,52 @@ public class NameNoticeProbeTests
 		});
 	}
 
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnOnlinePlayerIsShownWithTheNameOfTheSessionAndAnyoneElseWithTheStoredOne(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		db.Users.AddRange(User(Player, "Storedname"), User(Stranger, "Stranger"));
+		await db.SaveChangesAsync();
+		using IDisposable online = AgreementGateTests.Connected(Player, "Livename");
+
+		Dictionary<long, (string Name, int Tag)> names = await ProbeServices.LiveNames.OfAsync(db, [Player, Stranger, Player, 9_710_009]);
+
+		Assert.Equal([(Player, "Livename"), (Stranger, "Stranger")], names.OrderBy(n => n.Key).Select(n => (n.Key, n.Value.Name)));
+	}
+
+	// A word staff add counts for the next rename, and the refused name changes and tells nothing
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task ARenameFollowsTheWordsStaffAdd(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await Told(async sent =>
+		{
+			await using AppDbContext db = probe.Open();
+			db.Users.AddRange(User(Player, "Oldname"), User(Friend, "Buddy"));
+			await db.SaveChangesAsync();
+			GenOnlineService.TextRules.TextRuleService rules = ProbeServices.TextRules(new ProbeFactory(probe));
+			await rules.SeedAsync();
+			await rules.ReloadAsync();
+			PlayerNames names = Names(probe, rules);
+			Assert.True((await names.RenameSelfAsync(Player, "Zorblax")).Ok);
+			Assert.True((await names.RenameSelfAsync(Player, "Oldname")).Ok);
+
+			Assert.True((await rules.AddTermAsync(s_console, new GenOnlineService.Rest.TextTermRequest { Term = "zorblax", Language = "en", Category = "insult", Severity = "block", Match = "word" })).Ok);
+			sent.Clear();
+			Assert.Equal(ErrorCodes.NameReserved, (await names.RenameSelfAsync(Player, "Zorblax")).Code);
+			Assert.Empty(sent);
+			Assert.Equal("Oldname", (await db.Users.AsNoTracking().SingleAsync(u => u.ID == Player)).Username);
+		});
+	}
+
 	private static User User(long id, string name) => new() { ID = id, Username = name, UsernameNormalized = NameNormalizer.Normalize(name), NameTag = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
 
-	private static PlayerNames Names(ProbeDatabase probe) => new(new ProbeFactory(probe), new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, ProbeServices.NameNotices);
+	private static PlayerNames Names(ProbeDatabase probe, GenOnlineService.TextRules.TextRuleService? rules = null) => new(new ProbeFactory(probe), new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control), ProbeServices.Access, ProbeServices.NameNotices, rules ?? ProbeServices.TextRules(new ProbeFactory(probe)));
 
 	private static Task Reload(AppDbContext db) => new MemberDirectories(new GroupRepository(), ProbeServices.UserRows, ProbeServices.NameNotices).ReloadAsync(db);
 

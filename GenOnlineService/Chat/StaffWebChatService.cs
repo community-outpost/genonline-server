@@ -32,6 +32,7 @@ namespace GenOnlineService.Rest
 	public sealed class StaffWebChatService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatRepository m_messages;
 		private readonly ChatLogRepository m_logs;
 		private readonly SocialRepository m_social;
@@ -43,12 +44,15 @@ namespace GenOnlineService.Rest
 		private readonly IMessageNotices m_notices;
 		private readonly LobbyManager? m_lobbies;
 		private readonly SanctionRepository m_sanctions;
+		private readonly TextRules.TextRuleService m_textRules;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
 		{
+			m_textRules = textRules;
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_messages = messages;
 			m_logs = logs;
 			m_social = social;
@@ -132,8 +136,8 @@ namespace GenOnlineService.Rest
 				Line = line,
 				Held = held,
 				Badges = RealtimeMembers.DisplayTagsOf(row.SenderID, real: true).Badges,
-				Hits = StaffChatHits.Of(line.Text),
-				TranslationHits = StaffChatHits.Of(line.Translation)
+				Hits = StaffChatHits.Of(line.Text, m_textRules.Current),
+				TranslationHits = StaffChatHits.Of(line.Translation, m_textRules.Current)
 			};
 		}
 
@@ -163,7 +167,7 @@ namespace GenOnlineService.Rest
 			rooms.AddRange(m_rooms.Current.Rooms.Where(HoldsPlayers).Select(r => new PortalWebChatRoom { Conversation = Database.Chat.ChannelConversationKey(r.ID), Kind = PortalWebChatKinds.Channel, Name = r.Name, Detail = r.Locked ? "locked" : null, CanPost = true }));
 
 			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(m_messages, m_social, db, me, blocked);
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, direct.Select(d => d.OtherUserID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, direct.Select(d => d.OtherUserID));
 			rooms.AddRange(direct.Where(d => names.ContainsKey(d.OtherUserID)).Select(d => new PortalWebChatRoom
 			{
 				Conversation = Database.Chat.DirectConversationKey(d.OtherUserID),
@@ -204,7 +208,7 @@ namespace GenOnlineService.Rest
 			Dictionary<string, PortalChatConversation> recent = (await m_chatLogs.ConversationsAsync(cancellationToken)).Recent.ToDictionary(c => c.Conversation);
 			List<(Lobby Lobby, long[] People)> live = (m_lobbies?.GetLobbies() ?? []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME)
 				.Select(l => (l, places ? l.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m.UserID).ToArray() : [])).ToList();
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, live.SelectMany(l => l.People));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, live.SelectMany(l => l.People));
 
 			List<PortalWebChatRoom> rooms = [];
 			foreach ((Lobby lobby, long[] people) in live)
@@ -299,7 +303,7 @@ namespace GenOnlineService.Rest
 				more = page.HasMore;
 			}
 
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names)).ToList(), HasMore = more }, null);
 		}
 
@@ -349,7 +353,7 @@ namespace GenOnlineService.Rest
 			(string Name, int Tag) name;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
+				name = (await m_liveNames.OfAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
 			return await m_sending.SendAsync(route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, m_sessions.GetSharedDataForUser(me)));
 		}
@@ -418,7 +422,7 @@ namespace GenOnlineService.Rest
 				}
 				row.Translation = text;
 			}
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, [row!.SenderID]);
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, [row!.SenderID]);
 			return (LineOf(row, me, logs, names), null);
 		}
 
@@ -489,7 +493,7 @@ namespace GenOnlineService.Rest
 						Clan = clan?.Tag,
 						Badges = badges,
 						Group = GroupOf(friends.Contains(m.Id), badges),
-						Status = match ? "match" : lobby != null ? "lobby" : RealtimeMembers.VisibleStatusOf(m.Id) switch { PresenceStatus.Idle => "idle", PresenceStatus.DoNotDisturb => "do_not_disturb", _ => "online" },
+						Status = match ? "match" : lobby != null ? "lobby" : RealtimeMembers.VisibleStatusOf(m_sessions, m.Id) switch { PresenceStatus.Idle => "idle", PresenceStatus.DoNotDisturb => "do_not_disturb", _ => "online" },
 						LobbyId = lobby?.LobbyID,
 						MatchId = match && lobby!.MatchID != 0 ? (long)lobby.MatchID : null
 					};
@@ -579,7 +583,7 @@ namespace GenOnlineService.Rest
 							await ReloadAsync();
 						}
 						rows = rows.Where(r => (r.Kind != ChatMessageKinds.Group || groups.Contains(r.GroupID ?? -1)) && Visible(r, me, logs, blocked)).ToList();
-						Dictionary<long, (string Name, int Tag)> names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
+						Dictionary<long, (string Name, int Tag)> names = rows.Count == 0 ? [] : await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 						foreach (ChatMessage row in rows)
 						{
 							if (time.GetUtcNow().UtcDateTime >= end || !Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || (logs && !ReadsLogs(me)) || !Failover.RealtimeFailover.Serving)

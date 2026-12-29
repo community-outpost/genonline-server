@@ -13,19 +13,19 @@ public class ChatTextRulesTests
 	[InlineData("SHIT happens")]
 	public void FlagWordsDoNotRefuseChat(string text)
 	{
-		Assert.Null(TextChecks.Current.ChatRefusal(text));
+		Assert.Null(TextRuleService.Defaults.ChatRefusal(text));
 	}
 
 	[Fact]
 	public void ExtremeBlockWordsStillRefuseChat()
 	{
-		Assert.Equal(TextChecks.ChatBlocked, TextChecks.Current.ChatRefusal("you kkk")!.Value.Code);
+		Assert.Equal(TextChecks.ChatBlocked, TextRuleService.Defaults.ChatRefusal("you kkk")!.Value.Code);
 	}
 
 	[Fact]
 	public void CleanChatPasses()
 	{
-		Assert.Null(TextChecks.Current.ChatRefusal("good game"));
+		Assert.Null(TextRuleService.Defaults.ChatRefusal("good game"));
 	}
 
 	[Theory]
@@ -35,8 +35,8 @@ public class ChatTextRulesTests
 	[InlineData("Gandalf", TextOutcomes.Allow)]
 	public void DisplayNamesAreCheckedAsBefore(string name, string outcome)
 	{
-		Assert.Equal(outcome, TextChecks.Current.Check(TextKinds.DisplayName, name).Outcome);
-		Assert.Equal(outcome == TextOutcomes.Block, TextChecks.NameRefusal(name) != null);
+		Assert.Equal(outcome, TextRuleService.Defaults.Check(TextKinds.DisplayName, name).Outcome);
+		Assert.Equal(outcome == TextOutcomes.Block, TextRuleService.Defaults.NameRefusal(name) != null);
 	}
 
 	[Theory]
@@ -45,7 +45,7 @@ public class ChatTextRulesTests
 	[InlineData("friendly lobby", false)]
 	public void LobbyNamesAreCheckedAsBefore(string name, bool refused)
 	{
-		Failure? failure = TextChecks.Current.LobbyNameRefusal(name);
+		Failure? failure = TextRuleService.Defaults.LobbyNameRefusal(name);
 		Assert.Equal(refused, failure != null);
 		if (refused)
 		{
@@ -63,7 +63,7 @@ public class ChatTextRulesTests
 	[Fact]
 	public void ChatRefusalCarriesTheCategoryAndNeverTheWord()
 	{
-		Failure refusal = TextChecks.Current.ChatRefusal("you kkk")!.Value;
+		Failure refusal = TextRuleService.Defaults.ChatRefusal("you kkk")!.Value;
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
 	}
 
@@ -93,7 +93,7 @@ public class ChatTextRulesTests
 	[InlineData("admin", "impersonation")]
 	public void DisplayNameRefusalCarriesTheCategory(string name, string category)
 	{
-		Failure refusal = TextChecks.NameRefusal(name)!.Value;
+		Failure refusal = TextRuleService.Defaults.NameRefusal(name)!.Value;
 		Assert.Equal(ErrorCodes.NameReserved, refusal.Code);
 		Assert.Equal("{\"category\":\"" + category + "\"}", Json(refusal.Params));
 	}
@@ -101,7 +101,7 @@ public class ChatTextRulesTests
 	[Fact]
 	public void LobbyNameRefusalCarriesTheCategoryAndNeverTheWord()
 	{
-		Failure refusal = TextChecks.Current.LobbyNameRefusal("fuck lobby")!.Value;
+		Failure refusal = TextRuleService.Defaults.LobbyNameRefusal("fuck lobby")!.Value;
 		Assert.Equal("{\"category\":\"profanity\"}", Json(refusal.Params));
 	}
 

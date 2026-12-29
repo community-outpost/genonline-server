@@ -124,9 +124,9 @@ namespace GenOnlineService.Tests
 		public async Task ALineGoesToTheChannelTheStaffMemberIsIn()
 		{
 			using IDisposable staff = AgreementGateTests.Connected(9001, "ArcticDolphin");
-			SessionRegistry.Shared.GetSessionFromUser(9001, EUserSessionType.GameClient)!.networkRoomID = 3;
+			ProbeServices.Sessions.GetSessionFromUser(9001, EUserSessionType.GameClient)!.networkRoomID = 3;
 
-			Assert.True(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Channel, 3), 9001, "line", [], Record));
+			Assert.True(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Channel, 3), 9001, "line", [], Record));
 
 			(string group, Message message) = Assert.Single(m_sent);
 			Assert.Equal(RealtimeGroups.Channel(3), group);
@@ -139,10 +139,10 @@ namespace GenOnlineService.Tests
 		public async Task NothingGoesToAChannelTheStaffMemberIsNotIn()
 		{
 			using IDisposable staff = AgreementGateTests.Connected(9002, "ArcticDolphin");
-			SessionRegistry.Shared.GetSessionFromUser(9002, EUserSessionType.GameClient)!.networkRoomID = 4;
+			ProbeServices.Sessions.GetSessionFromUser(9002, EUserSessionType.GameClient)!.networkRoomID = 4;
 
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Channel, 3), 9002, "line", [], Record));
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Channel, 3), Outsider, "line", [], Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Channel, 3), 9002, "line", [], Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Channel, 3), Outsider, "line", [], Record));
 			Assert.Empty(m_sent);
 		}
 
@@ -151,7 +151,7 @@ namespace GenOnlineService.Tests
 		{
 			Lobby[] lobbies = [NewLobby(10, 0), NewLobby(11, 0)];
 
-			Assert.True(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Lobby, 10), Host, "line", lobbies, Record));
+			Assert.True(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Lobby, 10), Host, "line", lobbies, Record));
 
 			(string group, Message message) = Assert.Single(m_sent);
 			Assert.Equal("lobby:10", group);
@@ -165,8 +165,8 @@ namespace GenOnlineService.Tests
 		{
 			Lobby[] lobbies = [NewLobby(10, 0)];
 
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Lobby, 10), Outsider, "line", lobbies, Record));
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Lobby, 12), Host, "line", lobbies, Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Lobby, 10), Outsider, "line", lobbies, Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Lobby, 12), Host, "line", lobbies, Record));
 			Assert.Empty(m_sent);
 		}
 
@@ -265,7 +265,7 @@ namespace GenOnlineService.Tests
 		{
 			Lobby[] lobbies = [NewLobby(10, 76), NewLobby(11, 77)];
 
-			Assert.True(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Match, 77), Host, "line", lobbies, Record));
+			Assert.True(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Match, 77), Host, "line", lobbies, Record));
 
 			(string group, Message message) = Assert.Single(m_sent);
 			Assert.Equal("lobby:11", group);
@@ -278,8 +278,8 @@ namespace GenOnlineService.Tests
 		{
 			Lobby[] lobbies = [NewLobby(10, 77)];
 
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Match, 77), Outsider, "line", lobbies, Record));
-			Assert.False(await SanctionNotice.AnnounceAsync(SessionRegistry.Shared, new SanctionPlace(SanctionPlaceKind.Match, 78), Host, "line", lobbies, Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Match, 77), Outsider, "line", lobbies, Record));
+			Assert.False(await SanctionNotice.AnnounceAsync(ProbeServices.Sessions, new SanctionPlace(SanctionPlaceKind.Match, 78), Host, "line", lobbies, Record));
 			Assert.Empty(m_sent);
 		}
 	}

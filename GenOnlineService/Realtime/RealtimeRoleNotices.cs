@@ -52,7 +52,7 @@ namespace GenOnlineService.Realtime
 		}
 	}
 
-	public sealed class RealtimeRoleNotices(SessionRegistry sessions, GroupRepository groups, StaffGroupLinks links, ILogger<RealtimeRoleNotices> log) : IRoleNotices
+	public sealed class RealtimeRoleNotices(SessionRegistry sessions, Names.LiveNames liveNames, GroupRepository groups, StaffGroupLinks links, ILogger<RealtimeRoleNotices> log) : IRoleNotices
 	{
 		public async Task ChangedAsync(AppDbContext db, RolesChange change)
 		{
@@ -78,7 +78,7 @@ namespace GenOnlineService.Realtime
 			{
 				foreach (UserSession session in sessions.GetAllDataFromUser(userID))
 				{
-					RealtimeOut.Fire(send(RealtimeOut.Session(session)));
+					RealtimeOut.Fire(send(RealtimeOut.Session(sessions, session)));
 				}
 			}
 			catch (Exception ex)
@@ -101,7 +101,7 @@ namespace GenOnlineService.Realtime
 			{
 				try
 				{
-					RealtimeOut.Fire(RealtimeOut.Session(session).BadgesUpdate(update));
+					RealtimeOut.Fire(RealtimeOut.Session(sessions, session).BadgesUpdate(update));
 				}
 				catch (Exception ex)
 				{
@@ -133,14 +133,14 @@ namespace GenOnlineService.Realtime
 			List<UserSession> lost = change.Lost.SelectMany(sessions.GetAllDataFromUser).ToList();
 			foreach (UserSession session in lost)
 			{
-				RealtimeOut.Fire(RealtimeOut.Session(session).GroupRemoved(new GroupRemovedEvent { GroupId = change.GroupID, Reason = GroupRemovedReason.Removed }));
+				RealtimeOut.Fire(RealtimeOut.Session(sessions, session).GroupRemoved(new GroupRemovedEvent { GroupId = change.GroupID, Reason = GroupRemovedReason.Removed }));
 			}
 			if (gained.Count > 0 && await groups.GetGroup(db, change.GroupID) is Database.GroupInfo group)
 			{
-				Group wire = RealtimeHub.ToWireGroup(group, await RealtimeHub.NamesAsync(db, group.MemberIDs));
+				Group wire = RealtimeHub.ToWireGroup(group, await liveNames.OfAsync(db, group.MemberIDs));
 				foreach (UserSession session in gained)
 				{
-					RealtimeOut.Fire(RealtimeOut.Session(session).GroupCreate(new GroupEvent { Group = wire }));
+					RealtimeOut.Fire(RealtimeOut.Session(sessions, session).GroupCreate(new GroupEvent { Group = wire }));
 				}
 			}
 		}

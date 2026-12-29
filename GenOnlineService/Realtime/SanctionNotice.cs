@@ -163,14 +163,14 @@ namespace GenOnlineService.Realtime
 			: RealtimeOut.Group(group).MessageCreate(message);
 
 		// A failed line never fails the sanction
-		public static async Task PostAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, LobbyManager? lobbyManager, SanctionPlace place, long staff, long target, SanctionType type, long? durationS)
+		public static async Task PostAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, Names.LiveNames liveNames, LobbyManager? lobbyManager, SanctionPlace place, long staff, long target, SanctionType type, long? durationS)
 		{
 			try
 			{
 				Dictionary<long, (string Name, int Tag)> names;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 				{
-					names = await RealtimeHub.NamesAsync(db, [staff, target]);
+					names = await liveNames.OfAsync(db, [staff, target]);
 				}
 
 				string line = Line(names.TryGetValue(staff, out var staffName) ? staffName.Name : $"user {staff}", names.TryGetValue(target, out var targetName) ? targetName.Name : $"user {target}", type, durationS);

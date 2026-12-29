@@ -32,6 +32,7 @@ namespace GenOnlineService
 	public sealed class ClanService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
 		private readonly GroupChanges m_changes;
 		private readonly Identity.UserRepository m_users;
@@ -42,10 +43,11 @@ namespace GenOnlineService
 		private readonly IGroupNotices m_notices;
 		private readonly SanctionRepository m_sanctions;
 
-		public ClanService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices, SanctionRepository sanctions)
+		public ClanService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices, SanctionRepository sanctions)
 		{
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_groups = groups;
 			m_changes = changes;
 			m_users = users;
@@ -185,7 +187,7 @@ namespace GenOnlineService
 				{
 					return Result.Fail(created.Error!);
 				}
-				names = await RealtimeHub.NamesAsync(db, created.Group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, created.Group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, created.Group.Group.ID, me == caller.Me ? new { kind = "clan", name = request.Name, tag = request.Tag } : new { kind = "clan", name = request.Name, tag = request.Tag, owner = me });
 			}
 
@@ -249,7 +251,7 @@ namespace GenOnlineService
 				}
 
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { before = new { name = before.Group.Name, tag = before.Group.Tag, description = before.Group.Description }, after = new { name = group.Group.Name, tag = group.Group.Tag, description = group.Group.Description } });
 			}
 			finally
@@ -326,7 +328,7 @@ namespace GenOnlineService
 					return Result.Fail(made.Error, made.Max > 0 ? new { Max = made.Max } : null);
 				}
 				created = made.Created;
-				names = await RealtimeHub.NamesAsync(db, [me]);
+				names = await m_liveNames.OfAsync(db, [me]);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupInvite, groupID, new { user_ids = created.Select(i => i.UserID).ToArray() });
 			}
 			finally
@@ -395,7 +397,7 @@ namespace GenOnlineService
 
 				await m_groups.RemoveInvite(db, groupID, me);
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberAdd, groupID, new { user_id = me, via = "invite" });
 			}
 			finally
@@ -462,7 +464,7 @@ namespace GenOnlineService
 
 				await m_groups.SetRank(db, groupID, userID, request.Rank!.Value);
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupRank, groupID, new { user_id = userID, rank = request.Rank.Value.ToString().ToLowerInvariant() });
 			}
 			finally
@@ -506,7 +508,7 @@ namespace GenOnlineService
 					return Result.Fail(ErrorCodes.GroupNotOwner);
 				}
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupTransfer, groupID, new { from = me, to = request.UserId });
 			}
 			finally
@@ -604,7 +606,7 @@ namespace GenOnlineService
 					return Result.Invalid("member_limit");
 				}
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				if (group.Group.Kind != GroupKind.Chat)
 				{
 					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { member_limit = new { before = GroupRules.MemberLimitOf(current.Group), after = limit } });

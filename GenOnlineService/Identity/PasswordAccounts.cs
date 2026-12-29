@@ -55,9 +55,11 @@ namespace GenOnlineService.Identity
 		private readonly UserRepository m_accounts;
 		private readonly RoleRepository m_roles;
 		private readonly DeviceRepository m_devices;
+		private readonly TextRules.TextRuleService m_textRules;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles, DeviceRepository devices)
+		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
 		{
+			m_textRules = textRules;
 			m_devices = devices;
 			m_accountsSettings = settings;
 			m_settings = settings.Password;

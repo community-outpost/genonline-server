@@ -75,7 +75,7 @@ namespace GenOnlineService.Realtime
 				IRealtimeClient audience = RealtimeOut.Groups(Audience(change.UserID));
 				foreach (UserSession session in sessions.GetAllDataFromUser(change.UserID))
 				{
-					await audience.MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(session) });
+					await audience.MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(sessions, session) });
 				}
 
 				if (change.NameChanged)

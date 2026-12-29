@@ -81,9 +81,6 @@ namespace GenOnlineService
 
 	public sealed class SessionRegistry
 	{
-		// The one registry of the running service: the container hands it out and RealtimeOut.Sessions gives it to static code
-		public static SessionRegistry Shared { get; } = new SessionRegistry();
-		
 		// Set once by the host after the container is built: the lobby manager takes this registry, so neither can take the other by constructor
 		internal LobbyManager Lobbies { get; set; } = null!;
 		

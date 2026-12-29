@@ -72,14 +72,14 @@ namespace GenOnlineService
 
 		// The name.reserved refusal of a listed word or null when the name passes, where a word with anything but letters keeps the plugin's NameRules.check
 		// rule: both sides lower-cased with Java's Locale.ROOT rules, then a substring match.
-		public static Failure? ReservedNameRefusal(string name, Int64 userID = 0)
+		public static Failure? ReservedNameRefusal(TextRules.TextRuleSet rules, string name, Int64 userID = 0)
 		{
 			// the name of an erased account must not be taken by a live player
 			if (AccountErasure.IsTombstoneShaped(name))
 			{
 				return Result.Fail(ErrorCodes.NameReserved, new { Category = TextRules.TextCategories.Reserved });
 			}
-			return TextRules.TextChecks.NameRefusal(name, userID);
+			return rules.NameRefusal(name, userID);
 		}
 	}
 }

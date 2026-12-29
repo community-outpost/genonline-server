@@ -102,7 +102,7 @@ public class MatchSessionTests
 
 		using IDisposable one = AgreementGateTests.Connected(first, "Hunter");
 		using IDisposable two = AgreementGateTests.Connected(second, "Friend");
-		SessionRegistry.Shared.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
+		ProbeServices.Sessions.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
 
 		long matchID = await PlayMatch(db, first, second);
 		Assert.NotEqual(0, matchID);
@@ -133,8 +133,8 @@ public class MatchSessionTests
 
 		using IDisposable one = AgreementGateTests.Connected(first, "Hunter");
 		using IDisposable two = AgreementGateTests.Connected(second, "Friend");
-		SessionRegistry.Shared.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
-		SessionRegistry.Shared.GetSessionFromUser(second, EUserSessionType.GameClient)!.SessionEventID = await db.SessionEvents.Where(e => e.UserID == second).Select(e => e.ID).SingleAsync();
+		ProbeServices.Sessions.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
+		ProbeServices.Sessions.GetSessionFromUser(second, EUserSessionType.GameClient)!.SessionEventID = await db.SessionEvents.Where(e => e.UserID == second).Select(e => e.ID).SingleAsync();
 		long matchID = await PlayMatch(db, first, second);
 
 		Dictionary<long, MatchSession> sessions = await new InspectionRepository().GetMatchSessions(db, matchID);

@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
@@ -30,9 +31,6 @@ namespace GenOnlineService.TextRules
 
 		private static readonly ILogger s_log = AppLog.For(typeof(TextRuleService));
 		private static readonly Lazy<TextRuleSet> s_defaults = new(() => new TextRuleSet(TextRuleSeeds.Terms().Select(TextChecks.Info), TextRuleSeeds.Exceptions().Select(TextChecks.Info), String.Empty));
-
-		// shortcut: the rules TextChecks hands to static callers, goes with TextChecks.Current
-		public static TextRuleService? Shared { get; set; }
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly TextRuleRepository m_rules;
@@ -287,8 +285,12 @@ namespace GenOnlineService.TextRules
 
 	public static class TextRuleWiring
 	{
-		public static IServiceCollection AddTextRules(this IServiceCollection services) => services.AddBroadcasts()
-			.AddSingleton<TextRuleRepository>()
-			.AddSingleton<TextRuleService>();
+		public static IServiceCollection AddTextRules(this IServiceCollection services)
+		{
+			services.AddBroadcasts();
+			services.TryAddSingleton<TextRuleRepository>();
+			services.TryAddSingleton<TextRuleService>();
+			return services;
+		}
 	}
 }

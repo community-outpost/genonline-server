@@ -158,9 +158,9 @@ namespace GenOnlineService.Realtime
 		};
 
 		// A member who is not online here, such as one of a restored lobby before it reconnects, shows the name the lobby stored
-		private static Member MemberOf(LobbyMember member) => RealtimeOut.Sessions.GetSharedDataForUser(member.UserID) == null
+		private static Member MemberOf(LobbyMember member) => member.Sessions.GetSharedDataForUser(member.UserID) == null
 			? RealtimeMembers.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
-			: RealtimeMembers.Of(member.UserID);
+			: RealtimeMembers.Of(member.Sessions, member.UserID);
 
 		public static Slot SlotOf(LobbyMember member)
 		{
@@ -178,7 +178,7 @@ namespace GenOnlineService.Realtime
 				Color = member.Color,
 				Team = member.Team < 0 ? null : member.Team,
 				StartPosition = member.StartingPosition,
-				MutedUntil = human ? AccessControl.Shared.GetMute(member.UserID) : null,
+				MutedUntil = human ? member.Records.Access.GetMute(member.UserID) : null,
 				ObserverChatEveryone = human && StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
 			};
 		}
@@ -224,7 +224,7 @@ namespace GenOnlineService.Realtime
 			{
 				Id = lobby.LobbyID,
 				Name = lobby.Name,
-				Host = RealtimeMembers.Of(lobby.Owner),
+				Host = RealtimeMembers.Of(lobby.Sessions, lobby.Owner),
 				State = StageOf(lobby.State),
 				Map = new LobbySummaryMap { Name = lobby.MapName, Official = lobby.IsMapOfficial, Path = lobby.MapPathWire },
 				Players = lobby.NumCurrentPlayers,
@@ -359,8 +359,5 @@ namespace GenOnlineService.Realtime
 
 		// One way delay through fiber at about 200000 km/s
 		private static double PropagationDelayMs(double distanceKm) => distanceKm / 200000.0 * 1000;
-
-		public static string? ConnectionOf(UserSession? session) =>
-			session == null ? null : RealtimeOut.Sessions.GetWebSocketForSession(session)?.ConnectionId;
 	}
 }

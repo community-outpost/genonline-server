@@ -30,26 +30,30 @@ namespace GenOnlineService
 			_ => ClientType.Game,
 		};
 
-		public static string NameOf(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.m_strDisplayName ?? String.Empty;
-
-		// The tag of an online user; 0 when offline or not known
-		public static int TagOf(Int64 userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID)?.m_NameTag ?? 0;
-
-		// displayName and nameTag come from the database for users who may be offline; otherwise the online data is used
-		public static Member Of(Int64 userID, string? displayName = null, ClientType? client = null, int? nameTag = null, bool real = false)
+		// displayName and nameTag as the caller looked them up
+		public static Member Of(Int64 userID, string displayName, ClientType? client = null, int? nameTag = null, bool real = false)
 		{
-			int tag = nameTag ?? (displayName == null ? TagOf(userID) : 0);
 			(IReadOnlyList<string> badges, ClanRef? clan) = DisplayTagsOf(userID, real);
 			return new Member
 			{
 				Id = userID,
-				Name = displayName ?? NameOf(userID),
-				Tag = tag > 0 ? Database.DisplayNames.FormatTag(tag) : null,
+				Name = displayName,
+				Tag = nameTag > 0 ? Database.DisplayNames.FormatTag(nameTag.Value) : null,
 				Badges = badges,
 				Client = client,
 				Clan = clan
 			};
 		}
+
+		// A player online on this copy, under the name of the session
+		public static Member Of(SessionRegistry sessions, Int64 userID, ClientType? client = null)
+		{
+			SharedUserData? online = sessions.GetSharedDataForUser(userID);
+			return Of(userID, online?.m_strDisplayName ?? String.Empty, client, online?.m_NameTag);
+		}
+
+		public static Member Of(SessionRegistry sessions, UserSession session) =>
+			Of(sessions, session.m_UserID, ClientOf(session.GetSessionType())) with { Status = VisibleStatusOf(sessions, session.m_UserID) };
 
 		// The one place that decides the badges and the clan players see for a user: an undercover user shows neither, to everyone including themself.
 		// Staff tools ask for the real ones so moderation is never blind.
@@ -57,18 +61,17 @@ namespace GenOnlineService
 			!real && UndercoverDirectory.Is(userID) ? ([], null) : (RealtimeBadges.For(userID), ClanDirectory.Of(userID));
 
 		// The member of a staff tool, with the real clan and badges
-		public static Member StaffOf(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
-			names.TryGetValue(userID, out (string Name, int Tag) stored) ? Of(userID, stored.Name, null, stored.Tag, real: true) : Of(userID, real: true);
+		public static Member StaffOf(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: true);
 
-		// A name looked up with RealtimeHub.NamesAsync; users not in it fall back to the online data
-		public static Member Of(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
-			names.TryGetValue(userID, out (string Name, int Tag) stored) ? Of(userID, stored.Name, null, stored.Tag) : Of(userID);
+		public static Member Of(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: false);
 
-		public static Member Of(UserSession session) => Of(session.m_UserID, null, ClientOf(session.GetSessionType())) with { Status = VisibleStatusOf(session.m_UserID) };
+		// A user who no longer exists has no name
+		private static Member Named(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names, bool real) =>
+			names.TryGetValue(userID, out (string Name, int Tag) stored) ? Of(userID, stored.Name, null, stored.Tag, real) : Of(userID, String.Empty, real: real);
 
-		public static PresenceStatus? VisibleStatusOf(Int64 userID)
+		public static PresenceStatus? VisibleStatusOf(SessionRegistry sessions, Int64 userID)
 		{
-			PresenceStatus? status = RealtimeOut.Sessions.GetSharedDataForUser(userID)?.PresenceStatus;
+			PresenceStatus? status = sessions.GetSharedDataForUser(userID)?.PresenceStatus;
 			return status == PresenceStatus.Invisible ? null : status;
 		}
 	}

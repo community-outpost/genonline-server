@@ -15,14 +15,14 @@ namespace GenOnlineService.Tests
 		// Only a peer with an EOS id is registered with anti-cheat, so only such a peer is deregistered
 		public InGameDepartureTests()
 		{
-			SessionRegistry.Shared.ApplyMiddlewareIDForUser(Host, "eos-host", false);
-			SessionRegistry.Shared.ApplyMiddlewareIDForUser(Guest, "eos-guest", false);
+			ProbeServices.Sessions.ApplyMiddlewareIDForUser(Host, "eos-host", false);
+			ProbeServices.Sessions.ApplyMiddlewareIDForUser(Guest, "eos-guest", false);
 		}
 
 		public void Dispose()
 		{
-			SessionRegistry.Shared.ClearMiddlewareIDForUser(Host);
-			SessionRegistry.Shared.ClearMiddlewareIDForUser(Guest);
+			ProbeServices.Sessions.ClearMiddlewareIDForUser(Host);
+			ProbeServices.Sessions.ClearMiddlewareIDForUser(Guest);
 		}
 
 		public class Recorder : DispatchProxy

@@ -42,7 +42,7 @@ public class BroadcastNoticeProbeTests
 
 			(int reached, string? code) = await Announce(probe, " Restart at noon ");
 			Assert.Null(code);
-			Assert.Equal(SessionRegistry.Shared.GetNumberOfUsersOnline(), reached);
+			Assert.Equal(ProbeServices.Sessions.GetNumberOfUsersOnline(), reached);
 			AuditLogEntry entry = await db.AuditLog.AsNoTracking().SingleAsync();
 			Assert.Equal((ModerationActions.Announcement, (long?)42, "Restart at noon"), (entry.Action, entry.ActorID, JsonDocument.Parse(entry.Details!).RootElement.GetProperty("message").GetString()));
 			(string group, string method, object? told) = Assert.Single(sent);
@@ -113,7 +113,7 @@ public class BroadcastNoticeProbeTests
 			await rooms.ReloadAsync(db);
 			Assert.Empty(sent);
 
-			UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][Player];
+			UserSession session = ProbeServices.Sessions.GetUserDataCache()[EUserSessionType.GameClient][Player];
 			session.networkRoomID = 2;
 			await db.ChatRooms.Where(r => r.ID == 2).ExecuteUpdateAsync(u => u.SetProperty(r => r.Enabled, false));
 			await rooms.ReloadAsync(db);
@@ -144,8 +144,8 @@ public class BroadcastNoticeProbeTests
 	{
 		List<(string Group, string Method, object? Event)> sent = new();
 		using IDisposable connected = AgreementGateTests.Connected(player, "Listener");
-		UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][player];
-		var sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
+		UserSession session = ProbeServices.Sessions.GetUserDataCache()[EUserSessionType.GameClient][player];
+		var sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
 		var context = new HubConnectionContext(new DefaultConnectionContext("listener"), new HubConnectionContextOptions { KeepAliveInterval = TimeSpan.FromMinutes(1) }, NullLoggerFactory.Instance);
 		sockets[player] = new RealtimeConnection(context, EUserSessionType.GameClient, player, session);
 		RealtimeOut.Initialize(new QuietGroups(new LiveControlsRoomProbeTests.RecordingHub(sent)));

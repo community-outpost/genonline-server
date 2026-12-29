@@ -78,6 +78,7 @@ public class IntegrationProbeTests
 	{
 		var services = new ServiceCollection();
 		services.AddLogging();
+		services.AddSingleton(ProbeServices.Sessions);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new OneContextFactory(probe));
 		services.AddIntegrations();
 		services.AddOpenIddictCore();

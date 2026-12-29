@@ -32,7 +32,7 @@ namespace GenOnlineService.Realtime
 				{
 					if (sessions.ConnectionOf(session) != null)
 					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).ChannelsUpdate(update));
+						RealtimeOut.Fire(RealtimeOut.Session(sessions, session).ChannelsUpdate(update));
 					}
 					await MoveFromHiddenRoomAsync(session, catalog);
 				}
@@ -91,7 +91,7 @@ namespace GenOnlineService.Realtime
 			{
 				await JoinAsync(session, newChannel);
 				await RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Channel(newChannel));
-				RealtimeOut.Fire(SendAsync(RealtimeOut.Session(session), session, newChannel));
+				RealtimeOut.Fire(SendAsync(RealtimeOut.Session(sessions, session), session, newChannel));
 			}
 			presence.Publish(session.m_UserID);
 		}
@@ -101,7 +101,7 @@ namespace GenOnlineService.Realtime
 			if (presence.StatusOf(session.m_UserID) != PresenceStatus.Invisible)
 			{
 				string channel = RealtimeGroups.Channel(channelID);
-				await RealtimeOut.Group(channel).MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(session) });
+				await RealtimeOut.Group(channel).MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, session) });
 			}
 		}
 
@@ -122,7 +122,7 @@ namespace GenOnlineService.Realtime
 			{
 				if (!ReferenceEquals(remaining, leaving) && remaining.networkRoomID == channelID && sessions.ConnectionOf(remaining) != null)
 				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(remaining) });
+					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, remaining) });
 				}
 			}
 		}
@@ -137,7 +137,7 @@ namespace GenOnlineService.Realtime
 					continue;
 				}
 
-				await RealtimeOut.Group(RealtimeGroups.Channel(session.networkRoomID)).MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(session) });
+				await RealtimeOut.Group(RealtimeGroups.Channel(session.networkRoomID)).MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(sessions, session) });
 			}
 		}
 
@@ -164,7 +164,7 @@ namespace GenOnlineService.Realtime
 				IRealtimeClient audience = RealtimeOut.GroupExcept(channel, own);
 				if (visible)
 				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(session) });
+					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, session) });
 				}
 				else
 				{
@@ -189,7 +189,7 @@ namespace GenOnlineService.Realtime
 				if (session.networkRoomID == channelID && sessions.ConnectionOf(session) != null
 					&& RealtimeHub.ChannelVisibleTo(viewerID, session.m_UserID, presence.StatusOf(session.m_UserID)))
 				{
-					members.Add(RealtimeMembers.Of(session));
+					members.Add(RealtimeMembers.Of(sessions, session));
 				}
 			}
 

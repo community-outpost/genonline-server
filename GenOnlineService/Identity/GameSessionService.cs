@@ -66,7 +66,7 @@ namespace GenOnlineService.Identity
 		public async Task EndAsync(Int64 userID, EUserSessionType sessionType)
 		{
 			await registrations.RemoveAsync(userID, sessionType);
-			await SessionRevocation.CloseRealtime(userID, sessionType);
+			await revocation.CloseRealtime(userID, sessionType);
 			await sessions.ClearDataFromUser(userID, sessionType);
 		}
 

@@ -66,7 +66,7 @@ public class PlayerListTests
 		http.Request.Path = "/api/v1/players";
 		http.Request.QueryString = new QueryString(query);
 		// the name search reads the database, which no call of these tests reaches
-		PlayerListController controller = new PlayerListController(null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id), SessionRegistry.Shared) { ControllerContext = new ControllerContext { HttpContext = http } };
+		PlayerListController controller = new PlayerListController(null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id), ProbeServices.Sessions) { ControllerContext = new ControllerContext { HttpContext = http } };
 		JsonResult result = Assert.IsType<JsonResult>(await controller.List());
 		string json = JsonSerializer.Serialize(result.Value, ApiResults.Json);
 		return new Answer(result.StatusCode ?? 200, JsonDocument.Parse(json).RootElement, json, http.Response.Headers, result.Value);
@@ -76,7 +76,7 @@ public class PlayerListTests
 
 	private static string[] KeysOf(JsonElement player) => player.EnumerateObject().Select(property => property.Name).ToArray();
 
-	private static UserSession GameSessionOf(long userID) => SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
+	private static UserSession GameSessionOf(long userID) => ProbeServices.Sessions.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 
 	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => ProbeServices.LobbyOf(new LobbyLive
 	{
@@ -282,7 +282,7 @@ public class PlayerListTests
 	{
 		using IDisposable seen = AgreementGateTests.Connected(9321, "Zqghosta");
 		using IDisposable hidden = AgreementGateTests.Connected(9322, "Zqghostb");
-		SessionRegistry.Shared.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
+		ProbeServices.Sessions.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
 
 		foreach (ClaimsPrincipal caller in new[] { s_playersRead, Session() })
 		{
@@ -559,7 +559,7 @@ public class PlayerListTests
 		public Host(params Lobby[] lobbies)
 		{
 			IConfiguration configuration = new ConfigurationBuilder().Build();
-			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 			var held = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobbyManager)!;
 			foreach (Lobby lobby in lobbies)
 			{
@@ -580,7 +580,7 @@ public class PlayerListTests
 			services.AddSingleton(lobbyManager);
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
-			services.AddSingleton(SessionRegistry.Shared);
+			services.AddSingleton(ProbeServices.Sessions);
 			services.AddSingleton<PlayerPresence>();
 			services.AddSingleton(ProbeServices.Queue);
 			services.AddControllers().AddApplicationPart(typeof(PlayerListController).Assembly);

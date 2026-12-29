@@ -32,7 +32,7 @@ public class PresenceProbeTests
 			Assert.Equal((Player, true, PresenceActivity.Channel, (long?)RoomID), (told.UserId, told.Online, told.Activity, told.ChannelId));
 
 			sent.Clear();
-			SessionRegistry.Shared.GetSharedDataForUser(Player)!.PresenceStatus = PresenceStatus.Invisible;
+			ProbeServices.Sessions.GetSharedDataForUser(Player)!.PresenceStatus = PresenceStatus.Invisible;
 			Publish(Player);
 			told = (FriendPresenceEvent)Assert.Single(sent).Event!;
 			Assert.Equal((Player, false, (long?)null), (told.UserId, told.Online, told.ChannelId));
@@ -56,7 +56,7 @@ public class PresenceProbeTests
 	{
 		List<(string Group, string Method, object? Event)> sent = new();
 		using IDisposable player = ChatDeliveryProbeTests.Joined(Player, "Player", RoomID);
-		UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][Player];
+		UserSession session = ProbeServices.Sessions.GetUserDataCache()[EUserSessionType.GameClient][Player];
 		ProbeServices.SocialSets.Update(Player, c => c.Friends.Add(Friend));
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
@@ -69,7 +69,7 @@ public class PresenceProbeTests
 			Assert.Equal([(s_room, "MemberRemove"), (RealtimeGroups.User(Friend), "FriendPresence")], sent.Where(s => s.Event != null).Select(s => (s.Group, s.Method)));
 
 			sent.Clear();
-			SessionRegistry.Shared.GetSharedDataForUser(Player)!.PresenceStatus = PresenceStatus.Invisible;
+			ProbeServices.Sessions.GetSharedDataForUser(Player)!.PresenceStatus = PresenceStatus.Invisible;
 			LeaveForLobby(session, RoomID);
 			Assert.Equal([(RealtimeGroups.User(Friend), "FriendPresence")], sent.Where(s => s.Event != null).Select(s => (s.Group, s.Method)));
 		}

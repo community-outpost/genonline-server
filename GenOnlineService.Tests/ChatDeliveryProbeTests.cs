@@ -84,9 +84,9 @@ public class ChatDeliveryProbeTests
 	internal static IDisposable Joined(long userID, string name, short room)
 	{
 		IDisposable connected = AgreementGateTests.Connected(userID, name);
-		UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][userID];
+		UserSession session = ProbeServices.Sessions.GetUserDataCache()[EUserSessionType.GameClient][userID];
 		session.networkRoomID = room;
-		var sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
+		var sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
 		var context = new HubConnectionContext(new DefaultConnectionContext(userID.ToString()), new HubConnectionContextOptions { KeepAliveInterval = TimeSpan.FromMinutes(1) }, NullLoggerFactory.Instance);
 		sockets[userID] = new RealtimeConnection(context, EUserSessionType.GameClient, userID, session);
 		return new Undo(() =>

@@ -147,14 +147,14 @@ namespace GenOnlineService.Realtime
 		}
 
 		// outsidersByTag (channel only) adds active, unbanned users written as @name#tag. Reads nothing when the text holds no '@'.
-		public static async Task<long[]> ResolveAsync(AppDbContext db, string content, IEnumerable<long> memberIDs, bool outsidersByTag)
+		public static async Task<long[]> ResolveAsync(AppDbContext db, Names.LiveNames liveNames, string content, IEnumerable<long> memberIDs, bool outsidersByTag)
 		{
 			if (!content.Contains('@'))
 			{
 				return [];
 			}
 
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, memberIDs);
+			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, memberIDs);
 			List<Named> members = names.Select(n => new Named(n.Key, n.Value.Name, n.Value.Tag)).OrderBy(n => n.UserID).ToList();
 
 			List<Named> outsiders = new();

@@ -17,7 +17,7 @@ public sealed partial class RealtimeHub
         if (delivery != null)
         {
             foreach (MatchRefereeNotice notice in delivery.Notices)
-                RealtimeOut.Fire(RealtimeOut.Session(notice.Session).MatchReferee(notice.Event));
+                RealtimeOut.Fire(RealtimeOut.Session(m_sessions, notice.Session).MatchReferee(notice.Event));
         }
     }
 

@@ -758,9 +758,9 @@ namespace GenOnlineService
 
 		// Step 2 needs both account ids at the provider, so only the registered linked-account providers count as plugin transports;
 		// read lazily, so a pair where a member listed no transports never resolves them
-		private static IEnumerable<string> LinkedAccountProviderNames()
+		private IEnumerable<string> LinkedAccountProviderNames()
 		{
-			foreach (GenOnlineService.Rest.ILinkedAccountProvider provider in ServiceLocator.Services.GetServices<GenOnlineService.Rest.ILinkedAccountProvider>())
+			foreach (GenOnlineService.Rest.ILinkedAccountProvider provider in m_records.LinkedAccounts())
 			{
 				yield return provider.Name;
 			}
@@ -2613,7 +2613,9 @@ public async Task FinalizeACChecks()
 
 		public MapSuggestionLimit MapSuggestions { get; } = new();
 		private readonly SessionRegistry m_sessions;
+		internal SessionRegistry Sessions => m_sessions;
 		private readonly LobbyRecords m_records;
+		internal LobbyRecords Records => m_records;
 
 		public EPlayerType SlotState { get; private set; } = 0;
 		public UInt16 SlotIndex { get; private set; } = 0;
@@ -2785,6 +2787,7 @@ public async Task FinalizeACChecks()
 		// lobby ids come from database blocks, so no restart or other service copy reuses one
 		private readonly LobbyIdAllocator m_lobbyIds;
 		private readonly SessionRegistry m_sessions;
+		internal SessionRegistry Sessions => m_sessions;
 		private readonly MatchmakingQueue m_matchmaking;
 		private readonly MatchResultService m_results;
 		private readonly PlayerRatingService m_ratings;

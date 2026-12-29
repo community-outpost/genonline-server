@@ -39,8 +39,8 @@ public class MatchReportsProbeTests
 	private static MatchFileService Files(ProbeDatabase probe) => new(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository());
 
 	private static MatchReportService Reports(ProbeDatabase probe) => new(new ProbeFactory(probe),
-		new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients),
-		SessionRegistry.Shared, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe));
+		new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients),
+		ProbeServices.Sessions, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe));
 
 	private static Task<Result<MatchResultResponse>> Submit(ProbeDatabase probe, long me, MatchResultRequest request) =>
 		Reports(probe).SubmitResultAsync(me, MatchID, request);

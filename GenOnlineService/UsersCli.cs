@@ -113,16 +113,19 @@ namespace GenOnlineService
 		}
 
 		// the CLI ends stored sign-ins only; the running service sees them on its reload
-		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
+		private static readonly SessionRegistry s_sessions = new SessionRegistry(); // no player is connected to this process
+		private static readonly GameSessions s_gameSessions = new GameSessions(null);
+		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, s_gameSessions, new Realtime.RealtimeControl(s_sessions));
 
 		private static readonly GroupRepository s_groups = new GroupRepository();
 		private static readonly UserRepository s_users = new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository()));
+		private static readonly AccessControl s_access = new AccessControl(s_revocation, s_gameSessions, s_users, s_sessions);
 		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_users, new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
+			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository()), s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository()),
 			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository()), new MatchRepository(),
-			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(new SessionRegistry(), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository()));
+			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(s_sessions, new Names.LiveNames(s_sessions, new Names.DisplayNameRepository()), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository()));
 
 		private static string CliActor()
 		{
@@ -181,9 +184,12 @@ namespace GenOnlineService
 				if (parsed.Command == "name-reset")
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					var sessions = new SessionRegistry(); // no player is connected to this process
-					var notices = new Realtime.RealtimeNameNotices(sessions, new Realtime.SocialSets(sessions, new SocialRepository(), null));
-					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), s_users, s_revocation, AccessControl.Shared, notices).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					var social = new Realtime.SocialSets(s_sessions, new SocialRepository(), null);
+					var notices = new Realtime.RealtimeNameNotices(s_sessions, social);
+					var databases = new ConfiguredDbContextFactory();
+					// a staff reset clears the name and never reads the text rules
+					var textRules = new TextRules.TextRuleService(databases, new TextRules.TextRuleRepository(), new Realtime.RealtimeBroadcastNotices(s_sessions, new Realtime.RoomMembers(s_sessions, new Realtime.RealtimePresence(s_sessions, social))));
+					Result<Empty> reset = await new Names.PlayerNames(databases, new Names.DisplayNameRepository(), s_users, s_revocation, s_access, notices, textRules).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");
