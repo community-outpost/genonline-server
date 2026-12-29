@@ -43,8 +43,17 @@ namespace GenOnlineService.Tests
 		// SessionRegistry by its constructor; lower the number as callers move.
 		private const int StaticUsesLeft = 33;
 
+		// A player without a connection on this copy may be online on another one, so pages, sign-in and staff tools ask PlayerPresence
 		[Fact]
-		public void NoNewCodeReadsTheSessionsStatically()
+		public void OnlyPlayerPresenceDecidesWhoIsOnline()
+		{
+			Regex decision = new(@"GetSharedDataForUser\([^()]*\)\s*(==|!=|is)\s*(not\s+)?null|\b(m_sessions|sessions|registry)\.GetNumberOfUsersOnline\(");
+			string[] folders = ["Rest", "Identity", "Moderation", "Social", "Stats", "Chat", "Clans", "Matches", "Api"];
+			Assert.Empty(folders.SelectMany(folder => Directory.GetFiles(Path.Combine(ServiceFolder(), folder), "*.cs", SearchOption.AllDirectories))
+				.Where(file => decision.IsMatch(File.ReadAllText(file))).Select(Path.GetFileName));
+		}
+
+		private static string ServiceFolder()
 		{
 			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
 			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
@@ -52,8 +61,13 @@ namespace GenOnlineService.Tests
 				dir = dir.Parent;
 			}
 			Assert.NotNull(dir);
+			return Path.Combine(dir!.FullName, "GenOnlineService");
+		}
 
-			string service = Path.Combine(dir!.FullName, "GenOnlineService");
+		[Fact]
+		public void NoNewCodeReadsTheSessionsStatically()
+		{
+			string service = ServiceFolder();
 			char slash = Path.DirectorySeparatorChar;
 			int uses = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}"))

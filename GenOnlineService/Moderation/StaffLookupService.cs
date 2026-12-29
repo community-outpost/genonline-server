@@ -22,7 +22,7 @@ using System.Globalization;
 namespace GenOnlineService.Rest
 {
 	// The suggestions of the staff top bar
-	public sealed class StaffLookupService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, StaffMatchRepository matches, SessionRegistry sessions)
+	public sealed class StaffLookupService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, StaffMatchRepository matches, PlayerPresence presence)
 	{
 		public async Task<StaffLookupResponse> LookupAsync(string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
@@ -42,7 +42,7 @@ namespace GenOnlineService.Rest
 					Tag = PlayerTags.Of(row.NameTag),
 					State = row.State,
 					LastSignInAt = row.LastSignInAt,
-					Online = sessions.GetSharedDataForUser(row.ID) != null,
+					Online = presence.IsOnline(row.ID),
 					Banned = facts.Banned,
 					Muted = facts.Muted,
 					Flagged = facts.Flagged,

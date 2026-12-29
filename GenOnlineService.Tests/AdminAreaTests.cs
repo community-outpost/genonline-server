@@ -93,6 +93,7 @@ internal sealed class AdminBrowser
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
 		services.AddSingleton(SessionRegistry.Shared);
+		services.AddSingleton<PlayerPresence>();
 		services.AddSingleton(MatchmakingQueue.Shared);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		// the perm:<name> policies of the host; the handler maps the probe database's roles with the real role table,

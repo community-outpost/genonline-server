@@ -291,12 +291,12 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
-		private readonly SessionRegistry m_sessions;
+		private readonly PlayerPresence m_presence;
 		private readonly MatchmakingQueue m_matchmaking;
 
-		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, MatchmakingQueue matchmaking)
+		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking)
 		{
-			m_sessions = sessions;
+			m_presence = presence;
 			m_matchmaking = matchmaking;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
@@ -312,7 +312,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/realtime")]
 		public async Task<IActionResult> Realtime()
 		{
-			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, m_matchmaking, m_sessions.GetNumberOfUsersOnline(), LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
+			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, m_matchmaking, m_presence.SessionCount, LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
 		}
 
 		[AllowSignInCookie]

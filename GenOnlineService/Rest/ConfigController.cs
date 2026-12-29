@@ -28,11 +28,11 @@ namespace GenOnlineService.Rest
 	public sealed class ConfigController : ApiControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly SessionRegistry m_sessions;
+		private readonly PlayerPresence m_presence;
 
-		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions) : base(authorization)
+		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerPresence presence) : base(authorization)
 		{
-			m_sessions = sessions;
+			m_presence = presence;
 			m_dbFactory = dbFactory;
 		}
 
@@ -52,7 +52,7 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(new ConfigResponse
 			{
 				ServiceConfig = GenOnlineService.Flags.Flagd.Element(grouped),
-				Motd = await ConfigSources.ReadMotdAsync(m_dbFactory, m_sessions)
+				Motd = await ConfigSources.ReadMotdAsync(m_dbFactory, m_presence)
 			});
 		}
 	}
