@@ -65,7 +65,7 @@ namespace GenOnlineService.Rest
 		private DateTime m_pausedUntil = DateTime.MinValue;
 		private readonly ConcurrentDictionary<string, FeedState> m_feedStates = new(StringComparer.Ordinal);
 
-		public ReleaseBuilds(IConfiguration config) : this(config, s_httpClient.Value, TimeProvider.System, id => ClientRegistry.FindEnabled(id))
+		public ReleaseBuilds(IConfiguration config, ClientRegistry clients) : this(config, s_httpClient.Value, TimeProvider.System, clients.FindEnabled)
 		{
 		}
 

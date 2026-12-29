@@ -104,9 +104,11 @@ namespace GenOnlineService.Rest
 		private static readonly ILogger s_log = AppLog.For(typeof(ApplicationSettingsController));
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly GenOnlineService.Catalog.CatalogSignals m_signals;
 
-		public ApplicationSettingsController(IDbContextFactory<AppDbContext> dbFactory)
+		public ApplicationSettingsController(IDbContextFactory<AppDbContext> dbFactory, GenOnlineService.Catalog.CatalogSignals signals)
 		{
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 		}
 
@@ -154,7 +156,7 @@ namespace GenOnlineService.Rest
 
 				if (changes.ContainsKey(SettingKeys.Motd))
 				{
-					await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
+					await m_signals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
 				}
 			}
 
@@ -228,7 +230,7 @@ namespace GenOnlineService.Rest
 				await MotdImages.PruneAsync(db, motd);
 				await tx.CommitAsync();
 			}
-			await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
+			await m_signals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
 			return RestResults.Ok(await Answer(db));
 		}
 

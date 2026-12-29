@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rules
 {
-	public sealed record RuleEnvironment(IDbContextFactory<AppDbContext> Factory, IAddressDirectory Addresses, OuiRegistry Oui, SanctionService Sanctions, SanctionRepository SanctionRows, RoleRepository Roles);
+	public sealed record RuleEnvironment(IDbContextFactory<AppDbContext> Factory, IAddressDirectory Addresses, OuiRegistry Oui, SanctionService Sanctions, SanctionRepository SanctionRows, RoleRepository Roles, RuleStore Rules);
 
 	// A field loads on its first read and is kept, so the rules of one event share one read and an unread field is never loaded
 	public sealed class RuleFacts

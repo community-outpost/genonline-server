@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
 	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
-	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users)
+	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry)
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -275,7 +275,7 @@ namespace GenOnlineService.Rest
 				int clientTokens = await db.Set<OpenIddictEntityFrameworkCoreToken>().CountAsync(t => t.Application != null && t.Application.ClientId == clientID);
 
 				// the sign-ins end first, then the application goes with its authorizations and tokens
-				await ClientRegistry.RevokeClient(clientID, scope.ServiceProvider);
+				await registry.RevokeClient(clientID);
 				object? application = await applications.FindByClientIdAsync(clientID);
 				if (application != null)
 				{
@@ -347,14 +347,14 @@ namespace GenOnlineService.Rest
 		public async Task ReloadClients()
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			await ClientRegistry.Reload(db);
+			await registry.Reload(db);
 		}
 
 		public async Task ReloadTokensAndClients()
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			await ApiTokenCache.Reload(db);
-			await ClientRegistry.Reload(db);
+			await registry.Reload(db);
 		}
 	}
 }

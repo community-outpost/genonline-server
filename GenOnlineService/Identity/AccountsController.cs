@@ -57,6 +57,7 @@ namespace GenOnlineService.Identity
 		private readonly SignUpCaptcha m_captcha;
 		private readonly SignUpLimiter m_signUpLimiter;
 		private readonly SessionRevocation m_revocation;
+		private readonly ClientRegistry m_clients;
 		private readonly AccessControl m_access;
 		private readonly IAntiforgery m_antiforgery;
 		private readonly IDataProtectionProvider m_protection;
@@ -75,8 +76,9 @@ namespace GenOnlineService.Identity
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, PlayerPresence presence,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals, ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_evasion = evasion;
 			m_reporters = reporters;
 			m_settings = settings;
@@ -1010,7 +1012,7 @@ namespace GenOnlineService.Identity
 			string? applicationID = await m_applications.GetIdAsync(application);
 
 			// OpenIddict already refuses a disabled client; the registry check covers the reload window
-			RegisteredClient? client = ClientRegistry.FindEnabled(request.ClientId);
+			RegisteredClient? client = m_clients.FindEnabled(request.ClientId);
 			if (client == null)
 			{
 				return Forbid(Error(Errors.UnauthorizedClient, "This client is disabled."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -1058,13 +1060,13 @@ namespace GenOnlineService.Identity
 				return Forbid(Error(Errors.InvalidGrant, "The token is no longer valid."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
 
-			if (ClientRegistry.FindEnabled(request.ClientId) == null)
+			if (m_clients.FindEnabled(request.ClientId) == null)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "This client is disabled."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
 
 			// a play ban ends the game clients' sessions; the website keeps working so the player can appeal
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && m_access.GetPlayBan(user.ID) != null)
+			if (request.IsRefreshTokenGrantType() && m_revocation.IsGameClient(request.ClientId) && m_access.GetPlayBan(user.ID) != null)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The account is banned from playing."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
@@ -1077,7 +1079,7 @@ namespace GenOnlineService.Identity
 
 			// game client refresh is refused while an agreement is owed only when the player is not online;
 			// invalid_grant makes the client open the browser, where authorize sends it through the agreements. A refresh while connected passes.
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !m_presence.IsOnline(user.ID)
+			if (request.IsRefreshTokenGrantType() && m_revocation.IsGameClient(request.ClientId) && !m_presence.IsOnline(user.ID)
 				&& (await OwedAgreements(user.ID)).Count > 0)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The player must accept the current agreements first."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

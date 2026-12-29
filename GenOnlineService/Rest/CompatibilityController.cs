@@ -24,14 +24,14 @@ namespace GenOnlineService.Rest
 	// The version check runs before sign-in, so it is anonymous; the build check is POST /api/v1/auth/session
 	[ApiController]
 	[AllowAnonymous]
-	public sealed class CompatibilityController : ControllerBase
+	public sealed class CompatibilityController(Identity.ClientRegistry clients) : ControllerBase
 	{
 		[EndpointSummary("Tells a client build whether it may play.")]
 		[ProducesResponseType<CompatibilityResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/compatibility")]
 		public async Task<IActionResult> Get()
 		{
-			Result<CompatibilityResponse> result = await Compatibility.CheckAsync(Request.Query["client"].FirstOrDefault(), Request.Query["version"].FirstOrDefault());
+			Result<CompatibilityResponse> result = await Compatibility.EvaluateAsync(Request.Query["client"].FirstOrDefault(), Request.Query["version"].FirstOrDefault(), clients.FindEnabled);
 			return result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 		}
 	}

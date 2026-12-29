@@ -51,9 +51,11 @@ namespace GenOnlineService.Rest
 	public sealed class StatsHistoryController : ControllerBase
 	{
 		private readonly GlobalStatsService m_stats;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public StatsHistoryController(GlobalStatsService stats)
+		public StatsHistoryController(GlobalStatsService stats, Identity.ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_stats = stats;
 		}
 
@@ -108,7 +110,7 @@ namespace GenOnlineService.Rest
 
 		private async Task<IActionResult> Answer<T>(string defaultRange, Func<string, string, DateTime, TimeSpan, Task<T>> read) where T : class
 		{
-			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this);
+			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this, m_clients);
 			if (gameFailure != null)
 			{
 				return RestResults.Fail(gameFailure.Value);

@@ -648,7 +648,7 @@ namespace GenOnlineService.Identity
 				s_log.LogInformation("The portal's return address is now {RedirectUri}", client.RedirectUris[0]);
 			}
 
-			await ClientRegistry.Reload(db);
+			await services.GetRequiredService<ClientRegistry>().Reload(db);
 			return heldByIntegrations;
 		}
 

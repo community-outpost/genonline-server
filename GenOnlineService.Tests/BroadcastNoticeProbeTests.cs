@@ -135,7 +135,7 @@ public class BroadcastNoticeProbeTests
 
 	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(), ProbeServices.Broadcasts);
 
-	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online);
+	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 	private static object? Mine(List<(string Group, string Method, object? Event)> sent, string method) =>
 		Assert.Single(sent, s => s.Group == RealtimeGroups.UserGame(Player) && s.Method == method).Event;

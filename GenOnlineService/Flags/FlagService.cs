@@ -161,9 +161,11 @@ namespace GenOnlineService.Flags
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly FlagRepository m_flags;
+		private readonly Catalog.CatalogSignals m_signals;
 
-		public FlagService(IDbContextFactory<AppDbContext> dbFactory, FlagRepository flags)
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, FlagRepository flags, Catalog.CatalogSignals signals)
 		{
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_flags = flags;
 		}
@@ -359,7 +361,7 @@ namespace GenOnlineService.Flags
 		public async Task Announce(int revision)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision);
+			await m_signals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision);
 		}
 
 		public static JsonObject DocumentOf(IEnumerable<FlagRow> rows) => Flagd.ToDocument(rows.Where(r => r.ArchivedAt == null).Select(r => Deserialize(r.Definition)));
@@ -628,7 +630,7 @@ namespace GenOnlineService.Flags
 				await tx.CommitAsync();
 				if (revision != null)
 				{
-					await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision.Number);
+					await m_signals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision.Number);
 				}
 			}
 			catch (Exception ex)

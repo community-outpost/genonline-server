@@ -102,11 +102,6 @@ namespace GenOnlineService
 			return roles;
 		}
 
-		public static string GetClientID(ControllerBase controller)
-		{
-			return ClientRegistry.FindEnabled(controller.User.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value)?.ClientID ?? String.Empty;
-		}
-
 		public static EUserSessionType GetSessionType(ControllerBase controller)
 		{
 			var first = controller.User.FindFirst("session_type");
@@ -1104,10 +1099,7 @@ namespace GenOnlineService
 			GenOnlineService.TextRules.TextRuleWiring.AddTextRules(builder.Services);
 			GenOnlineService.Rooms.RoomWiring.AddRooms(builder.Services);
 			GenOnlineService.ChatWiring.AddChat(builder.Services);
-			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
-			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
-			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();
-			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistService>();
+			GenOnlineService.Catalog.CatalogWiring.AddCatalogs(builder.Services);
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
@@ -1324,17 +1316,18 @@ namespace GenOnlineService
 			await InitializeDatabase(builder);
 
 			var app = builder.Build();
-			ServiceLocator.Services = app.Services;
+			AppLog.Factory = app.Services.GetRequiredService<ILoggerFactory>();
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
 			MatchmakingQueue matchmaking = app.Services.GetRequiredService<MatchmakingQueue>();
 			matchmaking.Lobbies = lobbies;
-			GenOnlineService.Playlists.PlaylistCatalog.CancelQueued = matchmaking.CancelQueuedAsync;
+			app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistCatalog>().CancelQueued = matchmaking.CancelQueuedAsync;
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
-			await app.Services.GetRequiredService<GenOnlineService.Realtime.RealtimeControl>().StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>());
+			await app.Services.GetRequiredService<GenOnlineService.Realtime.RealtimeControl>().StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>(),
+				app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>());
 			// Made here so a wrong Translation setting stops the start instead of the first chat line
 			app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
@@ -1387,7 +1380,7 @@ namespace GenOnlineService
 				}
 			}
 
-			// These log through AppLog, which only has a logger factory once ServiceLocator.Services is set, so they run after Build
+			// These log through AppLog, which only has a logger factory once it is built, so they run after Build
 			S3CredentialManager.Initialize();
 
 			if (!ClientFeatures.Configure(builder.Configuration))
@@ -1439,7 +1432,7 @@ namespace GenOnlineService
 			GenOnlineService.Rules.RuleRunner.DuplicateWindow = TimeSpan.FromSeconds(automatedRules.GetValue("duplicate_window_s", 600));
 			GenOnlineService.Rules.RuleRunner.BreakerLimitPerHour = automatedRules.GetValue("breaker_actions_per_hour", 20);
 			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>(),
-				app.Services.GetRequiredService<SanctionRepository>(), app.Services.GetRequiredService<RoleRepository>()));
+				app.Services.GetRequiredService<SanctionRepository>(), app.Services.GetRequiredService<RoleRepository>(), app.Services.GetRequiredService<GenOnlineService.Rules.RuleStore>()));
 
 			if (useForwardedHeaders)
 			{
@@ -1794,7 +1787,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await ClientRegistry.Reload(db);
+						await app.Services.GetRequiredService<ClientRegistry>().Reload(db);
 					}, stopping);
 
 					// a separate job, so a failed ban reconcile never keeps a revoked role in place
@@ -1821,7 +1814,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
+						await app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>().ReloadAllAsync(db);
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("api_tokens_reload", app.Logger, async () =>
@@ -1861,29 +1854,32 @@ namespace GenOnlineService
 				await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
 				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 				await ApiTokenCache.Reload(db);
-				await ClientRegistry.Reload(db);
+				await app.Services.GetRequiredService<ClientRegistry>().Reload(db);
 
 				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().SeedAsync();
 				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().ReloadAsync();
 
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Flags, GenOnlineService.Flags.FlagCatalog.Reload);
-
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
+				// the reload at the end fills every catalog, once all are seeded and registered
+				GenOnlineService.Catalog.CatalogSignals signals = app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>();
 				GenOnlineService.Flags.FlagService flags = app.Services.GetRequiredService<GenOnlineService.Flags.FlagService>();
+				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Flags, app.Services.GetRequiredService<GenOnlineService.Flags.FlagCatalog>().Reload);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
 				await flags.SeedAsync();
 				await flags.TopUpAsync();
-				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
 				await rooms.SeedAsync();
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
-				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
-				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Playlists, app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistCatalog>().Reload);
+				await GenOnlineService.Catalog.MotdSeed.EnsureAsync(db);
+				await app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistRepository>().EnsureSeedAsync(db);
+				await signals.ReloadAllAsync(db);
 			}
 
 			if (accountsSettings.Enabled)
 			{
 				await AccountsSetup.SeedClients(app.Services, accountsSettings);
-				await ClientRegistry.SweepDisabledClients(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
+				await app.Services.GetRequiredService<ClientRegistry>().SweepDisabledClients(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 			}
 
 			if (failover != null)
@@ -1981,11 +1977,6 @@ namespace GenOnlineService
 
 			}
 		}
-	}
-
-	public static class ServiceLocator
-	{
-		public static IServiceProvider Services { get; set; } = default!;
 	}
 
 }

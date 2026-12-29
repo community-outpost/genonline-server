@@ -66,9 +66,11 @@ namespace GenOnlineService.Realtime
 		private readonly RealtimePresence m_presence;
 		private readonly RoomMembers m_members;
 		private readonly Names.INameNotices m_nameNotices;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_presence = presence;
 			m_members = members;
 			m_nameNotices = nameNotices;
@@ -103,7 +105,7 @@ namespace GenOnlineService.Realtime
 			ClaimsPrincipal user = Context.User!;
 			Int64 userID = RealtimeClaims.UserID(user);
 			EUserSessionType sessionType = RealtimeClaims.SessionType(user);
-			string clientID = RealtimeClaims.ClientID(user);
+			string clientID = m_clients.CallerID(user);
 			HubConnectionContext? transport = RealtimeLifetimeManager.Get(Context.ConnectionId);
 			if (transport == null)
 			{

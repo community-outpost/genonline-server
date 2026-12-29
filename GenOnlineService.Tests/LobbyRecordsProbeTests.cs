@@ -56,7 +56,7 @@ public class LobbyRecordsProbeTests
 	public async Task OnlyTheTransportOfARegisteredProviderIsShared(string registered, int step)
 	{
 		const long Host = 97_411, Guest = 97_412;
-		var records = new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, ProbeServices.SocialSets, null!, null!, ProbeServices.Access, () => [new Provider(registered)]);
+		var records = new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, ProbeServices.SocialSets, null!, null!, ProbeServices.Access, () => [new Provider(registered)], ProbeServices.Clients);
 		Lobby lobby = LobbyOf(Host, Guest, records);
 		List<UserSession> sessions = new(); // the lobby holds its sessions weakly
 		foreach (long id in new[] { Host, Guest })
@@ -87,7 +87,7 @@ public class LobbyRecordsProbeTests
 		await db.SaveChangesAsync();
 		var matchIds = new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test");
 		var records = new LobbyRecords(new ProbeFactory(probe), new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, new Names.DisplayNameRepository(), ProbeServices.SocialRows, ProbeServices.SocialSets, matchIds,
-			new Service.MatchFileService(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository()), ProbeServices.Access, () => []);
+			new Service.MatchFileService(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository()), ProbeServices.Access, () => [], ProbeServices.Clients);
 		Lobby lobby = LobbyOf(host.ID, guest.ID, records);
 
 		await lobby.UpdateState(ELobbyState.INGAME);

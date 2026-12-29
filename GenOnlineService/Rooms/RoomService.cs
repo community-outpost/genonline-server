@@ -38,10 +38,12 @@ namespace GenOnlineService.Rooms
 		private readonly IMessageNotices m_notices;
 		private readonly IBroadcastNotices m_broadcasts;
 		private readonly PlayerPresence m_online;
+		private readonly CatalogSignals m_signals;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
 		{
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
 			m_chat = chat;
@@ -135,7 +137,7 @@ namespace GenOnlineService.Rooms
 
 				if (changes.Count > 0)
 				{
-					await CatalogSignals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
+					await m_signals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
 				}
 			}
 			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
@@ -233,14 +235,14 @@ namespace GenOnlineService.Rooms
 				await tx.CommitAsync();
 			}
 
-			await CatalogSignals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
+			await m_signals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
 			return Result.Success();
 		}
 	}
 
 	public static class RoomWiring
 	{
-		public static IServiceCollection AddRooms(this IServiceCollection services) => services.AddBroadcasts()
+		public static IServiceCollection AddRooms(this IServiceCollection services) => services.AddBroadcasts().AddCatalogs()
 			.AddSingleton<RoomRepository>()
 			.AddSingleton<RoomService>();
 	}

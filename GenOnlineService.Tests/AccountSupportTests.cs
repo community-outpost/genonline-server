@@ -141,7 +141,7 @@ public class AccountSupportTests
 		await game.SignUp(name, email);
 		await using (AppDbContext db = probe.Open())
 		{
-			await ClientRegistry.Reload(db);
+			await game.Services.GetRequiredService<ClientRegistry>().Reload(db);
 		}
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}

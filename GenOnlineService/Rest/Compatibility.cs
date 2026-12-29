@@ -45,11 +45,6 @@ namespace GenOnlineService.Rest
 		public static string ServiceVersion { get; } = typeof(Compatibility).Assembly
 			.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
-		public static Task<Result<CompatibilityResponse>> CheckAsync(string? clientID, string? version)
-		{
-			return EvaluateAsync(clientID, version, id => ClientRegistry.FindEnabled(id));
-		}
-
 		// Arguments first, then the client
 		public static Task<Result<CompatibilityResponse>> EvaluateAsync(string? clientID, string? version, Func<string, RegisteredClient?> findEnabled)
 		{

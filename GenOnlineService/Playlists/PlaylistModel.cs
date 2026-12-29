@@ -122,13 +122,3 @@ public abstract partial class AppDbContext
 		modelBuilder.ApplyConfiguration(new PlaylistMapRowConfiguration());
 	}
 }
-
-namespace GenOnlineService.Catalog
-{
-	public static partial class CatalogStartup
-	{
-		static partial void RegisterPlaylists() => CatalogSignals.Register(CatalogResources.Playlists, PlaylistCatalog.Reload);
-
-		static partial void AddPlaylistSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(new PlaylistRepository().EnsureSeedAsync);
-	}
-}

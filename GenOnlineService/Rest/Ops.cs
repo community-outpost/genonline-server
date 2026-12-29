@@ -67,9 +67,11 @@ namespace GenOnlineService.Rest
 		private static readonly TimeSpan s_databaseTimeout = TimeSpan.FromSeconds(2);
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly ClientRegistry m_clients;
 
-		public OpsController(IDbContextFactory<AppDbContext> dbFactory)
+		public OpsController(IDbContextFactory<AppDbContext> dbFactory, ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_dbFactory = dbFactory;
 		}
 
@@ -112,13 +114,13 @@ namespace GenOnlineService.Rest
 		public async Task<IActionResult> VersionSelfCheck()
 		{
 			var clients = new List<ClientCheck>();
-			foreach (RegisteredClient client in ClientRegistry.All.Where(c => c.Enabled && c.Kind == ClientKinds.Game).OrderBy(c => c.ClientID, StringComparer.Ordinal))
+			foreach (RegisteredClient client in m_clients.All.Where(c => c.Enabled && c.Kind == ClientKinds.Game).OrderBy(c => c.ClientID, StringComparer.Ordinal))
 			{
 				bool ok;
 				try
 				{
 					// A client without a minimum accepts every version, the lowest CalVer stands for any
-					var result = await Compatibility.CheckAsync(client.ClientID, client.MinVersion ?? "2000.1.0");
+					var result = await Compatibility.EvaluateAsync(client.ClientID, client.MinVersion ?? "2000.1.0", m_clients.FindEnabled);
 					ok = result.Ok && result.Data!.Compatible;
 				}
 				catch (Exception ex)

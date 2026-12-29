@@ -23,11 +23,6 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Catalog
 {
-	public static partial class CatalogStartup
-	{
-		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(MotdSeed.EnsureAsync);
-	}
-
 	public static class MotdSeed
 	{
 		public const string Actor = "system";

@@ -29,9 +29,13 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlayerPresence m_presence;
+		private readonly GenOnlineService.Flags.FlagCatalog m_flags;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerPresence presence) : base(authorization)
+		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_clients = clients;
+			m_flags = flags;
 			m_presence = presence;
 			m_dbFactory = dbFactory;
 		}
@@ -42,13 +46,13 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/config")]
 		public async Task<IActionResult> Get()
 		{
-			GenOnlineService.Flags.FlagSnapshot flags = GenOnlineService.Flags.FlagCatalog.Current;
+			GenOnlineService.Flags.FlagSnapshot flags = m_flags.Current;
 			if (flags.Revision == 0)
 			{
 				return RestResults.Fail(RestCodes.ServiceUnavailable, new { What = "config" });
 			}
 
-			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext));
+			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext, m_clients));
 			return RestResults.Ok(new ConfigResponse
 			{
 				ServiceConfig = GenOnlineService.Flags.Flagd.Element(grouped),

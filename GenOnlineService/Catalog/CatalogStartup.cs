@@ -16,33 +16,32 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Flags;
+using GenOnlineService.Playlists;
+using GenOnlineService.Rules;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
 namespace GenOnlineService.Catalog
 {
-	public static partial class CatalogStartup
+	public static class CatalogStartup
 	{
 		public static string DataDirectory { get; set; } = "data";
+	}
 
-		public static async Task RunAsync(AppDbContext db)
+	public static class CatalogWiring
+	{
+		// The flags and playlists in memory with the signals that keep every copy current; other modules read them, so they ask for this too
+		public static IServiceCollection AddCatalogs(this IServiceCollection services)
 		{
-			RegisterPlaylists();
-			RegisterBroadcasts();
-
-			var seeds = new List<Func<AppDbContext, Task>>();
-			AddMotdSeed(seeds);
-			AddPlaylistSeed(seeds);
-			AddBroadcastSeed(seeds);
-			foreach (Func<AppDbContext, Task> seed in seeds)
-			{
-				await seed(db);
-			}
-
-			await CatalogSignals.ReloadAllAsync(db);
+			services.TryAddSingleton<CatalogSignals>();
+			services.TryAddSingleton<FlagRepository>();
+			services.TryAddSingleton<FlagCatalog>();
+			services.TryAddSingleton<FlagService>();
+			services.TryAddSingleton<PlaylistRepository>();
+			services.TryAddSingleton<PlaylistCatalog>();
+			services.TryAddSingleton<PlaylistService>();
+			services.TryAddSingleton<RuleStore>();
+			return services;
 		}
-
-		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds);
-		static partial void RegisterPlaylists();
-		static partial void RegisterBroadcasts();
-		static partial void AddPlaylistSeed(List<Func<AppDbContext, Task>> seeds);
-		static partial void AddBroadcastSeed(List<Func<AppDbContext, Task>> seeds);
 	}
 }

@@ -194,7 +194,7 @@ namespace GenOnlineService.Rules
 				int acted = await db.AutomatedRuleMatches.AsNoTracking().CountAsync(m => m.RuleID == rule.RuleID && m.Outcome == RuleOutcomes.Enforced && m.MatchedAt > hourAgo);
 				if (acted >= BreakerLimitPerHour)
 				{
-					await RuleStore.TripAsync(db, rule.Actor, rule.RuleID, acted, BreakerLimitPerHour);
+					await environment.Rules.TripAsync(db, rule.Actor, rule.RuleID, acted, BreakerLimitPerHour);
 					match.Mode = RuleModes.Flag;
 				}
 			}

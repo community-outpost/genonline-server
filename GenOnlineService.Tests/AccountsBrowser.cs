@@ -199,6 +199,7 @@ internal static class ProbeServices
 {
 	public static readonly SessionRegistry Sessions = new();
 	public static readonly GameSessions GameSessions = new(null);
+	public static readonly ClientRegistry Clients = new(null); // knows no client
 	public static readonly SanctionRepository SanctionRows = new(new SanctionEvidenceRepository());
 	public static readonly GenOnlineService.Names.DisplayNameRepository NameRows = new();
 	public static readonly SocialRepository SocialRows = new();
@@ -214,7 +215,7 @@ internal static class ProbeServices
 
 	internal static Lobby LobbyOf(GenOnlineService.Failover.LobbyLive live, LobbyRecords? records = null) => Lobby.FromLive(live, ProbeServices.Sessions, LobbyClients, records ?? NoRecords);
 	public static readonly UserRepository UserRows = new(NameRows, SanctionRows);
-	public static readonly AccessControl Access = new(new SessionRevocation(null, GameSessions, Control), GameSessions, UserRows, Sessions);
+	public static readonly AccessControl Access = new(new SessionRevocation(null, GameSessions, Control, Clients), GameSessions, UserRows, Sessions);
 	public static readonly DeviceRepository DeviceRows = new(new AntiCheatRepository());
 
 	public static GenOnlineService.Rest.ChatLogService ChatLogs(ProbeDatabase probe, ChatTranslator? translator = null, LobbyManager? lobbies = null) => ChatLogs(new ProbeFactory(probe), translator, lobbies);
@@ -227,7 +228,7 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
 	{
-		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), Broadcasts, Online);
+		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), Broadcasts, Online, Signals);
 		return new(factory, LiveNames, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), Sending(factory, rooms, translator), ProbeServices.Sessions, new GenOnlineService.Realtime.RealtimeMessageNotices(), SanctionRows, TextRules(factory), lobbies);
 	}
 
@@ -300,10 +301,13 @@ internal static class ProbeServices
 		new(factory, CaseMediaRows, CaseRows, SanctionRows, UserRows, new GenOnlineService.Names.DisplayNameRepository());
 
 	// The records of lobbies that write nothing
-	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => []);
+	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
+
+	public static readonly GenOnlineService.Catalog.CatalogSignals Signals = new(null!);
+	public static readonly GenOnlineService.Playlists.PlaylistCatalog Playlists = new(new GenOnlineService.Playlists.PlaylistRepository());
 
 	// A queue that forms no match, so it needs no database
-	public static MatchmakingQueue NewQueue() => new(LobbyClients, null!, new LeaderboardRepository(), SocialSets);
+	public static MatchmakingQueue NewQueue() => new(LobbyClients, null!, new LeaderboardRepository(), SocialSets, Playlists);
 	public static readonly MatchmakingQueue Queue = NewQueue();
 
 	public static readonly RoleRepository RoleRows = new();
@@ -331,5 +335,5 @@ internal static class ProbeServices
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository(), RoleRows);
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, Clients), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
 }

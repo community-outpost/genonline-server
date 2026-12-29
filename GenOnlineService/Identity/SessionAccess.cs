@@ -379,15 +379,15 @@ namespace GenOnlineService.Identity
 	}
 
 	// scopes is null only outside the running service, which has no live sessions to end
-	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions, Realtime.RealtimeControl control)
+	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions, Realtime.RealtimeControl control, ClientRegistry clients)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionRevocation));
 
 		public const string AuthRevokedCode = "auth.revoked";
 
-		public static bool IsGameClient(string? clientID)
+		public bool IsGameClient(string? clientID)
 		{
-			RegisteredClient? client = ClientRegistry.Find(clientID);
+			RegisteredClient? client = clients.Find(clientID);
 			return client != null && client.SessionType != EUserSessionType.None;
 		}
 
@@ -479,11 +479,13 @@ namespace GenOnlineService.Identity
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionTokenHandler));
 
 		private readonly AccessControl m_access;
+		private readonly ClientRegistry m_clients;
 
-		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessControl access)
+		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessControl access, ClientRegistry clients)
 			: base(options, logger, encoder)
 		{
 			m_access = access;
+			m_clients = clients;
 		}
 
 		protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -529,7 +531,7 @@ namespace GenOnlineService.Identity
 			string clientID = token.GetClaim(OpenIddictConstants.Claims.ClientId) ?? token.GetClaim(OpenIddictConstants.Claims.AuthorizedParty) ?? String.Empty;
 
 			// a disabled or removed client's tokens stop at once, before their authorizations are revoked
-			RegisteredClient? client = ClientRegistry.FindEnabled(clientID);
+			RegisteredClient? client = m_clients.FindEnabled(clientID);
 			if (client == null)
 			{
 				s_log.LogInformation("Refused access token of unregistered or disabled client {ClientId}", clientID);

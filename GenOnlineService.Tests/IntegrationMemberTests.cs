@@ -507,7 +507,7 @@ public class IntegrationAppSignInTests
 			{
 				ClientId = "strata", Name = "Generals Online", Type = ClientTypes.Public, ThirdParty = true, RedirectUris = ["https://strata.example.com:8443/callback"]
 			});
-			await ClientRegistry.Reload(db);
+			await browser.Services.GetRequiredService<ClientRegistry>().Reload(db);
 			await ProbeServices.Roles.RunAsync(db);
 		}
 
