@@ -1602,15 +1602,13 @@ namespace GenOnlineService
 				});
 			}
 
+			var globalStats = app.Services.GetRequiredService<GlobalStatsService>();
 			{
 				GenOnlineService.Service.SelfRestartingTimer.Start(60000, stopping, app.Logger, "Faction stats timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("faction_stats_refresh", app.Logger, async () =>
 					{
-						using var scope = app.Services.CreateScope();
-						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-						await using var db = await factory.CreateDbContextAsync();
-						await Database.FactionStats.Refresh(db, DateTime.UtcNow);
+						await globalStats.RefreshAsync(DateTime.UtcNow);
 					}, stopping);
 				});
 			}
@@ -1621,7 +1619,7 @@ namespace GenOnlineService
 			{
 				if (LeaseHolder())
 				{
-					Database.StatsHistory.Recorder.Add(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
+					globalStats.Record(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
 						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
 				}
 				return Task.CompletedTask;
@@ -1632,8 +1630,7 @@ namespace GenOnlineService
 			{
 				await RunObservedBackgroundJobAsync("activity_write", app.Logger, async () =>
 				{
-					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
-					await Database.StatsHistory.Recorder.Write(db);
+					await globalStats.WriteReadingsAsync(stopping);
 				}, stopping);
 			});
 
@@ -1641,9 +1638,7 @@ namespace GenOnlineService
 			{
 				await RunObservedBackgroundJobAsync("stats_history", app.Logger, async () =>
 				{
-					await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
-					await Database.StatsHistory.FillFactionDays(db, DateTime.UtcNow, stopping);
-					await Database.StatsHistory.Purge(db, DateTime.UtcNow, stopping);
+					await globalStats.KeepHistoryAsync(DateTime.UtcNow, stopping);
 				}, stopping, leaseHolderOnly: true);
 			});
 
@@ -1861,7 +1856,7 @@ namespace GenOnlineService
 				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 				await using var db = await factory.CreateDbContextAsync();
 
-				await Database.FactionStats.Refresh(db, DateTime.UtcNow);
+				await app.Services.GetRequiredService<GlobalStatsService>().RefreshAsync(DateTime.UtcNow);
 
 				// seeds user state and bans before any token is validated
 				await app.Services.GetRequiredService<AccessControl>().Reload(db);

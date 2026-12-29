@@ -111,7 +111,7 @@ public class MatchWithAiTests
 		db.ChangeTracker.Entries<Match>().Single(e => e.Entity.Id == 2).Entity.HasAi = true;
 		await db.SaveChangesAsync();
 
-		FactionStatsStructure stats = await FactionStats.Compute(db, now, ClientGames.ZeroHour);
+		FactionStatsStructure stats = await ProbeServices.FactionRows.Compute(db, now, ClientGames.ZeroHour);
 		Assert.Equal((1, 1), (stats.matches[0], stats.wins[0]));
 		Assert.Equal((1, 0), (stats.matches[1], stats.wins[1]));
 	}

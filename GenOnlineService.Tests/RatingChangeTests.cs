@@ -202,7 +202,7 @@ public class RatingChangeTests
 	}
 
 	private static ExternalLeaderboardPublicationWorker Worker(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry(), new MatchRepository(), new MatchPublicationRepository(), ProbeServices.RatingRows, ProbeServices.Ratings);
+		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry(), new MatchRepository(), new MatchPublicationRepository(), ProbeServices.RatingRows, ProbeServices.Ratings, new GenOnlineService.Names.DisplayNameRepository());
 
 	private static string Answer(params (long User, int Rating, int Matches)[] players) => JsonSerializer.Serialize(new
 	{

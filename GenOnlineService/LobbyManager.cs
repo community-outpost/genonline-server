@@ -1387,10 +1387,10 @@ namespace GenOnlineService
 		public static bool IsValidTeam(int team, int slotCount = DefaultSlotCount) => team >= -1 && team < slotCount / 2;
 		// random, the observer seat or one of the twelve playable factions (the Boss General is not offered)
 		public static bool IsValidSide(int side) => side == -1 || side == ClientFeatures.ObserverSide
-			|| (side >= Database.FactionStats.FirstSide && side < Database.FactionStats.FirstSide + FactionStatsStructure.numSides);
+			|| (side >= FactionStatsRepository.FirstSide && side < FactionStatsRepository.FirstSide + FactionStatsStructure.numSides);
 		// the observer seat needs observers allowed, and limited armies leave random, the observer seat and the three base armies
 		public bool IsAllowedSide(int side) => IsValidSide(side) && (side != ClientFeatures.ObserverSide || AllowObservers)
-			&& (!IsVanillaTeamsOnly || side < Database.FactionStats.FirstSide + BaseArmyCount);
+			&& (!IsVanillaTeamsOnly || side < FactionStatsRepository.FirstSide + BaseArmyCount);
 		public const int BaseArmyCount = 3;
 
 		public LobbyMember[] Members { get; private set; } = new LobbyMember[DefaultSlotCount];

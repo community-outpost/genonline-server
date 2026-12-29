@@ -72,7 +72,7 @@ public class StatsHistoryTests
 		DateTime day = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc);
 		DateTime noon = day.AddHours(12);
 
-		var first = new ActivityRecorder();
+		var first = new ActivityRecorder(ProbeServices.HistoryRows);
 		first.Add(noon, [Reading(10, 4), Reading(10, 0, ClientGames.Generals)]);
 		// a peak of one second
 		first.Add(noon.AddSeconds(1), [Reading(90, 6)]);
@@ -81,23 +81,23 @@ public class StatsHistoryTests
 		// written twice, counted once
 		await first.Write(db);
 		// another copy takes over in the same five minutes, then the next five and the next hour
-		var second = new ActivityRecorder();
+		var second = new ActivityRecorder(ProbeServices.HistoryRows);
 		second.Add(noon.AddMinutes(4), [Reading(13, 1)]);
 		second.Add(noon.AddMinutes(5), [Reading(26)]);
 		second.Add(noon.AddHours(1), [Reading(30)]);
 		await second.Write(db);
 
 		async Task<(DateTime, int, int, int, int)[]> Read(TimeSpan interval) =>
-			(await StatsHistory.ReadActivity(db, ClientGames.ZeroHour, day, interval)).Select(p => (p.At, p.Players, p.PlayersPeak, p.PlayersInMatch, p.PlayersInMatchPeak)).ToArray();
+			(await ProbeServices.HistoryRows.ReadActivity(db, ClientGames.ZeroHour, day, interval)).Select(p => (p.At, p.Players, p.PlayersPeak, p.PlayersInMatch, p.PlayersInMatchPeak)).ToArray();
 
-		Assert.Equal([(noon, 31, 90, 4, 6), (noon.AddMinutes(5), 26, 26, 0, 0), (noon.AddHours(1), 30, 30, 0, 0)], await Read(StatsHistory.Finest));
+		Assert.Equal([(noon, 31, 90, 4, 6), (noon.AddMinutes(5), 26, 26, 0, 0), (noon.AddHours(1), 30, 30, 0, 0)], await Read(StatsHistoryRepository.Finest));
 		Assert.Equal([(noon, 30, 90, 3, 6), (noon.AddHours(1), 30, 30, 0, 0)], await Read(TimeSpan.FromHours(1)));
 		Assert.Equal([(day, 30, 90, 3, 6)], await Read(TimeSpan.FromDays(1)));
-		Assert.Equal(10, Assert.Single(await StatsHistory.ReadActivity(db, ClientGames.Generals, day, TimeSpan.FromDays(1))).PlayersPeak);
+		Assert.Equal(10, Assert.Single(await ProbeServices.HistoryRows.ReadActivity(db, ClientGames.Generals, day, TimeSpan.FromDays(1))).PlayersPeak);
 
 		// only the five minute rows expire
-		Assert.Equal(4, await StatsHistory.Purge(db, day.AddDays(100)));
-		Assert.Empty(await Read(StatsHistory.Finest));
+		Assert.Equal(4, await ProbeServices.HistoryRows.Purge(db, day.AddDays(100)));
+		Assert.Empty(await Read(StatsHistoryRepository.Finest));
 		Assert.Equal((2, 1), ((await Read(TimeSpan.FromHours(1))).Length, (await Read(TimeSpan.FromDays(1))).Length));
 	}
 
@@ -107,7 +107,7 @@ public class StatsHistoryTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		var recorder = new ActivityRecorder();
+		var recorder = new ActivityRecorder(ProbeServices.HistoryRows);
 		recorder.Add(Now, [Reading(40)]);
 		await using (AppDbContext broken = probe.Open())
 		{
@@ -116,7 +116,7 @@ public class StatsHistoryTests
 		recorder.Add(Now, [Reading(20)]);
 		await using AppDbContext db = probe.Open();
 		await recorder.Write(db);
-		ActivityPoint point = Assert.Single(await StatsHistory.ReadActivity(db, ClientGames.ZeroHour, Now.Date, TimeSpan.FromDays(1)));
+		ActivityPoint point = Assert.Single(await ProbeServices.HistoryRows.ReadActivity(db, ClientGames.ZeroHour, Now.Date, TimeSpan.FromDays(1)));
 		Assert.Equal((30, 40), (point.Players, point.PlayersPeak));
 	}
 
@@ -140,19 +140,19 @@ public class StatsHistoryTests
 		db.ChangeTracker.Clear();
 
 		// the 20th ended half an hour ago and still settles
-		await StatsHistory.FillFactionDays(db, day.AddDays(3).AddMinutes(30));
-		List<FactionDay> stored = await StatsHistory.ReadFactionDays(db, ClientGames.ZeroHour, DateOnly.MinValue);
+		await ProbeServices.HistoryRows.FillFactionDays(db, day.AddDays(3).AddMinutes(30));
+		List<FactionDay> stored = await ProbeServices.HistoryRows.ReadFactionDays(db, ClientGames.ZeroHour, DateOnly.MinValue);
 		Assert.Equal(2 * FactionStatsStructure.numSides, stored.Count);
 		Assert.Equal([(18, 2, 2, 2), (18, 3, 2, 0)], stored.Where(d => d.Matches > 0).Select(d => (d.Day.Day, d.Side, d.Matches, d.Wins)));
 
-		await StatsHistory.FillFactionDays(db, day.AddDays(3).AddHours(2));
-		await StatsHistory.FillFactionDays(db, day.AddDays(3).AddHours(3));
-		stored = await StatsHistory.ReadFactionDays(db, ClientGames.ZeroHour, new DateOnly(2026, 12, 20));
+		await ProbeServices.HistoryRows.FillFactionDays(db, day.AddDays(3).AddHours(2));
+		await ProbeServices.HistoryRows.FillFactionDays(db, day.AddDays(3).AddHours(3));
+		stored = await ProbeServices.HistoryRows.ReadFactionDays(db, ClientGames.ZeroHour, new DateOnly(2026, 12, 20));
 		Assert.Equal(FactionStatsStructure.numSides, stored.Count);
 		Assert.Equal((1, 1), (stored[0].Matches, stored[0].Wins));
 
 		// a game nobody played stores nothing
-		Assert.Empty(await StatsHistory.ReadFactionDays(db, ClientGames.Generals, DateOnly.MinValue));
+		Assert.Empty(await ProbeServices.HistoryRows.ReadFactionDays(db, ClientGames.Generals, DateOnly.MinValue));
 	}
 
 	private sealed class Factory(ProbeDatabase probe) : IDbContextFactory<AppDbContext>
@@ -167,14 +167,14 @@ public class StatsHistoryTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
-		var recorder = new ActivityRecorder();
+		var recorder = new ActivityRecorder(ProbeServices.HistoryRows);
 		recorder.Add(DateTime.UtcNow, [Reading(12)]);
 		await recorder.Write(db);
 		using var cache = new MemoryCache(new MemoryCacheOptions());
 
 		StatsHistoryController Controller(string query)
 		{
-			var controller = new StatsHistoryController(new Factory(probe), cache) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+			var controller = new StatsHistoryController(ProbeServices.GlobalStats(new Factory(probe), cache)) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 			controller.Request.QueryString = new QueryString(query);
 			return controller;
 		}

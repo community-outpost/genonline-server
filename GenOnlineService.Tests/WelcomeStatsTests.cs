@@ -125,10 +125,11 @@ public class WelcomeStatsTests
 		db.Matches.Add(new Match { Id = 8, Name = "m8", MapName = "map", RosterType = "1v1", Game = ClientGames.ZeroHour, StartedAt = now.AddMinutes(-2) });
 		await db.SaveChangesAsync();
 
-		Assert.Equal(3, await FactionStats.CountToday(db, now, ClientGames.ZeroHour));
-		Assert.Equal(2, await FactionStats.CountToday(db, now, ClientGames.Generals));
+		Assert.Equal(3, await ProbeServices.FactionRows.CountToday(db, now, ClientGames.ZeroHour));
+		Assert.Equal(2, await ProbeServices.FactionRows.CountToday(db, now, ClientGames.Generals));
 
-		await FactionStats.Refresh(db, now);
-		Assert.Equal((3, 2), (FactionStats.MatchesToday(ClientGames.ZeroHour), FactionStats.MatchesToday(ClientGames.Generals)));
+		GlobalStatsService stats = ProbeServices.GlobalStats(new ProbeFactory(probe));
+		await stats.RefreshAsync(now);
+		Assert.Equal((3, 2), (stats.MatchesToday(ClientGames.ZeroHour), stats.MatchesToday(ClientGames.Generals)));
 	}
 }

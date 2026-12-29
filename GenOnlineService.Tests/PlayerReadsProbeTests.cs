@@ -144,12 +144,13 @@ public class PlayerReadsProbeTests
 		DateTime now = new DateTime(2026, 12, 1, 15, 0, 0, DateTimeKind.Utc);
 		MatchSeed.Add(db, 1, now.AddHours(-1), game: ClientGames.ZeroHour);
 		await db.SaveChangesAsync();
-		await FactionStats.Refresh(db, now);
-		int[] matches = FactionStats.Current(ClientGames.ZeroHour).matches;
+		GlobalStatsService stats = ProbeServices.GlobalStats(new ProbeFactory(probe));
+		await stats.RefreshAsync(now);
+		int[] matches = stats.Current(ClientGames.ZeroHour).matches;
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => FactionStats.Refresh(db, now.AddDays(1), new CancellationToken(true)));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stats.RefreshAsync(now.AddDays(1), new CancellationToken(true)));
 
-		Assert.Equal(1, FactionStats.MatchesToday(ClientGames.ZeroHour));
-		Assert.Equal(matches, FactionStats.Current(ClientGames.ZeroHour).matches);
+		Assert.Equal(1, stats.MatchesToday(ClientGames.ZeroHour));
+		Assert.Equal(matches, stats.Current(ClientGames.ZeroHour).matches);
 	}
 }
