@@ -26,7 +26,7 @@ public class CaseTests
 		}
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		return new Staff(moderator, admin,
 			(await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!,

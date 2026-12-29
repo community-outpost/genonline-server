@@ -46,7 +46,7 @@ public class MotdDraftTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		Dictionary<string, string> csrf = await admin.Csrf();
@@ -89,7 +89,7 @@ public class MotdDraftTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		Dictionary<string, string> csrf = await admin.Csrf();
 

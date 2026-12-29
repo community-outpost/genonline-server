@@ -45,7 +45,7 @@ public class AppealEffectTests
 		{
 			// a moderator who may review nothing
 			await db.StoredRolePermissions.Where(p => p.Role == StaffRoles.Moderator && (p.Permission == Permissions.AppealsReview || p.Permission == Permissions.FeedbackReview)).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 			var muted = new Sanction { UserID = player, Type = SanctionTypes.Mute, Reason = "spam", CreatedByKind = AuditActorKinds.User, CreatedByID = chief, CreatedAt = now.AddDays(-1), ExpiresAt = now.AddDays(10) };
 			var staff = new Sanction { UserID = chief, Type = SanctionTypes.Mute, Reason = "spam", CreatedByKind = AuditActorKinds.User, CreatedByID = player, CreatedAt = now.AddDays(-1), ExpiresAt = now.AddDays(10) };
 			db.Sanctions.AddRange(muted, staff);

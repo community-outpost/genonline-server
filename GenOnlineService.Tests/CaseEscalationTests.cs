@@ -25,7 +25,7 @@ public class CaseEscalationTests
 		long other = (await PasswordPagesTests.UserByEmail(probe, "other@example.org"))!.ID;
 		long witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!.ID;
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		// the other player waits longer, so without the escalation it would come first
 		foreach ((long reported, int minutes) in new[] { (player, 1), (other, 10) })
 		{

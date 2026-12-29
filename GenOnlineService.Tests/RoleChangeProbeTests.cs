@@ -131,7 +131,7 @@ public class RoleChangeProbeTests
 		await AdminArea.Grant(probe, "founder@example.org", StaffRoles.Owner);
 		await using AppDbContext db = probe.Open();
 		await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (owner, await owner.Csrf(), await db.Users.Where(u => u.Email == "target@example.org").Select(u => u.ID).SingleAsync());
 	}
 }

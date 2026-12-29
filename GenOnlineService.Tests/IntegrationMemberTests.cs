@@ -425,7 +425,7 @@ public class IntegrationGrantRouteTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		string route = "/api/v1/service_accounts/" + integrationID;
 
@@ -508,7 +508,7 @@ public class IntegrationAppSignInTests
 				ClientId = "strata", Name = "Generals Online", Type = ClientTypes.Public, ThirdParty = true, RedirectUris = ["https://strata.example.com:8443/callback"]
 			});
 			await ClientRegistry.Reload(db);
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		PageResponse consent = await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"));
@@ -523,7 +523,7 @@ public class IntegrationAppSignInTests
 		await AdminArea.Grant(probe, "visitor@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		Assert.Contains("It never gets the staff permissions of your account.", (await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"))).Body);
 
@@ -542,7 +542,7 @@ public class IntegrationAppSignInTests
 		User chief = await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		static ClaimsPrincipal Session(long userID, bool bThirdParty)

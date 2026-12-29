@@ -111,7 +111,7 @@ public class StaffClanPagesProbeTests
 		await using (AppDbContext db = probe.Open())
 		{
 			await db.Users.Where(u => u.ID == veteran.ID || u.ID == settled.ID).ExecuteUpdateAsync(set => set.SetProperty(u => u.CreatedAt, DateTime.UtcNow.AddDays(-60)));
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		await Clan(probe, settled.ID, "Settlers", "SET");
 		ClanService clans = ProbeServices.GroupServices(new ProbeFactory(probe)).Clans;
@@ -187,7 +187,7 @@ public class StaffClanPagesProbeTests
 		User rookie = (await PasswordPagesTests.UserByEmail(probe, "rookie@example.org"))!;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		long raiders = await Clan(probe, leader.ID, "Night Raiders", "NR", rookie.ID);

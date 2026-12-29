@@ -28,7 +28,7 @@ public class StaffCountsTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 			foreach ((long reporter, long reported) in new[] { (other, suspect), (warden, suspect), (suspect, other) })
 			{
 				db.PlayerReports.Add(new PlayerReport { ReporterID = reporter, ReportedUserID = reported, Category = PlayerReportCategories.Other, Evidence = "{\"messages\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = now.AddMinutes(-1) });
@@ -66,7 +66,7 @@ public class StaffCountsTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.UserRoles.Where(r => r.UserID == warden).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		});
 		await ProbeServices.Overview(probe).StreamCountsAsync(new StaffCountsScope(warden, kinds, false, false), context.Response, new NoWait(), StaffCounts.Duration, stop.Token);
 		Assert.False(stop.IsCancellationRequested);

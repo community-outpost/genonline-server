@@ -195,7 +195,7 @@ public class PasswordTwoFactorTests
 			PasswordAccounts passwords = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<PasswordAccounts>(scope.ServiceProvider);
 			await using (AppDbContext db = probe.Open())
 			{
-				await StaffRoles.Reload(db);
+				await ProbeServices.Roles.RunAsync(db);
 			}
 			Assert.False(await passwords.MustSetUpTwoFactor(user));
 
@@ -203,7 +203,7 @@ public class PasswordTwoFactorTests
 			{
 				db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.FeedbackRead });
 				await db.SaveChangesAsync();
-				await StaffRoles.Reload(db);
+				await ProbeServices.Roles.RunAsync(db);
 			}
 			Assert.True(await passwords.MustSetUpTwoFactor(user));
 		}
@@ -211,7 +211,7 @@ public class PasswordTwoFactorTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == "vip").ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 }

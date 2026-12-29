@@ -16,16 +16,11 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
-using GenOnlineService.Contracts;
-
 namespace GenOnlineService
 {
-	// Sends a signed-in player the new permission list when a role reload changes it, Ready only carries the list at sign-in
+	// Which signed-in players a role reload gives a new permission list, Ready only carries the list at sign-in
 	public static class PermissionUpdates
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(PermissionUpdates));
-
 		private static IReadOnlyCollection<string> Of(RoleCatalog catalog, IReadOnlyDictionary<Int64, HashSet<string>> permissionsByUser, Int64 userID)
 		{
 			return permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions) ? permissions : catalog.EveryoneRole.Permissions;
@@ -46,28 +41,6 @@ namespace GenOnlineService
 				}
 			}
 			return result;
-		}
-
-		// Every copy sees the same role change on its own reload, so each sends only to its own connections
-		public static void PublishChanges(RoleCatalog beforeCatalog, IReadOnlyDictionary<Int64, HashSet<string>> before, RoleCatalog afterCatalog, IReadOnlyDictionary<Int64, HashSet<string>> after)
-		{
-			IEnumerable<Int64> online = RealtimeOut.Sessions.GetUserDataCache().Values.SelectMany(sessions => sessions.Keys);
-			foreach ((Int64 userID, IReadOnlyList<string> permissions) in Changes(beforeCatalog, before, afterCatalog, after, online))
-			{
-				// one user's failure never costs the others their update, the role maps are already swapped
-				try
-				{
-					PermissionsUpdateEvent update = new PermissionsUpdateEvent { Permissions = permissions };
-					foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(userID))
-					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).PermissionsUpdate(update));
-					}
-				}
-				catch (Exception ex)
-				{
-					s_log.LogWarning(ex, "PermissionsUpdate for user {UserID} failed", userID);
-				}
-			}
 		}
 	}
 }

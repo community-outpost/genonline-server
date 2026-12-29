@@ -117,8 +117,6 @@ namespace GenOnlineService.Realtime
 	// Every role with a tag or a colour shows a badge of its own name, so a role edited in the portal reaches the game
 	public static class RealtimeBadges
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(RealtimeBadges));
-
 		public static IReadOnlyDictionary<string, BadgeDefinition> Definitions(RoleCatalog catalog) =>
 			catalog.Assignable
 				.Where(r => !String.IsNullOrEmpty(r.Tag) || !String.IsNullOrEmpty(r.Color))
@@ -131,30 +129,6 @@ namespace GenOnlineService.Realtime
 		{
 			IReadOnlyDictionary<string, BadgeDefinition> definitions = Definitions(catalog);
 			return roles.Distinct(StringComparer.Ordinal).Where(definitions.ContainsKey).OrderByDescending(r => catalog.Roles[r].Position).ToArray();
-		}
-
-		// Each copy sends only to its own connections, and one failed send never stops the rest
-		public static void PublishChanges(RoleCatalog before, RoleCatalog after)
-		{
-			IReadOnlyDictionary<string, BadgeDefinition> next = Definitions(after);
-			IReadOnlyDictionary<string, BadgeDefinition> old = Definitions(before);
-			if (old.Count == next.Count && old.All(b => next.TryGetValue(b.Key, out BadgeDefinition? d) && d == b.Value))
-			{
-				return;
-			}
-
-			BadgesUpdateEvent update = new BadgesUpdateEvent { Badges = next };
-			foreach (UserSession session in RealtimeAudience.AllSessions().ToList())
-			{
-				try
-				{
-					RealtimeOut.Fire(RealtimeOut.Session(session).BadgesUpdate(update));
-				}
-				catch (Exception ex)
-				{
-					s_log.LogWarning(ex, "BadgesUpdate for user {UserID} failed", session.m_UserID);
-				}
-			}
 		}
 	}
 }

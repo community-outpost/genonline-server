@@ -272,11 +272,10 @@ namespace GenOnlineService
 		public bool NeedsTwoFactor { get; init; }
 	}
 
-	// The in-memory copy is reloaded on the reconcile tick, so a change made in the database applies without a restart
+	// The in-memory copy every check reads, swapped by StaffRoleReload only.
+	// shortcut: static for its readers across the service, injected when a second environment in one process needs its own roles
 	public static class StaffRoles
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(StaffRoles));
-
 		public const string Moderator = RoleCatalog.Moderator;
 		public const string Admin = RoleCatalog.Admin;
 
@@ -296,8 +295,6 @@ namespace GenOnlineService
 		private static volatile RoleCatalog s_catalog = RoleCatalog.Defaults;
 		private static volatile Dictionary<Int64, HashSet<string>> s_permissionsByUser = new();
 		private static volatile Dictionary<Int64, HashSet<string>> s_rolesByUser = new();
-		private static string s_lastUnknownRoles = String.Empty;
-		private static readonly RoleRepository s_rows = new();
 
 		public static RoleCatalog Catalog => s_catalog;
 
@@ -347,39 +344,26 @@ namespace GenOnlineService
 		// holds the everyone role.
 		public static HashSet<string> PermissionsFor(IEnumerable<string> roles) => s_catalog.PermissionsFor(roles);
 
-		public static async Task Reload(AppDbContext db)
+		// Swaps in what the database holds and answers what was there before, so the callers told of the change see both sides
+		internal static RolesChange Apply(RoleCatalog catalog, IReadOnlyCollection<UserRole> rows)
 		{
 			// the definitions go first, so the user maps below are built with the roles as they are now
 			RoleCatalog previousCatalog = s_catalog;
-			s_catalog = await s_rows.LoadCatalogAsync(db);
-			List<UserRole> rows = await s_rows.All(db);
-
-			var next = rows
+			s_catalog = catalog;
+			Dictionary<Int64, HashSet<string>> next = rows
 				.GroupBy(r => r.UserID)
 				.ToDictionary(g => g.Key, g => PermissionsFor(g.Select(r => r.Role)));
 
-			// the warning repeats only when the set of unknown roles changes, not on every reload
-			string unknown = string.Join(", ", rows.Select(r => r.Role).Where(r => !IsKnown(r)).Distinct().OrderBy(r => r, StringComparer.Ordinal));
-			if (unknown.Length > 0 && unknown != s_lastUnknownRoles)
-			{
-				s_log.LogWarning("Ignoring unknown role(s) {Roles} in user_roles", unknown);
-			}
-
-			s_lastUnknownRoles = unknown;
 			Dictionary<Int64, HashSet<string>> previousRoles = s_rolesByUser;
-			IReadOnlyDictionary<Int64, HashSet<string>> previousPermissions = s_permissionsByUser;
+			Dictionary<Int64, HashSet<string>> previousPermissions = s_permissionsByUser;
 			// ranks go first, so a new permission holder is never moderatable as a player while the swap runs
-			s_rolesByUser = rows
+			Dictionary<Int64, HashSet<string>> roles = rows
 				.Where(r => IsKnown(r.Role))
 				.GroupBy(r => r.UserID)
 				.ToDictionary(g => g.Key, g => new HashSet<string>(g.Select(r => r.Role), StringComparer.Ordinal));
+			s_rolesByUser = roles;
 			s_permissionsByUser = next;
-
-			// every role source writes user_roles, so this swap is the one place a feature list changes
-			ClientFeatures.PublishChanges(previousCatalog, previousRoles, s_catalog, s_rolesByUser);
-			PermissionUpdates.PublishChanges(previousCatalog, previousPermissions, s_catalog, next);
-			RealtimeBadges.PublishChanges(previousCatalog, s_catalog);
-			await GenOnlineService.Realtime.StaffGroupAudience.PublishChangesAsync(db, previousRoles, s_rolesByUser);
+			return new RolesChange(previousCatalog, previousRoles, previousPermissions, catalog, roles, next);
 		}
 	}
 

@@ -208,7 +208,7 @@ public class CaseMediaTests
 		await new AdminBrowser(probe).SignUp("Witness", "witness@example.org");
 		await new AdminBrowser(probe).SignUp("Bystander", "bystander@example.org");
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		User suspect = (await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!;
 		User witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!;
 		User bystander = (await PasswordPagesTests.UserByEmail(probe, "bystander@example.org"))!;

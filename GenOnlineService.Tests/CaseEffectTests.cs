@@ -44,7 +44,7 @@ public class CaseEffectTests
 		long report;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 			var row = new PlayerReport
 			{
 				ReporterID = witness, ReportedUserID = player, Category = PlayerReportCategories.Other, Evidence = "{\"messages\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = DateTime.UtcNow.AddMinutes(-1)

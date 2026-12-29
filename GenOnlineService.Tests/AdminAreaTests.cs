@@ -398,7 +398,7 @@ public class AdminAreaTests
 		Assert.Equal(ApiAuthentication.TwoFactorRequired, AdminArea.ErrorOf(reports));
 	}
 
-	// Uses the process-wide rank cache (StaffRoles.Reload), so it must not run in parallel with other probe tests
+	// Uses the process-wide rank cache (StaffRoles), so it must not run in parallel with other probe tests
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task ProbeRankRuleHoldsThroughTheCookie(string provider)
@@ -416,7 +416,7 @@ public class AdminAreaTests
 		User plain = (await PasswordPagesTests.UserByEmail(probe, "plain@example.org"))!;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		Dictionary<string, string> csrf = await moderator.Csrf();

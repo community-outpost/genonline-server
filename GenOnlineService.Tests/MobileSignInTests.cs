@@ -115,7 +115,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 		User user = role == null ? (await PasswordPagesTests.UserByEmail(probe, "ranger@example.org"))! : await AdminArea.Grant(probe, "ranger@example.org", role);
 		m_userID = user.ID;
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		await browser.Services.GetRequiredService<AccessControl>().Reload(db);
 		return (browser, user);
 	}

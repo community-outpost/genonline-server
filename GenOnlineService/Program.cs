@@ -1804,7 +1804,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await StaffRoles.Reload(db);
+						await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
 					}, stopping);
 
 					// clan tags show on every member, and a clan invite past its week is told to its player
@@ -1859,7 +1859,7 @@ namespace GenOnlineService
 				await app.Services.GetRequiredService<AccessControl>().Reload(db);
 				await app.Services.GetRequiredService<AccessControl>().SweepBlockedUsers(factory);
 				await app.Services.GetRequiredService<RoleRepository>().EnsureSeedAsync(db, DateTime.UtcNow);
-				await StaffRoles.Reload(db);
+				await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
 				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);

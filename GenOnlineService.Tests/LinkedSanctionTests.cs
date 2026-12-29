@@ -89,7 +89,7 @@ public class LinkedSanctionProbeTests
 		AddSignIn(db, addressAlt, "192.0.2.10");
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return new Accounts(admin, moderator, player, deviceAlt, addressAlt, stranger);
 	}
 
