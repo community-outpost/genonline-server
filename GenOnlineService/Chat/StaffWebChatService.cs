@@ -40,10 +40,11 @@ namespace GenOnlineService.Rest
 		private readonly ChatLogService m_chatLogs;
 		private readonly ChatSending m_sending;
 		private readonly SessionRegistry m_sessions;
+		private readonly IMessageNotices m_notices;
 		private readonly LobbyManager? m_lobbies;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, LobbyManager? lobbies = null)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
@@ -54,6 +55,7 @@ namespace GenOnlineService.Rest
 			m_chatLogs = chatLogs;
 			m_sending = sending;
 			m_sessions = sessions;
+			m_notices = notices;
 			m_lobbies = lobbies;
 		}
 
@@ -374,7 +376,7 @@ namespace GenOnlineService.Rest
 				{
 					return null;
 				}
-				await RealtimeOut.User(me).ReadMarker(new ReadMarkerEvent { ChannelId = key });
+				await m_notices.ReadAsync(me, key);
 			}
 			return null;
 		}

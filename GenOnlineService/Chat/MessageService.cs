@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 using GenOnlineService.Contracts;
 using GenOnlineService.Realtime;
 
@@ -41,8 +40,9 @@ namespace GenOnlineService
 		private readonly GroupRepository m_groups;
 		private readonly MatchRepository m_matches;
 		private readonly SessionRegistry m_sessions;
+		private readonly IMessageNotices m_notices;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
@@ -51,6 +51,7 @@ namespace GenOnlineService
 			m_groups = groups;
 			m_matches = matches;
 			m_sessions = sessions;
+			m_notices = notices;
 		}
 
 		public async Task<Result<Empty>> DeleteAsync(Int64 me, string messageText, string? reason, Func<string, Task<Failure?>> requirePermission)
@@ -106,44 +107,7 @@ namespace GenOnlineService
 				}
 			}
 
-			string id = messageID.ToString(CultureInfo.InvariantCulture);
-			switch (row.Kind)
-			{
-				case ChatMessageKinds.Channel:
-				{
-					string channel = Database.Chat.ChannelConversationKey(row.ChannelID ?? -1);
-					await RealtimeOut.Group(RealtimeGroups.Channel(row.ChannelID ?? -1)).MessageDelete(new MessageRefEvent { ChannelId = channel, MessageId = id });
-					break;
-				}
-				case ChatMessageKinds.Lobby:
-				{
-					Int64 lobbyID = row.LobbyID ?? -1;
-					await RealtimeOut.Lobby(lobbyID).MessageDelete(new MessageRefEvent { ChannelId = RealtimeGroups.Lobby(lobbyID), MessageId = id });
-					break;
-				}
-				case ChatMessageKinds.Match:
-				{
-					// the lobby group only reaches players while the lobby exists, the match line has no other audience
-					if (row.LobbyID is Int64 matchLobby)
-					{
-						await RealtimeOut.Lobby(matchLobby).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.MatchConversationKey(row.MatchID ?? -1), MessageId = id });
-					}
-					break;
-				}
-				case ChatMessageKinds.Group:
-				{
-					// the current audience, a member who left lost the history with the group
-					await RealtimeOut.Users(groupMembers).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.GroupConversationKey(row.GroupID ?? -1), MessageId = id });
-					break;
-				}
-				default:
-				{
-					Int64 recipient = row.RecipientID ?? -1;
-					await RealtimeOut.User(row.SenderID).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.DirectConversationKey(recipient), MessageId = id });
-					await RealtimeOut.User(recipient).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.DirectConversationKey(row.SenderID), MessageId = id });
-					break;
-				}
-			}
+			await m_notices.DeletedAsync(row, groupMembers);
 			return Result.Success();
 		}
 
@@ -337,6 +301,7 @@ namespace GenOnlineService
 			.AddSingleton<ChatRepository>()
 			.AddSingleton<ReportRepository>()
 			.AddSingleton<GroupRepository>()
+			.AddSingleton<IMessageNotices, RealtimeMessageNotices>()
 			.AddSingleton<MessageService>()
 			.AddSingleton<ChatLogRepository>()
 			.AddSingleton<Rest.ChatLogService>()
