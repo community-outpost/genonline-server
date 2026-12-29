@@ -178,13 +178,16 @@ namespace GenOnlineService.Playlists
 		// shortcut: the catalog is still a static cache, so it builds its own stateless repository; it takes one by constructor once it is a singleton
 		private static readonly PlaylistRepository s_playlists = new();
 
+		// Set once by the host to the queue it runs; nobody queues before that
+		internal static Func<IReadOnlySet<UInt16>, Task>? CancelQueued { get; set; }
+
 		public static async Task Reload(AppDbContext db)
 		{
 			PlaylistSnapshot next = PlaylistSnapshot.From(await s_playlists.LoadAll(db), s_log);
 			IReadOnlySet<UInt16> changed = Install(next);
-			if (changed.Count > 0)
+			if (changed.Count > 0 && CancelQueued is Func<IReadOnlySet<UInt16>, Task> cancel)
 			{
-				await MatchmakingQueue.Shared.CancelQueuedAsync(changed);
+				await cancel(changed);
 			}
 		}
 

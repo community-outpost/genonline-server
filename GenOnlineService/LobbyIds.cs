@@ -16,29 +16,11 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.EntityFrameworkCore;
-
 namespace GenOnlineService;
 
 public interface ILobbyIdSource
 {
 	Task<long> ReserveBlockAsync(int size, CancellationToken cancellationToken);
-}
-
-public sealed class DatabaseLobbyIdSource : ILobbyIdSource
-{
-	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-
-	public DatabaseLobbyIdSource(IDbContextFactory<AppDbContext> dbFactory)
-	{
-		m_dbFactory = dbFactory;
-	}
-
-	public async Task<long> ReserveBlockAsync(int size, CancellationToken cancellationToken)
-	{
-		await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-		return await Database.LobbyIds.ReserveBlock(db, size, cancellationToken);
-	}
 }
 
 // Hands out lobby ids from reserved blocks so most lobbies cost no database round trip, unused ids of a block are skipped after a restart

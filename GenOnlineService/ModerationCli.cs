@@ -60,6 +60,7 @@ namespace GenOnlineService
 
 		private static readonly ChatRepository s_messages = new();
 		private static readonly ReportRepository s_reports = new();
+		private static readonly ConnectionReportRepository s_connections = new();
 
 		private const int MaximumBanDays = 36500;
 		private const int ReportListLimit = 200;
@@ -500,7 +501,7 @@ namespace GenOnlineService
 			if (verb == "purge" && parsed.Positional.Count == 1)
 			{
 				await using AppDbContext db = await OpenDatabase();
-				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository(), new MatchEventRepository()).PurgeAsync(db, DateTime.UtcNow);
+				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository(), new MatchEventRepository(), s_connections).PurgeAsync(db, DateTime.UtcNow);
 				Console.WriteLine($"Purged {counts.Messages} message(s), {counts.ReadMarkers} read marker(s), {counts.Reports} closed report(s) and {counts.ConnectionReports} connection report(s).");
 				return 0;
 			}
@@ -527,8 +528,8 @@ namespace GenOnlineService
 				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, id, reason, new { by = verb });
 
 				List<ConnectionReport> rows = verb == "player"
-					? await Database.ConnectionReports.GetByPlayer(db, id)
-					: await Database.ConnectionReports.GetByLobby(db, id);
+					? await s_connections.GetByPlayer(db, id)
+					: await s_connections.GetByLobby(db, id);
 
 				if (rows.Count == 0)
 				{

@@ -376,13 +376,7 @@ namespace GenOnlineService
 				return;
 			}
 
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-			foreach ((Int64 userID, string reason) in flags)
-			{
-				await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, MatchID, reason);
-			}
+			await m_records.FlagSuspectsAsync(MatchID, flags);
 		}
 
 		public bool CompleteModuleScan(Int64 userID, string scanID)
@@ -398,10 +392,7 @@ namespace GenOnlineService
 		public async Task RegisterProbeResponse_Malformed_Type2(Int64 userID)
 		{
 			// register immediately
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-			await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, MatchID, "Malformed probe response (Type 2)");
+			await m_records.FlagSuspectsAsync(MatchID, (userID, "Malformed probe response (Type 2)"));
 		}
 
 		// End AC Probes
@@ -1522,13 +1513,14 @@ namespace GenOnlineService
 		[JsonIgnore]
 		private double m_dHostLongitude = 0;
 
-		public Lobby(SessionRegistry sessions, ILobbyClients clients, Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
+		public Lobby(SessionRegistry sessions, ILobbyClients clients, LobbyRecords records, Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
 			bool track_stats, bool passworded, string password, bool map_official, int rng_seed, Int16 network_room, bool allow_observers, UInt16 max_cam_height, GameBuild build,
 			int max_players, ELobbyType lobbyType, bool requireEasyAnticheat = false)
 		{
 			LobbyID = lobby_id;
 			m_sessions = sessions;
 			m_clients = clients;
+			m_records = records;
 			GameClientOf = ClientOf;
 			Owner = owner.m_UserID;
 
@@ -1615,10 +1607,7 @@ public async Task FinalizeACChecks()
 
 				if (m_dictProbe1_Received[userID] != kvPair.Value)
 				{
-					using var scope = ServiceLocator.Services.CreateScope();
-					var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-					await using var db = await factory.CreateDbContextAsync();
-					await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, MatchID, String.Format("Missing probe response (Type 1): Sent {0}, Got {1} responses", kvPair.Value, m_dictProbe1_Received[userID]));
+					await m_records.FlagSuspectsAsync(MatchID, (userID, String.Format("Missing probe response (Type 1): Sent {0}, Got {1} responses", kvPair.Value, m_dictProbe1_Received[userID])));
 				}
 			}
 
@@ -1633,10 +1622,7 @@ public async Task FinalizeACChecks()
 
 				if (m_dictProbe2_Received[userID] != kvPair.Value)
 				{
-					using var scope = ServiceLocator.Services.CreateScope();
-					var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-					await using var db = await factory.CreateDbContextAsync();
-					await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, MatchID, String.Format("Missing probe response (Type 1): Sent {0}, Got {1} responses", kvPair.Value, m_dictProbe2_Received[userID]));
+					await m_records.FlagSuspectsAsync(MatchID, (userID, String.Format("Missing probe response (Type 1): Sent {0}, Got {1} responses", kvPair.Value, m_dictProbe2_Received[userID])));
 				}
 			}
 		}
@@ -2375,7 +2361,7 @@ public async Task FinalizeACChecks()
 			// only if official, since we cant guarantee if they log in on another machine that the map is installed
 			if (bOfficialMap)
 			{
-				await Database.Users.SetFavorite_Map(_db, Owner, strMapPath);
+				await m_records.Users.SetFavorite_Map(_db, Owner, strMapPath);
 			}
 
 			DirtyRetransmitLobbyList();
@@ -2385,7 +2371,7 @@ public async Task FinalizeACChecks()
 		{
 			StartingCash = newStartingCash;
 
-			await Database.Users.SetFavorite_StartingMoney(_db, Owner, (int)newStartingCash);
+			await m_records.Users.SetFavorite_StartingMoney(_db, Owner, (int)newStartingCash);
 
 			DirtyRetransmitLobbyList();
 		}
@@ -2394,7 +2380,7 @@ public async Task FinalizeACChecks()
 		{
 			IsLimitSuperweapons = bLimitSuperweapons;
 
-			await Database.Users.SetFavorite_LimitSuperweapons(_db, Owner, bLimitSuperweapons);
+			await m_records.Users.SetFavorite_LimitSuperweapons(_db, Owner, bLimitSuperweapons);
 
 			DirtyRetransmitLobbyList();
 		}
@@ -2473,10 +2459,7 @@ public async Task FinalizeACChecks()
 					try
 					{
 						// create placeholder
-						using var scope = ServiceLocator.Services.CreateScope();
-						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-						await using var db = await factory.CreateDbContextAsync();
-						await Database.MatchHistory.CreatePlaceholderMatchHistory(db, this, scope.ServiceProvider.GetRequiredService<MatchIdGenerator>());
+						await m_records.StartMatchAsync(this);
 					}
 					catch (Exception ex)
 					{
@@ -2630,6 +2613,7 @@ public async Task FinalizeACChecks()
 
 		public MapSuggestionLimit MapSuggestions { get; } = new();
 		private readonly SessionRegistry m_sessions;
+		private readonly LobbyRecords m_records;
 
 		public EPlayerType SlotState { get; private set; } = 0;
 		public UInt16 SlotIndex { get; private set; } = 0;
@@ -2668,6 +2652,7 @@ public async Task FinalizeACChecks()
 			NameTag = nameTag_in;
 			CurrentLobby = new WeakReference<Lobby?>(owningLobby);
 			m_sessions = owningLobby.Sessions;
+			m_records = owningLobby.Records;
 			PlayerSession = new WeakReference<UserSession?>(owningSession);
 
 			UserID = UserID_in;
@@ -2727,7 +2712,7 @@ public async Task FinalizeACChecks()
 			// the favourite stays an army, so a closed observer seat can send its players back to it
 			if (newSide != ClientFeatures.ObserverSide)
 			{
-				await Database.Users.SetFavorite_Side(_db, UserID, newSide);
+				await m_records.Users.SetFavorite_Side(_db, UserID, newSide);
 			}
 
 			DirtyRetransmit();
@@ -2739,7 +2724,7 @@ public async Task FinalizeACChecks()
 			// the observer seat has no colour, so it keeps the favourite of the last army
 			if (Side != ClientFeatures.ObserverSide)
 			{
-				await Database.Users.SetFavorite_Color(_db, UserID, newColor);
+				await m_records.Users.SetFavorite_Color(_db, UserID, newColor);
 			}
 
 			DirtyRetransmit();
@@ -2806,12 +2791,12 @@ public async Task FinalizeACChecks()
 		private readonly ILobbyClients m_clients;
 		internal MatchmakingQueue Matchmaking => m_matchmaking;
 
-		private readonly IServiceProvider _services;
+		private readonly LobbyRecords m_records;
 		private readonly ILogger<LobbyManager> _logger;
 
-		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings, ILobbyClients clients)
+		public LobbyManager(LobbyRecords records, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings, ILobbyClients clients)
 		{
-			_services = services;
+			m_records = records;
 			_logger = logger;
 			this.membershipDbFactory = membershipDbFactory;
 			this.membershipConnections = membershipConnections;
@@ -2922,7 +2907,7 @@ public async Task FinalizeACChecks()
 			int rng_seed = new Random().Next();
 
 
-			Lobby newLobby = new Lobby(m_sessions, m_clients, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
+			Lobby newLobby = new Lobby(m_sessions, m_clients, m_records, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
 			newLobby.SetTwelveSlots(twelveSlots);
 			m_dictLobbies[newLobbyID] = newLobby;
@@ -2931,7 +2916,7 @@ public async Task FinalizeACChecks()
 
 			if (lobbyType != ELobbyType.QuickMatch) // QuickMatch clients join after allocation.
 			{
-				var preferences = await Database.Users.GetUserLobbyPreferences(_db, owningSession.m_UserID);
+				var preferences = await m_records.Users.GetUserLobbyPreferences(_db, owningSession.m_UserID);
 				if (preferences != null && await newLobby.AddCreatorAsync(owningSession, strOwnerDisplayName, ownerNameTag, hostPreferredPort, preferences) == LobbyMembershipStatus.Success)
 					m_clients.PresenceChanged(owningSession.m_UserID);
 			}
@@ -3073,9 +3058,7 @@ public async Task FinalizeACChecks()
 		{
 			try
 			{
-				using var scope = _services.CreateScope();
-				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await using var db = await factory.CreateDbContextAsync();
+				await using var db = await membershipDbFactory.CreateDbContextAsync();
 
 				if (lobby.State != ELobbyState.COMPLETE)
 				{
@@ -3123,9 +3106,7 @@ public async Task FinalizeACChecks()
 
 			try
 			{
-				using var scope = _services.CreateScope();
-				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await using var db = await factory.CreateDbContextAsync();
+				await using var db = await membershipDbFactory.CreateDbContextAsync();
 
 				await lobby.FinalizeGate.WaitAsync();
 				try

@@ -67,7 +67,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 	private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 	private readonly object? m_previousHub = s_hub.GetValue(null);
 	private readonly LobbyManager m_previousLobbies = SessionRegistry.Shared.Lobbies;
-	private readonly LobbyManager m_previousQueueLobbies = MatchmakingQueue.Shared.Lobbies;
+	private readonly LobbyManager m_previousQueueLobbies = ProbeServices.Queue.Lobbies;
 	private readonly IConfiguration? m_previousConfig = Program.g_Config;
 	private long m_userID;
 
@@ -90,7 +90,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 		}
 		ServiceLocator.Services = m_previousServices;
 		SessionRegistry.Shared.Lobbies = m_previousLobbies;
-		MatchmakingQueue.Shared.Lobbies = m_previousQueueLobbies;
+		ProbeServices.Queue.Lobbies = m_previousQueueLobbies;
 		s_hub.SetValue(null, m_previousHub);
 		Program.g_Config = m_previousConfig;
 	}
@@ -104,11 +104,11 @@ public sealed class MobileSignInTests : IAsyncLifetime
 			services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
 			services.AddSignalR();
 			services.AddSingleton(new PermissionTickets(null, null, "test"));
-			services.AddSingleton(sp => new LobbyManager(sp, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings, new RealtimeLobbyClients(SessionRegistry.Shared)));
+			services.AddSingleton(sp => new LobbyManager(null!, sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, new RealtimeLobbyClients(SessionRegistry.Shared)));
 		}, [.. s_clients, .. settings ?? []]);
 		ServiceLocator.Services = browser.Services;
 		SessionRegistry.Shared.Lobbies = browser.Services.GetRequiredService<LobbyManager>();
-		MatchmakingQueue.Shared.Lobbies = SessionRegistry.Shared.Lobbies;
+		ProbeServices.Queue.Lobbies = SessionRegistry.Shared.Lobbies;
 		RealtimeOut.Initialize(browser.Services.GetRequiredService<IHubContext<RealtimeHub, IRealtimeClient>>());
 		await browser.SeedClients();
 		await browser.SignUp("Ranger", "ranger@example.org");

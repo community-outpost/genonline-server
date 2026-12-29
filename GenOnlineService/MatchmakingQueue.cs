@@ -189,14 +189,15 @@ public class Playlist
 
 public sealed partial class MatchmakingQueue
 {
-	// The one queue of the running service: the container hands it out; static code that cannot take it reads it here
-	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue(new RealtimeLobbyClients(SessionRegistry.Shared));
-
 	private readonly ILobbyClients m_clients;
+	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+	private readonly LeaderboardRepository m_standings;
 
-	public MatchmakingQueue(ILobbyClients clients)
+	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings)
 	{
 		m_clients = clients;
+		m_dbFactory = dbFactory;
+		m_standings = standings;
 		PublishPresence = clients.PresenceChanged;
 	}
 	
@@ -507,9 +508,7 @@ public sealed partial class MatchmakingQueue
 			var lobbyManager = m_queue.Lobbies;
 			try
 			{
-				using var scope = ServiceLocator.Services.CreateScope();
-				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await using var db = await factory.CreateDbContextAsync();
+				await using var db = await m_queue.m_dbFactory.CreateDbContextAsync();
 
 				// the stored blocks decide before the match forms, so a block another copy made and this one missed never pairs the two
 				var blocks = await RealtimeBlocks.BlocksAmongAsync(db, formation.Players.Select(player => player.m_UserID).ToArray());
@@ -522,10 +521,9 @@ public sealed partial class MatchmakingQueue
 					return;
 				}
 
-				var standings = scope.ServiceProvider.GetRequiredService<LeaderboardRepository>();
 				foreach (var player in formation.Players)
 				{
-					await standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
+					await m_queue.m_standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
 					await m_queue.SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
 				}
 				var host = formation.Players[0];

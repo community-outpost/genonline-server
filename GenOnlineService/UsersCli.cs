@@ -118,7 +118,7 @@ namespace GenOnlineService
 
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
 			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
-			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository()), new MatchRepository());
+			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository()), new MatchRepository());
 
 		private static string CliActor()
 		{

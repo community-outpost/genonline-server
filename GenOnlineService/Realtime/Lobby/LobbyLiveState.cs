@@ -230,7 +230,7 @@ namespace GenOnlineService
 		}
 
 		// No member sessions yet, no pending checks or probes; the countdown continues and a mesh check goes back to setup
-		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null, ILobbyClients? clients = null)
+		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null, ILobbyClients? clients = null, LobbyRecords? records = null)
 		{
 			if (live.Id <= 0 || (live.Slots.Count != DefaultSlotCount && live.Slots.Count != ExtendedSlotCount) || live.Slots.Select(slot => slot.SlotIndex).Distinct().Count() != live.Slots.Count
 				|| live.Slots.Any(slot => slot.SlotIndex < 0 || slot.SlotIndex >= live.Slots.Count || !Enum.IsDefined(typeof(EPlayerType), slot.SlotState))
@@ -241,7 +241,7 @@ namespace GenOnlineService
 
 			// shortcut: a caller without a registry (the tests) gets the shared one, drop the default when they pass theirs
 			sessions ??= SessionRegistry.Shared;
-			Lobby lobby = new Lobby(sessions, clients ?? new Realtime.RealtimeLobbyClients(sessions));
+			Lobby lobby = new Lobby(sessions, clients ?? new Realtime.RealtimeLobbyClients(sessions), records);
 			lobby.LobbyID = live.Id;
 			lobby.Owner = live.Owner;
 			lobby.Name = live.Name ?? String.Empty;

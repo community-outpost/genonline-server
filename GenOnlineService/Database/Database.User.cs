@@ -351,19 +351,9 @@ namespace Database
 
 		public static Task<UserLobbyPreferences?> GetUserLobbyPreferences(AppDbContext db, long userId) => s_rows.GetUserLobbyPreferences(db, userId);
 
-		public static Task SetFavorite_LimitSuperweapons(AppDbContext db, long userId, bool bLimitSuperweapons) => s_rows.SetFavorite_LimitSuperweapons(db, userId, bLimitSuperweapons);
-
-		public static Task SetFavorite_Map(AppDbContext db, long userId, string strMap) => s_rows.SetFavorite_Map(db, userId, strMap);
-
-		public static Task SetFavorite_StartingMoney(AppDbContext db, long userId, int startingMoney) => s_rows.SetFavorite_StartingMoney(db, userId, startingMoney);
-
-		public static Task SetFavorite_Side(AppDbContext db, long userId, int side) => s_rows.SetFavorite_Side(db, userId, side);
-
 		public static Task<bool> SetUndercover(AppDbContext db, long userId, bool undercover) => s_rows.SetUndercover(db, userId, undercover);
 
 		public static Task<List<long>> UndercoverUsers(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.UndercoverUsers(db, cancellationToken);
-
-		public static Task SetFavorite_Color(AppDbContext db, long userId, int color) => s_rows.SetFavorite_Color(db, userId, color);
 
 		public static Task<long?> UpdateLastLoginData(AppDbContext db, long userId, string ipAddr, string client, string? country, bool isReconnect, EUserSessionType? sessionType = null, string? authorizationID = null) => s_rows.UpdateLastLoginData(db, userId, ipAddr, client, country, isReconnect, sessionType, authorizationID);
 	}

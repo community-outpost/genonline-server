@@ -118,12 +118,14 @@ namespace GenOnlineService.Api
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly LobbyManager m_lobbyManager;
+		private readonly ConnectionReportRepository m_reports;
 		private readonly IEnumerable<ILinkedAccountProvider> m_providers;
 
-		public ConnectionReportsController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IEnumerable<ILinkedAccountProvider> providers, IAuthorizationService authorization) : base(authorization)
+		public ConnectionReportsController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, ConnectionReportRepository reports, IEnumerable<ILinkedAccountProvider> providers, IAuthorizationService authorization) : base(authorization)
 		{
 			m_dbFactory = dbFactory;
 			m_lobbyManager = lobbyManager;
+			m_reports = reports;
 			m_providers = providers;
 		}
 
@@ -146,7 +148,7 @@ namespace GenOnlineService.Api
 			ConnectionReport row = report.Data!;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				await Database.ConnectionReports.Upsert(db, row);
+				await m_reports.Upsert(db, row);
 			}
 
 			AppMetrics.RecordConnectionOutcome(row.Outcome, ConnectionReportValidation.MetricTransport(row.Transport, m_providers.Select(p => p.Name)), row.IpVersion);

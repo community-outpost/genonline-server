@@ -412,7 +412,6 @@ namespace Database
 		private static readonly MatchRepository s_matches = new();
 		private static readonly MatchFileRepository s_files = new();
 
-		public static Task<ulong> CreatePlaceholderMatchHistory(AppDbContext db, GenOnlineService.Lobby lobby, MatchIdGenerator matchIds) => s_matches.CreatePlaceholderMatchHistory(db, lobby, matchIds);
 		public static Task AttachMatchHistoryMetadata(AppDbContext db, ulong matchId, int slotIndex, string fileName, string fileKey, EMetadataFileType fileType, DateTime expiresAt) => s_files.AttachMatchHistoryMetadata(db, matchId, slotIndex, fileName, fileKey, fileType, expiresAt);
 
 		internal const int SlotCount = 8;

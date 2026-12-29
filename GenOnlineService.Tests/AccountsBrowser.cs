@@ -79,7 +79,7 @@ internal sealed class AccountsBrowser
 		services.AddRouting();
 		services.AddSingleton(SessionRegistry.Shared);
 		services.AddSingleton<PlayerPresence>();
-		services.AddSingleton(MatchmakingQueue.Shared);
+		services.AddSingleton(ProbeServices.Queue);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		m_services = services.BuildServiceProvider();
 
@@ -277,10 +277,14 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.CaseMediaService CaseMedia(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, CaseMediaRows, CaseRows, new SanctionRepository(new SanctionEvidenceRepository()), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());
 
+	// A queue that forms no match, so it needs no database
+	public static MatchmakingQueue NewQueue() => new(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared), null!, new LeaderboardRepository());
+	public static readonly MatchmakingQueue Queue = NewQueue();
+
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
-	public static readonly AccountDataDeletion DataDeletion = new(new ChatRepository(), new ReportRepository(), FeedbackRows, GroupRows, GroupChanges, new MatchEventRepository());
+	public static readonly AccountDataDeletion DataDeletion = new(new ChatRepository(), new ReportRepository(), FeedbackRows, GroupRows, GroupChanges, new MatchEventRepository(), new ConnectionReportRepository());
 
 	public static (ClanService Clans, GroupService Groups, StaffGroupService StaffGroups) GroupServices(IDbContextFactory<AppDbContext> factory)
 	{
