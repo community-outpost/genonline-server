@@ -297,6 +297,7 @@ namespace GenOnlineService
 		private static volatile Dictionary<Int64, HashSet<string>> s_permissionsByUser = new();
 		private static volatile Dictionary<Int64, HashSet<string>> s_rolesByUser = new();
 		private static string s_lastUnknownRoles = String.Empty;
+		private static readonly RoleRepository s_rows = new();
 
 		public static RoleCatalog Catalog => s_catalog;
 
@@ -350,8 +351,8 @@ namespace GenOnlineService
 		{
 			// the definitions go first, so the user maps below are built with the roles as they are now
 			RoleCatalog previousCatalog = s_catalog;
-			s_catalog = await Database.StoredRoles.LoadCatalogAsync(db);
-			List<UserRole> rows = await Database.Moderation.GetAllRoles(db);
+			s_catalog = await s_rows.LoadCatalogAsync(db);
+			List<UserRole> rows = await s_rows.All(db);
 
 			var next = rows
 				.GroupBy(r => r.UserID)

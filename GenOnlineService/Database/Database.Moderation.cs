@@ -510,16 +510,6 @@ namespace Database
 			return merged.ToJsonString();
 		}
 
-		public static async Task<List<UserRole>> GetAllRoles(AppDbContext db)
-		{
-			return await db.UserRoles.AsNoTracking().ToListAsync();
-		}
-
-		public static async Task<List<UserRole>> GetRoles(AppDbContext db, Int64 userID)
-		{
-			return await db.UserRoles.AsNoTracking().Where(r => r.UserID == userID).OrderBy(r => r.Role).ThenBy(r => r.Source).ToListAsync();
-		}
-
 		// Every source counts, so an upstream grant and a local grant of the same role read as one role
 		public static async Task<List<string>> GetRoleNames(AppDbContext db, Int64 userID)
 		{
@@ -591,46 +581,6 @@ namespace Database
 
 		// The filters of the staff audit log beyond the single ids: players by name (users only), a time range [From, To)
 		public sealed record AuditFilter(IReadOnlyCollection<long>? ActorIDs, IReadOnlyCollection<long>? TargetUserIDs, DateTime? From, DateTime? To);
-
-		// The role row and its audit row are saved together, so the log never misses a change
-		public static async Task<bool> GrantRole(AppDbContext db, Int64 userID, string role, string source, string reason, ModerationActor actor)
-		{
-			if (await db.UserRoles.AnyAsync(r => r.UserID == userID && r.Role == role && r.Source == source))
-			{
-				return false;
-			}
-
-			DateTime now = DateTime.UtcNow;
-			db.UserRoles.Add(new UserRole { UserID = userID, Role = role, Source = source, GrantedBy = actor.Name, GrantedAt = now, Reason = String.IsNullOrEmpty(reason) ? null : reason });
-			db.AuditLog.Add(UserEntry(actor, ModerationActions.RoleGrant, userID, reason, new { role, source }, now));
-
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// a concurrent grant of the same role won, so this one changes nothing and logs nothing
-				db.ChangeTracker.Clear();
-				return false;
-			}
-
-			return true;
-		}
-
-		public static async Task<bool> RevokeRole(AppDbContext db, Int64 userID, string role, string source, string reason, ModerationActor actor)
-		{
-			UserRole? existing = await db.UserRoles.AsTracking().FirstOrDefaultAsync(r => r.UserID == userID && r.Role == role && r.Source == source);
-			if (existing == null)
-			{
-				return false;
-			}
-
-			db.UserRoles.Remove(existing);
-			db.AuditLog.Add(UserEntry(actor, ModerationActions.RoleRevoke, userID, reason, new { role, source }, DateTime.UtcNow));
-			await db.SaveChangesAsync();
-			return true;
-		}
 
 		// Adds one audit row to the caller's unit of work, which the caller saves
 		public static void AddAuditRow(AppDbContext db, AuditLogEntry entry) => db.AuditLog.Add(entry);

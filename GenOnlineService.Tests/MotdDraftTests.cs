@@ -39,7 +39,7 @@ public class MotdDraftTests
 		if (probe == null) return;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
 		}
 		var admin = new AdminBrowser(probe);
 		await admin.SignUp("Chief", "chief@example.org");
@@ -82,7 +82,7 @@ public class MotdDraftTests
 		if (probe == null) return;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
 		}
 		var admin = new AdminBrowser(probe);
 		await admin.SignUp("Chief", "chief@example.org");

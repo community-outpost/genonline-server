@@ -1858,7 +1858,7 @@ namespace GenOnlineService
 				// seeds user state and bans before any token is validated
 				await app.Services.GetRequiredService<AccessControl>().Reload(db);
 				await app.Services.GetRequiredService<AccessControl>().SweepBlockedUsers(factory);
-				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+				await app.Services.GetRequiredService<RoleRepository>().EnsureSeedAsync(db, DateTime.UtcNow);
 				await StaffRoles.Reload(db);
 				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 				await ApiTokenCache.Reload(db);

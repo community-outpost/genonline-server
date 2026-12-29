@@ -27,7 +27,7 @@ namespace GenOnlineService.Rest
 
 	// Mints, rotates and revokes API tokens and keeps the service accounts, by the rules of ApiTokenAdmin. A method that takes a context adds
 	// to the caller's unit of work (the CLI, the integration pages); the others open their own and reload the token cache after a change
-	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, TokenRepository tokens, IntegrationRepository integrations)
+	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows)
 	{
 		private static ApiTokenAdminException Invalid(string field, string message) => new ApiTokenAdminException(message, Result.Invalid(field));
 
@@ -41,7 +41,7 @@ namespace GenOnlineService.Rest
 					.ToHashSet(StringComparer.Ordinal);
 			}
 
-			List<string> roles = await Database.StoredRoles.RolesOf(db, owner.ID);
+			List<string> roles = await roleRows.NamesOf(db, owner.ID);
 			return StaffRoles.PermissionsFor(roles);
 		}
 
@@ -385,6 +385,7 @@ namespace GenOnlineService.Rest
 	public static class IntegrationWiring
 	{
 		public static IServiceCollection AddIntegrations(this IServiceCollection services) => services
+			.AddRoles()
 			.AddSingleton<TokenRepository>()
 			.AddSingleton<IntegrationRepository>()
 			.AddSingleton<TokenService>()

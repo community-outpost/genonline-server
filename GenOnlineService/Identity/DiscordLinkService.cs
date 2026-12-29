@@ -23,7 +23,7 @@ namespace GenOnlineService.Identity
 {
 	// Links a player to the Discord account the bot takes for them. It hands that Discord user the player's staff permissions in
 	// the bot, so a change follows the rank rule of roles
-	public sealed class DiscordLinkService(IDbContextFactory<AppDbContext> dbFactory, DiscordLinkRepository links, UserRepository users)
+	public sealed class DiscordLinkService(IDbContextFactory<AppDbContext> dbFactory, DiscordLinkRepository links, UserRepository users, RoleRepository roles)
 	{
 		// Discord ids are snowflakes, so anything else is a typo, and one above Int64.MaxValue cannot be stored
 		public static bool TryParse(string? text, out Int64 discordUserID)
@@ -87,7 +87,7 @@ namespace GenOnlineService.Identity
 			{
 				return Result.NotFound("user");
 			}
-			return RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), userID, await RoleRules.RankAsync(db, userID), []);
+			return RoleRules.Check(actor, await RoleRules.CallerRankAsync(roles, db, actor), userID, await RoleRules.RankAsync(roles, db, userID), []);
 		}
 	}
 }

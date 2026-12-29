@@ -312,6 +312,7 @@ namespace GenOnlineService.Identity
 			services.TryAddSingleton<FeedbackRepository>();
 			services.AddMatches();
 			return services
+				.AddRoles()
 				.AddSingleton<UserRepository>()
 				.AddSingleton<Names.DisplayNameRepository>()
 				.AddSingleton<AccountDataDeletion>()

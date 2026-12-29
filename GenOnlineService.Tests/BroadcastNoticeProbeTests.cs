@@ -140,14 +140,14 @@ public class BroadcastNoticeProbeTests
 	private static object? Mine(List<(string Group, string Method, object? Event)> sent, string method) =>
 		Assert.Single(sent, s => s.Group == RealtimeGroups.UserGame(Player) && s.Method == method).Event;
 
-	private static async Task Told(Func<List<(string Group, string Method, object? Event)>, Task> test)
+	internal static async Task Told(Func<List<(string Group, string Method, object? Event)>, Task> test, long player = Player)
 	{
 		List<(string Group, string Method, object? Event)> sent = new();
-		using IDisposable player = AgreementGateTests.Connected(Player, "Listener");
-		UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][Player];
+		using IDisposable connected = AgreementGateTests.Connected(player, "Listener");
+		UserSession session = SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][player];
 		var sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
 		var context = new HubConnectionContext(new DefaultConnectionContext("listener"), new HubConnectionContextOptions { KeepAliveInterval = TimeSpan.FromMinutes(1) }, NullLoggerFactory.Instance);
-		sockets[Player] = new RealtimeConnection(context, EUserSessionType.GameClient, Player, session);
+		sockets[player] = new RealtimeConnection(context, EUserSessionType.GameClient, player, session);
 		RealtimeOut.Initialize(new QuietGroups(new LiveControlsRoomProbeTests.RecordingHub(sent)));
 		try
 		{
@@ -156,7 +156,7 @@ public class BroadcastNoticeProbeTests
 		finally
 		{
 			RealtimeOut.Initialize(null!);
-			sockets.TryRemove(Player, out _);
+			sockets.TryRemove(player, out _);
 		}
 	}
 

@@ -53,8 +53,9 @@ namespace GenOnlineService.Identity
 		private readonly SignInManager<User> m_signIn;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly UserRepository m_accounts;
+		private readonly RoleRepository m_roles;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts)
+		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles)
 		{
 			m_accountsSettings = settings;
 			m_settings = settings.Password;
@@ -62,6 +63,7 @@ namespace GenOnlineService.Identity
 			m_signIn = signIn;
 			m_dbFactory = dbFactory;
 			m_accounts = accounts;
+			m_roles = roles;
 		}
 
 		// Whether a role of the user holds a permission that needs a second factor. Read from the database, not the few-second cache, so a
@@ -69,7 +71,7 @@ namespace GenOnlineService.Identity
 		public async Task<bool> NeedsTwoFactor(Int64 userID)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			List<string> roles = await Database.StoredRoles.RolesOf(db, userID);
+			List<string> roles = await m_roles.NamesOf(db, userID);
 			return roles.Any(StaffRoles.NeedsTwoFactor);
 		}
 

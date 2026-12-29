@@ -171,6 +171,8 @@ namespace GenOnlineService
 			}
 		}
 
+		private static readonly RoleRepository s_roles = new RoleRepository();
+
 		public static Task<int> RunRoles(string[] args) => Run(async () =>
 		{
 			Arguments parsed = Parse(args, RolesUsage, "--reason", "--by");
@@ -180,8 +182,8 @@ namespace GenOnlineService
 			{
 				await using AppDbContext db = await OpenDatabase();
 				List<UserRole> rows = parsed.Positional.Count == 2
-					? await Database.Moderation.GetRoles(db, ParseUserID(parsed.Positional[1]))
-					: (await Database.Moderation.GetAllRoles(db)).OrderBy(r => r.UserID).ThenBy(r => r.Role).ToList();
+					? await s_roles.Of(db, ParseUserID(parsed.Positional[1]))
+					: (await s_roles.All(db)).OrderBy(r => r.UserID).ThenBy(r => r.Role).ToList();
 
 				if (rows.Count == 0)
 				{
@@ -206,7 +208,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 
-				RoleCatalog catalog = await Database.StoredRoles.LoadCatalogAsync(db);
+				RoleCatalog catalog = await s_roles.LoadCatalogAsync(db);
 				if (!catalog.IsKnown(role))
 				{
 					throw new CliException($"Unknown role {role}. Known roles: {string.Join(", ", catalog.Assignable.Select(r => r.Name))}.");
@@ -216,12 +218,12 @@ namespace GenOnlineService
 
 				if (verb == "grant")
 				{
-					bool granted = await Database.Moderation.GrantRole(db, userID, role, AuthoritySources.Local, reason, actor);
+					bool granted = await s_roles.Grant(db, userID, role, AuthoritySources.Local, reason, actor);
 					Console.WriteLine(granted ? $"Granted {role} to user {userID}." : $"User {userID} already has {role}, nothing changed.");
 				}
 				else
 				{
-					bool revoked = await Database.Moderation.RevokeRole(db, userID, role, AuthoritySources.Local, reason, actor);
+					bool revoked = await s_roles.Revoke(db, userID, role, AuthoritySources.Local, reason, actor);
 					Console.WriteLine(revoked ? $"Revoked {role} from user {userID}." : $"User {userID} does not have {role}, nothing changed.");
 				}
 

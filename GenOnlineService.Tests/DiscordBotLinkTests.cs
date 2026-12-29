@@ -105,7 +105,7 @@ public class DiscordBotLinkTests
 		await using AppDbContext db = probe.Open();
 		long player = await AddUser(db, "Player", 1001);
 		long peer = await AddUser(db, "Peer", 1002);
-		var links = new DiscordLinkService(new ProbeFactory(probe), Links, new UserRepository());
+		var links = new DiscordLinkService(new ProbeFactory(probe), Links, new UserRepository(), ProbeServices.RoleRows);
 		var staff = new ModerationActor { Kind = AuditActorKinds.Cli, Name = "cli:test", Source = ModerationSources.Cli };
 		var unranked = new ModerationActor { Kind = AuditActorKinds.User, UserID = peer, Name = "user:" + peer, Source = ModerationSources.Api };
 
