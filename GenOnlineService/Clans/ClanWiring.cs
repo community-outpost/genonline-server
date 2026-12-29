@@ -27,8 +27,7 @@ namespace GenOnlineService
 		public static IServiceCollection AddClans(this IServiceCollection services)
 		{
 			services.TryAddSingleton<GroupRepository>();
-			services.TryAddSingleton<UserRepository>();
-			services.TryAddSingleton<Names.DisplayNameRepository>();
+			UserWiring.AddUsers(services);
 			services.TryAddSingleton<SocialRepository>();
 			services.TryAddSingleton<TextRules.TextRuleRepository>();
 			services.TryAddSingleton<TextRules.TextRuleService>();

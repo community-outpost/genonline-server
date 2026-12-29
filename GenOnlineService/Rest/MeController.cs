@@ -40,9 +40,13 @@ namespace GenOnlineService.Rest
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PermissionTickets m_tickets;
 		private readonly GameSessions m_gameSessions;
+		private readonly Names.DisplayNameRepository m_names;
+		private readonly SanctionRepository m_sanctions;
 
-		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets, GameSessions gameSessions)
+		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets, GameSessions gameSessions, Names.DisplayNameRepository names, SanctionRepository sanctions)
 		{
+			m_sanctions = sanctions;
+			m_names = names;
 			m_dbFactory = dbFactory;
 			m_tickets = tickets;
 			m_gameSessions = gameSessions;
@@ -60,8 +64,8 @@ namespace GenOnlineService.Rest
 			Sanction? mute;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				name = await Database.DisplayNames.Get(db, Me);
-				mute = await Database.Moderation.GetActiveMute(db, Me);
+				name = await m_names.Get(db, Me);
+				mute = await m_sanctions.GetActiveMute(db, Me);
 			}
 
 			return RestResults.Ok(new MeResponse

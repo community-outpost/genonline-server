@@ -67,7 +67,7 @@ public class ChatDeliveryProbeTests
 
 			// a muted author leaves nothing behind
 			sent.Clear();
-			await Database.Moderation.AddSanction(db, Author, SanctionTypes.Mute, "spam", null, s_console);
+			await ProbeServices.SanctionRows.AddSanction(db, Author, SanctionTypes.Mute, "spam", null, s_console);
 			Assert.Equal(ErrorCodes.ChatMuted, (await Send("still here")).Code);
 			Assert.Empty(sent);
 			Assert.Equal(2, await db.ChatMessages.AsNoTracking().CountAsync());

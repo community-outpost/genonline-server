@@ -57,9 +57,19 @@ namespace GenOnlineService.Realtime
 		private readonly GroupRepository m_groups;
 		private readonly GroupService m_groupRules;
 		private readonly SanctionService m_playerSanctions;
+		private readonly SanctionRepository m_sanctionRows;
+		private readonly Identity.UserRepository m_users;
+		private readonly Names.DisplayNameRepository m_names;
+		private readonly SocialRepository m_socialRows;
+		private readonly AntiCheatRepository m_antiCheat;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat)
 		{
+			m_antiCheat = antiCheat;
+			m_socialRows = socialRows;
+			m_names = names;
+			m_users = users;
+			m_sanctionRows = sanctionRows;
 			m_playerSanctions = playerSanctions;
 			m_groupRules = groupRules;
 			m_groups = groups;
@@ -163,7 +173,7 @@ namespace GenOnlineService.Realtime
 			List<Sanction> warnings;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				warnings = await Database.Moderation.UnacknowledgedWarnings(db, userID);
+				warnings = await m_sanctionRows.UnacknowledgedWarnings(db, userID);
 			}
 			foreach (Sanction warning in warnings)
 			{

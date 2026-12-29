@@ -226,6 +226,27 @@ public class SanctionWarningProbeTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnAutomatedSanctionReachesAPlayerAndSparesStaff(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		(long staff, long player, _) = await Seed(db);
+		db.UserRoles.Add(new UserRole { UserID = staff, Role = "admin" });
+		await db.SaveChangesAsync();
+		SanctionService sanctions = ProbeServices.Sanctions(new OneContextFactory(probe));
+		var rule = new Database.ModerationActor { Kind = AuditActorKinds.Automation, Name = "rule", Source = ModerationSources.AutomatedRules };
+
+		Assert.Equal(ErrorCodes.ModerationTargetOutranks, (await sanctions.ApplyAsync(rule, staff, SanctionType.Warn, null, "spam")).Code);
+		Assert.Equal(0, await db.Sanctions.CountAsync());
+		Assert.Equal(0, await db.AuditLog.CountAsync());
+
+		Assert.True((await sanctions.ApplyAsync(rule, player, SanctionType.Warn, null, "spam")).Ok);
+		Assert.Equal(player, (await db.Sanctions.AsNoTracking().SingleAsync()).UserID);
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AWarningNeverRestrictsThePlayerButCountsInTheHistory(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
@@ -237,11 +258,11 @@ public class SanctionWarningProbeTests
 
 		foreach (string type in new[] { SanctionTypes.Ban, SanctionTypes.Mute, SanctionTypes.Warn, SanctionTypes.Kick })
 		{
-			Assert.False(await Database.Moderation.ActiveSanctions(db, type, now).AnyAsync(s => s.UserID == player));
+			Assert.False(await SanctionRepository.ActiveSanctions(db, type, now).AnyAsync(s => s.UserID == player));
 		}
-		Assert.Null(await Database.Moderation.GetActivePlayBan(db, player));
-		Assert.Null(await Database.Moderation.GetActiveMute(db, player));
-		Assert.Empty(await Database.Moderation.GetSanctions(db, player, activeOnly: true));
+		Assert.Null(await ProbeServices.SanctionRows.GetActivePlayBan(db, player));
+		Assert.Null(await ProbeServices.SanctionRows.GetActiveMute(db, player));
+		Assert.Empty(await ProbeServices.SanctionRows.GetSanctions(db, player, activeOnly: true));
 		await AccessControl.Shared.Reload(db);
 		Assert.Null(AccessControl.Shared.GetMute(player));
 		Assert.Null(AccessControl.Shared.GetPlayBan(player));
@@ -272,16 +293,16 @@ public class SanctionWarningProbeTests
 
 		for (int signIn = 0; signIn < 2; signIn++)
 		{
-			Assert.Equal([first, second], (await Database.Moderation.UnacknowledgedWarnings(db, player)).Select(s => s.ID));
+			Assert.Equal([first, second], (await ProbeServices.SanctionRows.UnacknowledgedWarnings(db, player)).Select(s => s.ID));
 		}
 
 		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, first)).Ok);
-		List<Sanction> pending = await Database.Moderation.UnacknowledgedWarnings(db, player);
+		List<Sanction> pending = await ProbeServices.SanctionRows.UnacknowledgedWarnings(db, player);
 		Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Warn, Reason = "second", SanctionId = second }, SanctionActions.WarningNotice(Assert.Single(pending)));
 
 		Assert.True((await ProbeServices.Sanctions(factory).AcknowledgeWarningAsync(player, second)).Ok);
-		Assert.Empty(await Database.Moderation.UnacknowledgedWarnings(db, player));
-		Assert.Single(await Database.Moderation.UnacknowledgedWarnings(db, other));
+		Assert.Empty(await ProbeServices.SanctionRows.UnacknowledgedWarnings(db, player));
+		Assert.Single(await ProbeServices.SanctionRows.UnacknowledgedWarnings(db, other));
 	}
 
 	[ProbeTheory]

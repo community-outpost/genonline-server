@@ -40,9 +40,11 @@ namespace GenOnlineService
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
+		private readonly SanctionRepository m_sanctions;
 
-		public ClanService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices)
+		public ClanService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices, SanctionRepository sanctions)
 		{
+			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
 			m_groups = groups;
 			m_changes = changes;
@@ -169,11 +171,11 @@ namespace GenOnlineService
 				{
 					return tooNew;
 				}
-				if (await Database.Moderation.GetActiveMute(db, me) is Sanction mute)
+				if (await m_sanctions.GetActiveMute(db, me) is Sanction mute)
 				{
 					return RealtimeHub.MutedFailure(mute);
 				}
-				if (await Database.Moderation.GetActivePlayBan(db, me) != null)
+				if (await m_sanctions.GetActivePlayBan(db, me) != null)
 				{
 					return Result.Fail(ErrorCodes.ModerationBanned);
 				}

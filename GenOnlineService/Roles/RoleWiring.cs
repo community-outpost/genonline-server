@@ -26,7 +26,7 @@ namespace GenOnlineService
 		// The integrations and the accounts both add these, and a host may have only one of the two
 		public static IServiceCollection AddRoles(this IServiceCollection services)
 		{
-			services.TryAddSingleton<UserRepository>();
+			UserWiring.AddUsers(services);
 			services.TryAddSingleton<GroupRepository>();
 			services.TryAddSingleton<RoleRepository>();
 			services.TryAddSingleton<Realtime.StaffGroupLinks>();

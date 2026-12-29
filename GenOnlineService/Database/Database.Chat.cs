@@ -358,9 +358,6 @@ namespace Database
 	public static class Chat
 	{
 
-		// shortcut: forwards for the static clan and group actions, gone when they take the repository by constructor
-		private static readonly GroupRepository s_groups = new();
-
 		public const int MaximumContentLength = 512;
 
 		// A translation can run longer than the line it translates
@@ -420,8 +417,6 @@ namespace Database
 			ChatReportSnapshot? parsed = ParseSnapshot(snapshot);
 			return parsed != null && parsed.AfterFilledAt == null;
 		}
-
-		public static Task<GroupInfo?> GetGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_groups.GetGroup(db, groupId, cancellationToken);
 
 		// The evidence with the later messages added, frozen at that time
 		internal static string EvidenceWithAfter(string snapshot, IReadOnlyList<ChatMessage> after, DateTime filledAt)

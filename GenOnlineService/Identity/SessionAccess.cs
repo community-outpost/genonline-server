@@ -43,7 +43,7 @@ namespace GenOnlineService.Identity
 	public sealed class AccessControl(SessionRevocation revocation, GameSessions gameSessions, UserRepository users, SessionRegistry sessions)
 	{
 		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
-		public static AccessControl Shared { get; set; } = new(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), SessionRegistry.Shared);
+		public static AccessControl Shared { get; set; } = new(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository())), SessionRegistry.Shared);
 
 		private static readonly ILogger s_log = AppLog.For(typeof(AccessControl));
 
@@ -108,9 +108,9 @@ namespace GenOnlineService.Identity
 
 			Dictionary<Int64, string> inactive = await users.InactiveStates(db);
 
-			List<Sanction> bans = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
+			List<Sanction> bans = await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
 
-			m_muted = MutesOf(await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
+			m_muted = MutesOf(await SanctionRepository.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
 
 			Dictionary<Int64, PlayBan> banned = bans
 				.GroupBy(b => b.UserID)

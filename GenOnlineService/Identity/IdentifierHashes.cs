@@ -84,7 +84,7 @@ namespace GenOnlineService.Identity
 				return false;
 			}
 
-			IQueryable<Int64> banned = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, utcNow).Select(s => s.UserID);
+			IQueryable<Int64> banned = SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, utcNow).Select(s => s.UserID);
 			return await db.IdentifierHashes.AnyAsync(h => h.Kind == HashedIdentifierKinds.Email && h.ValueHmac == hash && h.SanctionID != null
 				&& h.UserID != exceptUserID && banned.Contains(h.UserID), cancellationToken);
 		}
@@ -98,7 +98,7 @@ namespace GenOnlineService.Identity
 
 		public static Task<int> PurgeEndedHolds(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
-			IQueryable<Int64> banned = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, utcNow).Select(s => s.UserID);
+			IQueryable<Int64> banned = SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, utcNow).Select(s => s.UserID);
 			return db.IdentifierHashes.Where(h => h.SanctionID != null && !banned.Contains(h.UserID)).ExecuteDeleteAsync(cancellationToken);
 		}
 	}

@@ -47,7 +47,7 @@ public class BrowserFingerprintTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		var upstream = new UpstreamAccounts(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), ProbeServices.Evasion(new ProbeFactory(probe)));
+		var upstream = new UpstreamAccounts(new ProbeFactory(probe), ProbeServices.UserRows, new GenOnlineService.Names.DisplayNameRepository(), ProbeServices.Evasion(new ProbeFactory(probe)), ProbeServices.DeviceRows);
 
 		UpstreamSignInResult first = await upstream.SignIn(s_discord, Discord("1001"), VisitorId.ToUpperInvariant());
 		Assert.NotNull(first.User);
@@ -91,9 +91,9 @@ public class BrowserFingerprintTests
 		User first = One("First"), second = One("Second"), other = One("Other");
 		db.Users.AddRange(first, second, other);
 		await db.SaveChangesAsync();
-		await UserDevices.RegisterBrowserFingerprint(db, first.ID, VisitorId);
-		await UserDevices.RegisterBrowserFingerprint(db, second.ID, VisitorId);
-		await UserDevices.RegisterBrowserFingerprint(db, other.ID, "fedcba9876543210fedcba9876543210");
+		await ProbeServices.DeviceRows.RegisterBrowserFingerprint(db, first.ID, VisitorId);
+		await ProbeServices.DeviceRows.RegisterBrowserFingerprint(db, second.ID, VisitorId);
+		await ProbeServices.DeviceRows.RegisterBrowserFingerprint(db, other.ID, "fedcba9876543210fedcba9876543210");
 
 		IdentifierQuery query = IdentifierSearch.Read(IdentifierKinds.BrowserFingerprint, VisitorId, null).Query!;
 		var found = await new IdentifierRepository().Find(db, query, 0, 10);

@@ -96,10 +96,6 @@ namespace Database
 {
 	public static class GroupStore
 	{
-		// shortcut: forwards to one GroupRepository for the role editor, the staff group audience and the clan directory, gone when those take
-		// the repository, by phase 11
-		private static readonly GroupRepository s_rows = new();
-
 		public const int TagMinLength = 2;
 		public const int TagMaxLength = 5;
 		public const int TagKeyMaxLength = 16;
@@ -116,12 +112,6 @@ namespace Database
 		public sealed record OpenInvite(ChatGroupInvite Invite, ChatGroup Group);
 
 		public sealed record ClanMembership(long UserID, long GroupID, string Tag);
-
-		public static Task<int> UnlinkRole(AppDbContext db, string role, CancellationToken cancellationToken = default) => s_rows.UnlinkRole(db, role, cancellationToken);
-
-		public static Task<Dictionary<long, StaffGroupState>> LoadStaffGroups(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.LoadStaffGroups(db, cancellationToken);
-
-		public static Task<List<ClanMembership>> LoadClanMemberships(AppDbContext db, CancellationToken cancellationToken = default) => s_rows.LoadClanMemberships(db, cancellationToken);
 
 		// Error is group.full or group.invite_limit with Max the number it was measured against, else Created holds the invites made
 		public sealed record InviteResult(List<ChatGroupInvite> Created, string? Error, int Max);

@@ -35,12 +35,12 @@ public class ClanProbeTests
 		Assert.Equal(GroupRank.Member, group.RankOf(2));
 
 		await ProbeServices.GroupRows.AddGroupMembers(db, group.Group.ID, [3, 4]);
-		Database.GroupInfo added = (await Database.Chat.GetGroup(db, group.Group.ID))!;
+		Database.GroupInfo added = (await ProbeServices.GroupRows.GetGroup(db, group.Group.ID))!;
 		Assert.Equal([1L, 2, 3, 4], added.MemberIDs);
 		Assert.All(await db.ChatGroupMembers.ToListAsync(), m => Assert.Null(m.ClanSlot));
 
 		Assert.True(await ProbeServices.GroupRows.RenameGroup(db, group.Group.ID, "Renamed"));
-		Assert.Equal("Renamed", (await Database.Chat.GetGroup(db, group.Group.ID))!.Group.Name);
+		Assert.Equal("Renamed", (await ProbeServices.GroupRows.GetGroup(db, group.Group.ID))!.Group.Name);
 
 		// the earliest member becomes owner, owner_id and the rank agree
 		Database.GroupLeaveResult left = await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 1);
@@ -52,7 +52,7 @@ public class ClanProbeTests
 		await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 2);
 		await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 3);
 		Assert.Null((await ProbeServices.GroupChanges.LeaveGroup(db, group.Group.ID, 4)).Remaining);
-		Assert.Null(await Database.Chat.GetGroup(db, group.Group.ID));
+		Assert.Null(await ProbeServices.GroupRows.GetGroup(db, group.Group.ID));
 	}
 
 	[ProbeTheory]
@@ -111,7 +111,7 @@ public class ClanProbeTests
 		await ProbeServices.GroupChanges.LeaveGroup(db, clan, 2);
 		Assert.Null((await ProbeServices.GroupChanges.LeaveGroup(db, clan, 4)).Remaining);
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
-		Assert.Null(await Database.Chat.GetGroup(db, clan));
+		Assert.Null(await ProbeServices.GroupRows.GetGroup(db, clan));
 
 		// the slot is free again
 		Assert.Null(await ProbeServices.GroupChanges.AddClanMember(db, await ClanOf(db, 5, "NEW"), 1));
@@ -130,20 +130,20 @@ public class ClanProbeTests
 		await ProbeServices.GroupChanges.AddClanMember(db, clan, 2);
 
 		await ProbeServices.GroupChanges.TransferOwnership(db, clan, 1, 2);
-		Database.GroupInfo moved = (await Database.Chat.GetGroup(db, clan))!;
+		Database.GroupInfo moved = (await ProbeServices.GroupRows.GetGroup(db, clan))!;
 		Assert.Equal(2, moved.Group.OwnerID);
 		Assert.Equal(GroupRank.Officer, moved.RankOf(1));
 		Assert.Equal(GroupRank.Owner, moved.RankOf(2));
 
 		Assert.Equal("clan.tag_taken", await ProbeServices.GroupChanges.UpdateClan(db, clan, null, "taken", null));
 		Assert.Null(await ProbeServices.GroupChanges.UpdateClan(db, clan, "Renamed", "Xyz", "About us"));
-		ChatGroup stored = (await Database.Chat.GetGroup(db, clan))!.Group;
+		ChatGroup stored = (await ProbeServices.GroupRows.GetGroup(db, clan))!.Group;
 		Assert.Equal(("Renamed", "Xyz", "About us"), (stored.Name, stored.Tag, stored.Description));
 		Assert.Null(await ProbeServices.GroupChanges.UpdateClan(db, clan, null, null, ""));
-		Assert.Null((await Database.Chat.GetGroup(db, clan))!.Group.Description);
+		Assert.Null((await ProbeServices.GroupRows.GetGroup(db, clan))!.Group.Description);
 
 		Assert.True(await ProbeServices.GroupChanges.SetMemberLimit(db, clan, 40));
-		Assert.Equal(40, GroupRules.MemberLimitOf((await Database.Chat.GetGroup(db, clan))!.Group));
+		Assert.Equal(40, GroupRules.MemberLimitOf((await ProbeServices.GroupRows.GetGroup(db, clan))!.Group));
 	}
 
 	[ProbeTheory]
@@ -194,13 +194,13 @@ public class ClanProbeTests
 		await new ChatRepository().SetReadMarker(db, 2, Database.Chat.GroupConversationKey(clan), 0);
 
 		await ProbeServices.DataDeletion.DeleteAsync(db, 1);
-		Database.GroupInfo left = (await Database.Chat.GetGroup(db, clan))!;
+		Database.GroupInfo left = (await ProbeServices.GroupRows.GetGroup(db, clan))!;
 		Assert.Equal([2L], left.MemberIDs);
 		Assert.Equal(2, left.Group.OwnerID);
 		Assert.Equal(GroupRank.Owner, left.RankOf(2));
 
 		await ProbeServices.GroupChanges.Disband(db, clan);
-		Assert.Null(await Database.Chat.GetGroup(db, clan));
+		Assert.Null(await ProbeServices.GroupRows.GetGroup(db, clan));
 		Assert.Empty(await db.ChatGroupMembers.ToListAsync());
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
 	}
@@ -217,7 +217,7 @@ public class ClanProbeTests
 		await ProbeServices.GroupChanges.AddClanMember(db, clan, 2);
 		await ProbeServices.GroupChanges.CreateGroup(db, 5, null, [6]);
 
-		List<Database.GroupStore.ClanMembership> roster = await Database.GroupStore.LoadClanMemberships(db);
+		List<Database.GroupStore.ClanMembership> roster = await ProbeServices.GroupRows.LoadClanMemberships(db);
 		Assert.Equal([1L, 2], roster.Select(r => r.UserID).Order().ToArray());
 		Assert.All(roster, r => Assert.Equal("ABC", r.Tag));
 	}

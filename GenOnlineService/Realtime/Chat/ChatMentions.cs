@@ -164,7 +164,7 @@ namespace GenOnlineService.Realtime
 				// the normalized column narrows the read, the exact NFC comparison in Resolve decides
 				// an outsider who is not active (blocked or deactivated) or is banned never resolves
 				string[] keys = written.Select(NameNormalizer.Normalize).Distinct(StringComparer.Ordinal).ToArray();
-				IQueryable<Sanction> bans = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, DateTime.UtcNow);
+				IQueryable<Sanction> bans = SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, DateTime.UtcNow);
 				outsiders = (await db.Users.AsNoTracking()
 					.Where(u => keys.Contains(u.UsernameNormalized) && u.State == UserStates.Active && !bans.Any(b => b.UserID == u.ID))
 					.Select(u => new { u.ID, u.Username, u.NameTag })

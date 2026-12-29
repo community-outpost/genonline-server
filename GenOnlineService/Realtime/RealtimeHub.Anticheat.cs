@@ -51,7 +51,7 @@ namespace GenOnlineService.Realtime
 				return outside;
 			}
 
-			await Database.AntiCheat.RecordEacEvent(db, report!);
+			await m_antiCheat.RecordEacEvent(db, report!);
 			switch (lobby == null ? EacLobbyRemoval.None : EacReports.RemovalOf(report!, lobby.AnticheatID, lobby.Owner, lobby.MatchID != 0))
 			{
 				case EacLobbyRemoval.KickTarget:

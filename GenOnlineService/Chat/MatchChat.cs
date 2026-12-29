@@ -26,7 +26,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// POST /api/v1/matches/{id}/chat keeps a copy of the in-game chat, which the players already saw, for moderation and reports
-	public sealed class MatchChat(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, AgreementService agreements, ChatTranslation translation, SessionRegistry sessions, LobbyManager lobbyManager)
+	public sealed class MatchChat(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, AgreementService agreements, ChatTranslation translation, SessionRegistry sessions, LobbyManager lobbyManager, SanctionRepository sanctions)
 	{
 		// A match accepts lines until this long after it started
 		public static readonly TimeSpan Window = TimeSpan.FromHours(24);
@@ -92,7 +92,7 @@ namespace GenOnlineService
 					return owes;
 				}
 
-				Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
+				Sanction? mute = await sanctions.GetActiveMute(db, me);
 				if (mute != null)
 				{
 					return RealtimeHub.MutedFailure(mute);

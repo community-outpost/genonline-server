@@ -101,7 +101,7 @@ namespace GenOnlineService.Realtime
 			UserSocialContainer stored;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
-				stored = await Database.Social.SetsOf(db, hostID);
+				stored = await RealtimeBlocks.Rows.SetsOf(db, hostID);
 			}
 			s_hosts[hostID] = stored;
 			if (RealtimeBlocks.Local.Sequence != before)

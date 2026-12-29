@@ -286,7 +286,7 @@ public class SanctionOffenceProbeTests
 		Func<string, Task<Failure?>> manager = Granting(Permissions.ModerationOffencesManage);
 		long offence = (await ProbeServices.Offences(factory).CreateAsync(SanctionActions.ApiActorOf(admin), ChatAbuse, manager)).Data!.Offences.Single().Id;
 		Sanction deleted = await AddEarlier(db, player, admin, offence, 10);
-		Assert.True(await Database.Moderation.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
+		Assert.True(await ProbeServices.SanctionRows.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
 
 		Result<CreateSanctionResponse> created = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 86400, Reason = "said X", OffenceId = offence, Suggested = 0 }, Granting(Permissions.ModerationMute));

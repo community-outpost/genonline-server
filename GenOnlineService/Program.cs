@@ -1440,7 +1440,8 @@ namespace GenOnlineService
 			IConfigurationSection automatedRules = builder.Configuration.GetSection("AutomatedRules");
 			GenOnlineService.Rules.RuleRunner.DuplicateWindow = TimeSpan.FromSeconds(automatedRules.GetValue("duplicate_window_s", 600));
 			GenOnlineService.Rules.RuleRunner.BreakerLimitPerHour = automatedRules.GetValue("breaker_actions_per_hour", 20);
-			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>()));
+			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>(),
+				app.Services.GetRequiredService<SanctionRepository>(), app.Services.GetRequiredService<RoleRepository>()));
 
 			if (useForwardedHeaders)
 			{
@@ -1730,7 +1731,7 @@ namespace GenOnlineService
 							{
 								app.Logger.LogInformation("Retention purge removed {HoldCount} identifier hashes of erased accounts whose ban ended", holds);
 							}
-							int targets = await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow);
+							int targets = await app.Services.GetRequiredService<SanctionRepository>().PurgeEndedTargets(db, DateTime.UtcNow);
 							if (targets > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {TargetCount} ban targets whose ban or address block ended", targets);

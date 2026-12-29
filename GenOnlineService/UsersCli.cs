@@ -116,12 +116,13 @@ namespace GenOnlineService
 		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
 
 		private static readonly GroupRepository s_groups = new GroupRepository();
+		private static readonly UserRepository s_users = new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository()));
 		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
-		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
+		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_users, new Names.DisplayNameRepository(),
 			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
 			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository()), new MatchRepository(),
-			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(new SessionRegistry(), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance));
+			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(new SessionRegistry(), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository()));
 
 		private static string CliActor()
 		{
@@ -132,7 +133,7 @@ namespace GenOnlineService
 		// The CLI has no rank: it is how an owner, whom nobody outranks, links their own Discord account
 		private static async Task<int> LinkDiscordBot(AppDbContext db, Arguments parsed)
 		{
-			if (!await Database.Users.Exists(db, parsed.UserID))
+			if (!await s_users.Exists(db, parsed.UserID))
 			{
 				throw new CliException($"No user with id {parsed.UserID}.");
 			}
@@ -180,7 +181,7 @@ namespace GenOnlineService
 				if (parsed.Command == "name-reset")
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), new UserRepository(), s_revocation, AccessControl.Shared, new Realtime.RealtimeNameNotices()).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), s_users, s_revocation, AccessControl.Shared, new Realtime.RealtimeNameNotices()).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");

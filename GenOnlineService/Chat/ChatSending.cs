@@ -39,9 +39,13 @@ namespace GenOnlineService.Realtime
 		private readonly ChatTranslation m_translation;
 		private readonly IChatDelivery m_delivery;
 		private readonly DiscordBot? m_discord;
+		private readonly SanctionRepository m_sanctions;
+		private readonly Identity.UserRepository m_users;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, DiscordBot? discord = null)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
 		{
+			m_users = users;
+			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_social = social;
@@ -112,7 +116,7 @@ namespace GenOnlineService.Realtime
 
 			// a staff group reaches the holders of its linked roles as well
 			IReadOnlyList<long> audience = GroupAudience.Of(group);
-			HashSet<long> blocked = await RealtimeHub.BlockedEitherWayAsync(db, author);
+			HashSet<long> blocked = await m_social.BlockedEitherWay(db, author);
 			IEnumerable<long> reachable = lobby?.OutsideStartedMatchOf(author, audience) ?? audience;
 			Int64[] recipients = reachable.Where(id => id == author || !blocked.Contains(id)).ToArray();
 			Int64[] groupMembers = audience.ToArray();
@@ -136,8 +140,8 @@ namespace GenOnlineService.Realtime
 			Sanction? mute;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				mute = await Database.Moderation.GetActiveMute(db, author)
-					?? (channel ? await Database.Moderation.GetActiveRoomMute(db, author, route.TargetID) : null);
+				mute = await m_sanctions.GetActiveMute(db, author)
+					?? (channel ? await m_sanctions.GetActiveRoomMute(db, author, route.TargetID) : null);
 			}
 			if (mute != null)
 			{
@@ -224,7 +228,7 @@ namespace GenOnlineService.Realtime
 
 			if (await requirePermission(Permissions.ChatMessageAnyone) == null)
 			{
-				return await Database.Users.Exists(db, recipient) ? DirectAccess.Staff : DirectAccess.UnknownUser;
+				return await m_users.Exists(db, recipient) ? DirectAccess.Staff : DirectAccess.UnknownUser;
 			}
 
 			// the user answers staff for as long as the conversation holds a stored message from them
@@ -239,7 +243,7 @@ namespace GenOnlineService.Realtime
 		private async Task<long[]> BlockedOfAsync(Int64 author)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return (await RealtimeHub.BlockedEitherWayAsync(db, author)).ToArray();
+			return (await m_social.BlockedEitherWay(db, author)).ToArray();
 		}
 	}
 }

@@ -58,6 +58,7 @@ namespace GenOnlineService
 			+ "  GenOnlineService realtime status\n"
 			+ "  GenOnlineService realtime handover";
 
+		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
 		private static readonly ChatRepository s_messages = new();
 		private static readonly ReportRepository s_reports = new();
 		private static readonly ConnectionReportRepository s_connections = new();
@@ -295,7 +296,7 @@ namespace GenOnlineService
 				await RequireUser(db, userID);
 				DateTime now = DateTime.UtcNow;
 
-				List<Sanction> sanctions = await Database.Moderation.GetSanctions(db, userID, activeOnly: false);
+				List<Sanction> sanctions = await s_sanctions.GetSanctions(db, userID, activeOnly: false);
 				if (sanctions.Count == 0)
 				{
 					Console.WriteLine("No sanctions.");
@@ -335,7 +336,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, userID);
-				Sanction ban = await Database.Moderation.AddSanction(db, userID, SanctionTypes.Ban, reason, expiresAt, actor);
+				Sanction ban = await s_sanctions.AddSanction(db, userID, SanctionTypes.Ban, reason, expiresAt, actor);
 				Console.WriteLine(expiresAt == null ? $"Banned user {userID} permanently (ban #{ban.ID})." : $"Banned user {userID} until {expiresAt:yyyy-MM-dd HH:mm} UTC (ban #{ban.ID}).");
 				return 0;
 			}
@@ -344,7 +345,7 @@ namespace GenOnlineService
 				string reason = ParseReason(parsed, required: false);
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, userID);
-				int revoked = await Database.Moderation.LiftActiveSanctions(db, userID, SanctionTypes.Ban, reason, actor);
+				int revoked = await s_sanctions.LiftActiveSanctions(db, userID, SanctionTypes.Ban, reason, actor);
 				Console.WriteLine(revoked > 0 ? $"Revoked {revoked} active ban(s) for user {userID}." : $"User {userID} has no active ban, nothing changed.");
 
 				return 0;

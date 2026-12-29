@@ -23,7 +23,26 @@ namespace GenOnlineService
 	// The rows of the role definitions and of who holds them
 	public sealed class RoleRepository
 	{
+		private static readonly ILogger s_log = AppLog.For(typeof(RoleRepository));
+
 		public Task<List<string>> NamesOf(AppDbContext db, Int64 userID) => db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
+
+		// Every source counts, so an upstream grant and a local grant of the same role read as one role
+		public async Task<List<string>> DistinctNamesOf(AppDbContext db, Int64 userID)
+		{
+			try
+			{
+				return await db.UserRoles.AsNoTracking().Where(r => r.UserID == userID).Select(r => r.Role).Distinct().ToListAsync();
+			}
+			catch (Exception ex)
+			{
+				s_log.LogError(ex, "DistinctNamesOf failed");
+				return new List<string>();
+			}
+		}
+
+		// The roles in the database decide, so a role granted on another copy counts at once
+		public async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => StaffRoles.ExemptFromAutomation(await DistinctNamesOf(db, userID));
 
 		// The roles as the checks read them, the built-in defaults while the tables are empty
 		public async Task<RoleCatalog> LoadCatalogAsync(AppDbContext db, CancellationToken cancellationToken = default)

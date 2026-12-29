@@ -510,23 +510,6 @@ namespace Database
 			return merged.ToJsonString();
 		}
 
-		// Every source counts, so an upstream grant and a local grant of the same role read as one role
-		public static async Task<List<string>> GetRoleNames(AppDbContext db, Int64 userID)
-		{
-			try
-			{
-				return await db.UserRoles.AsNoTracking().Where(r => r.UserID == userID).Select(r => r.Role).Distinct().ToListAsync();
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetRoleNames failed");
-				return new List<string>();
-			}
-		}
-
-		// The roles in the database decide, so a role granted on another copy counts at once
-		public static async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => StaffRoles.ExemptFromAutomation(await GetRoleNames(db, userID));
-
 		public static async Task<List<AuditLogEntry>> GetUserLog(AppDbContext db, Int64 targetUserID, int limit)
 		{
 			return await db.AuditLog.AsNoTracking()
@@ -662,87 +645,5 @@ namespace Database
 				s_log.LogError(ex, "Moderation.LogUserAction failed for {Action} on user {UserId}", action, target);
 			}
 		}
-
-		// shortcut: the queries of the sanctions live on SanctionRepository; these forward to one shared instance for the callers
-		// that do not take it by constructor yet, delete a line when its last caller does
-		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
-
-		public static Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.SanctionsOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> LiftedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.LiftedOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> GroupedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.GroupedOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> OthersInGroups(AppDbContext db, List<Guid?> groups, long userID, CancellationToken cancellationToken = default) => s_sanctions.OthersInGroups(db, groups, userID, cancellationToken);
-
-		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long?> sanctionIDs, CancellationToken cancellationToken = default) => s_sanctions.SanctionsByID(db, sanctionIDs, cancellationToken);
-
-		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long> sanctionIDs, CancellationToken cancellationToken = default) => s_sanctions.SanctionsByID(db, sanctionIDs, cancellationToken);
-
-		public static Task<List<Sanction>> Newest(AppDbContext db, int take, CancellationToken cancellationToken = default) => s_sanctions.Newest(db, take, cancellationToken);
-
-		public static Task<List<Sanction>> SanctionsBetween(AppDbContext db, long userID, DateTime since, DateTime until, long? except, CancellationToken cancellationToken = default) => s_sanctions.SanctionsBetween(db, userID, since, until, except, cancellationToken);
-
-		public static Task<int> LinkReport(AppDbContext db, long sanctionID, long reportID, CancellationToken cancellationToken = default) => s_sanctions.LinkReport(db, sanctionID, reportID, cancellationToken);
-
-		public static IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now) => s_sanctions.ActiveSanctions(db, type, now);
-
-		public static Task<List<Int64>> GetPlayBannedUserIDs(AppDbContext db) => s_sanctions.GetPlayBannedUserIDs(db);
-
-		public static Task<Sanction?> GetActivePlayBan(AppDbContext db, Int64 userID) => s_sanctions.GetActivePlayBan(db, userID);
-
-		public static Task<Sanction?> GetActiveMute(AppDbContext db, Int64 userID) => s_sanctions.GetActiveMute(db, userID);
-
-		public static Task<Sanction?> GetActiveRoomMute(AppDbContext db, Int64 userID, long roomID) => s_sanctions.GetActiveRoomMute(db, userID, roomID);
-
-		public static Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null, IReadOnlyList<SanctionTarget>? targets = null) => s_sanctions.AddSanction(db, userID, type, reason, expiresAt, actor, roomID, targets);
-
-		public static IQueryable<SanctionTarget> ActiveDeviceTargets(AppDbContext db, DateTime now) => s_sanctions.ActiveDeviceTargets(db, now);
-
-		public static Task<List<(SanctionTarget Target, Int64 Owner, DateTime? BanExpiresAt)>> BansOnDevices(AppDbContext db, DateTime now, List<byte[]> hashes, Int64? exceptOwner = null) => s_sanctions.BansOnDevices(db, now, hashes, exceptOwner);
-
-		public static Task<DateTime?> AddressBlockUntil(AppDbContext db, string ip, Int64 userID, DateTime created, DateTime now) => s_sanctions.AddressBlockUntil(db, ip, userID, created, now);
-
-		public static Task<List<Sanction>> UnacknowledgedWarnings(AppDbContext db, Int64 userID) => s_sanctions.UnacknowledgedWarnings(db, userID);
-
-		public static Task<bool> AcknowledgeWarning(AppDbContext db, Int64 userID, Int64 sanctionID, DateTime now) => s_sanctions.AcknowledgeWarning(db, userID, sanctionID, now);
-
-		public static Task<HashSet<long>> WithDeviceTargets(AppDbContext db, List<long> ids) => s_sanctions.WithDeviceTargets(db, ids);
-
-		public static Task<HashSet<long>> WithAddressBlocks(AppDbContext db, List<long> ids, DateTime now) => s_sanctions.WithAddressBlocks(db, ids, now);
-
-		public static Task<bool> IsBan(AppDbContext db, Int64 sanctionID) => s_sanctions.IsBan(db, sanctionID);
-
-		public static Task<Sanction?> GetBan(AppDbContext db, Int64 sanctionID) => s_sanctions.GetBan(db, sanctionID);
-
-		public static Task<Sanction?> GetTracked(AppDbContext db, Int64 sanctionID) => s_sanctions.GetTracked(db, sanctionID);
-
-		public static Task<List<SanctionTarget>> TargetsOf(AppDbContext db, Int64 sanctionID) => s_sanctions.TargetsOf(db, sanctionID);
-
-		public static Task<List<SanctionTarget>> DeviceTargetsOf(AppDbContext db, Int64 sanctionID) => s_sanctions.DeviceTargetsOf(db, sanctionID);
-
-		public static Task<SanctionTarget?> GetTarget(AppDbContext db, Int64 sanctionID, Int64 targetID) => s_sanctions.GetTarget(db, sanctionID, targetID);
-
-		public static Task<int> DeleteTargets(AppDbContext db, List<Int64> targetIDs) => s_sanctions.DeleteTargets(db, targetIDs);
-
-		public static Task<int> PurgeEndedTargets(AppDbContext db, DateTime now, CancellationToken cancellationToken = default) => s_sanctions.PurgeEndedTargets(db, now, cancellationToken);
-
-		public static Task<int> LiftActiveSanctions(AppDbContext db, Int64 userID, string type, string reason, ModerationActor actor) => s_sanctions.LiftActiveSanctions(db, userID, type, reason, actor);
-
-		public static Task<Sanction> AddKick(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => s_sanctions.AddKick(db, userID, reason, actor);
-
-		public static Task<Sanction> AddWarning(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => s_sanctions.AddWarning(db, userID, reason, actor);
-
-		public static Task<Sanction?> GetSanction(AppDbContext db, Int64 sanctionID) => s_sanctions.GetSanction(db, sanctionID);
-
-		public static Task<List<Sanction>> GetSanctions(AppDbContext db, Int64 userID, bool activeOnly) => s_sanctions.GetSanctions(db, userID, activeOnly);
-
-		public static Task<Sanction?> EscalateMute(AppDbContext db, Int64 muteID, string reason, DateTime? banExpiresAt, string changeReason, ModerationActor actor) => s_sanctions.EscalateMute(db, muteID, reason, banExpiresAt, changeReason, actor);
-
-		public static Task<bool> LiftSanction(AppDbContext db, Int64 sanctionID, string reason, ModerationActor actor) => s_sanctions.LiftSanction(db, sanctionID, reason, actor);
-
-		public static Task<bool> DeleteSanctionRecord(AppDbContext db, GenOnlineService.Service.IMatchDataStore? store, Int64 sanctionID, string reason, ModerationActor actor) => s_sanctions.DeleteSanctionRecord(db, store, sanctionID, reason, actor);
-
-		public static Task<bool> CanDeleteSanctionRecord(AppDbContext db, GenOnlineService.Service.IMatchDataStore? store, Int64 sanctionID) => s_sanctions.CanDeleteSanctionRecord(db, store, sanctionID);
 	}
 }

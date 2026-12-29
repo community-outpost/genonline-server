@@ -33,11 +33,11 @@ public class MachineTests
 		await using AppDbContext db = probe.Open();
 		long id = await AddUser(db, "Hunter");
 
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "2001:db8::1");
-		await UserDevices.RegisterUserDevice(db, id, Guid, OtherMac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, id, Guid, "NONE", Volume, "");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "2001:db8::1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, OtherMac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, "NONE", Volume, "");
 
 		List<InspectedDevice> devices = await new InspectionRepository().GetDevices(db, id);
 		Assert.Equal(4, devices.Count);
@@ -63,8 +63,8 @@ public class MachineTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		long id = await AddUser(db, "Hunter");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.2");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.2");
 
 		DateTime now = DateTime.UtcNow;
 		await db.MachineAddresses.Where(a => a.Ip == "192.0.2.1").ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenAt, now.AddDays(-91)));
@@ -89,17 +89,17 @@ public class MachineTests
 		long id = await AddUser(db, "Hunter");
 		long evader = await AddUser(db, "Evader");
 		long clean = await AddUser(db, "Clean");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, evader, Guid, Mac, Volume, "192.0.2.2");
-		await UserDevices.RegisterUserDevice(db, clean, Guid, OtherMac, Volume, "192.0.2.3");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, evader, Guid, Mac, Volume, "192.0.2.2");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, clean, Guid, OtherMac, Volume, "192.0.2.3");
 
 		DateTime until = DateTime.UtcNow.AddDays(3);
-		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Mute, "spam", until, Operator);
-		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Ban, "cheating", null, Operator);
-		await Database.Moderation.AddSanction(db, evader, SanctionTypes.Mute, "old", DateTime.UtcNow.AddDays(-1), Operator);
-		await Database.Moderation.AddKick(db, evader, "afk", Operator);
-		await Database.Moderation.AddSanction(db, clean, SanctionTypes.Ban, "lifted", null, Operator);
-		await Database.Moderation.LiftActiveSanctions(db, clean, SanctionTypes.Ban, "appeal", Operator);
+		await ProbeServices.SanctionRows.AddSanction(db, evader, SanctionTypes.Mute, "spam", until, Operator);
+		await ProbeServices.SanctionRows.AddSanction(db, evader, SanctionTypes.Ban, "cheating", null, Operator);
+		await ProbeServices.SanctionRows.AddSanction(db, evader, SanctionTypes.Mute, "old", DateTime.UtcNow.AddDays(-1), Operator);
+		await ProbeServices.SanctionRows.AddKick(db, evader, "afk", Operator);
+		await ProbeServices.SanctionRows.AddSanction(db, clean, SanctionTypes.Ban, "lifted", null, Operator);
+		await ProbeServices.SanctionRows.LiftActiveSanctions(db, clean, SanctionTypes.Ban, "appeal", Operator);
 
 		List<DuplicateAccount> duplicates = await new InspectionRepository().GetDuplicates(db, id);
 		DuplicateAccount found = duplicates.Single(d => d.UserID == evader);
@@ -118,8 +118,8 @@ public class MachineTests
 		await using AppDbContext db = probe.Open();
 		long id = await AddUser(db, "Hunter");
 		long other = await AddUser(db, "Friend");
-		await UserDevices.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
-		await UserDevices.RegisterUserDevice(db, other, Guid, Mac, Volume, "192.0.2.9");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, id, Guid, Mac, Volume, "192.0.2.1");
+		await ProbeServices.DeviceRows.RegisterUserDevice(db, other, Guid, Mac, Volume, "192.0.2.9");
 
 		await ProbeServices.AccountSupport(probe).Erase(db, id, Operator, "request", live: false, caseMediaStore: null);
 

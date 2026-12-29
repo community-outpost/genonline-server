@@ -237,7 +237,7 @@ public class StaffClanPagesProbeTests
 		ChatGroup renamed;
 		await using (AppDbContext db = probe.Open())
 		{
-			renamed = (await Database.Chat.GetGroup(db, raiders))!.Group;
+			renamed = (await ProbeServices.GroupRows.GetGroup(db, raiders))!.Group;
 		}
 		Assert.Equal(("Day Raiders", "MOD", (string?)null), (renamed.Name, renamed.Tag, renamed.Description));
 		PageResponse taken = await admin.Patch($"/{PortalRoutes.Groups}/{raiders}/clan", new { tag = "by" }, csrf);

@@ -51,7 +51,7 @@ namespace GenOnlineService.Rest
 		public string? Player { get; init; }
 	}
 
-	public sealed class IntegrationMemberService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations)
+	public sealed class IntegrationMemberService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, Identity.UserRepository users, Names.DisplayNameRepository playerNames)
 	{
 		public const int MaxMembers = 20;
 
@@ -65,7 +65,7 @@ namespace GenOnlineService.Rest
 		public async Task<List<IntegrationMemberInfo>> ListAsync(AppDbContext db, long integrationID)
 		{
 			List<ServiceAccountMember> rows = await integrations.MembersOf(db, integrationID);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Select(m => m.UserID).ToList());
+			Dictionary<long, (string Name, int Tag)> names = await playerNames.GetBulk(db, rows.Select(m => m.UserID).ToList());
 			return rows.Select(m => InfoOf(m, names.GetValueOrDefault(m.UserID))).ToList();
 		}
 
@@ -93,7 +93,7 @@ namespace GenOnlineService.Rest
 		public async Task<IntegrationMemberInfo> AddAsync(AppDbContext db, ApiTokenActor actor, ServiceAccount account, string? player)
 		{
 			long userID = await SocialPlayers.FindAsync(db, player) ?? throw NotFound("user");
-			string? name = await Database.Users.UsernameOrNull(db, userID);
+			string? name = await users.UsernameOrNull(db, userID);
 			if (name == null)
 			{
 				throw NotFound("user");
@@ -111,7 +111,7 @@ namespace GenOnlineService.Rest
 			integrations.AddMember(db, member);
 			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_member_add", AuditTargetKinds.ServiceAccount, account.ID, new { user_id = userID, name }));
 			await db.SaveChangesAsync();
-			return InfoOf(member, (await Database.DisplayNames.GetBulk(db, [userID])).GetValueOrDefault(userID));
+			return InfoOf(member, (await playerNames.GetBulk(db, [userID])).GetValueOrDefault(userID));
 		}
 
 		// False when the player was not linked

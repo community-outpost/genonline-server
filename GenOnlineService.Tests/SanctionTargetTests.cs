@@ -271,11 +271,11 @@ public class LiftHardwareProbeTests
 	{
 		var factory = new OneContextFactory(probe);
 		Assert.Null(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), player, null, DateTime.UtcNow));
-		Assert.Null(await Database.Moderation.GetActivePlayBan(db, player));
+		Assert.Null(await ProbeServices.SanctionRows.GetActivePlayBan(db, player));
 		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == player && s.Type == SanctionTypes.Ban).ToListAsync());
 		GenOnlineService.Rules.AutomatedRuleMatch review = Assert.Single(await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == player).ToListAsync());
 		Assert.Equal(alt, JsonDocument.Parse(review.Facts).RootElement.GetProperty("alt_of").GetInt64());
-		Assert.NotNull(await Database.Moderation.GetActivePlayBan(db, alt));
+		Assert.NotNull(await ProbeServices.SanctionRows.GetActivePlayBan(db, alt));
 		Assert.Null(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), alt, null, DateTime.UtcNow));
 		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == alt && s.Type == SanctionTypes.Ban && s.LiftedAt == null).ToListAsync());
 	}
@@ -423,7 +423,7 @@ public class LiftHardwareProbeTests
 		Assert.Equal([player, alt], rows.Select(r => r.TargetID!.Value).Order());
 
 		// the player stays banned, and the ban that stays still catches a new account on the machine
-		Assert.Equal(second.ID, (await Database.Moderation.GetActivePlayBan(db, player))!.ID);
+		Assert.Equal(second.ID, (await ProbeServices.SanctionRows.GetActivePlayBan(db, player))!.ID);
 		long next = await AddUser(db, "NextAlt", 3106);
 		await AddDevice(db, next, DeviceKinds.MachineGuid, 1);
 		Assert.NotNull(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), next, null, DateTime.UtcNow));

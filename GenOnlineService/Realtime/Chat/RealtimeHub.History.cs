@@ -68,7 +68,7 @@ namespace GenOnlineService.Realtime
 
 			Int64 me = UserID;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			HashSet<long> blocked = await BlockedEitherWayAsync(db, me);
+			HashSet<long> blocked = await m_socialRows.BlockedEitherWay(db, me);
 
 			Database.ChatPage page;
 			if (kind == "channel")
@@ -158,7 +158,7 @@ namespace GenOnlineService.Realtime
 			Dictionary<long, (string Name, int Tag)> names;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				HashSet<long> blocked = await BlockedEitherWayAsync(db, me);
+				HashSet<long> blocked = await m_socialRows.BlockedEitherWay(db, me);
 				page = await m_chat.GetChannelHistory(db, channelID, null, HistorySize, blocked);
 				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
 			}
@@ -173,7 +173,7 @@ namespace GenOnlineService.Realtime
 			Dictionary<long, (string Name, int Tag)> names;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				HashSet<long> blocked = await BlockedEitherWayAsync(db, me);
+				HashSet<long> blocked = await m_socialRows.BlockedEitherWay(db, me);
 				page = await m_chat.GetLobbyHistory(db, lobby.LobbyID, lobby.TimeCreated, null, LobbyHistorySize, blocked);
 				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
 			}
@@ -244,9 +244,9 @@ namespace GenOnlineService.Realtime
 			Dictionary<long, (string Name, int Tag)> names;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				blocked = await BlockedEitherWayAsync(db, me);
-				direct = await ListedDirectConversationsAsync(m_chat, db, me, blocked);
-				friendsSince = await Database.Social.GetFriendsSince(db, me);
+				blocked = await m_socialRows.BlockedEitherWay(db, me);
+				direct = await ListedDirectConversationsAsync(m_chat, m_socialRows, db, me, blocked);
+				friendsSince = await m_socialRows.GetFriendsSince(db, me);
 				groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
 				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
 				invites = await m_groups.GetInvitesOf(db, me, DateTime.UtcNow);
@@ -301,9 +301,9 @@ namespace GenOnlineService.Realtime
 
 		// blocked: users blocked either way with me. Lists conversations with friends and no block either way, plus staff conversations whatever the friendship or block.
 		// A former friend's conversation stays stored but is not listed and its unread messages no longer count.
-		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(ChatRepository chat, AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
+		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(ChatRepository chat, SocialRepository social, AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
 		{
-			HashSet<long> friends = await Database.Social.GetFriends(db, me);
+			HashSet<long> friends = await social.GetFriends(db, me);
 			return await chat.GetDirectConversations(db, me, DirectConversationsMax, other => IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
 		}
 
@@ -341,10 +341,8 @@ namespace GenOnlineService.Realtime
 			ExpiresAt = invite.ExpiresAt
 		};
 
-		// shortcut: one forward to SocialRepository for the hub and the chat services, gone when they take the repository, by phase 11
-		internal static Task<HashSet<long>> BlockedEitherWayAsync(AppDbContext db, Int64 userID) => s_socialRows.BlockedEitherWay(db, userID);
-
-		private static readonly SocialRepository s_socialRows = new();
+		// shortcut: one stateless repository for NamesAsync, which is static for its callers and reads the live sessions; both go once those callers take a service
+		private static readonly Names.DisplayNameRepository s_nameRows = new();
 
 		// Live names of online users, stored names of the others
 		internal static async Task<Dictionary<long, (string Name, int Tag)>> NamesAsync(AppDbContext db, IEnumerable<long> userIDs)
@@ -366,7 +364,7 @@ namespace GenOnlineService.Realtime
 
 			if (offline.Count > 0)
 			{
-				foreach ((long userID, (string Name, int Tag) name) in await Database.DisplayNames.GetBulk(db, offline))
+				foreach ((long userID, (string Name, int Tag) name) in await s_nameRows.GetBulk(db, offline))
 				{
 					names[userID] = name;
 				}

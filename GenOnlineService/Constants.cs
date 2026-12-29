@@ -105,14 +105,14 @@ namespace GenOnlineService
 			return Lobbies.OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
-		internal async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
+		internal async Task<RealtimeConnection?> InstallSession(LobbyRecords records, AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
 			long blockSequence = RealtimeBlocks.Sequence;
-			(string Name, int Tag) name = await Database.DisplayNames.Get(_db, ownerID) ?? (String.Empty, 0);
+			(string Name, int Tag) name = await records.Names.Get(_db, ownerID) ?? (String.Empty, 0);
 			string strDisplayName = name.Name;
 			// strCountry may be the lobby fallback; the record holds only a country GeoIP knows
-			long? sessionEventID = await Database.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
+			long? sessionEventID = await records.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
 
 			// if we have cache data, that means its a reconnect, noraml connections go through login flows which reset cache data
 			UserSession? userCacheData = GetSessionFromUser(ownerID, sessionType);
@@ -137,9 +137,9 @@ namespace GenOnlineService
 					{
 						// get and cache social container
 						UserSocialContainer socialContainer = new();
-						socialContainer.Friends = await Database.Social.GetFriends(_db, ownerID);
-						socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
-						socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
+						socialContainer.Friends = await records.Social.GetFriends(_db, ownerID);
+						socialContainer.PendingRequests = await records.Social.GetPendingFriendsRequests(_db, ownerID);
+						socialContainer.Blocked = await records.Social.GetBlocked(_db, ownerID);
 
 						m_dictSharedUserData[ownerID] = new SharedUserData(ownerID, socialContainer, strDisplayName, name.Tag, GameStats);
 					}
@@ -162,9 +162,9 @@ namespace GenOnlineService
 
 				// get and cache social container
 				UserSocialContainer socialContainer = new();
-				socialContainer.Friends = await Database.Social.GetFriends(_db, ownerID);
-				socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
-				socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
+				socialContainer.Friends = await records.Social.GetFriends(_db, ownerID);
+				socialContainer.PendingRequests = await records.Social.GetPendingFriendsRequests(_db, ownerID);
+				socialContainer.Blocked = await records.Social.GetBlocked(_db, ownerID);
 
 				userCacheData = new UserSession(ownerID, sessionType, client_id, strContinent, strCountry, dLatitude, dLongitude);
 				m_dictUserSessions[sessionType][ownerID] = userCacheData;

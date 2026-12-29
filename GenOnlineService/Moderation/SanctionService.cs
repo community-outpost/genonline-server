@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -251,7 +251,7 @@ namespace GenOnlineService
 				}
 
 				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				var known = await Database.UserDevices.KnownValues(db, hashes);
+				var known = await deviceRows.KnownValues(db, hashes);
 				known.RemoveAll(d => !SanctionTargetKinds.IsDevice(d.Kind));
 				if (hashes.Any(h => !known.Any(d => d.ValueHmac.AsSpan().SequenceEqual(h))))
 				{
@@ -323,7 +323,7 @@ namespace GenOnlineService
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
 				// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
-				if (await Database.Moderation.IsExemptFromAutomationAsync(db, target))
+				if (await roleRows.IsExemptFromAutomationAsync(db, target))
 				{
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}
@@ -346,7 +346,7 @@ namespace GenOnlineService
 		{
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {target} FOR UPDATE");
-			if (await repository.ActiveSanctions(db, type, DateTime.UtcNow).AnyAsync(s => s.UserID == target))
+			if (await SanctionRepository.ActiveSanctions(db, type, DateTime.UtcNow).AnyAsync(s => s.UserID == target))
 			{
 				return null;
 			}
@@ -774,7 +774,7 @@ namespace GenOnlineService
 		// theirs: a ban never matches its own player, so removing them would only let the next account on that machine through
 		private async Task<List<(SanctionTarget Target, Int64 Owner)>> HardwareTargetsOfAsync(AppDbContext db, Sanction sanction, DateTime now)
 		{
-			List<(string Kind, byte[] ValueHmac)> mine = (await Database.UserDevices.ValuesOf(db, sanction.UserID))
+			List<(string Kind, byte[] ValueHmac)> mine = (await deviceRows.ValuesOf(db, sanction.UserID))
 				.Where(d => SanctionTargetKinds.IsDevice(d.Kind)).Select(d => (d.Kind, d.ValueHmac)).ToList();
 			List<byte[]> hashes = mine.Select(d => d.ValueHmac).ToList();
 			List<(SanctionTarget Target, Int64 Owner)> found = new();
