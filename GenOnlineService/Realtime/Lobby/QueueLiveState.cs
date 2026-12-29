@@ -44,7 +44,7 @@ public sealed partial class MatchmakingQueue
 	internal long[] RestoredTicketUsers() => s_restoredTickets.Keys.ToArray();
 
 	// How a seat or a ticket that ended unclaimed tells friends, tests replace it
-	internal static Action<long> PublishPresence { get; set; } = RealtimeHub.PublishPresence;
+	internal Action<long> PublishPresence { get; set; }
 
 	// Set while a planned handover captures and hands the queue over, so no match forms from a ticket that is moving
 	internal volatile bool HoldFormation;
@@ -346,9 +346,9 @@ public sealed partial class MatchmakingQueue
 		await SendStatus(session, StatusCodes.Queued, new { PlaylistId = (int)playlist.PlaylistID });
 		if (requeued)
 		{
-			RealtimeOut.Fire(RealtimeOut.UserGame(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = MatchRequeueReason.SetupFailed }));
+			m_clients.Send(m_clients.Game(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = MatchRequeueReason.SetupFailed }));
 		}
-		RealtimeHub.PublishPresence(session.m_UserID);
+		m_clients.PresenceChanged(session.m_UserID);
 		return true;
 	}
 

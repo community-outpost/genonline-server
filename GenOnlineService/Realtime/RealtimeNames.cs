@@ -50,14 +50,6 @@ namespace GenOnlineService.Realtime
 			return groups.ToArray();
 		}
 
-		public static void Publish(IEnumerable<NameChange> changes)
-		{
-			foreach (NameChange change in changes)
-			{
-				RealtimeOut.Fire(PublishOne(change));
-			}
-		}
-
 		// A player joined or left a clan, or the tag of their clan changed: the member refreshes for everyone who sees the name
 		public static void PublishClan(Int64 userID, ClanRef? clan)
 		{

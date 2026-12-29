@@ -190,7 +190,15 @@ public class Playlist
 public sealed partial class MatchmakingQueue
 {
 	// The one queue of the running service: the container hands it out; static code that cannot take it reads it here
-	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue();
+	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue(new RealtimeLobbyClients(SessionRegistry.Shared));
+
+	private readonly ILobbyClients m_clients;
+
+	public MatchmakingQueue(ILobbyClients clients)
+	{
+		m_clients = clients;
+		PublishPresence = clients.PresenceChanged;
+	}
 	
 	// Set once by the host after the container is built: the lobby manager takes this queue, so neither can take the other by constructor
 	internal LobbyManager Lobbies { get; set; } = null!;
@@ -285,18 +293,18 @@ public sealed partial class MatchmakingQueue
 		public const string Left = "matchmaking.left";
 	}
 
-	private static Task SendStatus(UserSession session, string code, object? parameters = null)
+	private Task SendStatus(UserSession session, string code, object? parameters = null)
 	{
-		RealtimeOut.Fire(RealtimeOut.UserGame(session.m_UserID).MatchmakingStatus(new MatchmakingStatusEvent { Code = code, Params = parameters ?? Empty.Instance }));
+		m_clients.Send(m_clients.Game(session.m_UserID).MatchmakingStatus(new MatchmakingStatusEvent { Code = code, Params = parameters ?? Empty.Instance }));
 		return Task.CompletedTask;
 	}
 
-	private static Task SendSearching(UserSession session, int players, int desired, int required) =>
+	private Task SendSearching(UserSession session, int players, int desired, int required) =>
 		SendStatus(session, StatusCodes.Searching, new { Players = players, Desired = desired, Required = required });
 
-	private static Task SendLeft(UserSession session, string reason)
+	private Task SendLeft(UserSession session, string reason)
 	{
-		RealtimeHub.PublishPresence(session.m_UserID);
+		m_clients.PresenceChanged(session.m_UserID);
 		return SendStatus(session, StatusCodes.Left, new { Reason = reason });
 	}
 
@@ -518,7 +526,7 @@ public sealed partial class MatchmakingQueue
 				foreach (var player in formation.Players)
 				{
 					await standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
-					await SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
+					await m_queue.SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
 				}
 				var host = formation.Players[0];
 				var hostData = m_sessions.GetSharedDataForUser(host.m_UserID);
@@ -542,7 +550,7 @@ public sealed partial class MatchmakingQueue
 					if (!IsFormationCurrent()) throw new InvalidOperationException("QuickMatch formation changed.");
 					m_bWaitingOnLobbyJoins = true;
 					m_timeStartedWaitingOnLobbyJoins = Environment.TickCount64;
-					foreach (var player in formation.Players) RealtimeOut.Fire(RealtimeOut.UserGame(player.m_UserID).MatchFound(found));
+					foreach (var player in formation.Players) m_queue.m_clients.Send(m_queue.m_clients.Game(player.m_UserID).MatchFound(found));
 				}
 			}
 			catch (Exception ex)
@@ -670,7 +678,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? session = member.GetAssociatedSession();
 				if (session != null)
 				{
-					await SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
+					await m_queue.SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
 				}
 			}
 			return true;
@@ -872,7 +880,7 @@ public sealed partial class MatchmakingQueue
 			{
 				var session = member.GetAssociatedSession();
 				if (session != null)
-					await SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
+					await m_queue.SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
 			}
 			return true;
 		}
@@ -921,7 +929,7 @@ public sealed partial class MatchmakingQueue
 				{
 					RecordQueueExit(memberSession, "matched");
 					memberSession.IsRegisteredForMatchmaking = false;
-					RealtimeOut.Fire(RealtimeOut.UserGame(memberSession.m_UserID).MatchStart(matchStart));
+					m_queue.m_clients.Send(m_queue.m_clients.Game(memberSession.m_UserID).MatchStart(matchStart));
 				}
 			}
 
@@ -938,7 +946,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					RealtimeOut.Fire(RealtimeOut.UserGame(memberSession.m_UserID).MatchSetupProgress(setupProgress));
+					m_queue.m_clients.Send(m_queue.m_clients.Game(memberSession.m_UserID).MatchSetupProgress(setupProgress));
 				}
 			}
 		}
@@ -962,7 +970,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					await SendStatus(memberSession, StatusCodes.Preparing);
+					await m_queue.SendStatus(memberSession, StatusCodes.Preparing);
 				}
 			}
 		}
@@ -1035,7 +1043,7 @@ public sealed partial class MatchmakingQueue
 								}
 							}
 							finally { session.MatchmakingStateLock.Release(); }
-							if (dropped) await SendLeft(session, "join_timeout");
+							if (dropped) await m_queue.SendLeft(session, "join_timeout");
 						}
 					}
 					foreach (UserSession memberSession in sessionsToRequeue)
@@ -1175,7 +1183,7 @@ public sealed partial class MatchmakingQueue
 									UserSession? memberSession = member.GetAssociatedSession();
 									if (memberSession != null)
 									{
-										await SendStatus(memberSession, StatusCodes.Starting, new { Seconds = GameStartCountdownMs / 1000 });
+										await m_queue.SendStatus(memberSession, StatusCodes.Starting, new { Seconds = GameStartCountdownMs / 1000 });
 									}
 								}
 							}
@@ -1279,7 +1287,7 @@ public sealed partial class MatchmakingQueue
 								UserSession? memberSession = member.GetAssociatedSession();
 								if (memberSession != null)
 								{
-									await SendStatus(memberSession, StatusCodes.GraceCountdown, new { Seconds = playlist.GracePeriodAtMinPlayersMSec / 1000 });
+									await m_queue.SendStatus(memberSession, StatusCodes.GraceCountdown, new { Seconds = playlist.GracePeriodAtMinPlayersMSec / 1000 });
 								}
 							}
 						}
@@ -1294,7 +1302,7 @@ public sealed partial class MatchmakingQueue
 								UserSession? memberSession = member.GetAssociatedSession();
 								if (memberSession != null)
 								{
-									await SendStatus(memberSession, StatusCodes.GraceCancelled);
+									await m_queue.SendStatus(memberSession, StatusCodes.GraceCancelled);
 								}
 							}
 						}
@@ -1311,7 +1319,7 @@ public sealed partial class MatchmakingQueue
 							UserSession? memberSession = member.GetAssociatedSession();
 							if (memberSession != null)
 							{
-								await SendStatus(memberSession, StatusCodes.Expanding);
+								await m_queue.SendStatus(memberSession, StatusCodes.Expanding);
 							}
 						}
                     }
@@ -1372,7 +1380,7 @@ public sealed partial class MatchmakingQueue
 								{
 									RecordQueueExit(memberSession, "setup_failed");
 									memberSession.IsRegisteredForMatchmaking = false;
-									await SendLeft(memberSession, "setup_failed");
+									await m_queue.SendLeft(memberSession, "setup_failed");
 								}
 							}
 
@@ -1794,7 +1802,7 @@ public sealed partial class MatchmakingQueue
 				lstSessions.Add(new WeakReference<UserSession>(session));
 			}
 
-			RealtimeOut.Fire(RealtimeOut.UserGame(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = reason }));
+			m_clients.Send(m_clients.Game(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = reason }));
 			return true;
 		}
 		finally
@@ -1895,7 +1903,7 @@ public sealed partial class MatchmakingQueue
 		activity?.SetTag("matchmaking.outcome", "accepted");
 		s_log.LogInformation("User {UserId} started matchmaking in playlist {PlaylistId} with {SelectedMapCount} maps", plr.m_UserID, playlistID, validatedMapIndices.Count);
 		await SendStatus(plr, StatusCodes.Queued, new { PlaylistId = (int)playlistID });
-		RealtimeHub.PublishPresence(plr.m_UserID);
+		m_clients.PresenceChanged(plr.m_UserID);
 		return ERegisterResult.Accepted;
 	}
 
@@ -1941,7 +1949,7 @@ public sealed partial class MatchmakingQueue
 			player.MatchmakingStateLock.Release();
 			if (!player.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
 			{
-				RealtimeHub.PublishPresence(player.m_UserID);
+				m_clients.PresenceChanged(player.m_UserID);
 			}
 		}
 	}

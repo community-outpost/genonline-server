@@ -224,13 +224,13 @@ namespace GenOnlineService
 		// The seats and the start of a stored match only, for a copy that does not run it: FromLive would start its probes here too
 		internal static Lobby SeatsOf(LobbyLive live)
 		{
-			Lobby lobby = new Lobby(SessionRegistry.Shared) { LobbyID = live.Id, State = (ELobbyState)live.State, TimeStarted = live.StartedAt ?? live.CreatedAt };
+			Lobby lobby = new Lobby(SessionRegistry.Shared, new Realtime.RealtimeLobbyClients(SessionRegistry.Shared)) { LobbyID = live.Id, State = (ELobbyState)live.State, TimeStarted = live.StartedAt ?? live.CreatedAt };
 			lobby.Members = live.Slots.Select(slot => LobbyMember.FromLive(lobby, slot)).ToArray();
 			return lobby;
 		}
 
 		// No member sessions yet, no pending checks or probes; the countdown continues and a mesh check goes back to setup
-		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null)
+		internal static Lobby FromLive(LobbyLive live, SessionRegistry? sessions = null, ILobbyClients? clients = null)
 		{
 			if (live.Id <= 0 || (live.Slots.Count != DefaultSlotCount && live.Slots.Count != ExtendedSlotCount) || live.Slots.Select(slot => slot.SlotIndex).Distinct().Count() != live.Slots.Count
 				|| live.Slots.Any(slot => slot.SlotIndex < 0 || slot.SlotIndex >= live.Slots.Count || !Enum.IsDefined(typeof(EPlayerType), slot.SlotState))
@@ -240,7 +240,8 @@ namespace GenOnlineService
 			}
 
 			// shortcut: a caller without a registry (the tests) gets the shared one, drop the default when they pass theirs
-			Lobby lobby = new Lobby(sessions ?? SessionRegistry.Shared);
+			sessions ??= SessionRegistry.Shared;
+			Lobby lobby = new Lobby(sessions, clients ?? new Realtime.RealtimeLobbyClients(sessions));
 			lobby.LobbyID = live.Id;
 			lobby.Owner = live.Owner;
 			lobby.Name = live.Name ?? String.Empty;

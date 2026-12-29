@@ -17,9 +17,7 @@
 */
 
 using System.Collections.Concurrent;
-using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
-using GenOnlineService.Realtime;
 
 namespace GenOnlineService
 {
@@ -61,16 +59,6 @@ namespace GenOnlineService
 				s_byUser[userID] = clan;
 			}
 			return changed;
-		}
-
-		// A change made on another service copy shows here at the reload, so the players of this copy hear the member update then.
-		// A change made on this copy is already in the directory and is not announced twice.
-		public static async Task Reload(AppDbContext db)
-		{
-			foreach (long userID in Replace(await Database.GroupStore.LoadClanMemberships(db)))
-			{
-				RealtimeNames.RefreshMember(userID);
-			}
 		}
 
 		// Members of one clan known to this copy

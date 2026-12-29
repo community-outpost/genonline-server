@@ -32,12 +32,12 @@ namespace GenOnlineService.Tests
 
 		private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings);
+		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
 		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
 		private readonly PlaylistSnapshot m_previousPlaylists = PlaylistCatalog.Current;
-		private readonly Action<long> m_previousPresence = MatchmakingQueue.PublishPresence;
+		private readonly Action<long> m_previousPresence = MatchmakingQueue.Shared.PublishPresence;
 		private readonly List<IDisposable> m_shared = new();
 
 		public RestoredMatchMembershipTests()
@@ -47,7 +47,7 @@ namespace GenOnlineService.Tests
 			MatchmakingQueue.Shared.Lobbies = m_lobbies;
 			s_Hub.SetValue(null, m_hub);
 			PlaylistCatalog.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
-			MatchmakingQueue.PublishPresence = _ => { };
+			MatchmakingQueue.Shared.PublishPresence = _ => { };
 		}
 
 		public void Dispose()
@@ -55,7 +55,7 @@ namespace GenOnlineService.Tests
 			MatchmakingQueue.Shared.RestoreQueue(new QueueLive(), 0);
 			MatchmakingQueue.Shared.DropAllLocal();
 			MatchmakingQueue.Shared.HoldFormation = false;
-			MatchmakingQueue.PublishPresence = m_previousPresence;
+			MatchmakingQueue.Shared.PublishPresence = m_previousPresence;
 			PlaylistCatalog.Install(m_previousPlaylists);
 			m_shared.ForEach(shared => shared.Dispose());
 			ServiceLocator.Services = m_previousServices;

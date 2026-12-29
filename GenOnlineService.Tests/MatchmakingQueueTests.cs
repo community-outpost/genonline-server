@@ -26,8 +26,8 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void EachQueueHoldsItsOwnState()
 		{
-			MatchmakingQueue first = new MatchmakingQueue();
-			MatchmakingQueue second = new MatchmakingQueue();
+			MatchmakingQueue first = new MatchmakingQueue(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
+			MatchmakingQueue second = new MatchmakingQueue(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
 
 			first.HoldFormation = true;
 
