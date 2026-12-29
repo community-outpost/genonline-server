@@ -35,7 +35,7 @@ public class PlayerStatsFromMatchesTests
 		Math.Max(0, stats.wins.Sum() * 3 + stats.duration.Sum() / 60 - stats.discons.Sum() - stats.desyncs.Sum());
 
 	private static Dictionary<long, PlayerStats> Count(Match match) =>
-		Database.UserStats.MatchStatDeltas(match, match.Players).ToDictionary(kv => kv.Key, kv => Read(kv.Value));
+		MatchStatRules.MatchStatDeltas(match, match.Players).ToDictionary(kv => kv.Key, kv => Read(kv.Value));
 
 	[Fact]
 	public void AWinALossADisconnectAndADesyncMoveTheirOwnCountersAndRank()
@@ -96,9 +96,9 @@ public class PlayerStatsFromMatchesTests
 			[11] = MatchOutcome.Loss,
 			[12] = MatchOutcome.Disconnect,
 			[13] = MatchOutcome.Desync
-		}, Database.UserStats.MatchOutcomes(match, match.Players));
+		}, MatchStatRules.MatchOutcomes(match, match.Players));
 		match.TrackStats = false;
-		Assert.Empty(Database.UserStats.MatchOutcomes(match, match.Players));
+		Assert.Empty(MatchStatRules.MatchOutcomes(match, match.Players));
 	}
 
 	[Fact]
@@ -135,7 +135,7 @@ public class PlayerStatsFromMatchesTests
 	{
 		Match match = new Match { TrackStats = false };
 		match.Players.Add(Player(0, 10, 2, MatchResults.Win, 600));
-		Assert.Empty(Database.UserStats.MatchStatDeltas(match, match.Players));
+		Assert.Empty(MatchStatRules.MatchStatDeltas(match, match.Players));
 	}
 
 	[Fact]

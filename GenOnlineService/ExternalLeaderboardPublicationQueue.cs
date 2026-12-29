@@ -26,14 +26,18 @@ namespace GenOnlineService
 		private readonly SessionRegistry _sessions;
 		private readonly MatchRepository _matches;
 		private readonly MatchPublicationRepository _publications;
+		private readonly RatingRepository _ratings;
+		private readonly PlayerRatingService _currentRatings;
 
-		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions, MatchRepository matches, MatchPublicationRepository publications)
+		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions, MatchRepository matches, MatchPublicationRepository publications, RatingRepository ratings, PlayerRatingService currentRatings)
 		{
 			_dbFactory = dbFactory;
 			_logger = logger;
 			_sessions = sessions;
 			_matches = matches;
 			_publications = publications;
+			_ratings = ratings;
+			_currentRatings = currentRatings;
 		}
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -215,7 +219,7 @@ namespace GenOnlineService
 			foreach (long userId in matchEntry.members.Where(member => member?.user_id > 0).Select(member => member!.Value.user_id))
 			{
 				stoppingToken.ThrowIfCancellationRequested();
-				await Database.Users.GetELOData(db, userId, matchEntry.game!);
+				await _currentRatings.GetELOData(db, userId, matchEntry.game!);
 			}
 		}
 
@@ -287,7 +291,7 @@ namespace GenOnlineService
 				// Outside the transaction, where a failed read would also undo the save
 				try
 				{
-					before = await Database.Users.GetBulkELOData(db, pendingUpdates.Select(update => update.UserId).ToList(), ClientGames.ZeroHour);
+					before = await _ratings.GetBulkELOData(db, pendingUpdates.Select(update => update.UserId).ToList(), ClientGames.ZeroHour);
 				}
 				catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
 				{
@@ -297,7 +301,7 @@ namespace GenOnlineService
 				await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
 				foreach ((long userId, EloData data) in pendingUpdates)
 				{
-					bool saved = await Database.Users.SaveExternalELOData(
+					bool saved = await _ratings.SaveExternalELOData(
 						db,
 						userId,
 						data,

@@ -38,7 +38,7 @@ public class LeaderboardAdminTests
 		DefaultHttpContext http = new DefaultHttpContext();
 		http.Request.Path = "/api/v1/leaderboards/elo";
 		http.Request.QueryString = new QueryString(query);
-		LeaderboardsController controller = new LeaderboardsController(new OneContextFactory(probe), cache ?? own) { ControllerContext = new ControllerContext { HttpContext = http } };
+		LeaderboardsController controller = new LeaderboardsController(new LeaderboardService(new OneContextFactory(probe), ProbeServices.LeaderboardRows, ProbeServices.RatingRows, ProbeServices.PublicPlayers, cache ?? own)) { ControllerContext = new ControllerContext { HttpContext = http } };
 		(int status, JsonElement body) = Read(await controller.Get("elo"));
 		return new Answer(status, body, http.Response.Headers);
 	}
@@ -61,7 +61,7 @@ public class LeaderboardAdminTests
 		DateTime now = DateTime.UtcNow;
 		foreach ((long id, int points, int wins, int losses) in new[] { (1L, 1010, 2, 1), (2L, 1020, 1, 0), (3L, 1010, 1, 1), (4L, 1500, 0, 0), (6L, 2000, 3, 0) })
 		{
-			foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(now))
+			foreach ((string period, DateOnly start) in LeaderboardPeriods.Of(now))
 			{
 				db.LeaderboardEntries.Add(new LeaderboardEntry { Game = ClientGames.ZeroHour, Period = period, PeriodStart = start, UserId = id, Points = points, Wins = wins, Losses = losses });
 			}

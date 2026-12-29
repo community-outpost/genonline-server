@@ -77,14 +77,14 @@ public class PlayerTagTests
 
 		foreach (string name in new[] { "Alice", "ALICE", "alice" })
 		{
-			(int total, List<Database.PublicPlayer> page) = await PlayerSearch.ByNameAndTag(db, name, 42, 0, 10);
+			(int total, List<Database.PublicPlayer> page) = await ProbeServices.PublicPlayers.ByNameAndTag(db, name, 42, 0, 10);
 			Assert.Equal(1, total);
 			Assert.Equal(alice42, Assert.Single(page).ID);
 		}
-		Assert.Equal(0, (await PlayerSearch.ByNameAndTag(db, "Alice", 44, 0, 10)).Total);
+		Assert.Equal(0, (await ProbeServices.PublicPlayers.ByNameAndTag(db, "Alice", 44, 0, 10)).Total);
 
 		// without a tag the prefix search is unchanged
-		Assert.Equal(3, (await Database.PublicPlayers.Search(db, "ali", 0, 10)).Total);
+		Assert.Equal(3, (await ProbeServices.PublicPlayers.Search(db, "ali", 0, 10)).Total);
 	}
 
 	[ProbeTheory]

@@ -20,9 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
@@ -126,16 +123,11 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class LeaderboardsController : ControllerBase
 	{
-		private static readonly TimeSpan s_orderCacheTime = TimeSpan.FromMinutes(1);
-		private static readonly ConcurrentDictionary<string, SemaphoreSlim> s_orderGates = new(StringComparer.Ordinal);
+		private readonly LeaderboardService m_leaderboards;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly IMemoryCache m_cache;
-
-		public LeaderboardsController(IDbContextFactory<AppDbContext> dbFactory, IMemoryCache cache)
+		public LeaderboardsController(LeaderboardService leaderboards)
 		{
-			m_dbFactory = dbFactory;
-			m_cache = cache;
+			m_leaderboards = leaderboards;
 		}
 
 		// elo: all-time ELO of visible players with at least one rated match in the game, highest first, ties by user id;
@@ -170,10 +162,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(periodFailure.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			if (period != null)
 			{
-				(int periodTotal, List<Database.PeriodRankedPlayer> periodRanked) = await Database.Leaderboards.GetRankedPeriod(db, game!, period, start, page.Skip, page.PerPage);
+				(int periodTotal, List<Database.PeriodRankedPlayer> periodRanked) = await m_leaderboards.PeriodAsync(game!, period, start, page.Skip, page.PerPage, HttpContext.RequestAborted);
 
 				Paging.WriteOffsetHeaders(HttpContext, page, periodTotal);
 				return RestResults.Ok(new LeaderboardResponse
@@ -194,43 +185,20 @@ namespace GenOnlineService.Rest
 				});
 			}
 
-			// Sites read this board page by page all day, and ranking every player for each page kept the database busy
-			var orderKey = (typeof(Database.RankedRating), game);
-			if (!m_cache.TryGetValue(orderKey, out Database.RankedRating[]? ranked))
-			{
-				// the cache does not hold back requests that miss together, so one reads the order and the others wait for it
-				SemaphoreSlim gate = s_orderGates.GetOrAdd(game!, _ => new SemaphoreSlim(1, 1));
-				await gate.WaitAsync(HttpContext.RequestAborted);
-				try
-				{
-					ranked = await m_cache.GetOrCreateAsync(orderKey, entry =>
-					{
-						entry.AbsoluteExpirationRelativeToNow = s_orderCacheTime;
-						return Database.PlayerRatings.GetRanked(db, game!);
-					});
-				}
-				finally
-				{
-					gate.Release();
-				}
-			}
-			var entries = ranked!.Skip(page.Skip).Take(page.PerPage).Select((rating, index) => (Rank: page.Skip + index + 1, Rating: rating)).ToList();
-			// Names are read now, so a player who was blocked or renamed since the order was read is not shown as before
-			Dictionary<long, Database.PublicPlayer> players = await Database.PublicPlayers.GetBulk(db, entries.Select(e => e.Rating.UserID).ToList());
-
-			Paging.WriteOffsetHeaders(HttpContext, page, ranked!.Length);
+			(int total, List<RankedPlayer> ranked) = await m_leaderboards.AllTimeAsync(game!, page.Skip, page.PerPage, HttpContext.RequestAborted);
+			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(new LeaderboardResponse
 			{
 				Id = id,
 				Game = game!,
-				Entries = entries.Where(e => players.ContainsKey(e.Rating.UserID)).Select(e => new LeaderboardEntryView
+				Entries = ranked.Select(entry => new LeaderboardEntryView
 				{
-					Rank = e.Rank,
-					UserId = e.Rating.UserID,
-					Name = players[e.Rating.UserID].Name,
-					Tag = PlayerTags.Of(players[e.Rating.UserID].NameTag),
-					Rating = e.Rating.Rating,
-					Matches = e.Rating.Matches
+					Rank = entry.Rank,
+					UserId = entry.Player.ID,
+					Name = entry.Player.Name,
+					Tag = PlayerTags.Of(entry.Player.NameTag),
+					Rating = entry.Rating.Rating,
+					Matches = entry.Rating.Matches
 				}).ToArray()
 			});
 		}

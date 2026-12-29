@@ -164,17 +164,17 @@ public class MatchGameTests
 		await using AppDbContext db = probe.Open();
 		DateTime now = DateTime.UtcNow;
 
-		await Database.Leaderboards.CreateUserEntriesIfNotExists(db, ClientGames.ZeroHour, 5);
-		await Database.Leaderboards.CreateUserEntriesIfNotExists(db, ClientGames.Generals, 5);
-		await Database.Leaderboards.CreateUserEntriesIfNotExists(db, ClientGames.Generals, 5);
+		await ProbeServices.LeaderboardRows.CreateUserEntriesIfNotExists(db, ClientGames.ZeroHour, 5);
+		await ProbeServices.LeaderboardRows.CreateUserEntriesIfNotExists(db, ClientGames.Generals, 5);
+		await ProbeServices.LeaderboardRows.CreateUserEntriesIfNotExists(db, ClientGames.Generals, 5);
 		Assert.Equal(3, await db.LeaderboardEntries.CountAsync(e => e.UserId == 5 && e.Game == ClientGames.ZeroHour));
 		Assert.Equal(3, await db.LeaderboardEntries.CountAsync(e => e.UserId == 5 && e.Game == ClientGames.Generals));
 
 		await db.LeaderboardEntries.Where(e => e.Game == ClientGames.Generals && e.Period == LeaderboardPeriods.Month)
 			.ExecuteUpdateAsync(s => s.SetProperty(e => e.Points, 1700).SetProperty(e => e.Wins, 3));
-		Assert.Equal(1700, (await Database.Leaderboards.GetBulkLeaderboardData(db, ClientGames.Generals, [5], now))[5].monthly);
-		Assert.Equal(3, (await Database.Leaderboards.GetBulkLeaderboardData(db, ClientGames.Generals, [5], now))[5].monthly_matches);
-		Assert.Equal(EloConfig.BaseRating, (await Database.Leaderboards.GetBulkLeaderboardData(db, ClientGames.ZeroHour, [5], now))[5].monthly);
+		Assert.Equal(1700, (await ProbeServices.LeaderboardRows.GetBulkLeaderboardData(db, ClientGames.Generals, [5], now))[5].monthly);
+		Assert.Equal(3, (await ProbeServices.LeaderboardRows.GetBulkLeaderboardData(db, ClientGames.Generals, [5], now))[5].monthly_matches);
+		Assert.Equal(EloConfig.BaseRating, (await ProbeServices.LeaderboardRows.GetBulkLeaderboardData(db, ClientGames.ZeroHour, [5], now))[5].monthly);
 	}
 
 	[Theory]
@@ -210,21 +210,21 @@ public class MatchGameTests
 		User zh = await Database.Users.Create(db, "ZeroHourPlayer");
 		User gen = await Database.Users.Create(db, "GeneralsPlayer");
 
-		await Database.PlayerRatings.Save(db, zh.ID, ClientGames.ZeroHour, new EloData(1600, 1550, 10));
-		await Database.PlayerRatings.Save(db, zh.ID, ClientGames.Generals, new EloData(1400, 1450, 2));
-		await Database.PlayerRatings.Save(db, gen.ID, ClientGames.Generals, new EloData(1500, 1500, 4));
-		await Database.PlayerRatings.Save(db, zh.ID, ClientGames.Generals, new EloData(1410, 1460, 3));
+		await ProbeServices.RatingRows.Save(db, zh.ID, ClientGames.ZeroHour, new EloData(1600, 1550, 10));
+		await ProbeServices.RatingRows.Save(db, zh.ID, ClientGames.Generals, new EloData(1400, 1450, 2));
+		await ProbeServices.RatingRows.Save(db, gen.ID, ClientGames.Generals, new EloData(1500, 1500, 4));
+		await ProbeServices.RatingRows.Save(db, zh.ID, ClientGames.Generals, new EloData(1410, 1460, 3));
 
-		Assert.Equal(1600, (await Database.PlayerRatings.GetBulk(db, [zh.ID], ClientGames.ZeroHour))[zh.ID].Rating);
-		Assert.Equal(1410, (await Database.PlayerRatings.GetBulk(db, [zh.ID], ClientGames.Generals))[zh.ID].Rating);
-		Assert.False((await Database.PlayerRatings.GetBulk(db, [gen.ID], ClientGames.ZeroHour)).ContainsKey(gen.ID));
+		Assert.Equal(1600, (await ProbeServices.RatingRows.GetBulk(db, [zh.ID], ClientGames.ZeroHour))[zh.ID].Rating);
+		Assert.Equal(1410, (await ProbeServices.RatingRows.GetBulk(db, [zh.ID], ClientGames.Generals))[zh.ID].Rating);
+		Assert.False((await ProbeServices.RatingRows.GetBulk(db, [gen.ID], ClientGames.ZeroHour)).ContainsKey(gen.ID));
 
-		Dictionary<string, EloData> games = await Database.PlayerRatings.GetGames(db, gen.ID);
+		Dictionary<string, EloData> games = await ProbeServices.RatingRows.GetGames(db, gen.ID);
 		Assert.Equal(new[] { ClientGames.ZeroHour, ClientGames.Generals }, games.Keys.ToArray());
 		Assert.Equal(EloConfig.BaseRating, games[ClientGames.ZeroHour].Rating);
 		Assert.Equal(4, games[ClientGames.Generals].NumMatches);
 
-		Assert.Equal(new[] { gen.ID, zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.Generals)).Select(r => r.UserID).ToArray());
-		Assert.Equal(new[] { zh.ID }, (await Database.PlayerRatings.GetRanked(db, ClientGames.ZeroHour)).Select(r => r.UserID).ToArray());
+		Assert.Equal(new[] { gen.ID, zh.ID }, (await ProbeServices.RatingRows.GetRanked(db, ClientGames.Generals)).Select(r => r.UserID).ToArray());
+		Assert.Equal(new[] { zh.ID }, (await ProbeServices.RatingRows.GetRanked(db, ClientGames.ZeroHour)).Select(r => r.UserID).ToArray());
 	}
 }
