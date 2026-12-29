@@ -22,7 +22,7 @@ public class LobbyNoticeTests
 		List<(string To, string Method, object? Event)> sent = new();
 		using IDisposable host = ChatDeliveryProbeTests.Joined(Host, "Host", -1);
 		using IDisposable guest = ChatDeliveryProbeTests.Joined(Guest, "Guest", RoomID);
-		SocialState.Update(Guest, c => c.Friends.Add(Friend));
+		ProbeServices.SocialSets.Update(Guest, c => c.Friends.Add(Friend));
 		UserSession Session(long user) => SessionRegistry.Shared.GetUserDataCache()[EUserSessionType.GameClient][user];
 		string Game(long user) => RealtimeGroups.UserSession(user, EUserSessionType.GameClient);
 		string lobbyGroup = RealtimeGroups.Lobby(LobbyID);

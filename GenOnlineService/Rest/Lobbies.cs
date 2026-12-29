@@ -60,7 +60,7 @@ namespace GenOnlineService.Rest
 			{
 				if (viewer != null)
 				{
-					if (RealtimeLobbies.IsListedFor(lobby, viewer))
+					if (RealtimeLobbies.IsListedFor(lobby, viewer, m_lobbyManager))
 					{
 						lobbies.Add(RealtimeLobbies.SummaryOf(lobby, viewer));
 					}

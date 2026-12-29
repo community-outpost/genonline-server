@@ -192,12 +192,14 @@ public sealed partial class MatchmakingQueue
 	private readonly ILobbyClients m_clients;
 	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 	private readonly LeaderboardRepository m_standings;
+	private readonly SocialSets m_sets;
 
-	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings)
+	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings, SocialSets sets)
 	{
 		m_clients = clients;
 		m_dbFactory = dbFactory;
 		m_standings = standings;
+		m_sets = sets;
 		PublishPresence = clients.PresenceChanged;
 	}
 	
@@ -511,11 +513,11 @@ public sealed partial class MatchmakingQueue
 				await using var db = await m_queue.m_dbFactory.CreateDbContextAsync();
 
 				// the stored blocks decide before the match forms, so a block another copy made and this one missed never pairs the two
-				var blocks = await RealtimeBlocks.BlocksAmongAsync(db, formation.Players.Select(player => player.m_UserID).ToArray());
+				var blocks = await m_queue.m_sets.BlocksAmongAsync(db, formation.Players.Select(player => player.m_UserID).ToArray());
 				if (blocks is { Count: > 0 })
 				{
 					foreach (long blocker in blocks.Select(block => block.UserId).Distinct())
-						await RealtimeBlocks.ReloadAsync(blocker);
+						await m_queue.m_sets.ReloadAsync(blocker);
 					s_log.LogInformation("QuickMatch formation of bucket {BucketId} dropped for {Count} stored blocks among its players", m_BucketID, blocks.Count);
 					await AbortQuickMatchAutoStartAsync(MatchRequeueReason.SetupFailed);
 					return;

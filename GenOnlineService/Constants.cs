@@ -108,7 +108,7 @@ namespace GenOnlineService
 		internal async Task<RealtimeConnection?> InstallSession(LobbyRecords records, AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
-			long blockSequence = RealtimeBlocks.Sequence;
+			long blockSequence = records.Sets.Sequence;
 			(string Name, int Tag) name = await records.Names.Get(_db, ownerID) ?? (String.Empty, 0);
 			string strDisplayName = name.Name;
 			// strCountry may be the lobby fallback; the record holds only a country GeoIP knows
@@ -183,9 +183,9 @@ namespace GenOnlineService
 			}
 
 			// a block change that arrived while the lists loaded found no cache to update, so the list is read again
-			if (RealtimeBlocks.Sequence != blockSequence)
+			if (records.Sets.Sequence != blockSequence)
 			{
-				await RealtimeBlocks.ReloadAsync(ownerID);
+				await records.Sets.ReloadAsync(ownerID);
 			}
 
 			// the sign-in is recorded before the connection is published, so a revocation can always find it

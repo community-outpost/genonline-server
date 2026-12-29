@@ -332,6 +332,7 @@ namespace GenOnlineService
 	{
 		public static IServiceCollection AddSocial(this IServiceCollection services) => services
 			.AddSingleton<SocialRepository>()
+			.AddSingleton<SocialSets>()
 			.AddSingleton<ISocialNotices, RealtimeSocialNotices>()
 			.AddSingleton<SocialService>();
 	}
