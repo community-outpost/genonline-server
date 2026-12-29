@@ -173,7 +173,7 @@ public class AccountErasureTests
 				UserId = index == 0 ? erased : index == 1 ? other : -1,
 				DisplayName = index == 0 ? "Hunter" : "Friend"
 			}).ToList()
-		}, sessions);
+		}, sessions, ProbeServices.LobbyClients);
 
 		using var failure = new CancellationTokenSource();
 		async Task EraseIt()

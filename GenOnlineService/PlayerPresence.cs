@@ -26,6 +26,9 @@ namespace GenOnlineService
 
 		public IReadOnlySet<long> OnlineIDs() => sessions.GetUserDataCache().Values.SelectMany(byUser => byUser.Keys).Where(IsOnline).ToHashSet();
 
+		// Sessions in each chat room
+		public IReadOnlyDictionary<long, int> RoomCounts() => sessions.AllSessions().Where(s => s.networkRoomID >= 0).GroupBy(s => (long)s.networkRoomID).ToDictionary(g => g.Key, g => g.Count());
+
 		// Every session counts, so a player with the game and the launcher open counts twice
 		public int SessionCount => sessions.GetNumberOfUsersOnline();
 	}

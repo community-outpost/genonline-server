@@ -8,7 +8,7 @@ namespace GenOnlineService.Tests
 {
 	public class LobbyRenameTests
 	{
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,
@@ -71,7 +71,7 @@ namespace GenOnlineService.Tests
 			lobby.UpdateName("new name");
 			LobbyLive live = await lobby.RunExclusiveAsync(() => Task.FromResult(lobby.CaptureLiveLocked()));
 			LobbyLive parsed = JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!;
-			Assert.Equal("new name", Lobby.FromLive(parsed).Name);
+			Assert.Equal("new name", ProbeServices.LobbyOf(parsed).Name);
 		}
 
 		[Fact]

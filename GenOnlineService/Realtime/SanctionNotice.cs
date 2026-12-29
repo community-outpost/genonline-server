@@ -108,7 +108,7 @@ namespace GenOnlineService.Realtime
 		private static string Plural(long count, string name) => count == 1 ? $"1 {name}" : $"{count} {name}s";
 
 		// Sends the line when the staff member is in the place at this moment, true when it was sent
-		internal static async Task<bool> AnnounceAsync(SanctionPlace place, long staff, string line, IEnumerable<Lobby> lobbies, Func<string, Message, Task> send)
+		internal static async Task<bool> AnnounceAsync(SessionRegistry sessions, SanctionPlace place, long staff, string line, IEnumerable<Lobby> lobbies, Func<string, Message, Task> send)
 		{
 			string? group = null;
 			string conversation = String.Empty;
@@ -116,7 +116,7 @@ namespace GenOnlineService.Realtime
 			{
 				case SanctionPlaceKind.Channel:
 				{
-					if (RealtimeAudience.AllSessions().Any(s => s.m_UserID == staff && s.networkRoomID == place.ID))
+					if (sessions.AllSessions().Any(s => s.m_UserID == staff && s.networkRoomID == place.ID))
 					{
 						group = RealtimeGroups.Channel(place.ID);
 						conversation = Database.Chat.ChannelConversationKey(place.ID);
@@ -163,7 +163,7 @@ namespace GenOnlineService.Realtime
 			: RealtimeOut.Group(group).MessageCreate(message);
 
 		// A failed line never fails the sanction
-		public static async Task PostAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbyManager, SanctionPlace place, long staff, long target, SanctionType type, long? durationS)
+		public static async Task PostAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, LobbyManager? lobbyManager, SanctionPlace place, long staff, long target, SanctionType type, long? durationS)
 		{
 			try
 			{
@@ -174,7 +174,7 @@ namespace GenOnlineService.Realtime
 				}
 
 				string line = Line(names.TryGetValue(staff, out var staffName) ? staffName.Name : $"user {staff}", names.TryGetValue(target, out var targetName) ? targetName.Name : $"user {target}", type, durationS);
-				await AnnounceAsync(place, staff, line, lobbyManager?.GetLobbies() ?? [], Deliver);
+				await AnnounceAsync(sessions, place, staff, line, lobbyManager?.GetLobbies() ?? [], Deliver);
 			}
 			catch (Exception ex)
 			{

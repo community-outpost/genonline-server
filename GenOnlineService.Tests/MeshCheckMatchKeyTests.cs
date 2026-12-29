@@ -212,7 +212,7 @@ namespace GenOnlineService.Tests
 			{
 				Host = host;
 				Guest = host + 1;
-				Lobby = Lobby.FromLive(new LobbyLive
+				Lobby = ProbeServices.LobbyOf(new LobbyLive
 				{
 					Id = host,
 					Owner = Host,

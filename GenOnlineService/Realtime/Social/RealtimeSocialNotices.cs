@@ -20,7 +20,7 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	public sealed class RealtimeSocialNotices(SocialSets sets) : ISocialNotices
+	public sealed class RealtimeSocialNotices(SocialSets sets, RealtimePresence presence) : ISocialNotices
 	{
 		public async Task RequestSentAsync(long from, long to)
 		{
@@ -48,8 +48,8 @@ namespace GenOnlineService.Realtime
 			await sets.SocialChangedAsync(acceptedBy, askedBy);
 
 			await RealtimeOut.User(askedBy).FriendRequestAccepted(new FriendRequestAcceptedEvent { By = RealtimeMembers.Of(acceptedBy) });
-			await RealtimeOut.User(askedBy).FriendPresence(RealtimePresence.Of(acceptedBy));
-			await RealtimeOut.User(acceptedBy).FriendPresence(RealtimePresence.Of(askedBy));
+			await RealtimeOut.User(askedBy).FriendPresence(presence.Of(acceptedBy));
+			await RealtimeOut.User(acceptedBy).FriendPresence(presence.Of(askedBy));
 		}
 
 		public async Task FriendRemovedAsync(long userID, long otherID)

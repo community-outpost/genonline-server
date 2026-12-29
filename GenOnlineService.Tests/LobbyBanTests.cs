@@ -25,7 +25,7 @@ namespace GenOnlineService.Tests
 					UserId = index == 0 ? Host : index == 1 ? Guest : -1
 				}).ToList()
 			};
-			return Lobby.FromLive(live);
+			return ProbeServices.LobbyOf(live);
 		}
 
 		private static JoinLobbyCommand JoinAs(Lobby lobby, long userID) =>
@@ -66,7 +66,7 @@ namespace GenOnlineService.Tests
 			Assert.Equal(new long[] { Guest }, live.BannedUserIds);
 
 			LobbyLive parsed = JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!;
-			Assert.Equal(LobbyMembershipStatus.Banned, Lobby.FromLive(parsed).ValidateJoin(JoinAs(lobby, Guest)));
+			Assert.Equal(LobbyMembershipStatus.Banned, ProbeServices.LobbyOf(parsed).ValidateJoin(JoinAs(lobby, Guest)));
 		}
 
 		[Fact]

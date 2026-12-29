@@ -23,11 +23,15 @@ namespace GenOnlineService.Realtime
 	public sealed class RealtimeChatDelivery : IChatDelivery
 	{
 		private readonly SessionRegistry m_sessions;
+		private readonly SocialSets m_sets;
+		private readonly RealtimePresence m_presence;
 		private readonly ILogger<RealtimeChatDelivery> m_log;
 
-		public RealtimeChatDelivery(SessionRegistry sessions, ILogger<RealtimeChatDelivery> log)
+		public RealtimeChatDelivery(SessionRegistry sessions, SocialSets sets, RealtimePresence presence, ILogger<RealtimeChatDelivery> log)
 		{
 			m_sessions = sessions;
+			m_sets = sets;
+			m_presence = presence;
 			m_log = log;
 		}
 
@@ -39,17 +43,17 @@ namespace GenOnlineService.Realtime
 				return await SharedAsync(group, blockedOf);
 			}
 
-			IEnumerable<UserSession> members = RealtimeAudience.AllSessions().Where(s => s.networkRoomID == roomID);
+			IEnumerable<UserSession> members = m_sessions.AllSessions().Where(s => s.networkRoomID == roomID);
 			List<string> excluded;
-			if (SocialState.Of(author) != null)
+			if (m_sets.OfSession(author) != null)
 			{
-				excluded = RealtimeHub.BlockedConnections(author, members);
+				excluded = BlockedConnections(author, members);
 			}
 			else
 			{
 				// staff who write from the portal have no block list in memory, so theirs is read from the database
 				HashSet<long> blocked = (await blockedOf()).ToHashSet();
-				excluded = members.Where(s => blocked.Contains(s.m_UserID)).Select(RealtimeAudience.ConnectionOf).OfType<string>().ToList();
+				excluded = members.Where(s => blocked.Contains(s.m_UserID)).Select(m_sessions.ConnectionOf).OfType<string>().ToList();
 			}
 			return message => RealtimeOut.GroupExcept(group, excluded).MessageCreate(message);
 		}
@@ -62,8 +66,28 @@ namespace GenOnlineService.Realtime
 				return await SharedAsync(group, blockedOf);
 			}
 
-			List<string> excluded = RealtimeHub.BlockedConnections(author, members.Select(id => m_sessions.GetSessionFromUser(id, EUserSessionType.GameClient)).OfType<UserSession>());
+			List<string> excluded = BlockedConnections(author, members.Select(id => m_sessions.GetSessionFromUser(id, EUserSessionType.GameClient)).OfType<UserSession>());
 			return message => RealtimeOut.GroupExcept(group, excluded).MessageCreate(message);
+		}
+
+		// Connections of the given sessions whose user blocked the author or was blocked by them, exact for one copy only
+		private List<string> BlockedConnections(Int64 author, IEnumerable<UserSession> sessions)
+		{
+			List<string> excluded = new();
+			foreach (UserSession session in sessions)
+			{
+				if (session.m_UserID == author || !m_sets.BlockedEitherWay(author, session.m_UserID))
+				{
+					continue;
+				}
+
+				string? connectionID = m_sessions.ConnectionOf(session);
+				if (connectionID != null)
+				{
+					excluded.Add(connectionID);
+				}
+			}
+			return excluded;
 		}
 
 		// Every copy leaves out its own connections of the skipped users
@@ -83,15 +107,15 @@ namespace GenOnlineService.Realtime
 
 		// an invisible member is not in the room list of the author, so a bare @name does not find them either
 		public IEnumerable<long> RoomMembersSeenBy(long roomID, long author) =>
-			RealtimeAudience.AllSessions().Where(s => s.networkRoomID == roomID && RealtimeAudience.ConnectionOf(s) != null
-				&& RealtimeHub.ChannelVisibleTo(author, s.m_UserID, RealtimePresence.StatusOf(s.m_UserID))).Select(s => s.m_UserID);
+			m_sessions.AllSessions().Where(s => s.networkRoomID == roomID && m_sessions.ConnectionOf(s) != null
+				&& RealtimeHub.ChannelVisibleTo(author, s.m_UserID, m_presence.StatusOf(s.m_UserID))).Select(s => s.m_UserID);
 
 		public async Task MentionedAsync(long author, long roomID, Message message, long[] mentions, Func<Task<long[]>> blockedOf)
 		{
 			try
 			{
 				// every outsider spends the author's budget; the block read is spent only when someone could be notified
-				Dictionary<long, MentionPresence> presence = mentions.Where(id => id != author).Distinct().ToDictionary(id => id, id => MentionNotices.PresenceOf(id, roomID));
+				Dictionary<long, MentionPresence> presence = mentions.Where(id => id != author).Distinct().ToDictionary(id => id, id => MentionNotices.PresenceOf(m_sessions, id, roomID));
 				if (presence.Values.All(p => p == MentionPresence.InChannel))
 				{
 					return;

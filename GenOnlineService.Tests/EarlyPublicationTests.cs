@@ -12,7 +12,7 @@ public class EarlyPublicationTests
 	private static LobbyMemberLive Ai(int slot) =>
 		new LobbyMemberLive { SlotIndex = slot, SlotState = (int)EPlayerType.SLOT_BRUTAL_AI, Side = 5 };
 
-	private static Lobby LobbyOf(params LobbyMemberLive[] taken) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(params LobbyMemberLive[] taken) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = taken[0].UserId,

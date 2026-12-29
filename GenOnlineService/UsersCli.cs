@@ -181,7 +181,9 @@ namespace GenOnlineService
 				if (parsed.Command == "name-reset")
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), s_users, s_revocation, AccessControl.Shared, new Realtime.RealtimeNameNotices()).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					var sessions = new SessionRegistry(); // no player is connected to this process
+					var notices = new Realtime.RealtimeNameNotices(sessions, new Realtime.SocialSets(sessions, new SocialRepository(), null));
+					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), s_users, s_revocation, AccessControl.Shared, notices).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");

@@ -41,6 +41,7 @@ namespace GenOnlineService
 	{
 		public static IServiceCollection AddBroadcasts(this IServiceCollection services)
 		{
+			Realtime.PresenceWiring.AddPresence(services);
 			services.TryAddSingleton<IBroadcastNotices, Realtime.RealtimeBroadcastNotices>();
 			services.TryAddSingleton<MotdUpdates>();
 			services.TryAddSingleton<AnnouncementService>();

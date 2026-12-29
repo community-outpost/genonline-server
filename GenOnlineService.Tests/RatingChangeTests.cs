@@ -252,7 +252,7 @@ public class RatingChangeTests
 		return (winner, loser);
 	}
 
-	private static Lobby FinishedLobby(string game) => Lobby.FromLive(new LobbyLive
+	private static Lobby FinishedLobby(string game) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = 10,

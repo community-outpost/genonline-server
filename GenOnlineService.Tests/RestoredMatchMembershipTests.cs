@@ -32,7 +32,7 @@ namespace GenOnlineService.Tests
 
 		private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
+		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
@@ -91,7 +91,7 @@ namespace GenOnlineService.Tests
 
 		private static Lobby Match(ELobbyState state = ELobbyState.INGAME)
 		{
-			Lobby lobby = Lobby.FromLive(Stored(state));
+			Lobby lobby = ProbeServices.LobbyOf(Stored(state));
 			lobby.GameClientOf = _ => InGameDepartureTests.Recorder.For(0, new List<(long, string)>());
 			return lobby;
 		}

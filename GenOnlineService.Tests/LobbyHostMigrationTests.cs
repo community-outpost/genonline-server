@@ -67,7 +67,7 @@ namespace GenOnlineService.Tests
 					JoinSequence = index < 3 ? order[index] : 0
 				}).ToList()
 			};
-			Lobby lobby = Lobby.FromLive(live);
+			Lobby lobby = ProbeServices.LobbyOf(live);
 			lobby.Clock = m_clock;
 			lobby.GameClientOf = member => Recorder.For(member.UserID, m_events);
 			return lobby;
@@ -106,7 +106,7 @@ namespace GenOnlineService.Tests
 		{
 			Lobby lobby = NewLobby(joinOrder: new long[] { 1, 5, 4 });
 			LobbyLive live = await lobby.RunExclusiveAsync(() => Task.FromResult(lobby.CaptureLiveLocked()));
-			Lobby restored = Lobby.FromLive(live);
+			Lobby restored = ProbeServices.LobbyOf(live);
 			await restored.RemoveMemberAsync(Host);
 			Assert.Equal(Third, restored.Owner);
 		}

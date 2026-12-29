@@ -9,7 +9,7 @@ namespace GenOnlineService.Tests
 	public class LobbySettingsEditTests
 	{
 		// the host in slot 0, two more players in slots 1 and 2 on the given sides
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, bool allowObservers = true, int joinability = 0, ushort cameraHeight = 310, int side1 = 0, int side2 = 0, string game = "") => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, bool allowObservers = true, int joinability = 0, ushort cameraHeight = 310, int side1 = 0, int side2 = 0, string game = "") => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,

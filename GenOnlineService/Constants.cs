@@ -313,12 +313,6 @@ namespace GenOnlineService
 				}
 			}
 
-			// friends see the session type disappear, or the user go offline with the last one, a switch to another copy shows no change,
-			// and a fenced copy leaves presence to the copy that serves now, where the user reconnects
-			if (!session.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
-			{
-				RealtimeHub.PublishPresence(session.m_UserID);
-			}
 			Console.Title = $"GenOnline - {GetNumberOfUsersOnline()} players";
 			return true;
 		}
@@ -405,6 +399,10 @@ namespace GenOnlineService
 			return found;
 		}
 
+
+		public IEnumerable<UserSession> AllSessions() => GetUserDataCache().Values.SelectMany(byUser => byUser.Values);
+
+		public string? ConnectionOf(UserSession session) => GetWebSocketForSession(session)?.ConnectionId;
 
 		public SharedUserData? GetSharedDataForUser(Int64 userID)
 		{

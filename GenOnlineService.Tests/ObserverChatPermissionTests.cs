@@ -41,7 +41,7 @@ public class ObserverChatPermissionTests
 	// the probe tests load the role cache from databases where low user ids hold staff roles
 	private const long NonHolder = 9_000_000_001;
 
-	private static Lobby NewLobby() => Lobby.FromLive(new LobbyLive
+	private static Lobby NewLobby() => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = NonHolder,

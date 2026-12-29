@@ -7,7 +7,7 @@ namespace GenOnlineService.Tests
 	public class LobbyReadyAcceptTests
 	{
 		// Slot 0 holds the host (1), slots 1 and 2 the players 2 and 3, the rest are open
-		private static Lobby NewLobby(ELobbyState state = ELobbyState.GAME_SETUP) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyState state = ELobbyState.GAME_SETUP) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,

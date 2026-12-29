@@ -25,8 +25,9 @@ public class SocialSetsProbeTests
 		// no player of this registry has a session, so only the stored lists can answer
 		var sessions = new SessionRegistry();
 		var sets = new SocialSets(sessions, ProbeServices.SocialRows, new ProbeFactory(probe));
+		var presence = new RealtimePresence(sessions, sets);
 		var records = new LobbyRecords(new ProbeFactory(probe), new MatchRepository(), new AntiCheatRepository(), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, sets, null!, null!);
-		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions));
+		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(sessions, presence), presence));
 		Lobby lobby = lobbies.LobbyFromLive(new LobbyLive
 		{
 			Id = 97_500,

@@ -322,7 +322,7 @@ public class QuickMatchOfficialMapTests
 		Assert.Equal(new MapRef { Name = "Defcon6 (6)", Path = "Defcon6.map", Official = true }, map);
 	}
 
-	private static Lobby QuickMatchLobby(MapRef map) => Lobby.FromLive(new LobbyLive
+	private static Lobby QuickMatchLobby(MapRef map) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = 1,

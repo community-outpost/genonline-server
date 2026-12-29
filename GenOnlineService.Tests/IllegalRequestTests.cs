@@ -10,7 +10,7 @@ namespace GenOnlineService.Tests
 {
 	public class IllegalRequestTests
 	{
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, ELobbyState state = ELobbyState.GAME_SETUP) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, ELobbyState state = ELobbyState.GAME_SETUP) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,

@@ -37,15 +37,17 @@ namespace GenOnlineService.Rooms
 		private readonly ChatRepository m_chat;
 		private readonly IMessageNotices m_notices;
 		private readonly IBroadcastNotices m_broadcasts;
+		private readonly PlayerPresence m_online;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online)
 		{
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
 			m_chat = chat;
 			m_notices = notices;
 			m_broadcasts = broadcasts;
+			m_online = online;
 		}
 
 		internal RoomCatalogData Current => Volatile.Read(ref m_current)
@@ -147,7 +149,7 @@ namespace GenOnlineService.Rooms
 
 		public LiveRoomsResponse Live()
 		{
-			Dictionary<long, int> online = RealtimeAudience.AllSessions().Where(s => s.networkRoomID >= 0).GroupBy(s => (long)s.networkRoomID).ToDictionary(g => g.Key, g => g.Count());
+			IReadOnlyDictionary<long, int> online = m_online.RoomCounts();
 			return new LiveRoomsResponse
 			{
 				Rooms = Current.Rooms.Where(room => room.TargetRoomID == room.ID).Select(room => new LiveRoom

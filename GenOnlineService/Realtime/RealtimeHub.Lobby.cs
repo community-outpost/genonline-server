@@ -738,7 +738,7 @@ namespace GenOnlineService.Realtime
 				names = await NamesAsync(db, [UserID]);
 			}
 			// an invisible friend gets no invite and looks offline, as to every friend
-			if (m_gameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || RealtimePresence.StatusOf(request.UserId) == PresenceStatus.Invisible)
+			if (m_gameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || m_presence.StatusOf(request.UserId) == PresenceStatus.Invisible)
 			{
 				return Result.Fail(ErrorCodes.LobbyInviteOffline);
 			}

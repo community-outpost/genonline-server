@@ -16,7 +16,7 @@ public class LobbyRecordsProbeTests
 		public Task<bool> ExtendAsync(MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken) => Task.FromResult(true);
 	}
 
-	private static Lobby LobbyOf(long host, long guest, LobbyRecords records) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(long host, long guest, LobbyRecords records) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 97_400,
 		Owner = host,

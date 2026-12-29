@@ -10,7 +10,7 @@ namespace GenOnlineService.Tests
 		private const long Observer = 2;
 		private const long Outsider = 3;
 
-		private static Lobby NewLobby(ELobbyState state) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyState state) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = Host,

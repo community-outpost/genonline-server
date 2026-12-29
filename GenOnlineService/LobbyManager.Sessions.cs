@@ -135,7 +135,12 @@ public partial class LobbyManager
 				var socket = m_sessions.DetachSocket(session);
 				try
 				{
-					m_sessions.RemoveSessionData(session);
+					// friends see the session type disappear, or the user go offline with the last one, a switch to another copy shows no change,
+					// and a fenced copy leaves presence to the copy that serves now, where the user reconnects
+					if (m_sessions.RemoveSessionData(session) && !session.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
+					{
+						m_clients.PresenceChanged(session.m_UserID);
+					}
 				}
 				finally
 				{

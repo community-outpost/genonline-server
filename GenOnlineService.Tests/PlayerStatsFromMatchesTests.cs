@@ -189,7 +189,7 @@ public class PlayerStatsFromMatchesTests
 		Assert.Null(game);
 	}
 
-	private static Lobby FinishedLobby(long matchId) => Lobby.FromLive(new LobbyLive
+	private static Lobby FinishedLobby(long matchId) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = 10,

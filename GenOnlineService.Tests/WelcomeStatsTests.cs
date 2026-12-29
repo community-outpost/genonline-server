@@ -27,7 +27,7 @@ namespace GenOnlineService.Tests;
 
 public class WelcomeStatsTests
 {
-	private static Lobby LobbyOf(ELobbyState state, string game, int humans, int ai = 0) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(ELobbyState state, string game, int humans, int ai = 0) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = 1,

@@ -1074,7 +1074,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<IMatchIdWorkerStore, MatchIdWorkerRepository>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
 			builder.Services.AddSingleton(SessionRegistry.Shared);
-			builder.Services.AddSingleton<PlayerPresence>();
+			GenOnlineService.Realtime.PresenceWiring.AddPresence(builder.Services);
 			builder.Services.AddSingleton<MatchmakingQueue>();
 			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
 			builder.Services.AddSingleton<LobbyRecords>();

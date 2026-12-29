@@ -53,7 +53,7 @@ public class NeverStartedMatchTests
 	private static LobbyMemberLive Human(int slot, long user) =>
 		new LobbyMemberLive { SlotIndex = slot, SlotState = (int)EPlayerType.SLOT_PLAYER, UserId = user, DisplayName = "user" + user, Side = 3, Team = -1 };
 
-	private static Lobby TwoPlayers() => Lobby.FromLive(new LobbyLive
+	private static Lobby TwoPlayers() => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = Alice,

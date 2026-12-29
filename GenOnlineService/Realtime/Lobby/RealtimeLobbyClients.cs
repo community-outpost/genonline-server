@@ -21,10 +21,14 @@ namespace GenOnlineService.Realtime
 	public sealed class RealtimeLobbyClients : ILobbyClients
 	{
 		private readonly SessionRegistry m_sessions;
+		private readonly RoomMembers m_members;
+		private readonly RealtimePresence m_presence;
 
-		public RealtimeLobbyClients(SessionRegistry sessions)
+		public RealtimeLobbyClients(SessionRegistry sessions, RoomMembers members, RealtimePresence presence)
 		{
 			m_sessions = sessions;
+			m_members = members;
+			m_presence = presence;
 		}
 
 		public IRealtimeClient Of(UserSession? session) => RealtimeOut.Session(session);
@@ -34,17 +38,15 @@ namespace GenOnlineService.Realtime
 		public IRealtimeClient Everyone(long lobbyID) => RealtimeOut.Lobby(lobbyID);
 
 		public Task EnterAsync(UserSession session, long lobbyID) =>
-			ConnectionOf(session) is string connectionID ? RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Lobby(lobbyID)) : Task.CompletedTask;
+			m_sessions.ConnectionOf(session) is string connectionID ? RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Lobby(lobbyID)) : Task.CompletedTask;
 
 		public Task LeaveAsync(UserSession session, long lobbyID) =>
-			ConnectionOf(session) is string connectionID ? RealtimeOut.RemoveFromGroupAsync(connectionID, RealtimeGroups.Lobby(lobbyID)) : Task.CompletedTask;
+			m_sessions.ConnectionOf(session) is string connectionID ? RealtimeOut.RemoveFromGroupAsync(connectionID, RealtimeGroups.Lobby(lobbyID)) : Task.CompletedTask;
 
-		public void LeftRoom(UserSession session, short oldRoom) => RealtimeHub.LeaveRoomForLobby(session, oldRoom);
+		public void LeftRoom(UserSession session, short oldRoom) => m_members.LeaveForLobby(session, oldRoom);
 
-		public void PresenceChanged(long userID) => RealtimeHub.PublishPresence(userID);
+		public void PresenceChanged(long userID) => m_presence.Publish(userID);
 
 		public void Send(Task send) => RealtimeOut.Fire(send);
-
-		private string? ConnectionOf(UserSession session) => m_sessions.GetWebSocketForSession(session)?.ConnectionId;
 	}
 }

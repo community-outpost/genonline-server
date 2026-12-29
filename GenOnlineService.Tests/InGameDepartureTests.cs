@@ -69,7 +69,7 @@ namespace GenOnlineService.Tests
 					JoinSequence = index < 2 ? index + 1 : 0
 				}).ToList()
 			};
-			Lobby lobby = Lobby.FromLive(live);
+			Lobby lobby = ProbeServices.LobbyOf(live);
 			lobby.GameClientOf = member => Recorder.For(member.UserID, m_events);
 			return lobby;
 		}

@@ -28,11 +28,9 @@ namespace GenOnlineService
 		{
 			services.TryAddSingleton<GroupRepository>();
 			UserWiring.AddUsers(services);
-			services.TryAddSingleton<SocialRepository>();
 			services.TryAddSingleton<TextRules.TextRuleRepository>();
 			services.TryAddSingleton<TextRules.TextRuleService>();
 			services.AddBroadcasts();
-			services.TryAddSingleton<Names.INameNotices, Realtime.RealtimeNameNotices>();
 			services.TryAddSingleton<Realtime.StaffGroupLinks>();
 			services.TryAddSingleton<IGroupNotices, Realtime.RealtimeGroupNotices>();
 			return services
