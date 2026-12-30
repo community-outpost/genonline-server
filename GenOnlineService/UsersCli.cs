@@ -117,6 +117,10 @@ namespace GenOnlineService
 		private static readonly GameSessions s_gameSessions = new GameSessions(null);
 		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, s_gameSessions, new Realtime.RealtimeControl(s_sessions), new ClientRegistry(null));
 
+		private static readonly StaffRoleMap s_staffRoles = new StaffRoleMap();
+		private static readonly ClanDirectory s_clans = new ClanDirectory();
+		private static readonly UndercoverDirectory s_undercover = new UndercoverDirectory();
+		private static readonly PlayerCards s_cards = new PlayerCards(s_clans, s_undercover, s_staffRoles);
 		private static readonly AuditRepository s_audit = new AuditRepository();
 		private static readonly Rules.RuleEvents s_ruleEvents = new Rules.RuleEvents(new Rules.RuleEngine(new Rules.RuleRepository())); // no rule is live here
 		private static readonly GroupRepository s_groups = new GroupRepository();
@@ -124,12 +128,12 @@ namespace GenOnlineService
 		private static readonly AccessControl s_access = new AccessControl(s_revocation, s_gameSessions, s_users, s_sessions);
 		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
-		private static readonly ApiTokenCache s_tokenCache = new ApiTokenCache(StaffRoles.Shared, new Rest.TokenRepository(), new Rest.IntegrationRepository());
+		private static readonly ApiTokenCache s_tokenCache = new ApiTokenCache(s_staffRoles, new Rest.TokenRepository(), new Rest.IntegrationRepository());
 
-		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_audit, s_users, new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), StaffRoles.Shared, s_audit, new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository(StaffRoles.Shared), s_tokenCache), s_tokenCache, s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository(s_ruleEvents)),
+		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_clans, s_undercover, s_audit, s_users, new Names.DisplayNameRepository(),
+			new Rest.TokenService(new ConfiguredDbContextFactory(), s_staffRoles, s_audit, new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository(s_staffRoles), s_tokenCache), s_tokenCache, s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository(s_ruleEvents)),
 			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository(s_audit)), new MatchRepository(),
-			new StaffRoleReload(StaffRoles.Shared, new RoleRepository(StaffRoles.Shared), new Realtime.RealtimeRoleNotices(s_sessions, new Names.LiveNames(s_sessions, new Names.DisplayNameRepository()), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository(s_ruleEvents)));
+			new StaffRoleReload(s_staffRoles, new RoleRepository(s_staffRoles), new Realtime.RealtimeRoleNotices(s_cards, s_sessions, new Names.LiveNames(s_sessions, new Names.DisplayNameRepository()), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository(s_ruleEvents)));
 
 		private static string CliActor()
 		{
@@ -189,11 +193,11 @@ namespace GenOnlineService
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
 					var social = new Realtime.SocialSets(s_sessions, new SocialRepository(), null);
-					var notices = new Realtime.RealtimeNameNotices(s_sessions, social);
+					var notices = new Realtime.RealtimeNameNotices(s_cards, s_sessions, social);
 					var databases = new ConfiguredDbContextFactory();
 					// a staff reset clears the name and never reads the text rules
-					var textRules = new TextRules.TextRuleService(databases, new TextRules.TextRuleRepository(s_audit), new Realtime.RealtimeBroadcastNotices(s_sessions, new Realtime.RoomMembers(s_sessions, new Realtime.RealtimePresence(s_sessions, social))), new Rules.RuleTextEvents(s_ruleEvents));
-					Result<Empty> reset = await new Names.PlayerNames(databases, StaffRoles.Shared, s_audit, new Names.DisplayNameRepository(), s_users, s_revocation, s_access, notices, textRules).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					var textRules = new TextRules.TextRuleService(databases, new TextRules.TextRuleRepository(s_audit), new Realtime.RealtimeBroadcastNotices(s_sessions, new Realtime.RoomMembers(s_cards, s_sessions, new Realtime.RealtimePresence(s_sessions, social))), new Rules.RuleTextEvents(s_ruleEvents));
+					Result<Empty> reset = await new Names.PlayerNames(databases, s_staffRoles, s_audit, new Names.DisplayNameRepository(), s_users, s_revocation, s_access, notices, textRules).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");

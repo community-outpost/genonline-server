@@ -28,7 +28,7 @@ using System.Text.Json;
 namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
-	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
+	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
 		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks, RoleRepository roles)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
@@ -175,7 +175,7 @@ namespace GenOnlineService.Rest
 					CreatedByKind = makers.TryGetValue(sanction.Id, out var maker) ? maker.Kind : null,
 					CreatedByName = maker.Name,
 					LiftedByKind = lifts.TryGetValue(sanction.Id, out var lift) ? lift.Kind : null,
-					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && RealtimeMembers.StaffOf(lifter, lifters) is Member liftedBy
+					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && cards.StaffOf(lifter, lifters) is Member liftedBy
 						? new PortalMember { Id = liftedBy.Id, Name = liftedBy.Name, Tag = liftedBy.Tag } : null,
 					LiftReason = lift.Reason,
 					Edits = edits.GetValueOrDefault(sanction.Id) ?? [],
@@ -221,7 +221,7 @@ namespace GenOnlineService.Rest
 				JsonElement details = JsonDocument.Parse(row.Details!).RootElement;
 				JsonElement from = details.GetProperty("from");
 				JsonElement to = details.GetProperty("to");
-				Member? by = row.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null;
+				Member? by = row.ActorID is long actor ? cards.StaffOf(actor, names) : null;
 				PortalSanctionEdit edit = new PortalSanctionEdit
 				{
 					At = row.CreatedAt,

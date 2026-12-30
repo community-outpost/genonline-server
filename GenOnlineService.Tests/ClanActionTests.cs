@@ -139,23 +139,23 @@ public class ClanActionTests
 		{
 			Assert.True((await clans.UpdateAsync(Caller(owner), clan, new UpdateClanRequest { Tag = "NEW" })).Ok);
 			Assert.Equal("NEW", (await db.ChatGroups.AsNoTracking().SingleAsync(g => g.ID == clan)).Tag);
-			Assert.Equal(("NEW", "NEW"), (ClanDirectory.Of(owner)?.Tag, ClanDirectory.Of(member)?.Tag));
+			Assert.Equal(("NEW", "NEW"), (ProbeServices.ClanTags.Of(owner)?.Tag, ProbeServices.ClanTags.Of(member)?.Tag));
 			Assert.Equal([(Users(owner, member), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await clans.InviteAsync(Caller(owner), clan, new AddGroupMembersRequest { UserIds = [joiner] })).Ok);
 			Assert.Equal([(Users(joiner), nameof(IRealtimeClient.GroupInviteCreate))], Told());
 
 			Assert.True((await clans.AcceptInviteAsync(Caller(joiner), clan)).Ok);
-			Assert.Equal("NEW", ClanDirectory.Of(joiner)?.Tag);
+			Assert.Equal("NEW", ProbeServices.ClanTags.Of(joiner)?.Tag);
 			Assert.Empty(await db.ChatGroupInvites.AsNoTracking().ToListAsync());
 			Assert.Equal([(Users(joiner), nameof(IRealtimeClient.GroupCreate)), (Users(joiner), nameof(IRealtimeClient.GroupInviteRemove)), (Users(owner, member), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await groups.RemoveMemberAsync(Caller(owner), clan, member)).Ok);
-			Assert.Null(ClanDirectory.Of(member));
+			Assert.Null(ProbeServices.ClanTags.Of(member));
 			Assert.Equal([(Users(member), nameof(IRealtimeClient.GroupRemoved)), (Users(owner, joiner), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await clans.DisbandAsync(Caller(owner), clan)).Ok);
-			Assert.Null(ClanDirectory.Of(owner));
+			Assert.Null(ProbeServices.ClanTags.Of(owner));
 			Assert.False(await db.ChatGroups.AnyAsync(g => g.ID == clan));
 			Assert.Equal([(Users(owner, joiner), nameof(IRealtimeClient.GroupRemoved))], Told());
 
@@ -167,7 +167,7 @@ public class ClanActionTests
 			RealtimeOut.Initialize(null!);
 			foreach (long user in new[] { owner, member, joiner })
 			{
-				ClanDirectory.Set(user, null);
+				ProbeServices.ClanTags.Set(user, null);
 			}
 		}
 	}
@@ -238,8 +238,8 @@ public class ClanActionTests
 		finally
 		{
 			RealtimeOut.Initialize(null!);
-			ClanDirectory.Set(owner, null);
-			ClanDirectory.Set(heir, null);
+			ProbeServices.ClanTags.Set(owner, null);
+			ProbeServices.ClanTags.Set(heir, null);
 		}
 	}
 

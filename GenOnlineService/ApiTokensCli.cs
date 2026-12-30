@@ -85,7 +85,8 @@ namespace GenOnlineService
 			public AppDbContext CreateDbContext() => Program.OpenConfiguredDbContext();
 		}
 
-		private static readonly TokenService s_tokens = new TokenService(new ConfiguredDbContextFactory(), StaffRoles.Shared, new AuditRepository(), new TokenRepository(), new IntegrationRepository(), new RoleRepository(StaffRoles.Shared), new ApiTokenCache(StaffRoles.Shared, new TokenRepository(), new IntegrationRepository()));
+		private static readonly StaffRoleMap s_staffRoles = new StaffRoleMap();
+		private static readonly TokenService s_tokens = new TokenService(new ConfiguredDbContextFactory(), s_staffRoles, new AuditRepository(), new TokenRepository(), new IntegrationRepository(), new RoleRepository(s_staffRoles), new ApiTokenCache(s_staffRoles, new TokenRepository(), new IntegrationRepository()));
 
 		private static async Task<int> Run(Func<Task<int>> command)
 		{

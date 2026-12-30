@@ -26,8 +26,8 @@ public class SocialSetsProbeTests
 		var sessions = new SessionRegistry();
 		var sets = new SocialSets(sessions, ProbeServices.SocialRows, new ProbeFactory(probe));
 		var presence = new RealtimePresence(sessions, sets);
-		var records = new LobbyRecords(new ProbeFactory(probe), ProbeServices.StaffRoleMap, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, sets, null!, null!, ProbeServices.Access, () => [], ProbeServices.Clients);
-		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(sessions, presence), presence));
+		var records = new LobbyRecords(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Cards, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, sets, null!, null!, ProbeServices.Access, () => [], ProbeServices.Clients);
+		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(ProbeServices.Cards, sessions, presence), presence));
 		Lobby lobby = lobbies.LobbyFromLive(new LobbyLive
 		{
 			Id = 97_500,

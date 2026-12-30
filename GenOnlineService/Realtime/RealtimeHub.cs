@@ -29,6 +29,8 @@ namespace GenOnlineService.Realtime
 	[Authorize(Roles = RealtimeAdmission.Roles)]
 	public sealed partial class RealtimeHub : Hub<IRealtimeClient>
 	{
+		private readonly PlayerCards m_cards;
+		private readonly UndercoverDirectory m_undercover;
 		private readonly StaffRoleMap m_staffRoles;
 		public const string Path = "/realtime";
 		public const int ProtocolVersion = 1;
@@ -70,8 +72,10 @@ namespace GenOnlineService.Realtime
 		private readonly Names.INameNotices m_nameNotices;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients, Rules.RuleEvents ruleEvents)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, UndercoverDirectory undercover, StaffRoleMap staffRoles, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients, Rules.RuleEvents ruleEvents)
 		{
+			m_cards = cards;
+			m_undercover = undercover;
 			m_staffRoles = staffRoles;
 			m_ruleEvents = ruleEvents;
 			m_clients = clients;
@@ -252,9 +256,9 @@ namespace GenOnlineService.Realtime
 			return new ReadyEvent
 			{
 				ProtocolVersion = ProtocolVersion,
-				SessionType = RealtimeMembers.ClientOf(session.GetSessionType()),
-				User = RealtimeMembers.Of(m_sessions, userID),
-				Undercover = UndercoverDirectory.Is(userID),
+				SessionType = PlayerCards.ClientOf(session.GetSessionType()),
+				User = m_cards.Of(m_sessions, userID),
+				Undercover = m_undercover.Is(userID),
 				Permissions = ReadyPermissions(m_staffRoles, userID),
 				Features = ReadyFeatures(m_staffRoles, userID),
 				ChatFilterRevision = m_textRules.Current.ChatFilter.Revision,

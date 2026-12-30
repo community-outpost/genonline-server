@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -590,7 +590,7 @@ namespace GenOnlineService
 				Hardware = hardware.Contains(row.ID),
 				AddressBlock = blocks.Contains(row.ID),
 				AcknowledgedAt = row.AcknowledgedAt,
-				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.StaffOf(creator, names) : null,
+				CreatedBy = row.CreatedByID is long creator ? cards.StaffOf(creator, names) : null,
 				ReplacesId = row.ReplacesID,
 				OffenceId = row.OffenceID,
 				RoomId = row.RoomID
@@ -662,7 +662,7 @@ namespace GenOnlineService
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			var rows = await repository.BansOnDevices(db, DateTime.UtcNow, hashes);
 			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, rows.Select(r => r.Owner).Distinct());
-			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.StaffOf(r.Owner, names))).ToArray() });
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, cards.StaffOf(r.Owner, names))).ToArray() });
 		}
 
 		// Removes one device or address from a ban, with a reason in the audit log; the ban itself stays. Needs moderation.ban, like lifting it.

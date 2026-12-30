@@ -24,7 +24,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// Lasting staff notes about a player; the caller has checked the permission
-	public sealed class PlayerNoteService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, PlayerNoteRepository notes, UserRepository users, DisplayNameRepository names, RoleRepository roles)
+	public sealed class PlayerNoteService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, PlayerNoteRepository notes, UserRepository users, DisplayNameRepository names, RoleRepository roles)
 	{
 		public async Task<Result<PlayerNotesResponse>> ListAsync(long userID, long me, CancellationToken cancellationToken)
 		{
@@ -79,7 +79,7 @@ namespace GenOnlineService.Rest
 				Notes = rows.Select(n => new PlayerNoteView
 				{
 					Id = n.ID,
-					Author = RealtimeMembers.StaffOf(n.AuthorID, authorNames),
+					Author = cards.StaffOf(n.AuthorID, authorNames),
 					Text = n.Text,
 					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
 					CanRemove = PlayerNoteActions.MayRemove(me, myRank, n.AuthorID, ranks[n.AuthorID])

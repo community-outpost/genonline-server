@@ -20,7 +20,7 @@ using GenOnlineService.Contracts;
 namespace GenOnlineService.Realtime
 {
 	// The member lists of the chat rooms: who joined, left or changed status, told to everyone in the room
-	public sealed class RoomMembers(SessionRegistry sessions, RealtimePresence presence)
+	public sealed class RoomMembers(PlayerCards cards, SessionRegistry sessions, RealtimePresence presence)
 	{
 		// Each copy sends only to its own connections, so no connection hears the change twice
 		public async Task PublishRoomsAsync(RoomCatalogData catalog)
@@ -101,7 +101,7 @@ namespace GenOnlineService.Realtime
 			if (presence.StatusOf(session.m_UserID) != PresenceStatus.Invisible)
 			{
 				string channel = RealtimeGroups.Channel(channelID);
-				await RealtimeOut.Group(channel).MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, session) });
+				await RealtimeOut.Group(channel).MemberAdd(new MemberAddEvent { ChannelId = channel, Member = cards.Of(sessions, session) });
 			}
 		}
 
@@ -122,7 +122,7 @@ namespace GenOnlineService.Realtime
 			{
 				if (!ReferenceEquals(remaining, leaving) && remaining.networkRoomID == channelID && sessions.ConnectionOf(remaining) != null)
 				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, remaining) });
+					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = cards.Of(sessions, remaining) });
 				}
 			}
 		}
@@ -137,7 +137,7 @@ namespace GenOnlineService.Realtime
 					continue;
 				}
 
-				await RealtimeOut.Group(RealtimeGroups.Channel(session.networkRoomID)).MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(sessions, session) });
+				await RealtimeOut.Group(RealtimeGroups.Channel(session.networkRoomID)).MemberUpdate(new MemberUpdateEvent { Member = cards.Of(sessions, session) });
 			}
 		}
 
@@ -164,7 +164,7 @@ namespace GenOnlineService.Realtime
 				IRealtimeClient audience = RealtimeOut.GroupExcept(channel, own);
 				if (visible)
 				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(sessions, session) });
+					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = cards.Of(sessions, session) });
 				}
 				else
 				{
@@ -189,7 +189,7 @@ namespace GenOnlineService.Realtime
 				if (session.networkRoomID == channelID && sessions.ConnectionOf(session) != null
 					&& RealtimeHub.ChannelVisibleTo(viewerID, session.m_UserID, presence.StatusOf(session.m_UserID)))
 				{
-					members.Add(RealtimeMembers.Of(sessions, session));
+					members.Add(cards.Of(sessions, session));
 				}
 			}
 

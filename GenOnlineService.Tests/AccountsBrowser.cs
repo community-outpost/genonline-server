@@ -74,6 +74,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
 		services.AddSingleton(configuration);
 		services.AddSingleton(ProbeServices.TokenCache);
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		services.AddIntegrations();
 		services.AddAccountSupport();
 		configure?.Invoke(services);
@@ -201,7 +202,10 @@ internal sealed class AccountsBrowser
 // The services of a probe database for a test that calls them without a host
 internal static class ProbeServices
 {
-	public static StaffRoleMap StaffRoleMap => StaffRoles.Shared;
+	public static readonly StaffRoleMap StaffRoleMap = new();
+	public static readonly ClanDirectory ClanTags = new();
+	public static readonly UndercoverDirectory Undercover = new();
+	public static readonly PlayerCards Cards = new(ClanTags, Undercover, StaffRoleMap);
 	public static readonly SessionRegistry Sessions = new();
 	public static readonly GameSessions GameSessions = new(null);
 	public static readonly ClientRegistry Clients = new(null); // knows no client
@@ -217,8 +221,8 @@ internal static class ProbeServices
 	public static readonly GenOnlineService.Realtime.RealtimeControl Control = new(ProbeServices.Sessions);
 	public static readonly PlayerPresence Online = new(ProbeServices.Sessions);
 	public static readonly GenOnlineService.Realtime.RealtimePresence Presence = new(ProbeServices.Sessions, SocialSets);
-	public static readonly GenOnlineService.Realtime.RoomMembers RoomMembers = new(ProbeServices.Sessions, Presence);
-	public static readonly GenOnlineService.Realtime.RealtimeNameNotices NameNotices = new(ProbeServices.Sessions, SocialSets);
+	public static readonly GenOnlineService.Realtime.RoomMembers RoomMembers = new(ProbeServices.Cards, ProbeServices.Sessions, Presence);
+	public static readonly GenOnlineService.Realtime.RealtimeNameNotices NameNotices = new(ProbeServices.Cards, ProbeServices.Sessions, SocialSets);
 	public static readonly GenOnlineService.Realtime.RealtimeBroadcastNotices Broadcasts = new(ProbeServices.Sessions, RoomMembers);
 	public static readonly GenOnlineService.Realtime.RealtimeLobbyClients LobbyClients = new(ProbeServices.Sessions, RoomMembers, Presence);
 
@@ -238,25 +242,25 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
 	{
 		rooms ??= new(factory, StaffRoleMap, Audit, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), Broadcasts, Online, Signals);
-		return new(factory, StaffRoleMap, Audit, LiveNames, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), Sending(factory, rooms, translator), ProbeServices.Sessions, new GenOnlineService.Realtime.RealtimeMessageNotices(), SanctionRows, TextRules(factory), lobbies);
+		return new(factory, ProbeServices.Cards, StaffRoleMap, Audit, LiveNames, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), Sending(factory, rooms, translator), ProbeServices.Sessions, new GenOnlineService.Realtime.RealtimeMessageNotices(), SanctionRows, TextRules(factory), lobbies);
 	}
 
 	public static GenOnlineService.TextRules.TextRuleService TextRules(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory) => new(factory, new GenOnlineService.TextRules.TextRuleRepository(Audit), Broadcasts, new GenOnlineService.Rules.RuleTextEvents(RuleEvents));
 
 	public static GenOnlineService.Realtime.ChatSending Sending(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, GenOnlineService.Rooms.RoomService rooms, ChatTranslator? translator = null)
 	{
-		return new GenOnlineService.Realtime.ChatSending(factory, ProbeServices.StaffRoleMap, Audit, LiveNames, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, TextRules(factory),
+		return new GenOnlineService.Realtime.ChatSending(factory, ProbeServices.Cards, ProbeServices.StaffRoleMap, Audit, LiveNames, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, TextRules(factory),
 			new ChatTranslation(translator), new GenOnlineService.Realtime.RealtimeChatDelivery(ProbeServices.Sessions, SocialSets, Presence, Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.RealtimeChatDelivery>.Instance), SanctionRows, UserRows);
 	}
 
 	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory, AccessControl? access = null) =>
-		new(factory, ProbeServices.StaffRoleMap, Audit, LiveNames, SanctionRows, new OffenceRepository(), UserRows, new InspectionRepository(), new GenOnlineService.Rooms.RoomRepository(), access ?? Access, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory, ProbeServices.Sessions, Control, LiveNames), RoleRows, DeviceRows);
+		new(factory, ProbeServices.Cards, ProbeServices.StaffRoleMap, Audit, LiveNames, SanctionRows, new OffenceRepository(), UserRows, new InspectionRepository(), new GenOnlineService.Rooms.RoomRepository(), access ?? Access, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory, ProbeServices.Sessions, Control, LiveNames), RoleRows, DeviceRows);
 
 	public static GenOnlineService.Rest.StaffLookupService StaffLookup(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
 		new(factory, new StaffPlayerRepository(ProbeServices.StaffRoleMap), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()), new PlayerPresence(registry ?? ProbeServices.Sessions));
 
 	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
-		new(factory, ProbeServices.StaffRoleMap, Audit, new StaffPlayerRepository(ProbeServices.StaffRoleMap), new InspectionRepository(), Sanctions(factory), SanctionRows, new OffenceRepository(), UserRows, new GenOnlineService.Names.DisplayNameRepository(),
+		new(factory, ProbeServices.Cards, ProbeServices.StaffRoleMap, Audit, new StaffPlayerRepository(ProbeServices.StaffRoleMap), new InspectionRepository(), Sanctions(factory), SanctionRows, new OffenceRepository(), UserRows, new GenOnlineService.Names.DisplayNameRepository(),
 			new GameSessions(null), registry ?? ProbeServices.Sessions, new PlayerPresence(registry ?? ProbeServices.Sessions), RatingRows, new DiscordLinkRepository(), RoleRows);
 
 	public static GenOnlineService.Rest.StaffInvestigationService Investigation(IDbContextFactory<AppDbContext> factory) =>
@@ -271,16 +275,16 @@ internal static class ProbeServices
 	public static readonly ReporterRepository ReporterRows = new();
 
 	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, Audit, CaseRows, CaseMediaRows, ReporterRows, SanctionRows, Sanctions(factory), UserRows, new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
+		new(factory, ProbeServices.Cards, Audit, CaseRows, CaseMediaRows, ReporterRows, SanctionRows, Sanctions(factory), UserRows, new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
 			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository(ProbeServices.RuleEvents), new MatchRepository(), RuleRows);
 
 	public static readonly AppealRepository AppealRows = new();
 
 	public static GenOnlineService.Rest.StaffOverviewService Overview(ProbeDatabase probe) =>
-		new(new ProbeFactory(probe), ProbeServices.StaffRoleMap, Cases(new ProbeFactory(probe)), CaseRows, AppealRows, SanctionRows, new StaffNoticeRepository(), new GenOnlineService.Names.DisplayNameRepository(), WebChat(probe), new MatchRepository());
+		new(new ProbeFactory(probe), ProbeServices.Cards, ProbeServices.StaffRoleMap, Cases(new ProbeFactory(probe)), CaseRows, AppealRows, SanctionRows, new StaffNoticeRepository(), new GenOnlineService.Names.DisplayNameRepository(), WebChat(probe), new MatchRepository());
 
 	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, LiveNames, AppealRows, SanctionRows, CaseRows, Sanctions(factory), ProbeServices.Access);
+		new(factory, ProbeServices.Cards, LiveNames, AppealRows, SanctionRows, CaseRows, Sanctions(factory), ProbeServices.Access);
 
 	public static readonly PublicPlayerRepository PublicPlayers = new();
 	public static readonly LeaderboardRepository LeaderboardRows = new();
@@ -316,13 +320,13 @@ internal static class ProbeServices
 	public static readonly FeedbackRepository FeedbackRows = new();
 	public static readonly FeedbackRateLimiter FeedbackLimiter = new();
 
-	public static FeedbackService Feedback(IDbContextFactory<AppDbContext> factory) => new(factory, LiveNames, FeedbackRows, FeedbackLimiter);
+	public static FeedbackService Feedback(IDbContextFactory<AppDbContext> factory) => new(factory, ProbeServices.Cards, LiveNames, FeedbackRows, FeedbackLimiter);
 
 	public static GenOnlineService.Rest.CaseMediaService CaseMedia(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, Audit, CaseMediaRows, CaseRows, SanctionRows, UserRows, new GenOnlineService.Names.DisplayNameRepository());
+		new(factory, ProbeServices.Cards, Audit, CaseMediaRows, CaseRows, SanctionRows, UserRows, new GenOnlineService.Names.DisplayNameRepository());
 
 	// The records of lobbies that write nothing
-	public static readonly LobbyRecords NoRecords = new(null!, StaffRoleMap, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
+	public static readonly LobbyRecords NoRecords = new(null!, StaffRoleMap, Cards, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
 
 	public static readonly GenOnlineService.Catalog.CatalogSignals Signals = new(null!);
 
@@ -338,8 +342,8 @@ internal static class ProbeServices
 	public static readonly RoleRepository RoleRows = new(ProbeServices.StaffRoleMap);
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GenOnlineService.Realtime.StaffGroupLinks GroupLinks = new();
-	public static readonly StaffRoleReload Roles = new(StaffRoles.Shared, RoleRows,
-		new GenOnlineService.Realtime.RealtimeRoleNotices(ProbeServices.Sessions, LiveNames, GroupRows, GroupLinks, Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.RealtimeRoleNotices>.Instance),
+	public static readonly StaffRoleReload Roles = new(ProbeServices.StaffRoleMap, RoleRows,
+		new GenOnlineService.Realtime.RealtimeRoleNotices(ProbeServices.Cards, ProbeServices.Sessions, LiveNames, GroupRows, GroupLinks, Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.RealtimeRoleNotices>.Instance),
 		Microsoft.Extensions.Logging.Abstractions.NullLogger<StaffRoleReload>.Instance);
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
@@ -352,7 +356,7 @@ internal static class ProbeServices
 		var names = new GenOnlineService.Names.DisplayNameRepository();
 		GenOnlineService.TextRules.TextRuleService textRules = TextRules(factory);
 		var locks = new GroupLocks();
-		var notices = new GenOnlineService.Realtime.RealtimeGroupNotices(GroupLinks, NameNotices);
+		var notices = new GenOnlineService.Realtime.RealtimeGroupNotices(ProbeServices.ClanTags, ProbeServices.Cards, GroupLinks, NameNotices);
 		var clans = new ClanService(factory, ProbeServices.StaffRoleMap, Audit, LiveNames, rows, GroupChanges, UserRows, names, social, textRules, locks, notices, SanctionRows);
 		var staffGroups = new StaffGroupService(factory, ProbeServices.StaffRoleMap, Audit, LiveNames, rows, GroupChanges, names, locks, notices);
 		return (clans, new GroupService(factory, ProbeServices.StaffRoleMap, Audit, LiveNames, rows, GroupChanges, social, textRules, clans, staffGroups, locks, notices), staffGroups);
@@ -360,5 +364,5 @@ internal static class ProbeServices
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), ProbeServices.StaffRoleMap, Audit, new TokenRepository(), new IntegrationRepository(), RoleRows, TokenCache);
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), Audit, UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), TokenCache, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, Clients), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), ProbeServices.ClanTags, ProbeServices.Undercover, Audit, UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), TokenCache, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, Clients), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
 }

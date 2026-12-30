@@ -22,46 +22,46 @@ using GenOnlineService.Contracts;
 namespace GenOnlineService
 {
 	// The clan of every clan member, so a Member is built without a query. Reloaded on the reconcile tick, a change made on this copy is applied at once.
-	public static class ClanDirectory
+	public sealed class ClanDirectory
 	{
-		private static readonly ConcurrentDictionary<long, ClanRef> s_byUser = new();
+		private readonly ConcurrentDictionary<long, ClanRef> m_byUser = new();
 
-		public static ClanRef? Of(long userID) => s_byUser.TryGetValue(userID, out ClanRef? clan) ? clan : null;
+		public ClanRef? Of(long userID) => m_byUser.TryGetValue(userID, out ClanRef? clan) ? clan : null;
 
-		public static void Set(long userID, ClanRef? clan)
+		public void Set(long userID, ClanRef? clan)
 		{
 			if (clan == null)
 			{
-				s_byUser.TryRemove(userID, out _);
+				m_byUser.TryRemove(userID, out _);
 			}
 			else
 			{
-				s_byUser[userID] = clan;
+				m_byUser[userID] = clan;
 			}
 		}
 
 		// Users of the rows are set and every other user is dropped. Returns the users whose clan or tag differs from before.
-		public static IReadOnlyList<long> Replace(IEnumerable<Database.GroupStore.ClanMembership> rows)
+		public IReadOnlyList<long> Replace(IEnumerable<Database.GroupStore.ClanMembership> rows)
 		{
 			Dictionary<long, ClanRef> next = rows.ToDictionary(r => r.UserID, r => new ClanRef { Id = r.GroupID, Tag = r.Tag });
 			List<long> changed = new();
-			foreach (long userID in s_byUser.Keys.Where(id => !next.ContainsKey(id)).ToList())
+			foreach (long userID in m_byUser.Keys.Where(id => !next.ContainsKey(id)).ToList())
 			{
-				s_byUser.TryRemove(userID, out _);
+				m_byUser.TryRemove(userID, out _);
 				changed.Add(userID);
 			}
 			foreach ((long userID, ClanRef clan) in next)
 			{
-				if (!s_byUser.TryGetValue(userID, out ClanRef? old) || old != clan)
+				if (!m_byUser.TryGetValue(userID, out ClanRef? old) || old != clan)
 				{
 					changed.Add(userID);
 				}
-				s_byUser[userID] = clan;
+				m_byUser[userID] = clan;
 			}
 			return changed;
 		}
 
 		// Members of one clan known to this copy
-		public static IReadOnlyList<long> MembersOf(long clanID) => s_byUser.Where(p => p.Value.Id == clanID).Select(p => p.Key).ToList();
+		public IReadOnlyList<long> MembersOf(long clanID) => m_byUser.Where(p => p.Value.Id == clanID).Select(p => p.Key).ToList();
 	}
 }

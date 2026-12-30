@@ -31,6 +31,7 @@ namespace GenOnlineService.Rest
 	// and with chat.logs also every lobby and match. Lines go out under the rules of the hub (ChatSending), without a realtime session, so an open chat client or game stays connected
 	public sealed class StaffWebChatService
 	{
+		private readonly PlayerCards m_cards;
 		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -49,8 +50,9 @@ namespace GenOnlineService.Rest
 		private readonly TextRules.TextRuleService m_textRules;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
 		{
+			m_cards = cards;
 			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_textRules = textRules;
@@ -139,7 +141,7 @@ namespace GenOnlineService.Rest
 			{
 				Line = line,
 				Held = held,
-				Badges = RealtimeMembers.DisplayTagsOf(row.SenderID, real: true).Badges,
+				Badges = m_cards.DisplayTagsOf(row.SenderID, real: true).Badges,
 				Hits = StaffChatHits.Of(line.Text, m_textRules.Current),
 				TranslationHits = StaffChatHits.Of(line.Translation, m_textRules.Current)
 			};
@@ -483,12 +485,12 @@ namespace GenOnlineService.Rest
 			}
 			return new PortalWebChatOnline
 			{
-				Members = OnlinePlayers.Members(m_sessions).Where(m => m.Id != me).Select(m =>
+				Members = OnlinePlayers.Members(m_cards, m_sessions).Where(m => m.Id != me).Select(m =>
 				{
 					Lobby? lobby = seats.GetValueOrDefault(m.Id);
 					bool match = lobby?.State == ELobbyState.INGAME;
 					// staff see the real tags of a player who hides them
-					(IReadOnlyList<string> badges, ClanRef? clan) = RealtimeMembers.DisplayTagsOf(m.Id, real: true);
+					(IReadOnlyList<string> badges, ClanRef? clan) = m_cards.DisplayTagsOf(m.Id, real: true);
 					return new PortalWebChatMember
 					{
 						Id = m.Id,
@@ -497,7 +499,7 @@ namespace GenOnlineService.Rest
 						Clan = clan?.Tag,
 						Badges = badges,
 						Group = GroupOf(friends.Contains(m.Id), badges),
-						Status = match ? "match" : lobby != null ? "lobby" : RealtimeMembers.VisibleStatusOf(m_sessions, m.Id) switch { PresenceStatus.Idle => "idle", PresenceStatus.DoNotDisturb => "do_not_disturb", _ => "online" },
+						Status = match ? "match" : lobby != null ? "lobby" : PlayerCards.VisibleStatusOf(m_sessions, m.Id) switch { PresenceStatus.Idle => "idle", PresenceStatus.DoNotDisturb => "do_not_disturb", _ => "online" },
 						LobbyId = lobby?.LobbyID,
 						MatchId = match && lobby!.MatchID != 0 ? (long)lobby.MatchID : null
 					};

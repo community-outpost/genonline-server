@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -115,6 +116,7 @@ namespace GenOnlineService.Flags
 
 		private readonly FlagRepository m_flags;
 		private volatile FlagSnapshot m_current = FlagSnapshot.Empty;
+		private readonly ConcurrentDictionary<string, bool> m_used = new(StringComparer.Ordinal);
 
 		public FlagCatalog(FlagRepository flags)
 		{
@@ -122,6 +124,11 @@ namespace GenOnlineService.Flags
 		}
 
 		public FlagSnapshot Current => m_current;
+
+		// Keys service code has read; staff cannot archive them
+		public IEnumerable<string> Used => m_used.Keys;
+
+		public bool IsUsed(string key) => m_used.ContainsKey(key);
 
 		public async Task Reload(AppDbContext db)
 		{
@@ -151,7 +158,7 @@ namespace GenOnlineService.Flags
 		// The context is the user's own, so role, client, country and percentage rules apply
 		public T Get<T>(string key, T fallback, JsonObject context)
 		{
-			ServiceFlags.Register(key);
+			m_used.TryAdd(key, true);
 			if (!m_current.Flags.TryGetValue(key, out JsonObject? flag) || !FlagSnapshot.IsEnabled(flag))
 			{
 				return fallback;

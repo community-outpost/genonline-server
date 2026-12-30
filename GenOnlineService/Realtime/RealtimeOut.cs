@@ -118,8 +118,6 @@ namespace GenOnlineService.Realtime
 				.Where(r => !String.IsNullOrEmpty(r.Tag) || !String.IsNullOrEmpty(r.Color))
 				.ToDictionary(r => r.Name, r => new BadgeDefinition { Text = r.Tag ?? "", Color = r.Color ?? "" }, StringComparer.Ordinal);
 
-		public static IReadOnlyList<string> For(Int64 userID) => ForRoles(StaffRoles.Shared.RolesOf(userID), StaffRoles.Shared.Catalog);
-
 		// The game takes the tag and the colour from the first listed badge that has one, so the highest position goes first
 		public static IReadOnlyList<string> ForRoles(IEnumerable<string> roles, RoleCatalog catalog)
 		{

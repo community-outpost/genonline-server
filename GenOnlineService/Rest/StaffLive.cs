@@ -233,7 +233,7 @@ namespace GenOnlineService.Rest
 		};
 
 		// The audit row is written first and a failed write shows nothing, as connections player does
-		public static async Task<Result<StaffConnectionReportsResponse>> OfPlayerAsync(IDbContextFactory<AppDbContext> dbFactory, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository nameRows, Database.ModerationActor actor, long userID, OffsetPage page, CancellationToken cancellationToken = default)
+		public static async Task<Result<StaffConnectionReportsResponse>> OfPlayerAsync(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository nameRows, Database.ModerationActor actor, long userID, OffsetPage page, CancellationToken cancellationToken = default)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			if (!await users.Exists(db, userID))
@@ -242,10 +242,10 @@ namespace GenOnlineService.Rest
 			}
 			await reports.LogLookup(db, actor, AuditTargetKinds.User, userID, "player", DateTime.UtcNow, LookupAuditWindow);
 			(List<ConnectionReport> rows, int total) = await reports.PageByPlayer(db, userID, page.Skip, page.PerPage, cancellationToken);
-			return Result.Success(await ResponseOfAsync(nameRows, db, rows) with { Total = total });
+			return Result.Success(await ResponseOfAsync(cards, nameRows, db, rows) with { Total = total });
 		}
 
-		public static async Task<Result<StaffConnectionReportsResponse>> OfLobbyAsync(IDbContextFactory<AppDbContext> dbFactory, ConnectionReportRepository reports, Names.DisplayNameRepository nameRows, Database.ModerationActor actor, long lobbyID, OffsetPage page, CancellationToken cancellationToken = default)
+		public static async Task<Result<StaffConnectionReportsResponse>> OfLobbyAsync(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, ConnectionReportRepository reports, Names.DisplayNameRepository nameRows, Database.ModerationActor actor, long lobbyID, OffsetPage page, CancellationToken cancellationToken = default)
 		{
 			if (lobbyID < 1)
 			{
@@ -256,10 +256,10 @@ namespace GenOnlineService.Rest
 			// One lobby holds few reports, so the page is cut after pairing to keep the order of the pairs
 			List<ConnectionReport> rows = await reports.GetByLobby(db, lobbyID, Int32.MaxValue, cancellationToken);
 			List<ConnectionReport> paired = Database.ConnectionReports.InPairs(rows).SelectMany(pair => pair.Reports).ToList();
-			return Result.Success(await ResponseOfAsync(nameRows, db, paired.Skip(page.Skip).Take(page.PerPage)) with { Total = paired.Count });
+			return Result.Success(await ResponseOfAsync(cards, nameRows, db, paired.Skip(page.Skip).Take(page.PerPage)) with { Total = paired.Count });
 		}
 
-		private static async Task<StaffConnectionReportsResponse> ResponseOfAsync(Names.DisplayNameRepository nameRows, AppDbContext db, IEnumerable<ConnectionReport> reports)
+		private static async Task<StaffConnectionReportsResponse> ResponseOfAsync(PlayerCards cards, Names.DisplayNameRepository nameRows, AppDbContext db, IEnumerable<ConnectionReport> reports)
 		{
 			List<ConnectionReport> rows = reports.ToList();
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, rows.SelectMany(r => new[] { r.ReporterID, r.TargetUserID }).ToHashSet());
@@ -269,8 +269,8 @@ namespace GenOnlineService.Rest
 				{
 					Id = r.ID,
 					LobbyId = r.LobbyID,
-					Reporter = RealtimeMembers.StaffOf(r.ReporterID, names),
-					Target = RealtimeMembers.StaffOf(r.TargetUserID, names),
+					Reporter = cards.StaffOf(r.ReporterID, names),
+					Target = cards.StaffOf(r.TargetUserID, names),
 					Attempt = r.Attempt,
 					Outcome = r.Outcome,
 					Transport = r.Transport,
@@ -289,6 +289,7 @@ namespace GenOnlineService.Rest
 	[Authorize]
 	public sealed class StaffLiveController : ControllerBase
 	{
+		private readonly PlayerCards m_cards;
 		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -300,8 +301,9 @@ namespace GenOnlineService.Rest
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly Failover.LeaseRepository m_leases;
 
-		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names, Failover.LeaseRepository leases)
+		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names, Failover.LeaseRepository leases)
 		{
+			m_cards = cards;
 			m_staffRoles = staffRoles;
 			m_leases = leases;
 			m_audit = audit;
@@ -369,7 +371,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(badPage.Value);
 			}
-			return Paged(await StaffLive.OfPlayerAsync(m_dbFactory, m_reports, m_users, m_names, CallerActors.Of(User), userID, page, HttpContext.RequestAborted), page);
+			return Paged(await StaffLive.OfPlayerAsync(m_dbFactory, m_cards, m_reports, m_users, m_names, CallerActors.Of(User), userID, page, HttpContext.RequestAborted), page);
 		}
 
 		[AllowSignInCookie]
@@ -384,7 +386,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(badPage.Value);
 			}
-			return Paged(await StaffLive.OfLobbyAsync(m_dbFactory, m_reports, m_names, CallerActors.Of(User), lobbyID, page, HttpContext.RequestAborted), page);
+			return Paged(await StaffLive.OfLobbyAsync(m_dbFactory, m_cards, m_reports, m_names, CallerActors.Of(User), lobbyID, page, HttpContext.RequestAborted), page);
 		}
 
 		private IActionResult Paged(Result<StaffConnectionReportsResponse> result, OffsetPage page)

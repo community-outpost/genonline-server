@@ -20,13 +20,13 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	public sealed class RealtimeSocialNotices(SessionRegistry sessions, SocialSets sets, RealtimePresence presence) : ISocialNotices
+	public sealed class RealtimeSocialNotices(PlayerCards cards, SessionRegistry sessions, SocialSets sets, RealtimePresence presence) : ISocialNotices
 	{
 		public async Task RequestSentAsync(long from, long to)
 		{
 			sets.Update(to, c => c.PendingRequests.Add(from));
 			await sets.SocialChangedAsync(from, to);
-			await RealtimeOut.User(to).FriendRequestReceived(new FriendRequestReceivedEvent { From = RealtimeMembers.Of(sessions, from) });
+			await RealtimeOut.User(to).FriendRequestReceived(new FriendRequestReceivedEvent { From = cards.Of(sessions, from) });
 		}
 
 		public Task RequestRemovedAsync(long from, long to)
@@ -47,7 +47,7 @@ namespace GenOnlineService.Realtime
 			sets.Update(askedBy, c => { c.PendingRequests.Remove(acceptedBy); c.Friends.Add(acceptedBy); });
 			await sets.SocialChangedAsync(acceptedBy, askedBy);
 
-			await RealtimeOut.User(askedBy).FriendRequestAccepted(new FriendRequestAcceptedEvent { By = RealtimeMembers.Of(sessions, acceptedBy) });
+			await RealtimeOut.User(askedBy).FriendRequestAccepted(new FriendRequestAcceptedEvent { By = cards.Of(sessions, acceptedBy) });
 			await RealtimeOut.User(askedBy).FriendPresence(presence.Of(acceptedBy));
 			await RealtimeOut.User(acceptedBy).FriendPresence(presence.Of(askedBy));
 		}

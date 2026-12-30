@@ -24,7 +24,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The players staff keep an eye on; the caller has checked the permission
-	public sealed class WatchlistService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, PlayerWatchRepository watches, UserRepository users, DisplayNameRepository nameRows)
+	public sealed class WatchlistService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, AuditRepository audit, PlayerWatchRepository watches, UserRepository users, DisplayNameRepository nameRows)
 	{
 		public const int FeedPage = 50;
 
@@ -41,8 +41,8 @@ namespace GenOnlineService.Rest
 			{
 				Players = rows.Select(w => new WatchView
 				{
-					Player = RealtimeMembers.StaffOf(w.UserID, names),
-					AddedBy = RealtimeMembers.StaffOf(w.AddedByID, names),
+					Player = cards.StaffOf(w.UserID, names),
+					AddedBy = cards.StaffOf(w.AddedByID, names),
 					Reason = w.Reason,
 					CreatedAt = Utc(w.CreatedAt),
 					LastSignInAt = seen.GetValueOrDefault(w.UserID) is DateTime last ? Utc(last) : null
@@ -68,7 +68,7 @@ namespace GenOnlineService.Rest
 					Kind = r.Kind,
 					Id = r.ID,
 					At = Utc(r.At),
-					Player = RealtimeMembers.StaffOf(r.UserID, names),
+					Player = cards.StaffOf(r.UserID, names),
 					Category = r.Report?.Category,
 					Reason = r.Report?.Reason ?? r.Sanction?.Reason,
 					Type = r.Sanction?.Type,
@@ -92,7 +92,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new HashSet<long> { watch.UserID, watch.AddedByID });
 			return new WatchView
 			{
-				Player = RealtimeMembers.StaffOf(watch.UserID, names), AddedBy = RealtimeMembers.StaffOf(watch.AddedByID, names), Reason = watch.Reason, CreatedAt = Utc(watch.CreatedAt)
+				Player = cards.StaffOf(watch.UserID, names), AddedBy = cards.StaffOf(watch.AddedByID, names), Reason = watch.Reason, CreatedAt = Utc(watch.CreatedAt)
 			};
 		}
 

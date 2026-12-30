@@ -31,9 +31,10 @@ namespace GenOnlineService
 		private readonly AntiCheatRepository m_antiCheat;
 		private readonly MatchIdGenerator m_matchIds;
 
-		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files, AccessControl access,
+		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, PlayerCards cards, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files, AccessControl access,
 			Func<IEnumerable<Rest.ILinkedAccountProvider>> linkedAccounts, ClientRegistry clients)
 		{
+			Cards = cards;
 			StaffRoles = staffRoles;
 			Clients = clients;
 			m_dbFactory = dbFactory;
@@ -49,6 +50,7 @@ namespace GenOnlineService
 			LinkedAccounts = linkedAccounts;
 		}
 
+		internal PlayerCards Cards { get; }
 		internal StaffRoleMap StaffRoles { get; }
 		internal UserRepository Users { get; }
 		internal DisplayNameRepository Names { get; }

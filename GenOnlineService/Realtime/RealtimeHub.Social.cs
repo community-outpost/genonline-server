@@ -82,7 +82,7 @@ namespace GenOnlineService.Realtime
 				return Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
 			}
 
-			UndercoverDirectory.Set(Session.m_UserID, request.Enabled);
+			m_undercover.Set(Session.m_UserID, request.Enabled);
 			m_nameNotices.MemberChanged(Session.m_UserID);
 			return Result.Success(new UndercoverState { Enabled = request.Enabled });
 		}

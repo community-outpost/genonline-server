@@ -74,8 +74,8 @@ public class NameNoticeProbeTests
 			sent.Clear();
 
 			// this copy still holds a clan the database no longer has
-			ClanDirectory.Set(Player, new ClanRef { Id = 7, Tag = "ABC" });
-			ClanDirectory.Set(Stranger, new ClanRef { Id = 7, Tag = "ABC" });
+			ProbeServices.ClanTags.Set(Player, new ClanRef { Id = 7, Tag = "ABC" });
+			ProbeServices.ClanTags.Set(Stranger, new ClanRef { Id = 7, Tag = "ABC" });
 			await Reload(db);
 			await Reload(db);
 			(string group, string method, object? told) = Assert.Single(sent);
@@ -83,11 +83,11 @@ public class NameNoticeProbeTests
 			Assert.Null(((MemberUpdateEvent)told!).Member.Clan);
 
 			sent.Clear();
-			UndercoverDirectory.Set(Player, true);
+			ProbeServices.Undercover.Set(Player, true);
 			await Reload(db);
 			await Reload(db);
 			Assert.Equal((s_audience, "MemberUpdate"), Assert.Single(sent.Select(s => (s.Group, s.Method))));
-			Assert.False(UndercoverDirectory.Is(Player));
+			Assert.False(ProbeServices.Undercover.Is(Player));
 		});
 	}
 
@@ -138,7 +138,7 @@ public class NameNoticeProbeTests
 
 	internal static PlayerNames Names(ProbeDatabase probe, GenOnlineService.TextRules.TextRuleService? rules = null) => new(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, ProbeServices.Clients), ProbeServices.Access, ProbeServices.NameNotices, rules ?? ProbeServices.TextRules(new ProbeFactory(probe)));
 
-	private static Task Reload(AppDbContext db) => new MemberDirectories(new GroupRepository(), ProbeServices.UserRows, ProbeServices.NameNotices).ReloadAsync(db);
+	private static Task Reload(AppDbContext db) => new MemberDirectories(ProbeServices.ClanTags, ProbeServices.Undercover, new GroupRepository(), ProbeServices.UserRows, ProbeServices.NameNotices).ReloadAsync(db);
 
 	private static async Task Told(Func<List<(string Group, string Method, object? Event)>, Task> test)
 	{
@@ -153,9 +153,9 @@ public class NameNoticeProbeTests
 		finally
 		{
 			RealtimeOut.Initialize(null!);
-			ClanDirectory.Set(Player, null);
-			ClanDirectory.Set(Stranger, null);
-			UndercoverDirectory.Set(Player, false);
+			ProbeServices.ClanTags.Set(Player, null);
+			ProbeServices.ClanTags.Set(Stranger, null);
+			ProbeServices.Undercover.Set(Player, false);
 		}
 	}
 }

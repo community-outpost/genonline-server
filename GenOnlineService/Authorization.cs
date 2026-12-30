@@ -290,9 +290,6 @@ namespace GenOnlineService
 		// Rank decides who may act on whom, it is the position of the highest role a player holds, and a player without a role ranks 0
 		public const int AdminRank = RoleCatalog.AdminPosition;
 		public const int OwnerRank = RoleCatalog.OwnerPosition;
-
-		// shortcut: the map of this process, for the badges, whose readers do not take it by constructor yet, and the command line tools
-		public static readonly StaffRoleMap Shared = new();
 	}
 
 	// The audit actor of an HTTP caller: a session or a user's token acts as that user, a service account token as that account

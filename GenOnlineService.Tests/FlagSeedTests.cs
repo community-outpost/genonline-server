@@ -177,7 +177,7 @@ public class FlagSeedTests
 		List<FlagDefinition> old = Catalog().Where(f => !added.Contains(f.Key)).Select(Bare).ToList();
 		string cleared = old[1].Key, broken = old[3].Key;
 		string drafted = old.First(f => f.Value.ValueKind == JsonValueKind.Number && f.Key != cleared && f.Key != broken).Key;
-		var flags = new FlagService(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new FlagRepository(), ProbeServices.Signals);
+		var flags = new FlagService(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new FlagRepository(), new FlagCatalog(new FlagRepository()), ProbeServices.Signals);
 		await flags.Import(Flagd.ToDocument(old), system);
 		await flags.Publish(null, null, system);
 		// staff change the draft after the publish and clear a description

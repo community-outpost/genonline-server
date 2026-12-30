@@ -216,7 +216,7 @@ namespace GenOnlineService.Rest
 
 		public static string FileUrl(long id) => $"/api/v1/admin/case-media/{id}/file";
 
-		public static CaseMediaView ViewOf(CaseMedia media, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseMediaView
+		public static CaseMediaView ViewOf(PlayerCards cards, CaseMedia media, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseMediaView
 		{
 			Id = media.ID,
 			SignalKind = media.SignalKind,
@@ -232,7 +232,7 @@ namespace GenOnlineService.Rest
 			ExternalMediaId = media.ExternalMediaID,
 			AddedAt = media.AddedAt,
 			AddedByKind = media.AddedByKind,
-			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? RealtimeMembers.StaffOf(by, names) : null
+			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? cards.StaffOf(by, names) : null
 		};
 
 		public sealed record PlayerSignal

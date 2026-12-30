@@ -21,7 +21,7 @@ using GenOnlineService.Names;
 namespace GenOnlineService.Realtime
 {
 	// A player's own rename or a staff rename reaches everyone who can see the user
-	public sealed class RealtimeNameNotices(SessionRegistry sessions, SocialSets sets) : INameNotices
+	public sealed class RealtimeNameNotices(PlayerCards cards, SessionRegistry sessions, SocialSets sets) : INameNotices
 	{
 		private static readonly ILogger s_log = AppLog.For("GenOnlineService.Realtime.RealtimeNames"); // the category these messages had before
 
@@ -75,7 +75,7 @@ namespace GenOnlineService.Realtime
 				IRealtimeClient audience = RealtimeOut.Groups(Audience(change.UserID));
 				foreach (UserSession session in sessions.GetAllDataFromUser(change.UserID))
 				{
-					await audience.MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(sessions, session) });
+					await audience.MemberUpdate(new MemberUpdateEvent { Member = cards.Of(sessions, session) });
 				}
 
 				if (change.NameChanged)
