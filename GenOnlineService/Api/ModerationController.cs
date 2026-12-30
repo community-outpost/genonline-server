@@ -31,12 +31,14 @@ namespace GenOnlineService.Api
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlayerNames m_names;
+		private readonly MessageService m_messages;
 		private readonly LobbyManager? m_lobbyManager;
 
-		public ModerationController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerNames names, LobbyManager? lobbyManager = null) : base(authorization)
+		public ModerationController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerNames names, MessageService messages, LobbyManager? lobbyManager = null) : base(authorization)
 		{
 			m_dbFactory = dbFactory;
 			m_names = names;
+			m_messages = messages;
 			m_lobbyManager = lobbyManager;
 		}
 
@@ -284,7 +286,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.NoContent(await MessageActions.DeleteAsync(m_dbFactory, Me, messageID, body?.Reason, RequirePermissionAsync));
+			return ApiResults.NoContent(await m_messages.DeleteAsync(Me, messageID, body?.Reason, RequirePermissionAsync));
 		}
 
 		[EndpointSummary("Reports a player or a chat message.")]
@@ -298,7 +300,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await MessageActions.ReportAsync(m_dbFactory, Me, body ?? new CreateReportRequest()));
+			return ApiResults.Answer(await m_messages.ReportAsync(Me, body ?? new CreateReportRequest()));
 		}
 	}
 }

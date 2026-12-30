@@ -35,12 +35,14 @@ namespace GenOnlineService.Rooms
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly RoomRepository m_rooms;
+		private readonly ChatRepository m_chat;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat)
 		{
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
+			m_chat = chat;
 		}
 
 		internal RoomCatalogData Current => Volatile.Read(ref m_current)
@@ -177,11 +179,11 @@ namespace GenOnlineService.Rooms
 				return Result.NotFound("room");
 			}
 			DateTime since = DateTime.UtcNow.AddSeconds(-sinceS);
-			List<long> senders = await Database.Chat.ChannelSendersSince(db, roomID, since);
+			List<long> senders = await m_chat.ChannelSendersSince(db, roomID, since);
 			long[] allowed = senders.Where(sender => sender == me || StaffRoles.CanModerate(me, sender)).ToArray();
-			List<long> shown = await Database.Chat.NewestChannelMessagesSince(db, roomID, RealtimeHub.HistorySize, since, allowed);
+			List<long> shown = await m_chat.NewestChannelMessagesSince(db, roomID, RealtimeHub.HistorySize, since, allowed);
 
-			int cleared = await Database.Chat.TombstoneChannelMessages(db, roomID, since, allowed);
+			int cleared = await m_chat.TombstoneChannelMessages(db, roomID, since, allowed);
 			await Database.Moderation.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
 
 			string channel = Database.Chat.ChannelConversationKey(roomID);

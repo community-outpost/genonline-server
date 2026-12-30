@@ -127,7 +127,7 @@ namespace GenOnlineService.Rest
 		// A player who picks a room with enabled children sits in one of them, so a line in the room itself reaches nobody
 		private static bool HoldsPlayers(RoomCatalogEntry room) => room.TargetRoomID == room.ID;
 
-		public static async Task<PortalWebChatRooms> RoomsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, long me, DateTime now, CancellationToken cancellationToken = default)
+		public static async Task<PortalWebChatRooms> RoomsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, ChatRepository chat, long me, DateTime now, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
 			List<PortalWebChatRoom> rooms = [];
@@ -149,7 +149,7 @@ namespace GenOnlineService.Rest
 
 			rooms.AddRange(roomService.Current.Rooms.Where(HoldsPlayers).Select(r => new PortalWebChatRoom { Conversation = Database.Chat.ChannelConversationKey(r.ID), Kind = PortalWebChatKinds.Channel, Name = r.Name, Detail = r.Locked ? "locked" : null, CanPost = true }));
 
-			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(db, me, blocked);
+			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(chat, db, me, blocked);
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, direct.Select(d => d.OtherUserID));
 			rooms.AddRange(direct.Where(d => names.ContainsKey(d.OtherUserID)).Select(d => new PortalWebChatRoom
 			{
@@ -640,10 +640,12 @@ namespace GenOnlineService.Rest
 		private readonly SessionRegistry m_sessions;
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly Rooms.RoomService m_rooms;
+		private readonly ChatRepository m_chat;
 		private readonly ILogger<StaffWebChatController> m_log;
 
-		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, TextRules.TextRuleService textRules, Rooms.RoomService rooms, ILogger<StaffWebChatController> log)
+		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, TextRules.TextRuleService textRules, Rooms.RoomService rooms, ChatRepository chat, ILogger<StaffWebChatController> log)
 		{
+			m_chat = chat;
 			m_rooms = rooms;
 			m_textRules = textRules;
 			m_sessions = sessions;
@@ -665,7 +667,7 @@ namespace GenOnlineService.Rest
 		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/webchat/rooms")]
 		public async Task<IActionResult> Rooms() =>
-			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.RoomsAsync(m_dbFactory, Lobbies, m_rooms, me, DateTime.UtcNow, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
+			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.RoomsAsync(m_dbFactory, Lobbies, m_rooms, m_chat, me, DateTime.UtcNow, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
 
 		// ?conversation=channel:<id>|group:<id>|dm:<user id>|lobby:<id>|match:<id> or ?user_id=, with before_id and limit
 		[EndpointSummary("Reads one conversation of the staff web chat, newest first.")]

@@ -25,15 +25,31 @@ using GenOnlineService.Realtime;
 
 namespace GenOnlineService
 {
-	public static class MessageActions
+	// Staff deleting chat messages, and players reporting messages and players
+	public sealed class MessageService
 	{
 		private const int EvidenceMessages = 10;
 		private const int EvidenceCandidates = 200;
 
 		// One player report per reporter and player at a time on this copy, so the open report check holds
-		private static readonly SemaphoreSlim[] s_reportLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+		private readonly SemaphoreSlim[] m_reportLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
-		public static async Task<Result<Empty>> DeleteAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, string messageText, string? reason, Func<string, Task<Failure?>> requirePermission)
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly ChatRepository m_messages;
+		private readonly ReportRepository m_reports;
+		private readonly UserRepository m_users;
+		private readonly SessionRegistry m_sessions;
+
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, SessionRegistry sessions)
+		{
+			m_dbFactory = dbFactory;
+			m_messages = messages;
+			m_reports = reports;
+			m_users = users;
+			m_sessions = sessions;
+		}
+
+		public async Task<Result<Empty>> DeleteAsync(Int64 me, string messageText, string? reason, Func<string, Task<Failure?>> requirePermission)
 		{
 			Failure? failure = await requirePermission(Permissions.ChatDeleteAny);
 			if (failure != null)
@@ -51,10 +67,10 @@ namespace GenOnlineService
 
 			ChatMessage row;
 			List<long> groupMembers = new();
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				// staff delete their own messages and those of lower ranked users only, checked before any change
-				ChatMessage? existing = await Database.Chat.GetMessage(db, messageID);
+				ChatMessage? existing = await m_messages.GetMessage(db, messageID);
 				if (existing == null)
 				{
 					return Result.NotFound("message");
@@ -64,7 +80,7 @@ namespace GenOnlineService
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}
 
-				Database.ChatTombstone tombstone = await Database.Chat.TombstoneMessage(db, messageID);
+				Database.ChatTombstone tombstone = await m_messages.TombstoneMessage(db, messageID);
 				if (tombstone.Message == null)
 				{
 					return Result.NotFound("message");
@@ -128,7 +144,7 @@ namespace GenOnlineService
 		}
 
 		// a report names exactly one of a message and a player; both share the report rate limit
-		public static async Task<Result<CreateReportResponse>> ReportAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, CreateReportRequest request)
+		public async Task<Result<CreateReportResponse>> ReportAsync(Int64 me, CreateReportRequest request)
 		{
 			if (request.Reason != null && request.Reason.Length > Database.Chat.MaximumReasonLength)
 			{
@@ -146,7 +162,7 @@ namespace GenOnlineService
 				{
 					return Result.Invalid("category");
 				}
-				return await ReportPlayerAsync(dbFactory, me, player, request.Reason, category, request.MatchId, request.LobbyId);
+				return await ReportPlayerAsync(me, player, request.Reason, category, request.MatchId, request.LobbyId);
 			}
 
 			// a message report is about the message: it is chat, and the message names its own lobby and match
@@ -169,8 +185,8 @@ namespace GenOnlineService
 				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });
 			}
 
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			ChatMessage? row = await Database.Chat.GetMessage(db, messageID);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			ChatMessage? row = await m_messages.GetMessage(db, messageID);
 
 			// a message the caller never received answers like an unknown one, so reports cannot probe for messages
 			bool received = row != null && (row.Kind == ChatMessageKinds.Group
@@ -182,11 +198,11 @@ namespace GenOnlineService
 			}
 
 			string? reason = String.IsNullOrEmpty(request.Reason) ? null : request.Reason;
-			(Database.ReportResult result, long reportID) = await Database.Chat.CreateReport(db, row, me, reason);
+			(Database.ReportResult result, long reportID) = await m_reports.CreateReport(db, row, me, reason);
 			return result == Database.ReportResult.Duplicate ? Result.Fail(ErrorCodes.ReportDuplicate) : Result.Success(new CreateReportResponse { ReportId = reportID });
 		}
 
-		private static async Task<Result<CreateReportResponse>> ReportPlayerAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 player, string? reason, string category, long? matchID, long? lobbyID)
+		private async Task<Result<CreateReportResponse>> ReportPlayerAsync(Int64 me, Int64 player, string? reason, string category, long? matchID, long? lobbyID)
 		{
 			if (player <= 0 || player == me)
 			{
@@ -203,8 +219,8 @@ namespace GenOnlineService
 				return Result.Fail(ErrorCodes.RateLimited, new { RetryAfterMs = retryAfterMs });
 			}
 
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			if (!await Database.Users.Exists(db, player))
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			if (!await m_users.Exists(db, player))
 			{
 				return Result.NotFound("user");
 			}
@@ -213,18 +229,18 @@ namespace GenOnlineService
 				return Result.Invalid("match_id");
 			}
 
-			SemaphoreSlim gate = s_reportLocks[(int)((UInt64)HashCode.Combine(me, player) % (UInt64)s_reportLocks.Length)];
+			SemaphoreSlim gate = m_reportLocks[(int)((UInt64)HashCode.Combine(me, player) % (UInt64)m_reportLocks.Length)];
 			await gate.WaitAsync();
 			try
 			{
-				if (await Database.Chat.HasOpenPlayerReport(db, me, player))
+				if (await m_reports.HasOpenPlayerReport(db, me, player))
 				{
 					return Result.Fail(ErrorCodes.ReportDuplicate);
 				}
 
 				List<ChatMessage> evidence = await EvidenceAsync(db, me, player);
-				List<ChatMessage> matchLines = matchID == null ? [] : VisibleMatchLines(await Database.Chat.GetMatchMessagesBy(db, matchID.Value, player, EvidenceCandidates), me, matchID.Value);
-				long reportID = await Database.Chat.CreatePlayerReport(db, me, player, String.IsNullOrEmpty(reason) ? null : reason, evidence, category, matchID, lobbyID, matchLines);
+				List<ChatMessage> matchLines = matchID == null ? [] : VisibleMatchLines(await m_messages.GetMatchMessagesBy(db, matchID.Value, player, EvidenceCandidates), me, matchID.Value);
+				long reportID = await m_reports.CreatePlayerReport(db, me, player, String.IsNullOrEmpty(reason) ? null : reason, evidence, category, matchID, lobbyID, matchLines);
 				return Result.Success(new CreateReportResponse { ReportId = reportID });
 			}
 			finally
@@ -250,11 +266,11 @@ namespace GenOnlineService
 
 		// Up to 10 of the player's latest messages the reporter could see, oldest first. Channel and lobby messages follow ReceivedBy, group messages
 		// need the reporter in the group, a block either way hides both; direct messages are those the player sent to the reporter.
-		private static async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
+		private async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
 		{
 			bool blocked = (await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(player);
 			HashSet<long> groups = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
-			List<ChatMessage> recent = await Database.Chat.GetRecentMessagesBy(db, player, EvidenceCandidates);
+			List<ChatMessage> recent = await m_messages.GetRecentMessagesBy(db, player, EvidenceCandidates);
 
 			List<ChatMessage> seen = recent.Where(m => m.Kind switch
 			{
@@ -279,7 +295,7 @@ namespace GenOnlineService
 		// Members who left since still count. Direct: the recipient. Channel: any user (history is public). Group: any other current member, checked by the caller.
 		// Lobby: a member when the lobby chat was sent (kept 24 h after its last message), a current member, or a player of its match.
 		// The author never reports their own message; the caller checks blocks.
-		private static bool ReceivedBy(ChatMessage row, Int64 userID)
+		private bool ReceivedBy(ChatMessage row, Int64 userID)
 		{
 			if (row.SenderID == userID)
 			{
@@ -300,7 +316,7 @@ namespace GenOnlineService
 						return true;
 					}
 
-					List<UserSession> sessions = RealtimeOut.Sessions.GetAllDataFromUser(userID);
+					List<UserSession> sessions = m_sessions.GetAllDataFromUser(userID);
 					return sessions.Any(s => s.currentLobbyID != -1 && s.currentLobbyID == lobbyID)
 						|| (row.MatchID is Int64 matchID && matchID > 0 && sessions.Any(s => s.WasPlayerInMatch((UInt64)matchID, out _, out _, out _)));
 				}
@@ -308,5 +324,13 @@ namespace GenOnlineService
 					return false;
 			}
 		}
+	}
+
+	public static class ChatWiring
+	{
+		public static IServiceCollection AddChat(this IServiceCollection services) => services
+			.AddSingleton<ChatRepository>()
+			.AddSingleton<ReportRepository>()
+			.AddSingleton<MessageService>();
 	}
 }

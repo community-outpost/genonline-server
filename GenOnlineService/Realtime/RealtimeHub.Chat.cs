@@ -139,7 +139,7 @@ namespace GenOnlineService.Realtime
 						send = message => RealtimeOut.GroupExcept(RealtimeGroups.Lobby(targetID), excluded).MessageCreate(message);
 					}
 					// lobby lines are translated for the staff among the members only
-					route = new ChatRoute(kind, targetID, (db, mentions) => Database.Chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions),
+					route = new ChatRoute(kind, targetID, (db, mentions) => m_chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions),
 						message =>
 						{
 							// lets members who leave later still report what they received
