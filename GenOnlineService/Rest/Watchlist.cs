@@ -16,12 +16,10 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -80,8 +78,6 @@ namespace GenOnlineService.Rest
 
 	public static class WatchlistActions
 	{
-		public const int FeedPage = 50;
-
 		public static (string? Reason, Failure? Failure) Validate(WatchRequest? request)
 		{
 			string reason = request?.Reason?.Trim() ?? String.Empty;
@@ -95,56 +91,6 @@ namespace GenOnlineService.Rest
 			}
 			return (reason, null);
 		}
-
-		private static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
-
-		public static async Task<WatchlistResponse> ListAsync(AppDbContext db, CancellationToken cancellationToken)
-		{
-			List<PlayerWatch> watches = await Database.PlayerWatches.List(db, cancellationToken);
-			long[] ids = watches.Select(w => w.UserID).ToArray();
-			Dictionary<long, DateTime?> seen = await Database.Users.LastSignInOf(db, ids, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, watches.SelectMany(w => new[] { w.UserID, w.AddedByID }).ToHashSet());
-			return new WatchlistResponse
-			{
-				Players = watches.Select(w => new WatchView
-				{
-					Player = RealtimeMembers.StaffOf(w.UserID, names),
-					AddedBy = RealtimeMembers.StaffOf(w.AddedByID, names),
-					Reason = w.Reason,
-					CreatedAt = Utc(w.CreatedAt),
-					LastSignInAt = seen.GetValueOrDefault(w.UserID) is DateTime last ? Utc(last) : null
-				}).ToArray()
-			};
-		}
-
-		// shortcut: the page cursor is a time, so events sharing the exact time of the last row on a page can be skipped; add the id to the cursor if that is ever seen
-		// With signIns each player whose sign-ins are shown gets an inspection audit row, as on the player page
-		public static async Task<WatchFeedResponse> FeedAsync(AppDbContext db, Database.ModerationActor actor, DateTime before, bool signIns, CancellationToken cancellationToken)
-		{
-			List<Database.WatchFeedRow> rows = await Database.PlayerWatches.Feed(db, before, FeedPage, signIns, cancellationToken);
-			foreach (long inspected in rows.Where(r => r.Kind == Database.WatchFeedKinds.SignIn).Select(r => r.UserID).Distinct())
-			{
-				await Database.Moderation.LogInspection(db, actor, inspected, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Select(r => r.UserID).ToHashSet());
-			return new WatchFeedResponse
-			{
-				Items = rows.Select(r => new WatchFeedItem
-				{
-					Kind = r.Kind,
-					Id = r.ID,
-					At = Utc(r.At),
-					Player = RealtimeMembers.StaffOf(r.UserID, names),
-					Category = r.Report?.Category,
-					Reason = r.Report?.Reason ?? r.Sanction?.Reason,
-					Type = r.Sanction?.Type,
-					ExpiresAt = r.Sanction?.ExpiresAt is DateTime end ? Utc(end) : null,
-					Result = r.SignIn?.Kind == SessionEventKinds.Denied ? SessionEventKinds.Denied : r.SignIn?.Result,
-					Client = r.SignIn?.Client,
-					Country = r.SignIn?.Country
-				}).ToArray()
-			};
-		}
 	}
 
 	// Sign-ins show the time, result and country, never the address, and only to holders of players.inspect
@@ -153,12 +99,12 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class WatchlistController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly WatchlistService m_watchlist;
 		private readonly IAuthorizationService m_authorization;
 
-		public WatchlistController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public WatchlistController(WatchlistService watchlist, IAuthorizationService authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_watchlist = watchlist;
 			m_authorization = authorization;
 		}
 
@@ -178,8 +124,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(denied);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			return RestResults.Ok(await WatchlistActions.ListAsync(db, HttpContext.RequestAborted));
+			return RestResults.Ok(await m_watchlist.ListAsync(HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Lists the reports, sanctions and sign-ins of the watched players since each watch began, newest first.")]
@@ -202,9 +147,8 @@ namespace GenOnlineService.Rest
 				}
 				until = DateTime.SpecifyKind(until, DateTimeKind.Utc);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
 			bool signIns = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.PlayersInspect))).Succeeded;
-			return RestResults.Ok(await WatchlistActions.FeedAsync(db, CallerActors.Of(User), until, signIns, HttpContext.RequestAborted));
+			return RestResults.Ok(await m_watchlist.FeedAsync(CallerActors.Of(User), until, signIns, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Reads whether a player is watched, with the reason.")]
@@ -217,17 +161,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(denied);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			PlayerWatch? watch = await Database.PlayerWatches.Get(db, userID, HttpContext.RequestAborted);
-			if (watch == null)
-			{
-				return RestResults.NotFound("watch");
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { watch.UserID, watch.AddedByID });
-			return RestResults.Ok(new WatchView
-			{
-				Player = RealtimeMembers.StaffOf(watch.UserID, names), AddedBy = RealtimeMembers.StaffOf(watch.AddedByID, names), Reason = watch.Reason, CreatedAt = DateTime.SpecifyKind(watch.CreatedAt, DateTimeKind.Utc)
-			});
+			return await m_watchlist.GetAsync(userID, HttpContext.RequestAborted) is WatchView watch ? RestResults.Ok(watch) : RestResults.NotFound("watch");
 		}
 
 		[EndpointSummary("Watches a player, or changes the reason of a watch.")]
@@ -255,13 +189,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(invalid.Value);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			await Database.PlayerWatches.Watch(db, CallerActors.Of(User), userID, Me!.Value, reason!, DateTime.UtcNow);
-			return NoContent();
+			return await m_watchlist.WatchAsync(CallerActors.Of(User), userID, Me!.Value, reason!, HttpContext.RequestAborted) ? NoContent() : RestResults.NotFound("user");
 		}
 
 		[EndpointSummary("Stops watching a player.")]
@@ -274,8 +202,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(denied);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			return await Database.PlayerWatches.Unwatch(db, CallerActors.Of(User), userID, DateTime.UtcNow) ? NoContent() : RestResults.NotFound("watch");
+			return await m_watchlist.UnwatchAsync(CallerActors.Of(User), userID, HttpContext.RequestAborted) ? NoContent() : RestResults.NotFound("watch");
 		}
 	}
 }

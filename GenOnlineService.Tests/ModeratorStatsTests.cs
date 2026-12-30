@@ -102,7 +102,7 @@ public class ModeratorStatsProbeTests
 		}
 		await db.SaveChangesAsync();
 
-		List<Database.ModeratorStats> stats = await Database.ModeratorStatsQueries.For(db, now.AddDays(-30), now);
+		List<Database.ModeratorStats> stats = await new ModeratorStatsRepository().For(db, now.AddDays(-30), now);
 
 		Database.ModeratorStats mine = stats.Single(s => s.StaffID == warden);
 		Assert.Equal((2, 1), (mine.CasesDecided, mine.CasesNoAction));
@@ -117,7 +117,7 @@ public class ModeratorStatsProbeTests
 		Assert.Null(theirs.MedianReportToDecisionSeconds);
 		Assert.Equal([warden, chief], stats.Select(s => s.StaffID).ToArray());
 
-		Database.ModeratorStats earlier = Assert.Single(await Database.ModeratorStatsQueries.For(db, now.AddDays(-90), now.AddDays(-30)));
+		Database.ModeratorStats earlier = Assert.Single(await new ModeratorStatsRepository().For(db, now.AddDays(-90), now.AddDays(-30)));
 		Assert.Equal((warden, 1), (earlier.StaffID, earlier.SanctionsByType[SanctionTypes.Kick]));
 	}
 

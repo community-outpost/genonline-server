@@ -1594,8 +1594,7 @@ namespace GenOnlineService
 					}
 					await RunObservedBackgroundJobAsync("staff_alerts", app.Logger, async () =>
 					{
-						await using var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(stopping);
-						if (await StaffAlerts.CheckAsync(db, DateTime.UtcNow, stopping) is StaffAlert alert)
+						if (await app.Services.GetRequiredService<StaffAlertService>().CheckAsync(DateTime.UtcNow, stopping) is StaffAlert alert)
 						{
 							g_Discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
 						}
@@ -1721,7 +1720,7 @@ namespace GenOnlineService
 
 						try
 						{
-							int notices = await Database.StaffNotices.Purge(db, DateTime.UtcNow);
+							int notices = await app.Services.GetRequiredService<StaffNoticeRepository>().Purge(db, DateTime.UtcNow);
 							if (notices > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {NoticeCount} staff notices", notices);

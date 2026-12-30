@@ -16,13 +16,10 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
@@ -49,11 +46,11 @@ namespace GenOnlineService.Rest
 
 	public sealed class ModeratorStatsController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly ModeratorStatsService m_stats;
 
-		public ModeratorStatsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public ModeratorStatsController(ModeratorStatsService stats, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_stats = stats;
 		}
 
 		internal static (DateTime From, DateTime To, Failure? Failure) ReadPeriod(string? fromText, string? toText, DateTime now)
@@ -91,26 +88,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(invalid.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<Database.ModeratorStats> rows = await Database.ModeratorStatsQueries.For(db, start, end, HttpContext.RequestAborted);
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.StaffID));
-			return RestResults.Ok(new ModeratorStatsResponse
-			{
-				From = start,
-				To = end,
-				Staff = rows.Select(r => new ModeratorStatsRow
-				{
-					Staff = RealtimeMembers.StaffOf(r.StaffID, names),
-					CasesDecided = r.CasesDecided,
-					CasesNoAction = r.CasesNoAction,
-					Sanctions = r.SanctionsByType,
-					Overturned = r.Overturned,
-					EditedLater = r.EditedLater,
-					EscalatedLater = r.EscalatedLater,
-					ReportsDecided = r.ReportsDecided,
-					MedianReportToDecisionS = r.MedianReportToDecisionSeconds is double seconds ? (long)Math.Round(seconds) : null
-				}).ToArray()
-			});
+			return RestResults.Ok(await m_stats.GetAsync(start, end, HttpContext.RequestAborted));
 		}
 	}
 }

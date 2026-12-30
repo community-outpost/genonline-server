@@ -47,8 +47,8 @@ public class StaffOverviewTests
 		}
 
 		var factory = new ProbeFactory(probe);
-		StaffOverviewResponse reviewer = await StaffOverview.GetAsync(factory, ProbeServices.Cases(factory), 0, 0, [CaseSignalKinds.Report], 0, now, appeals: true);
-		StaffOverviewResponse other = await StaffOverview.GetAsync(factory, ProbeServices.Cases(factory), 0, 0, [CaseSignalKinds.Report], 0, now, appeals: false);
+		StaffOverviewResponse reviewer = await ProbeServices.Overview(probe).GetAsync(0, 0, [CaseSignalKinds.Report], 0, now, appeals: true);
+		StaffOverviewResponse other = await ProbeServices.Overview(probe).GetAsync(0, 0, [CaseSignalKinds.Report], 0, now, appeals: false);
 
 		Assert.Equal(2, reviewer.OpenAppeals);
 		Assert.Equal(0, other.OpenAppeals);
