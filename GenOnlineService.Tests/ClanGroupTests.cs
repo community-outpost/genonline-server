@@ -27,72 +27,72 @@ public class ClanGroupTests
 	[Fact]
 	public void TheOwnerOfAClanKicksOfficersAndMembers()
 	{
-		Assert.Null(GroupActions.CheckKick(Clan(), Caller(Owner), Officer));
-		Assert.Null(GroupActions.CheckKick(Clan(), Caller(Owner), Member));
+		Assert.Null(GroupService.CheckKick(Clan(), Caller(Owner), Officer));
+		Assert.Null(GroupService.CheckKick(Clan(), Caller(Owner), Member));
 	}
 
 	[Fact]
 	public void AnOfficerKicksMembersOnly()
 	{
-		Assert.Null(GroupActions.CheckKick(Clan(), Caller(Officer), Member));
-		Assert.Equal("group.not_owner", GroupActions.CheckKick(Clan(), Caller(Officer), Owner)?.Code);
+		Assert.Null(GroupService.CheckKick(Clan(), Caller(Officer), Member));
+		Assert.Equal("group.not_owner", GroupService.CheckKick(Clan(), Caller(Officer), Owner)?.Code);
 	}
 
 	[Fact]
 	public void AMemberKicksNobodyAndAStrangerIsNotInTheClan()
 	{
-		Assert.Equal("group.not_officer", GroupActions.CheckKick(Clan(), Caller(Member), Other)?.Code);
-		Assert.Equal("group.not_member", GroupActions.CheckKick(Clan(), Caller(Stranger), Member)?.Code);
+		Assert.Equal("group.not_officer", GroupService.CheckKick(Clan(), Caller(Member), Other)?.Code);
+		Assert.Equal("group.not_member", GroupService.CheckKick(Clan(), Caller(Stranger), Member)?.Code);
 	}
 
 	[Fact]
 	public void ANonMemberTargetIsUnknown()
 	{
-		Assert.Equal("not_found", GroupActions.CheckKick(Clan(), Caller(Owner), Stranger)?.Code);
+		Assert.Equal("not_found", GroupService.CheckKick(Clan(), Caller(Owner), Stranger)?.Code);
 	}
 
 	[Fact]
 	public void GroupsManageKicksAnyClanMemberWithoutBeingOne()
 	{
-		Assert.Null(GroupActions.CheckKick(Clan(), Caller(Stranger, manage: true), Owner));
-		Assert.Null(GroupActions.CheckKick(Clan(), Caller(Officer, manage: true), Owner));
+		Assert.Null(GroupService.CheckKick(Clan(), Caller(Stranger, manage: true), Owner));
+		Assert.Null(GroupService.CheckKick(Clan(), Caller(Officer, manage: true), Owner));
 	}
 
 	[Fact]
 	public void FriendGroupChatsStillLetOnlyTheOwnerRemoveAndGroupsManageChangesNothingThere()
 	{
 		Database.GroupInfo chat = Group(GroupKind.Chat, (Owner, GroupRank.Owner), (Member, GroupRank.Member), (Other, GroupRank.Member));
-		Assert.Null(GroupActions.CheckKick(chat, Caller(Owner), Member));
-		Assert.Equal("group.not_owner", GroupActions.CheckKick(chat, Caller(Member), Other)?.Code);
-		Assert.Equal("group.not_member", GroupActions.CheckKick(chat, Caller(Stranger), Other)?.Code);
-		Assert.Equal("group.not_member", GroupActions.CheckKick(chat, Caller(Stranger, manage: true), Other)?.Code);
-		Assert.Equal("not_found", GroupActions.CheckKick(chat, Caller(Owner), Stranger)?.Code);
+		Assert.Null(GroupService.CheckKick(chat, Caller(Owner), Member));
+		Assert.Equal("group.not_owner", GroupService.CheckKick(chat, Caller(Member), Other)?.Code);
+		Assert.Equal("group.not_member", GroupService.CheckKick(chat, Caller(Stranger), Other)?.Code);
+		Assert.Equal("group.not_member", GroupService.CheckKick(chat, Caller(Stranger, manage: true), Other)?.Code);
+		Assert.Equal("not_found", GroupService.CheckKick(chat, Caller(Owner), Stranger)?.Code);
 	}
 
 	[Fact]
 	public void FriendGroupChatInviteesStillNeedToBeFriendsWithoutBlocks()
 	{
-		Assert.Null(GroupActions.CheckInvitees([], [Member], [Member]));
-		Assert.Equal("chat.not_friends", GroupActions.CheckInvitees([], [], [Member])?.Code);
-		Assert.Equal("social.blocked", GroupActions.CheckInvitees([Member], [Member], [Member])?.Code);
+		Assert.Null(GroupService.CheckInvitees([], [Member], [Member]));
+		Assert.Equal("chat.not_friends", GroupService.CheckInvitees([], [], [Member])?.Code);
+		Assert.Equal("social.blocked", GroupService.CheckInvitees([Member], [Member], [Member])?.Code);
 	}
 
 	[Fact]
 	public void ClanActionsNeedTheRankAndReportTheMissingOne()
 	{
-		Assert.Null(ClanActions.CheckClan(Clan(), Caller(Officer), GroupRank.Officer, allowManage: false));
-		Assert.Equal("group.not_officer", ClanActions.CheckClan(Clan(), Caller(Member), GroupRank.Officer, allowManage: false)?.Code);
-		Assert.Equal("group.not_owner", ClanActions.CheckClan(Clan(), Caller(Officer), GroupRank.Owner, allowManage: false)?.Code);
-		Assert.Equal("group.not_member", ClanActions.CheckClan(Clan(), Caller(Stranger), GroupRank.Officer, allowManage: false)?.Code);
-		Assert.Equal("group.not_member", ClanActions.CheckClan(null, Caller(Owner), GroupRank.Owner, allowManage: false)?.Code);
-		Assert.Equal("invalid_argument", ClanActions.CheckClan(Group(GroupKind.Chat, (Owner, GroupRank.Owner)), Caller(Owner), GroupRank.Owner, allowManage: false)?.Code);
+		Assert.Null(ClanService.CheckClan(Clan(), Caller(Officer), GroupRank.Officer, allowManage: false));
+		Assert.Equal("group.not_officer", ClanService.CheckClan(Clan(), Caller(Member), GroupRank.Officer, allowManage: false)?.Code);
+		Assert.Equal("group.not_owner", ClanService.CheckClan(Clan(), Caller(Officer), GroupRank.Owner, allowManage: false)?.Code);
+		Assert.Equal("group.not_member", ClanService.CheckClan(Clan(), Caller(Stranger), GroupRank.Officer, allowManage: false)?.Code);
+		Assert.Equal("group.not_member", ClanService.CheckClan(null, Caller(Owner), GroupRank.Owner, allowManage: false)?.Code);
+		Assert.Equal("invalid_argument", ClanService.CheckClan(Group(GroupKind.Chat, (Owner, GroupRank.Owner)), Caller(Owner), GroupRank.Owner, allowManage: false)?.Code);
 	}
 
 	[Fact]
 	public void GroupsManageActsOnAnyClanOnlyWhereTheActionAllowsIt()
 	{
-		Assert.Null(ClanActions.CheckClan(Clan(), Caller(Stranger, manage: true), GroupRank.Owner, allowManage: true));
-		Assert.Equal("group.not_member", ClanActions.CheckClan(Clan(), Caller(Stranger, manage: true), GroupRank.Officer, allowManage: false)?.Code);
+		Assert.Null(ClanService.CheckClan(Clan(), Caller(Stranger, manage: true), GroupRank.Owner, allowManage: true));
+		Assert.Equal("group.not_member", ClanService.CheckClan(Clan(), Caller(Stranger, manage: true), GroupRank.Officer, allowManage: false)?.Code);
 	}
 
 	private static JsonElement Json<T>(T value) => JsonSerializer.SerializeToElement(value, RealtimeJson.Create());
@@ -177,7 +177,7 @@ public class ClanGroupTests
 	{
 		DateTime expires = new(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
 		ChatGroupInvite invite = new() { GroupID = 7, UserID = 5, InvitedBy = Officer, CreatedAt = expires.AddDays(-7), ExpiresAt = expires };
-		GroupInvite wire = ClanActions.ToWireInvite(invite, Clan().Group, new Dictionary<long, (string Name, int Tag)> { [Officer] = ("Bob", 2) });
+		GroupInvite wire = RealtimeHub.ToWireInvite(invite, Clan().Group, new Dictionary<long, (string Name, int Tag)> { [Officer] = ("Bob", 2) });
 
 		JsonElement json = Json(new GroupInviteCreateEvent { Invite = wire });
 		JsonElement inner = json.GetProperty("invite");

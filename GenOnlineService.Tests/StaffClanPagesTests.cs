@@ -114,13 +114,13 @@ public class StaffClanPagesProbeTests
 			await StaffRoles.Reload(db);
 		}
 		await Clan(probe, settled.ID, "Settlers", "SET");
-		var factory = new ProbeFactory(probe);
+		ClanService clans = ProbeServices.GroupServices(new ProbeFactory(probe)).Clans;
 		string route = "/" + PortalRoutes.Clans;
 
 		// without groups.manage the route is closed and nothing is stored
 		Dictionary<string, string> moderatorCsrf = await moderator.Csrf();
 		Assert.Equal(403, (await moderator.SendJson("POST", route, new { name = "Vets", tag = "VET", owner_id = veteran.ID }, moderatorCsrf)).Status);
-		Assert.Equal(ErrorCodes.Forbidden, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: false), veteran.ID, new CreateGroupRequest { Name = "Vets", Tag = "VET" })).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await clans.CreateForAsync(Caller(warden.ID, manage: false), veteran.ID, new CreateGroupRequest { Name = "Vets", Tag = "VET" })).Code);
 
 		// the page's CSRF header is needed with the cookie
 		Assert.Equal(400, (await admin.SendJson("POST", route, new { name = "Vets", tag = "VET", owner_id = veteran.ID })).Status);
@@ -133,9 +133,9 @@ public class StaffClanPagesProbeTests
 		Assert.Equal(ErrorCodes.ClanTagTaken, AdminArea.ErrorOf(await admin.SendJson("POST", route, new { name = "Vets", tag = "set", owner_id = veteran.ID }, csrf)));
 
 		// staff holding the age bypass found a clan for an account that is too new, which a manager without it cannot
-		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: true), newcomer.ID, new CreateGroupRequest { Name = "Fresh", Tag = "NEW" })).Code);
+		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await clans.CreateForAsync(Caller(warden.ID, manage: true), newcomer.ID, new CreateGroupRequest { Name = "Fresh", Tag = "NEW" })).Code);
 		// and the reserved tag bypass follows the acting staff member too
-		Assert.Equal(ErrorCodes.ClanTagReserved, (await ClanActions.CreateForAsync(factory, Caller(warden.ID, manage: true), veteran.ID, new CreateGroupRequest { Name = "Fake", Tag = "ADMIN" })).Code);
+		Assert.Equal(ErrorCodes.ClanTagReserved, (await clans.CreateForAsync(Caller(warden.ID, manage: true), veteran.ID, new CreateGroupRequest { Name = "Fake", Tag = "ADMIN" })).Code);
 
 		PageResponse made = await admin.SendJson("POST", route, new { name = "Fresh Faces", tag = "NEW", description = "New here", owner_id = newcomer.ID }, csrf);
 		Assert.Equal(200, made.Status);
@@ -151,8 +151,8 @@ public class StaffClanPagesProbeTests
 		}
 
 		// a player founding a clan for themselves follows the same rule: a new account is refused without the bypass and allowed with it
-		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await ClanActions.CreateAsync(factory, Caller(warden.ID, manage: false), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Wardens", Tag = "WRD" })).Code);
-		Assert.True((await ClanActions.CreateAsync(factory, Caller(chief.ID, manage: true), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Chiefs", Tag = "CHF" })).Ok);
+		Assert.Equal(ErrorCodes.ClanAccountTooNew, (await clans.CreateAsync(Caller(warden.ID, manage: false), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Wardens", Tag = "WRD" })).Code);
+		Assert.True((await clans.CreateAsync(Caller(chief.ID, manage: true), new CreateGroupRequest { Kind = GroupKind.Clan, Name = "Chiefs", Tag = "CHF" })).Ok);
 	}
 
 	private static async Task<long> Clan(ProbeDatabase probe, long owner, string name, string tag, params long[] members)

@@ -170,7 +170,7 @@ public class ClanProbeTests
 		Assert.True(await Database.GroupStore.RemoveInvite(db, clan, 8));
 		Assert.False(await Database.GroupStore.RemoveInvite(db, clan, 8));
 
-		Assert.Equal(1, await Database.GroupStore.PurgeExpiredInvites(db, now.AddDays(30)));
+		Assert.Equal(1, await new GroupRepository().PurgeExpiredInvites(db, now.AddDays(30)));
 		await Invites(db, clan, [11], now);
 		Assert.Single(await Database.GroupStore.TakeExpiredInvites(db, now.AddDays(8)));
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());

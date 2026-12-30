@@ -24,19 +24,40 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Clans: one per player, ranks member, officer and owner, joined by an invite the player accepts
-	public static class ClanActions
+	public sealed class ClanService
 	{
-		public static async Task<Result<CreateGroupResponse>> CreateAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, CreateGroupRequest request)
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly GroupRepository m_groups;
+		private readonly Identity.UserRepository m_users;
+		private readonly Names.DisplayNameRepository m_names;
+		private readonly SocialRepository m_social;
+		private readonly TextRules.TextRuleService m_textRules;
+		private readonly GroupLocks m_locks;
+		private readonly IGroupNotices m_notices;
+
+		public ClanService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices)
+		{
+			m_dbFactory = dbFactory;
+			m_groups = groups;
+			m_users = users;
+			m_names = names;
+			m_social = social;
+			m_textRules = textRules;
+			m_locks = locks;
+			m_notices = notices;
+		}
+
+		public async Task<Result<CreateGroupResponse>> CreateAsync(GroupCaller caller, CreateGroupRequest request)
 		{
 			if (!StaffRoles.HasPermission(caller.Me, Permissions.ClansCreate))
 			{
 				return Result.Forbidden(Permissions.ClansCreate);
 			}
-			return await CreateCoreAsync(dbFactory, caller, caller.Me, request);
+			return await CreateCoreAsync(caller, caller.Me, request);
 		}
 
 		// Staff with groups.manage found a clan for another player, who must meet every rule a player founding a clan meets
-		public static async Task<Result<CreateGroupResponse>> CreateForAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 owner, CreateGroupRequest request)
+		public async Task<Result<CreateGroupResponse>> CreateForAsync(GroupCaller caller, Int64 owner, CreateGroupRequest request)
 		{
 			if (!caller.Manage)
 			{
@@ -46,17 +67,17 @@ namespace GenOnlineService
 			{
 				return Result.Invalid("owner_id");
 			}
-			return await CreateCoreAsync(dbFactory, caller, owner, request);
+			return await CreateCoreAsync(caller, owner, request);
 		}
 
 		// The reserved tag and account age bypasses follow the caller, the mute, ban and clan slot follow the owner
-		private static async Task<Result<CreateGroupResponse>> CreateCoreAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 me, CreateGroupRequest request)
+		private async Task<Result<CreateGroupResponse>> CreateCoreAsync(GroupCaller caller, Int64 me, CreateGroupRequest request)
 		{
-			if (request.Name == null || !GroupActions.IsValidGroupName(request.Name))
+			if (request.Name == null || !GroupService.IsValidGroupName(request.Name))
 			{
 				return Result.Invalid("name");
 			}
-			if (TextRules.TextChecks.NameRefusal(request.Name) is Failure nameRefused)
+			if (m_textRules.Current.NameRefusal(request.Name) is Failure nameRefused)
 			{
 				return nameRefused;
 			}
@@ -71,9 +92,9 @@ namespace GenOnlineService
 
 			Database.GroupStore.ClanResult created;
 			Dictionary<long, (string Name, int Tag)> names;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				DateTime? createdAt = await db.Users.AsNoTracking().Where(u => u.ID == me).Select(u => (DateTime?)u.CreatedAt).FirstOrDefaultAsync();
+				DateTime? createdAt = (await m_users.Find(db, me))?.CreatedAt;
 				if (createdAt == null)
 				{
 					return Result.NotFound("user");
@@ -101,13 +122,13 @@ namespace GenOnlineService
 			}
 
 			Database.GroupInfo group = created.Group;
-			RealtimeNames.PublishClan(me, new ClanRef { Id = group.Group.ID, Tag = group.Group.Tag! });
-			await RealtimeOut.User(me).GroupCreate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			m_notices.ClanChanged(me, new ClanRef { Id = group.Group.ID, Tag = group.Group.Tag! });
+			await m_notices.CreatedAsync([me], group, names);
 			return Result.Success(new CreateGroupResponse { GroupId = group.Group.ID });
 		}
 
 		// Owner or groups.manage. A missing field keeps the stored value, an empty description clears it.
-		public static async Task<Result<Empty>> UpdateAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, UpdateClanRequest request)
+		public async Task<Result<Empty>> UpdateAsync(GroupCaller caller, Int64 groupID, UpdateClanRequest request)
 		{
 			Int64 me = caller.Me;
 			string? description = request.Description.HasValue ? request.Description.Value ?? String.Empty : null;
@@ -117,11 +138,11 @@ namespace GenOnlineService
 			}
 			if (request.Name != null)
 			{
-				if (!GroupActions.IsValidGroupName(request.Name))
+				if (!GroupService.IsValidGroupName(request.Name))
 				{
 					return Result.Invalid("name");
 				}
-				if (TextRules.TextChecks.NameRefusal(request.Name) is Failure nameRefused)
+				if (m_textRules.Current.NameRefusal(request.Name) is Failure nameRefused)
 				{
 					return nameRefused;
 				}
@@ -138,12 +159,12 @@ namespace GenOnlineService
 			Database.GroupInfo group;
 			Database.GroupInfo before;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				Failure? denied = CheckClan(current, caller, GroupRank.Owner, allowManage: true);
 				if (denied != null)
 				{
@@ -159,7 +180,7 @@ namespace GenOnlineService
 					return Result.Fail(error);
 				}
 
-				group = (await Database.Chat.GetGroup(db, groupID))!;
+				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { before = new { name = before.Group.Name, tag = before.Group.Tag, description = before.Group.Description }, after = new { name = group.Group.Name, tag = group.Group.Tag, description = group.Group.Description } });
 			}
@@ -172,15 +193,15 @@ namespace GenOnlineService
 			{
 				foreach (long userID in group.MemberIDs)
 				{
-					RealtimeNames.PublishClan(userID, new ClanRef { Id = groupID, Tag = group.Group.Tag! });
+					m_notices.ClanChanged(userID, new ClanRef { Id = groupID, Tag = group.Group.Tag! });
 				}
 			}
-			await RealtimeOut.Users(group.MemberIDs).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			await m_notices.UpdatedAsync(group.MemberIDs, group, names);
 			return Result.Success();
 		}
 
 		// Officers and the owner invite any player who is in no clan, the invitee accepts. A player already invited keeps the invite they have.
-		public static async Task<Result<Empty>> InviteAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, AddGroupMembersRequest request)
+		public async Task<Result<Empty>> InviteAsync(GroupCaller caller, Int64 groupID, AddGroupMembersRequest request)
 		{
 			Int64 me = caller.Me;
 			Int64[] requested = (request.UserIds ?? []).Where(id => id != me).Distinct().ToArray();
@@ -192,12 +213,12 @@ namespace GenOnlineService
 			List<ChatGroupInvite> created;
 			Database.GroupInfo group;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				Failure? refused = CheckClan(current, caller, GroupRank.Officer, allowManage: false);
 				if (refused != null)
 				{
@@ -212,7 +233,7 @@ namespace GenOnlineService
 					return Result.Success();
 				}
 
-				Dictionary<long, (string Name, int Tag)> known = await Database.DisplayNames.GetBulk(db, invitees);
+				Dictionary<long, (string Name, int Tag)> known = await m_names.GetBulk(db, invitees);
 				if (invitees.Any(id => !known.ContainsKey(id)))
 				{
 					return Result.NotFound("user");
@@ -225,8 +246,8 @@ namespace GenOnlineService
 				}
 
 				DateTime now = DateTime.UtcNow;
-				HashSet<long> alreadyInvited = await Database.GroupStore.OpenInviteTargets(db, groupID, now);
-				if (GroupRules.CheckInvites(await RealtimeHub.BlockedEitherWayAsync(db, me), await Database.Social.GetFriends(db, me), await Database.GroupStore.UsersInAClan(db, invitees), alreadyInvited, alreadyInvited.Count, GroupRules.ClanMaxOpenInvites, invitees) is Failure invalid)
+				HashSet<long> alreadyInvited = await m_groups.OpenInviteTargets(db, groupID, now);
+				if (GroupRules.CheckInvites(await m_social.BlockedEitherWay(db, me), await m_social.GetFriends(db, me), await m_groups.UsersInAClan(db, invitees), alreadyInvited, alreadyInvited.Count, GroupRules.ClanMaxOpenInvites, invitees) is Failure invalid)
 				{
 					return invalid;
 				}
@@ -247,47 +268,47 @@ namespace GenOnlineService
 
 			foreach (ChatGroupInvite invite in created)
 			{
-				await RealtimeOut.User(invite.UserID).GroupInviteCreate(new GroupInviteCreateEvent { Invite = ToWireInvite(invite, group.Group, names) });
+				await m_notices.InvitedAsync(invite, group.Group, names);
 			}
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> RevokeInviteAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, Int64 userID)
+		public async Task<Result<Empty>> RevokeInviteAsync(GroupCaller caller, Int64 groupID, Int64 userID)
 		{
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				Failure? refused = CheckClan(await Database.Chat.GetGroup(db, groupID), caller, GroupRank.Officer, allowManage: false);
+				Failure? refused = CheckClan(await m_groups.GetGroup(db, groupID), caller, GroupRank.Officer, allowManage: false);
 				if (refused != null)
 				{
 					return refused.Value;
 				}
-				if (!await Database.GroupStore.RemoveInvite(db, groupID, userID))
+				if (!await m_groups.RemoveInvite(db, groupID, userID))
 				{
 					return Result.Fail(ErrorCodes.GroupInviteMissing);
 				}
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupInviteRevoke, groupID, new { user_id = userID });
 			}
 
-			await RealtimeOut.User(userID).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = groupID, Reason = GroupInviteRemovedReason.Revoked });
+			await m_notices.InviteRemovedAsync([userID], groupID, GroupInviteRemovedReason.Revoked);
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> AcceptInviteAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID)
+		public async Task<Result<Empty>> AcceptInviteAsync(GroupCaller caller, Int64 groupID)
 		{
 			Int64 me = caller.Me;
 			Database.GroupInfo group;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				if (await Database.GroupStore.GetOpenInvite(db, groupID, me, DateTime.UtcNow) == null)
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				if (await m_groups.GetOpenInvite(db, groupID, me, DateTime.UtcNow) == null)
 				{
 					return Result.Fail(ErrorCodes.GroupInviteMissing);
 				}
 
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				if (current == null || current.Group.Kind != GroupKind.Clan)
 				{
 					return Result.Fail(ErrorCodes.GroupInviteMissing);
@@ -304,8 +325,8 @@ namespace GenOnlineService
 					return Result.Fail(error, error == ErrorCodes.GroupFull ? new { Max = limit } : null);
 				}
 
-				await Database.GroupStore.RemoveInvite(db, groupID, me);
-				group = (await Database.Chat.GetGroup(db, groupID))!;
+				await m_groups.RemoveInvite(db, groupID, me);
+				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberAdd, groupID, new { user_id = me, via = "invite" });
 			}
@@ -314,32 +335,31 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			RealtimeNames.PublishClan(me, new ClanRef { Id = groupID, Tag = group.Group.Tag! });
-			Group wire = RealtimeHub.ToWireGroup(group, names);
-			await RealtimeOut.User(me).GroupCreate(new GroupEvent { Group = wire });
-			await RealtimeOut.User(me).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = groupID, Reason = GroupInviteRemovedReason.Accepted });
-			await RealtimeOut.Users(group.MemberIDs.Where(id => id != me)).GroupUpdate(new GroupEvent { Group = wire });
+			m_notices.ClanChanged(me, new ClanRef { Id = groupID, Tag = group.Group.Tag! });
+			await m_notices.CreatedAsync([me], group, names);
+			await m_notices.InviteRemovedAsync([me], groupID, GroupInviteRemovedReason.Accepted);
+			await m_notices.UpdatedAsync(group.MemberIDs.Where(id => id != me), group, names);
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> DeclineInviteAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID)
+		public async Task<Result<Empty>> DeclineInviteAsync(GroupCaller caller, Int64 groupID)
 		{
 			Int64 me = caller.Me;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				if (!await Database.GroupStore.RemoveInvite(db, groupID, me))
+				if (!await m_groups.RemoveInvite(db, groupID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupInviteMissing);
 				}
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupInviteDecline, groupID, new { user_id = me });
 			}
 
-			await RealtimeOut.User(me).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = groupID, Reason = GroupInviteRemovedReason.Declined });
+			await m_notices.InviteRemovedAsync([me], groupID, GroupInviteRemovedReason.Declined);
 			return Result.Success();
 		}
 
 		// The owner moves a member between member and officer
-		public static async Task<Result<Empty>> SetRankAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, Int64 userID, SetRankRequest request)
+		public async Task<Result<Empty>> SetRankAsync(GroupCaller caller, Int64 groupID, Int64 userID, SetRankRequest request)
 		{
 			if (request.Rank is not (GroupRank.Member or GroupRank.Officer))
 			{
@@ -348,12 +368,12 @@ namespace GenOnlineService
 
 			Database.GroupInfo group;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				Failure? refused = CheckClan(current, caller, GroupRank.Owner, allowManage: false);
 				if (refused != null)
 				{
@@ -372,8 +392,8 @@ namespace GenOnlineService
 					return Result.Success();
 				}
 
-				await Database.GroupStore.SetRank(db, groupID, userID, request.Rank!.Value);
-				group = (await Database.Chat.GetGroup(db, groupID))!;
+				await m_groups.SetRank(db, groupID, userID, request.Rank!.Value);
+				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupRank, groupID, new { user_id = userID, rank = request.Rank.Value.ToString().ToLowerInvariant() });
 			}
@@ -382,12 +402,12 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await RealtimeOut.Users(group.MemberIDs).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			await m_notices.UpdatedAsync(group.MemberIDs, group, names);
 			return Result.Success();
 		}
 
 		// The owner hands the clan to another member and becomes an officer
-		public static async Task<Result<Empty>> TransferAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, TransferOwnerRequest request)
+		public async Task<Result<Empty>> TransferAsync(GroupCaller caller, Int64 groupID, TransferOwnerRequest request)
 		{
 			Int64 me = caller.Me;
 			if (request.UserId <= 0 || request.UserId == me)
@@ -397,12 +417,12 @@ namespace GenOnlineService
 
 			Database.GroupInfo group;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				Failure? refused = CheckClan(current, caller, GroupRank.Owner, allowManage: false);
 				if (refused != null)
 				{
@@ -417,7 +437,7 @@ namespace GenOnlineService
 				{
 					return Result.Fail(ErrorCodes.GroupNotOwner);
 				}
-				group = (await Database.Chat.GetGroup(db, groupID))!;
+				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupTransfer, groupID, new { from = me, to = request.UserId });
 			}
@@ -426,22 +446,22 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await RealtimeOut.Users(group.MemberIDs).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			await m_notices.UpdatedAsync(group.MemberIDs, group, names);
 			return Result.Success();
 		}
 
 		// Clan: the owner or groups.manage. Staff group: groups.manage. A friend group chat ends when its last member leaves.
-		public static async Task<Result<Empty>> DisbandAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID)
+		public async Task<Result<Empty>> DisbandAsync(GroupCaller caller, Int64 groupID)
 		{
 			Database.GroupInfo group;
 			IReadOnlyList<long> audience;
 			List<long> invitees;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				if (current == null)
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
@@ -464,7 +484,7 @@ namespace GenOnlineService
 
 				group = current;
 				audience = GroupAudience.Of(group);
-				invitees = (await db.ChatGroupInvites.AsNoTracking().Where(i => i.GroupID == groupID).Select(i => i.UserID).ToListAsync()).ToList();
+				invitees = await m_groups.InviteTargets(db, groupID);
 				await Database.GroupStore.Disband(db, groupID);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { kind = group.Group.Kind.ToString().ToLowerInvariant(), name = group.Group.Name, tag = group.Group.Tag, members = group.MemberIDs.Count });
 			}
@@ -477,16 +497,16 @@ namespace GenOnlineService
 			{
 				foreach (long userID in group.MemberIDs)
 				{
-					RealtimeNames.PublishClan(userID, null);
+					m_notices.ClanChanged(userID, null);
 				}
 			}
-			await RealtimeOut.Users(audience).GroupRemoved(new GroupRemovedEvent { GroupId = groupID, Reason = GroupRemovedReason.Removed });
-			await RealtimeOut.Users(invitees).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = groupID, Reason = GroupInviteRemovedReason.Revoked });
+			await m_notices.RemovedAsync(audience, groupID, GroupRemovedReason.Removed);
+			await m_notices.InviteRemovedAsync(invitees, groupID, GroupInviteRemovedReason.Revoked);
 			return Result.Success();
 		}
 
 		// groups.manage only: any kind of group
-		public static async Task<Result<Empty>> SetMemberLimitAsync(IDbContextFactory<AppDbContext> dbFactory, GroupCaller caller, Int64 groupID, MemberLimitRequest request)
+		public async Task<Result<Empty>> SetMemberLimitAsync(GroupCaller caller, Int64 groupID, MemberLimitRequest request)
 		{
 			if (!caller.Manage)
 			{
@@ -499,12 +519,12 @@ namespace GenOnlineService
 
 			Database.GroupInfo group;
 			Dictionary<long, (string Name, int Tag)> names;
-			SemaphoreSlim gate = GroupActions.GroupLock(groupID);
+			SemaphoreSlim gate = m_locks.Of(groupID);
 			await gate.WaitAsync();
 			try
 			{
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				Database.GroupInfo? current = await Database.Chat.GetGroup(db, groupID);
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+				Database.GroupInfo? current = await m_groups.GetGroup(db, groupID);
 				if (current == null)
 				{
 					return Result.NotFound("group");
@@ -515,7 +535,7 @@ namespace GenOnlineService
 				{
 					return Result.Invalid("member_limit");
 				}
-				group = (await Database.Chat.GetGroup(db, groupID))!;
+				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				if (group.Group.Kind != GroupKind.Chat)
 				{
@@ -527,26 +547,26 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await RealtimeOut.Users(GroupAudience.Of(group)).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			await m_notices.UpdatedAsync(GroupAudience.Of(group), group, names);
 			return Result.Success();
 		}
 
 		// Sends GroupInviteRemove expired to the invitees whose invite ran out, called on the reconcile tick
-		public static async Task ExpireInvitesAsync(IDbContextFactory<AppDbContext> dbFactory)
+		public async Task ExpireInvitesAsync()
 		{
 			List<ChatGroupInvite> expired;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				expired = await Database.GroupStore.TakeExpiredInvites(db, DateTime.UtcNow);
+				expired = await m_groups.TakeExpiredInvites(db, DateTime.UtcNow);
 			}
 			Database.ModerationActor system = new() { Kind = AuditActorKinds.Automation, Name = "system:group_invites", Source = ModerationSources.Realtime };
 			foreach (ChatGroupInvite invite in expired)
 			{
-				await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+				await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 				{
 					await GroupAudit.LogAsync(db, system, ModerationActions.GroupInviteExpire, invite.GroupID, new { user_id = invite.UserID, invited_by = invite.InvitedBy });
 				}
-				await RealtimeOut.User(invite.UserID).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = invite.GroupID, Reason = GroupInviteRemovedReason.Expired });
+				await m_notices.InviteRemovedAsync([invite.UserID], invite.GroupID, GroupInviteRemovedReason.Expired);
 			}
 		}
 
@@ -576,17 +596,8 @@ namespace GenOnlineService
 			return Result.Fail(needed == GroupRank.Owner ? ErrorCodes.GroupNotOwner : ErrorCodes.GroupNotOfficer);
 		}
 
-		internal static GroupInvite ToWireInvite(ChatGroupInvite invite, ChatGroup group, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new()
-		{
-			GroupId = group.ID,
-			Name = group.Name ?? String.Empty,
-			Tag = group.Tag ?? String.Empty,
-			InvitedBy = RealtimeMembers.Of(invite.InvitedBy, names),
-			ExpiresAt = invite.ExpiresAt
-		};
-
 		private static IReadOnlySet<string> ReservedTagKeys() => GroupRules.ReservedTagKeys(StaffRoles.Catalog.Roles.Values.Select(r => (r.Name, r.Tag)));
 
-		private static Failure? TagTextRefusal(string tag) => TextRules.TextChecks.NameRefusal(tag);
+		private Failure? TagTextRefusal(string tag) => m_textRules.Current.NameRefusal(tag);
 	}
 }

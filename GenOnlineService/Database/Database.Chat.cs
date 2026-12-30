@@ -359,6 +359,9 @@ namespace Database
 	{
 		public static Task<bool> RoomExists(AppDbContext db, long roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
 
+		// shortcut: forwards for the static clan and group actions, gone when they take the repository by constructor
+		private static readonly GroupRepository s_groups = new();
+
 		// shortcut: one forward to ChatLogRepository for the static case evidence, gone when Cases takes the repository by constructor
 		private static readonly ChatLogRepository s_logs = new();
 
@@ -492,77 +495,11 @@ namespace Database
 			return new GroupInfo(group, members, members.ToDictionary(id => id, id => id == ownerId ? GroupRank.Owner : GroupRank.Member));
 		}
 
-		public static async Task<GroupInfo?> GetGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default)
-		{
-			ChatGroup? group = await db.ChatGroups.AsNoTracking().FirstOrDefaultAsync(g => g.ID == groupId, cancellationToken);
-			if (group == null)
-			{
-				return null;
-			}
+		public static Task<GroupInfo?> GetGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_groups.GetGroup(db, groupId, cancellationToken);
 
-			var members = await db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupId).OrderBy(m => m.ID).Select(m => new { m.UserID, m.Rank }).ToListAsync(cancellationToken);
-			List<string> roles = await db.ChatGroupRoles.AsNoTracking().Where(r => r.GroupID == groupId).OrderBy(r => r.Role).Select(r => r.Role).ToListAsync(cancellationToken);
-			return new GroupInfo(group, members.Select(m => m.UserID).ToList(), members.ToDictionary(m => m.UserID, m => m.Rank), roles);
-		}
+		public static Task AddGroupMembers(AppDbContext db, long groupId, IReadOnlyList<long> userIds, CancellationToken cancellationToken = default) => s_groups.AddGroupMembers(db, groupId, userIds, cancellationToken);
 
-		// The groups the user is a member of, then the staff groups whose linked roles the user holds
-		public static async Task<List<GroupInfo>> GetGroupsOf(AppDbContext db, long userId, IReadOnlyCollection<string>? userRoles = null, CancellationToken cancellationToken = default)
-		{
-			List<long> groupIds = await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userId).OrderBy(m => m.ID).Select(m => m.GroupID).ToListAsync(cancellationToken);
-			if (userRoles is { Count: > 0 })
-			{
-				string[] roles = userRoles.ToArray();
-				List<long> viaRoles = await db.ChatGroupRoles.AsNoTracking().Where(r => roles.Contains(r.Role)).Select(r => r.GroupID).Distinct().OrderBy(id => id).ToListAsync(cancellationToken);
-				groupIds.AddRange(viaRoles.Where(id => !groupIds.Contains(id)));
-			}
-			if (groupIds.Count == 0)
-			{
-				return new List<GroupInfo>();
-			}
-
-			Dictionary<long, ChatGroup> groups = await db.ChatGroups.AsNoTracking().Where(g => groupIds.Contains(g.ID)).ToDictionaryAsync(g => g.ID, cancellationToken);
-			var members = await db.ChatGroupMembers.AsNoTracking().Where(m => groupIds.Contains(m.GroupID)).OrderBy(m => m.ID).Select(m => new { m.GroupID, m.UserID, m.Rank }).ToListAsync(cancellationToken);
-			ILookup<long, string> rolesByGroup = (await db.ChatGroupRoles.AsNoTracking().Where(r => groupIds.Contains(r.GroupID)).OrderBy(r => r.Role).Select(r => new { r.GroupID, r.Role }).ToListAsync(cancellationToken))
-				.ToLookup(r => r.GroupID, r => r.Role);
-			ILookup<long, (long UserID, GroupRank Rank)> byGroup = members.ToLookup(m => m.GroupID, m => (m.UserID, m.Rank));
-
-			return groupIds.Where(groups.ContainsKey).Select(id => new GroupInfo(groups[id], byGroup[id].Select(m => m.UserID).ToList(), byGroup[id].ToDictionary(m => m.UserID, m => m.Rank), rolesByGroup[id].ToList())).ToList();
-		}
-
-		// Explicit members only, the role holders of a staff group are checked by the caller
-		public static async Task<bool> IsGroupMember(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default)
-		{
-			return await db.ChatGroupMembers.AnyAsync(m => m.GroupID == groupId && m.UserID == userId, cancellationToken);
-		}
-
-		// Skips current members; the caller checks the size limit.
-		public static async Task AddGroupMembers(AppDbContext db, long groupId, IReadOnlyList<long> userIds, CancellationToken cancellationToken = default)
-		{
-			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
-			HashSet<long> current = (await db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupId).Select(m => m.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			try
-			{
-				foreach (long userId in userIds.Distinct().Where(id => !current.Contains(id)))
-				{
-					db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = groupId, UserID = userId, JoinedAt = now });
-					await db.SaveChangesAsync(cancellationToken);
-				}
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-		}
-
-		public static async Task<bool> RenameGroup(AppDbContext db, long groupId, string? name, CancellationToken cancellationToken = default)
-		{
-			if (name != null && (name.Length == 0 || name.Length > MaximumGroupNameLength))
-			{
-				throw new ArgumentOutOfRangeException(nameof(name));
-			}
-
-			return await db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.Name, name), cancellationToken) > 0;
-		}
+		public static Task<bool> RenameGroup(AppDbContext db, long groupId, string? name, CancellationToken cancellationToken = default) => s_groups.RenameGroup(db, groupId, name, cancellationToken);
 
 		// Passes ownership on and deletes the group when nobody is left. A staff group is never deleted and never changes owner, its audience is its roles too.
 		public static async Task<GroupLeaveResult> LeaveGroup(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default)

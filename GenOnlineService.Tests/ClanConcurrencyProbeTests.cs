@@ -162,7 +162,7 @@ public class ClanConcurrencyProbeTests
 		await using AppDbContext db = probe.Open();
 		await Database.GroupStore.AddInvites(db, clan, 1, [7], now, 25);
 
-		Assert.Equal(0, await Database.GroupStore.PurgeExpiredInvites(db, now.AddDays(7).AddHours(1)));
-		Assert.Equal(1, await Database.GroupStore.PurgeExpiredInvites(db, now.AddDays(7).AddDays(2)));
+		Assert.Equal(0, await new GroupRepository().PurgeExpiredInvites(db, now.AddDays(7).AddHours(1)));
+		Assert.Equal(1, await new GroupRepository().PurgeExpiredInvites(db, now.AddDays(7).AddDays(2)));
 	}
 }

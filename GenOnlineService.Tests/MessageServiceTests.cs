@@ -32,7 +32,7 @@ public class MessageServiceTests
 {
 	private readonly ChatRepository m_chat = new();
 
-	private static MessageService Service(ProbeDatabase probe) => new(new ProbeFactory(probe), new ChatRepository(), new ReportRepository(), new UserRepository(), new SessionRegistry());
+	private static MessageService Service(ProbeDatabase probe) => new(new ProbeFactory(probe), new ChatRepository(), new ReportRepository(), new UserRepository(), new GroupRepository(), new SessionRegistry());
 
 	private static Task<Failure?> Allowed(string permission) => Task.FromResult<Failure?>(null);
 

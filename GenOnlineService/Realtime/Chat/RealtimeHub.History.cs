@@ -91,7 +91,7 @@ namespace GenOnlineService.Realtime
 			}
 			else if (kind == "group")
 			{
-				if (!await GroupAudience.IsAudienceAsync(db, targetID, me))
+				if (!await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -135,7 +135,7 @@ namespace GenOnlineService.Realtime
 
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				if (kind == "group" && !await GroupAudience.IsAudienceAsync(db, targetID, me))
+				if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -247,9 +247,9 @@ namespace GenOnlineService.Realtime
 				blocked = await BlockedEitherWayAsync(db, me);
 				direct = await ListedDirectConversationsAsync(m_chat, db, me, blocked);
 				friendsSince = await Database.Social.GetFriendsSince(db, me);
-				groups = await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
+				groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
 				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
-				invites = await Database.GroupStore.GetInvitesOf(db, me, DateTime.UtcNow);
+				invites = await m_groups.GetInvitesOf(db, me, DateTime.UtcNow);
 
 				IEnumerable<long> people = direct.Select(c => c.OtherUserID)
 					.Concat(friendsSince.Keys)
@@ -278,7 +278,7 @@ namespace GenOnlineService.Realtime
 			{
 				Conversations = list,
 				Groups = groups.Select(g => ToWireGroup(g, names)).ToArray(),
-				Invites = invites.Select(i => ClanActions.ToWireInvite(i.Invite, i.Group, names)).ToArray()
+				Invites = invites.Select(i => ToWireInvite(i.Invite, i.Group, names)).ToArray()
 			};
 			foreach (ConversationsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
 			{
@@ -332,15 +332,19 @@ namespace GenOnlineService.Realtime
 			};
 		}
 
-		// Users the viewer blocked and users who blocked the viewer, read from the database so offline users count too
-		internal static async Task<HashSet<long>> BlockedEitherWayAsync(AppDbContext db, Int64 userID)
+		internal static GroupInvite ToWireInvite(ChatGroupInvite invite, ChatGroup group, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new()
 		{
-			List<long> ids = await db.Blocks.AsNoTracking()
-				.Where(b => b.UserId == userID || b.BlockedUserId == userID)
-				.Select(b => b.UserId == userID ? b.BlockedUserId : b.UserId)
-				.ToListAsync();
-			return ids.ToHashSet();
-		}
+			GroupId = group.ID,
+			Name = group.Name ?? String.Empty,
+			Tag = group.Tag ?? String.Empty,
+			InvitedBy = RealtimeMembers.Of(invite.InvitedBy, names),
+			ExpiresAt = invite.ExpiresAt
+		};
+
+		// shortcut: one forward to SocialRepository for the hub and the chat services, gone when they take the repository, by phase 11
+		internal static Task<HashSet<long>> BlockedEitherWayAsync(AppDbContext db, Int64 userID) => s_socialRows.BlockedEitherWay(db, userID);
+
+		private static readonly SocialRepository s_socialRows = new();
 
 		// Live names of online users, stored names of the others
 		internal static async Task<Dictionary<long, (string Name, int Tag)>> NamesAsync(AppDbContext db, IEnumerable<long> userIDs)

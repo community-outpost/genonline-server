@@ -1823,7 +1823,7 @@ namespace GenOnlineService
 						await using var db = await factory.CreateDbContextAsync();
 						await GenOnlineService.ClanDirectory.Reload(db);
 						await GenOnlineService.UndercoverDirectory.Reload(db);
-						await GenOnlineService.ClanActions.ExpireInvitesAsync(factory);
+						await app.Services.GetRequiredService<GenOnlineService.ClanService>().ExpireInvitesAsync();
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("catalog_reload", app.Logger, async () =>

@@ -38,14 +38,16 @@ namespace GenOnlineService
 		private readonly ChatRepository m_messages;
 		private readonly ReportRepository m_reports;
 		private readonly UserRepository m_users;
+		private readonly GroupRepository m_groups;
 		private readonly SessionRegistry m_sessions;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, SessionRegistry sessions)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, SessionRegistry sessions)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_reports = reports;
 			m_users = users;
+			m_groups = groups;
 			m_sessions = sessions;
 		}
 
@@ -97,7 +99,7 @@ namespace GenOnlineService
 
 				if (row.Kind == ChatMessageKinds.Group)
 				{
-					Database.GroupInfo? group = await Database.Chat.GetGroup(db, row.GroupID ?? -1);
+					Database.GroupInfo? group = await m_groups.GetGroup(db, row.GroupID ?? -1);
 					groupMembers = group == null ? new List<long>() : GroupAudience.Of(group).ToList();
 				}
 			}
@@ -190,7 +192,7 @@ namespace GenOnlineService
 
 			// a message the caller never received answers like an unknown one, so reports cannot probe for messages
 			bool received = row != null && (row.Kind == ChatMessageKinds.Group
-				? row.SenderID != me && await GroupAudience.IsAudienceAsync(db, row.GroupID ?? -1, me)
+				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me)
 				: ReceivedBy(row, me));
 			if (row == null || !received || ((await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && RealtimeHub.IsStaffConversation(me, row.SenderID))))
 			{
@@ -269,7 +271,7 @@ namespace GenOnlineService
 		private async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
 		{
 			bool blocked = (await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(player);
-			HashSet<long> groups = (await Database.Chat.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
+			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
 			List<ChatMessage> recent = await m_messages.GetRecentMessagesBy(db, player, EvidenceCandidates);
 
 			List<ChatMessage> seen = recent.Where(m => m.Kind switch
@@ -331,6 +333,7 @@ namespace GenOnlineService
 		public static IServiceCollection AddChat(this IServiceCollection services) => services
 			.AddSingleton<ChatRepository>()
 			.AddSingleton<ReportRepository>()
+			.AddSingleton<GroupRepository>()
 			.AddSingleton<MessageService>()
 			.AddSingleton<ChatLogRepository>()
 			.AddSingleton<Rest.ChatLogService>()
