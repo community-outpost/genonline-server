@@ -101,7 +101,7 @@ public class StaffFeedbackProbeTests
 	{
 		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1")], "test")) };
 		http.Request.QueryString = new QueryString(query);
-		return new StaffFeedbackController(new MatchesLegacyHttpTests.OneContextFactory(probe), new MatchesLegacyHttpTests.Grants(permissions)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return new StaffFeedbackController(ProbeServices.Feedback(new MatchesLegacyHttpTests.OneContextFactory(probe)), new MatchesLegacyHttpTests.Grants(permissions)) { ControllerContext = new ControllerContext { HttpContext = http } };
 	}
 
 	private static (int Status, JsonElement Body) Read(IActionResult result) => MatchesLegacyHttpTests.Read(result);
@@ -109,7 +109,7 @@ public class StaffFeedbackProbeTests
 	private static async Task<long> Add(AppDbContext db, long reporter, string category, string description, string version = "2026.12.4", string game = "zerohour", string faction = "none", long? match = null, string? map = null, DateTime? at = null)
 	{
 		var report = new FeedbackReport { ReporterID = reporter, Category = category, Faction = faction, Description = description, ClientVersion = version, Game = game, ExeCrc = 1, IniCrc = 2, MatchID = match, Map = map };
-		long id = await Database.Feedback.Add(db, report);
+		long id = await ProbeServices.FeedbackRows.Add(db, report);
 		if (at is DateTime when)
 		{
 			await db.FeedbackReports.Where(r => r.ID == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, when));

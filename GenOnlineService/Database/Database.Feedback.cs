@@ -123,96 +123,10 @@ namespace Database
 		// Long enough to follow a report across a few releases
 		public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
 
-		public static async Task<long> Add(AppDbContext db, FeedbackReport report, CancellationToken cancellationToken = default)
-		{
-			report.CreatedAt = new DateTime(DateTime.UtcNow.Ticks - (DateTime.UtcNow.Ticks % 10), DateTimeKind.Utc);
-			db.FeedbackReports.Add(report);
-			try
-			{
-				await db.SaveChangesAsync(cancellationToken);
-				return report.ID;
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-		}
-
 		// What the staff list filters on, where null leaves a field unfiltered and a null status hides the reports marked as spam
 		public sealed record Filter(string? Category = null, string? Game = null, string? Faction = null, string? ClientVersion = null, long? ReporterID = null, long? MatchID = null, string? Search = null, string? Status = null);
 
-		private static IQueryable<FeedbackReport> Where(AppDbContext db, Filter filter)
-		{
-			IQueryable<FeedbackReport> query = db.FeedbackReports.AsNoTracking();
-			if (filter.Category != null)
-			{
-				query = query.Where(r => r.Category == filter.Category);
-			}
-			if (filter.Game != null)
-			{
-				query = query.Where(r => r.Game == filter.Game);
-			}
-			if (filter.Faction != null)
-			{
-				query = query.Where(r => r.Faction == filter.Faction);
-			}
-			if (filter.ClientVersion != null)
-			{
-				query = query.Where(r => r.ClientVersion == filter.ClientVersion);
-			}
-			if (filter.ReporterID is long reporter)
-			{
-				query = query.Where(r => r.ReporterID == reporter);
-			}
-			if (filter.MatchID is long match)
-			{
-				query = query.Where(r => r.MatchID == match);
-			}
-			query = filter.Status != null ? query.Where(r => r.Status == filter.Status) : query.Where(r => r.Status != FeedbackStatuses.Spam);
-			if (filter.Search != null)
-			{
-				string search = filter.Search.ToLowerInvariant();
-				query = query.Where(r => r.Description.ToLower().Contains(search) || (r.Map != null && r.Map.ToLower().Contains(search)));
-			}
-			return query;
-		}
-
-		// Newest first
-		public static Task<List<FeedbackReport>> List(AppDbContext db, Filter filter, int skip, int take, CancellationToken cancellationToken = default) =>
-			Where(db, filter).OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
-
-		public static Task<int> Count(AppDbContext db, Filter filter, CancellationToken cancellationToken = default) =>
-			Where(db, filter).CountAsync(cancellationToken);
-
-		public static Task<FeedbackReport?> Get(AppDbContext db, long id, CancellationToken cancellationToken = default) =>
-			db.FeedbackReports.AsNoTracking().FirstOrDefaultAsync(r => r.ID == id, cancellationToken);
-
-		// Returns false when there is no such report, and open clears the reviewer and the time
-		public static async Task<bool> SetStatus(AppDbContext db, long id, string status, long reviewer, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			bool open = status == FeedbackStatuses.Open;
-			long? reviewedBy = open ? null : reviewer;
-			DateTime? reviewedAt = open ? null : new DateTime(utcNow.Ticks - (utcNow.Ticks % 10), DateTimeKind.Utc);
-			int changed = await db.FeedbackReports.Where(r => r.ID == id)
-				.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, status).SetProperty(r => r.ReviewedBy, reviewedBy).SetProperty(r => r.ReviewedAt, reviewedAt), cancellationToken);
-			return changed > 0;
-		}
-
-		// The times of the newest reports of a sender inside the window, newest first and at most take of them
-		public static Task<List<DateTime>> RecentTimes(AppDbContext db, long reporterID, DateTime since, int take, CancellationToken cancellationToken = default) =>
-			db.FeedbackReports.AsNoTracking().Where(r => r.ReporterID == reporterID && r.CreatedAt > since).OrderByDescending(r => r.CreatedAt).Take(take).Select(r => r.CreatedAt).ToListAsync(cancellationToken);
-
-		// The client versions reports came from, newest first, for the version filter
-		public static Task<List<string>> ClientVersions(AppDbContext db, int take = 30, CancellationToken cancellationToken = default) =>
-			db.FeedbackReports.AsNoTracking().Where(r => r.ClientVersion != "").GroupBy(r => r.ClientVersion)
-				.Select(g => new { Version = g.Key, Last = g.Max(r => r.CreatedAt) }).OrderByDescending(v => v.Last).Take(take).Select(v => v.Version).ToListAsync(cancellationToken);
-
-		public static async Task<int> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime cutoff = utcNow - Retention;
-			return await db.FeedbackReports.Where(e => e.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
-		}
-
+		// shortcut: for the account deletion in Database.Chat, moves to FeedbackRepository with it
 		public static async Task<int> DeleteUserData(AppDbContext db, long userId, CancellationToken cancellationToken = default)
 		{
 			return await db.FeedbackReports.Where(e => e.ReporterID == userId).ExecuteDeleteAsync(cancellationToken);

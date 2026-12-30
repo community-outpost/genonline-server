@@ -463,5 +463,19 @@ namespace GenOnlineService.Identity
 			await Database.PlayerRatings.Save(db, userId, ClientGames.ZeroHour, newEloData, cancellationToken);
 			return true;
 		}
+
+		// The staff name reset that left the player owing a name, null when no name is owed or a new account owes one
+		public async Task<AuditLogEntry?> NameResetEntry(AppDbContext db, Int64 userID)
+		{
+			DateTime? since = await db.Users.AsNoTracking().Where(u => u.ID == userID).Select(u => u.NameRequiredAt).FirstOrDefaultAsync();
+			if (since == null)
+			{
+				return null;
+			}
+			return await db.AuditLog.AsNoTracking()
+				.Where(e => e.Action == ModerationActions.NameReset && e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.CreatedAt >= since)
+				.OrderByDescending(e => e.ID)
+				.FirstOrDefaultAsync();
+		}
 	}
 }

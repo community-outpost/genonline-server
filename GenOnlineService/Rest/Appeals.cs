@@ -19,10 +19,8 @@
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
@@ -113,11 +111,11 @@ namespace GenOnlineService.Rest
 	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName)]
 	public sealed class MeAppealsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly AppealService m_appeals;
 
-		public MeAppealsController(IDbContextFactory<AppDbContext> dbFactory)
+		public MeAppealsController(AppealService appeals)
 		{
-			m_dbFactory = dbFactory;
+			m_appeals = appeals;
 		}
 
 		private Int64 Me => RealtimeClaims.UserID(User);
@@ -128,35 +126,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/me/sanctions")]
 		public async Task<IActionResult> List()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			return RestResults.Ok(await SanctionsOf(db, Me, DateTime.UtcNow, HttpContext.RequestAborted));
-		}
-
-		// the account page lists the same sanctions as the game
-		public static async Task<MySanctionsResponse> SanctionsOf(AppDbContext db, Int64 userID, DateTime now, CancellationToken cancellationToken = default)
-		{
-			List<Sanction> rows = (await Database.Moderation.GetSanctions(db, userID, activeOnly: false)).Where(s => s.Type is SanctionTypes.Mute or SanctionTypes.Ban).ToList();
-			Dictionary<long, Appeal> appeals = await Database.Appeals.ForSanctions(db, rows.Select(s => s.ID).ToArray(), cancellationToken);
-
-			return new MySanctionsResponse
-			{
-				Sanctions = rows.Select(s =>
-				{
-					appeals.TryGetValue(s.ID, out Appeal? appeal);
-					return new MySanctionResponse
-					{
-						Id = s.ID,
-						Type = s.Type,
-						Reason = String.IsNullOrEmpty(s.Reason) ? null : s.Reason,
-						CreatedAt = s.CreatedAt,
-						ExpiresAt = s.ExpiresAt,
-						LiftedAt = s.LiftedAt,
-						Active = s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now),
-						CanAppeal = appeal == null && Database.Appeals.CanAppeal(s, now),
-						Appeal = appeal == null ? null : AppealResponse.Of(appeal)
-					};
-				}).ToArray()
-			};
+			return RestResults.Ok(await m_appeals.SanctionsAsync(Me, HttpContext.RequestAborted));
 		}
 
 		[AllowBannedSession]
@@ -179,38 +149,22 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("body");
 			}
 
-			string text = body?.Text?.Trim() ?? "";
-			if (text.Length == 0 || text.Length > Database.Appeals.MaxTextLength)
-			{
-				return RestResults.Invalid("text");
-			}
-
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			(AppealOutcome outcome, Appeal? appeal) = await Database.Appeals.Open(db, Me, sanctionID, text, DateTime.UtcNow, HttpContext.RequestAborted);
-			return outcome switch
-			{
-				AppealOutcome.Done => RestResults.Created(AppealResponse.Of(appeal!)),
-				AppealOutcome.AlreadyAppealed => RestResults.Fail(RestCodes.AppealExists),
-				AppealOutcome.NotAppealable => RestResults.Fail(RestCodes.AppealNotAllowed),
-				_ => RestResults.NotFound("sanction")
-			};
+			Result<AppealResponse> opened = await m_appeals.OpenAsync(Me, sanctionID, body?.Text, HttpContext.RequestAborted);
+			return opened.Ok ? RestResults.Created(opened.Data!) : RestResults.Fail(new Failure(opened.Code!, opened.Params!));
 		}
 	}
 
 	// Reading needs appeals.review; a decision that lifts or shortens needs the permission of the sanction's type too
 	public sealed class StaffAppealsController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly AppealService m_appeals;
 
-		private readonly AccessControl m_access;
-		private readonly SanctionService m_sanctions;
-
-		public StaffAppealsController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AccessControl access, SanctionService sanctions) : base(authorization)
+		public StaffAppealsController(AppealService appeals, IAuthorizationService authorization) : base(authorization)
 		{
-			m_sanctions = sanctions;
-			m_access = access;
-			m_dbFactory = dbFactory;
+			m_appeals = appeals;
 		}
+
+		private static IActionResult Answer(Result<StaffAppealResponse> result) => result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 
 		private static readonly Dictionary<string, string> s_decisions = new Dictionary<string, string>(StringComparer.Ordinal)
 		{
@@ -237,10 +191,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(failure.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			List<Appeal> rows = await Database.Appeals.Queue(db, status, page.Skip, page.PerPage, HttpContext.RequestAborted);
-			Paging.WriteOffsetHeaders(HttpContext, page, await Database.Appeals.Count(db, status, HttpContext.RequestAborted));
-			return RestResults.Ok(new StaffAppealsResponse { Appeals = await Describe(db, rows) });
+			(int total, StaffAppealsResponse response) = await m_appeals.ListAsync(status, page, HttpContext.RequestAborted);
+			Paging.WriteOffsetHeaders(HttpContext, page, total);
+			return RestResults.Ok(response);
 		}
 
 		[AllowSignInCookie]
@@ -250,13 +203,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/appeals/{appealID:long}")]
 		public async Task<IActionResult> Get(long appealID)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			Appeal? appeal = await Database.Appeals.Get(db, appealID, HttpContext.RequestAborted);
-			if (appeal == null)
-			{
-				return RestResults.NotFound("appeal");
-			}
-			return RestResults.Ok((await Describe(db, new List<Appeal> { appeal }))[0]);
+			return Answer(await m_appeals.GetAsync(appealID, HttpContext.RequestAborted));
 		}
 
 		[AllowSignInCookie]
@@ -283,102 +230,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("reason");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			Appeal? appeal = await Database.Appeals.Get(db, appealID, HttpContext.RequestAborted);
-			Sanction? sanction = appeal == null ? null : await Database.Moderation.GetSanction(db, appeal.SanctionID);
-			if (appeal == null || sanction == null)
-			{
-				return RestResults.NotFound("appeal");
-			}
-
-			// staff never decide their own appeal, and lifting or shortening needs the permission that sets the sanction
-			if (appeal.UserID == Me)
-			{
-				return RestResults.Invalid("appeal");
-			}
-			if (status != AppealStatuses.Upheld
-				&& await RequirePermissionAsync(sanction.Type == SanctionTypes.Mute ? Permissions.ModerationMute : Permissions.ModerationBan) is Failure missing)
-			{
-				return ApiResults.Fail(missing);
-			}
-
-			// the devices are found before the decision and removed in its transaction, so a refused or lost claim removes nothing
-			HardwareUnlock? unlock = null;
-			if (body.RemoveHardware == true)
-			{
-				if (status != AppealStatuses.Lifted || sanction.Type != SanctionTypes.Ban || sanction.Source != AuthoritySources.Local)
-				{
-					return RestResults.Invalid("remove_hardware");
-				}
-				unlock = await m_sanctions.FindHardwareUnlockAsync(db, sanction, DateTime.UtcNow);
-				if (unlock.Refusal(Me) is Failure refused)
-				{
-					return ApiResults.Fail(refused);
-				}
-			}
-
-			Database.ModerationActor actor = SanctionActions.ApiActorOf(Me);
-			await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = unlock == null ? null : await db.Database.BeginTransactionAsync(HttpContext.RequestAborted);
-			AppealOutcome outcome = await Database.Appeals.Decide(db, appealID, status, reason, status == AppealStatuses.Shortened ? body.ExpiresAt?.ToUniversalTime() : null,
-				actor, DateTime.UtcNow, HttpContext.RequestAborted);
-			if (outcome == AppealOutcome.Done && unlock != null)
-			{
-				await unlock.RemoveAsync(db, reason, actor);
-				await transaction!.CommitAsync();
-			}
-			switch (outcome)
-			{
-				case AppealOutcome.Done:
-					break;
-				case AppealOutcome.AlreadyDecided:
-					return RestResults.Fail(RestCodes.AppealDecided);
-				case AppealOutcome.InvalidExpiry:
-					return RestResults.Invalid("expires_at");
-				default:
-					return RestResults.NotFound("appeal");
-			}
-
-			if (sanction.Type == SanctionTypes.Ban && status != AppealStatuses.Upheld)
-			{
-				// lets the player connect again without waiting for the reload tick
-				await m_access.Reload(db);
-			}
-
-			Appeal decided = (await Database.Appeals.Get(db, appealID, HttpContext.RequestAborted))!;
-			return RestResults.Ok((await Describe(db, new List<Appeal> { decided }))[0]);
-		}
-
-		private static async Task<StaffAppealResponse[]> Describe(AppDbContext db, List<Appeal> appeals)
-		{
-			Int64[] sanctionIDs = appeals.Select(a => a.SanctionID).ToArray();
-			Dictionary<long, Sanction> sanctions = await Database.Moderation.SanctionsByID(db, sanctionIDs);
-			Int64[] decidedBy = sanctions.Values.Select(s => s.ID).Concat(sanctions.Values.Select(s => s.ReplacesID).OfType<long>()).ToArray();
-			Dictionary<long, long> cases = await Database.Cases.FirstClosedOfSanctions(db, decidedBy);
-			IEnumerable<Int64> people = appeals.Select(a => a.UserID).Concat(appeals.Where(a => a.DecidedByID != null).Select(a => a.DecidedByID!.Value));
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, people);
-
-			return appeals.Select(a =>
-			{
-				sanctions.TryGetValue(a.SanctionID, out Sanction? s);
-				return new StaffAppealResponse
-				{
-					Id = a.ID,
-					SanctionId = a.SanctionID,
-					Player = RealtimeMembers.StaffOf(a.UserID, names),
-					Status = a.Status,
-					Text = a.Text,
-					CreatedAt = a.CreatedAt,
-					DecidedAt = a.DecidedAt,
-					DecisionReason = a.DecisionReason,
-					DecidedBy = a.DecidedByID is long decider ? RealtimeMembers.StaffOf(decider, names) : null,
-					SanctionType = s?.Type ?? "",
-					SanctionReason = String.IsNullOrEmpty(s?.Reason) ? null : s!.Reason,
-					SanctionCreatedAt = s?.CreatedAt ?? DateTime.UnixEpoch,
-					SanctionExpiresAt = s?.ExpiresAt,
-					SanctionLiftedAt = s?.LiftedAt,
-					CaseId = cases.TryGetValue(a.SanctionID, out long caseID) ? caseID : s?.ReplacesID is long replaced && cases.TryGetValue(replaced, out long earlier) ? earlier : null
-				};
-			}).ToArray();
+			return Answer(await m_appeals.DecideAsync(Me, appealID, status, reason, body.ExpiresAt, body.RemoveHardware == true, RequirePermissionAsync, HttpContext.RequestAborted));
 		}
 	}
 }

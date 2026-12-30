@@ -35,9 +35,11 @@ namespace GenOnlineService.Api
 		private readonly PlayerNames m_names;
 		private readonly LobbyManager m_lobbyManager;
 		private readonly MatchChat m_matchChat;
+		private readonly FeedbackService m_feedback;
 
-		public ProfileController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat) : base(authorization)
+		public ProfileController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat, FeedbackService feedback) : base(authorization)
 		{
+			m_feedback = feedback;
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_lobbyManager = lobbyManager;
@@ -99,7 +101,7 @@ namespace GenOnlineService.Api
 			{
 				return ApiResults.Fail(malformed.Value);
 			}
-			return ApiResults.Answer(await FeedbackActions.SubmitAsync(m_dbFactory, Me, body ?? new FeedbackRequest()));
+			return ApiResults.Answer(await m_feedback.SubmitAsync(Me, body ?? new FeedbackRequest()));
 		}
 
 		// 128 events fit in about 16 KB, larger bodies are refused before parsing

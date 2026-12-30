@@ -147,8 +147,8 @@ public class DeleteRecordProbeTests
 		Sanction ban = await AddSanction(db, player, SanctionTypes.Ban, null);
 		Sanction other = await AddSanction(db, player, SanctionTypes.Mute, DateTime.UtcNow.AddDays(1));
 
-		await Database.Appeals.Open(db, player, ban.ID, "please", DateTime.UtcNow);
-		await Database.Appeals.Open(db, player, other.ID, "please", DateTime.UtcNow);
+		await ProbeServices.AppealRows.Open(db, player, ban.ID, "please", DateTime.UtcNow);
+		await ProbeServices.AppealRows.Open(db, player, other.ID, "please", DateTime.UtcNow);
 		db.ChangeTracker.Clear();
 		db.SanctionEvidence.AddRange(
 			new SanctionEvidence { SanctionID = ban.ID, UserID = player, MatchID = 1, ObjectKey = SharedKey, CreatedAt = DateTime.UtcNow },

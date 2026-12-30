@@ -336,6 +336,13 @@ namespace GenOnlineService.Rest
 			return (rows, total, await Database.Users.UsernamesOf(db, userIDs));
 		}
 
+		// The integration whose app the client is, null for the service's own clients
+		public async Task<string?> IntegrationNameOf(string clientID)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			return await ClientStore.IntegrationNameOf(db, clientID);
+		}
+
 		// Other instances follow on the reconcile tick
 		public async Task ReloadClients()
 		{

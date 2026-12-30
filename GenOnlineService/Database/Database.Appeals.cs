@@ -85,9 +85,6 @@ namespace Database
 {
 	public static class Appeals
 	{
-		public static Task<int> OpenCountOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.Appeals.AsNoTracking().CountAsync(a => a.UserID == userID && a.Status == AppealStatuses.Open, cancellationToken);
-
 		public const int MaxTextLength = 2000;
 
 		// A player may appeal while the sanction is active and for this long after it ended
@@ -113,123 +110,9 @@ namespace Database
 			return ended == null || now - ended.Value <= Window;
 		}
 
-		public static async Task<Appeal?> ForSanction(AppDbContext db, Int64 sanctionID, CancellationToken cancellationToken = default)
-		{
-			return await db.Appeals.AsNoTracking().FirstOrDefaultAsync(a => a.SanctionID == sanctionID, cancellationToken);
-		}
+		// shortcut: for the staff counts and the overview, gone when they take the repository by constructor
+		private static readonly AppealRepository s_appeals = new();
 
-		public static async Task<Appeal?> Get(AppDbContext db, Int64 appealID, CancellationToken cancellationToken = default)
-		{
-			return await db.Appeals.AsNoTracking().FirstOrDefaultAsync(a => a.ID == appealID, cancellationToken);
-		}
-
-		public static async Task<Dictionary<Int64, Appeal>> ForSanctions(AppDbContext db, IReadOnlyCollection<Int64> sanctionIDs, CancellationToken cancellationToken = default)
-		{
-			return await db.Appeals.AsNoTracking().Where(a => sanctionIDs.Contains(a.SanctionID)).ToDictionaryAsync(a => a.SanctionID, cancellationToken);
-		}
-
-		public static async Task<List<Appeal>> Queue(AppDbContext db, string? status, int skip, int take, CancellationToken cancellationToken = default)
-		{
-			IQueryable<Appeal> query = db.Appeals.AsNoTracking();
-			if (status != null)
-			{
-				query = query.Where(a => a.Status == status);
-			}
-			return await query.OrderBy(a => a.CreatedAt).ThenBy(a => a.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
-		}
-
-		public static Task<int> Count(AppDbContext db, string? status, CancellationToken cancellationToken = default) =>
-			db.Appeals.AsNoTracking().Where(a => status == null || a.Status == status).CountAsync(cancellationToken);
-
-		public static async Task<(AppealOutcome Outcome, Appeal? Appeal)> Open(AppDbContext db, Int64 userID, Int64 sanctionID, string text, DateTime now, CancellationToken cancellationToken = default)
-		{
-			Sanction? sanction = await db.Sanctions.AsNoTracking().FirstOrDefaultAsync(s => s.ID == sanctionID && s.UserID == userID, cancellationToken);
-			if (sanction == null)
-			{
-				return (AppealOutcome.SanctionNotFound, null);
-			}
-			if (!CanAppeal(sanction, now))
-			{
-				return (AppealOutcome.NotAppealable, null);
-			}
-
-			Appeal appeal = new Appeal { SanctionID = sanctionID, UserID = userID, Text = text, CreatedAt = now };
-			ModerationActor actor = new ModerationActor { Kind = AuditActorKinds.User, UserID = userID, Name = $"user:{userID}", Source = ModerationSources.Api };
-			db.Appeals.Add(appeal);
-			db.AuditLog.Add(Moderation.Entry(actor, ModerationActions.AppealOpen, AuditTargetKinds.User, userID, null, new { sanction_id = sanctionID }, now));
-			try
-			{
-				await db.SaveChangesAsync(cancellationToken);
-			}
-			catch (DbUpdateException)
-			{
-				// the unique index on sanction_id: a second appeal, also a concurrent one
-				db.ChangeTracker.Clear();
-				if (await db.Appeals.AsNoTracking().AnyAsync(a => a.SanctionID == sanctionID, cancellationToken))
-				{
-					return (AppealOutcome.AlreadyAppealed, null);
-				}
-				throw;
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-			return (AppealOutcome.Done, appeal);
-		}
-
-		// Claimed with one conditional update, so two reviewers never both decide it.
-		public static async Task<AppealOutcome> Decide(AppDbContext db, Int64 appealID, string status, string reason, DateTime? expiresAt, ModerationActor actor, DateTime now, CancellationToken cancellationToken = default)
-		{
-			Appeal? appeal = await db.Appeals.AsNoTracking().FirstOrDefaultAsync(a => a.ID == appealID, cancellationToken);
-			if (appeal == null)
-			{
-				return AppealOutcome.AppealNotFound;
-			}
-			Sanction? sanction = await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == appeal.SanctionID, cancellationToken);
-			if (sanction == null)
-			{
-				return AppealOutcome.SanctionNotFound;
-			}
-
-			// The end changes on the tracked row now and is saved only with a successful claim, an ended sanction keeps its end
-			bool active = Moderation.IsActive(sanction, now);
-			if (status == AppealStatuses.Shortened
-				&& (expiresAt == null || (sanction.ExpiresAt != null && expiresAt >= sanction.ExpiresAt) || !(active ? Moderation.TrySetExpiry(sanction, expiresAt, now) : expiresAt > now)))
-			{
-				db.ChangeTracker.Clear();
-				return AppealOutcome.InvalidExpiry;
-			}
-
-			int claimed = await db.Appeals
-				.Where(a => a.ID == appealID && a.Status == AppealStatuses.Open)
-				.ExecuteUpdateAsync(s => s
-					.SetProperty(a => a.Status, status)
-					.SetProperty(a => a.DecidedAt, now)
-					.SetProperty(a => a.DecidedByID, actor.UserID)
-					.SetProperty(a => a.DecisionReason, reason), cancellationToken);
-			if (claimed == 0)
-			{
-				db.ChangeTracker.Clear();
-				return AppealOutcome.AlreadyDecided;
-			}
-
-			if (status == AppealStatuses.Lifted && active)
-			{
-				Moderation.Lift(sanction, reason, actor, now);
-			}
-
-			db.AuditLog.Add(Moderation.Entry(actor, ModerationActions.AppealDecide, AuditTargetKinds.User, appeal.UserID, reason,
-				new { appeal_id = appealID, sanction_id = sanction.ID, type = sanction.Type, decision = status, expires_at = status == AppealStatuses.Shortened ? expiresAt : null }, now));
-			try
-			{
-				await db.SaveChangesAsync(cancellationToken);
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-			return AppealOutcome.Done;
-		}
+		public static Task<int> Count(AppDbContext db, string? status, CancellationToken cancellationToken = default) => s_appeals.Count(db, status, cancellationToken);
 	}
 }

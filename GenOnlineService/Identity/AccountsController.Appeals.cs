@@ -50,32 +50,18 @@ namespace GenOnlineService.Identity
 				return redirect!;
 			}
 
-			string trimmed = text?.Trim() ?? "";
-			if (trimmed.Length == 0 || trimmed.Length > Database.Appeals.MaxTextLength)
+			if (AppealService.TextOf(text) == null)
 			{
 				return await AppealsView(400, user, "text", sanctionID, text);
 			}
-			AppealOutcome outcome;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				(outcome, _) = await Database.Appeals.Open(db, user.ID, sanctionID, trimmed, DateTime.UtcNow);
-			}
-			string code = outcome switch
-			{
-				AppealOutcome.Done => "sent",
-				AppealOutcome.AlreadyAppealed => "exists",
-				_ => "closed"
-			};
+			Result<AppealResponse> opened = await m_appeals.OpenAsync(user.ID, sanctionID, text);
+			string code = opened.Ok ? "sent" : opened.Code == RestCodes.AppealExists ? "exists" : "closed";
 			return LocalRedirect($"{AppealsPath}?{AnswerField}={code}");
 		}
 
 		private async Task<ContentResult> AppealsView(int status, User user, string? code, long typedFor, string? typed)
 		{
-			MySanctionsResponse mine;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				mine = await MeAppealsController.SanctionsOf(db, user.ID, DateTime.UtcNow);
-			}
+			MySanctionsResponse mine = await m_appeals.SanctionsAsync(user.ID);
 
 			var body = new StringBuilder();
 			string? answer = code switch

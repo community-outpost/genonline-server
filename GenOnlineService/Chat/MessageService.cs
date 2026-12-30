@@ -337,6 +337,7 @@ namespace GenOnlineService
 			.AddSingleton<MessageService>()
 			.AddSingleton<ChatLogRepository>()
 			.AddSingleton<Rest.ChatLogService>()
+			.AddFeedback()
 			.AddSingleton<ChatRetention>()
 			.AddSingleton<MatchChat>()
 			.AddSingleton<Realtime.ChatSending>()

@@ -27,7 +27,7 @@ namespace GenOnlineService.Rest
 {
 	// The review of players: the queue, who holds a case and how it is decided. The caller checked which signal kinds the staff member may review
 	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
-		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices)
+		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows)
 	{
 		private const int MatchesShown = 10;
 
@@ -378,7 +378,7 @@ namespace GenOnlineService.Rest
 			DateTime now = DateTime.UtcNow;
 			(DateTime CreatedAt, DateTime? LastSignInAt)? user = await userRows.SignUpAndSignInOf(db, userID, cancellationToken);
 			List<Sanction> sanctions = await sanctionRows.SanctionsOf(db, userID, cancellationToken);
-			int openAppeals = await Database.Appeals.OpenCountOf(db, userID, cancellationToken);
+			int openAppeals = await appealRows.OpenCountOf(db, userID, cancellationToken);
 			return new CaseStanding
 			{
 				AccountCreatedAt = user?.CreatedAt ?? DateTime.UnixEpoch,

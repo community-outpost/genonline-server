@@ -207,10 +207,10 @@ public class SanctionEscalateProbeTests
 			CreatedAt = DateTime.UtcNow, ResolvedAt = DateTime.UtcNow
 		});
 		await db.SaveChangesAsync();
-		(_, Appeal? appeal) = await Database.Appeals.Open(db, player, mute.ID, "please", DateTime.UtcNow);
+		(_, Appeal? appeal) = await ProbeServices.AppealRows.Open(db, player, mute.ID, "please", DateTime.UtcNow);
 
 		Assert.True((await ProbeServices.Sanctions(new OneContextFactory(probe)).EscalateAsync(SanctionActions.ApiActorOf(admin), mute.ID, Week, Granting(Permissions.ModerationBan))).Ok);
-		Assert.Equal(AppealOutcome.Done, await Database.Appeals.Decide(db, appeal!.ID, AppealStatuses.Lifted, "fine", null, SanctionActions.ApiActorOf(admin), DateTime.UtcNow));
+		Assert.Equal(AppealOutcome.Done, await ProbeServices.AppealRows.Decide(db, appeal!.ID, AppealStatuses.Lifted, "fine", null, SanctionActions.ApiActorOf(admin), DateTime.UtcNow));
 
 		Assert.Equal(new Database.ReporterScore(1, 1), (await ProbeServices.ReporterRows.For(db, [reporter]))[reporter]);
 	}

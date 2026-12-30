@@ -111,15 +111,15 @@ public class FeedbackTests
 	[Fact]
 	public void LimitsReportsPerPlayer()
 	{
-		FeedbackRateLimiter.Reset();
+		ProbeServices.FeedbackLimiter.Reset();
 		for (int i = 0; i < FeedbackRateLimiter.Reports; i++)
 		{
-			Assert.True(FeedbackRateLimiter.TryConsume(7, out _));
+			Assert.True(ProbeServices.FeedbackLimiter.TryConsume(7, out _));
 		}
-		Assert.False(FeedbackRateLimiter.TryConsume(7, out long retryAfterMs));
+		Assert.False(ProbeServices.FeedbackLimiter.TryConsume(7, out long retryAfterMs));
 		Assert.True(retryAfterMs > 0);
-		Assert.True(FeedbackRateLimiter.TryConsume(8, out _));
-		FeedbackRateLimiter.Reset();
+		Assert.True(ProbeServices.FeedbackLimiter.TryConsume(8, out _));
+		ProbeServices.FeedbackLimiter.Reset();
 	}
 
 	[Fact]
@@ -156,7 +156,7 @@ public class FeedbackTests
 	{
 		FeedbackReport report = FeedbackActions.Validate(Valid()).Data!;
 		report.ReporterID = reporter;
-		long id = await global::Database.Feedback.Add(db, report);
+		long id = await ProbeServices.FeedbackRows.Add(db, report);
 		await db.FeedbackReports.Where(r => r.ID == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, at).SetProperty(r => r.Status, status));
 	}
 
@@ -178,12 +178,12 @@ public class FeedbackTests
 			await AddAt(db, sender, now.AddHours(-23).AddMinutes(30 * i));
 		}
 
-		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, sender, Valid()));
+		long retryAfterMs = RetryAfterMsOf(await ProbeServices.Feedback(factory).SubmitAsync(sender, Valid()));
 		Assert.InRange(retryAfterMs, (long)TimeSpan.FromMinutes(59).TotalMilliseconds, (long)TimeSpan.FromHours(1).TotalMilliseconds);
 
 		await db.FeedbackReports.Where(r => r.ReporterID == sender && r.CreatedAt < now.AddHours(-22.75)).ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, now.AddHours(-30)));
-		Assert.True((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
-		Assert.False((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
+		Assert.True((await ProbeServices.Feedback(factory).SubmitAsync(sender, Valid())).Ok);
+		Assert.False((await ProbeServices.Feedback(factory).SubmitAsync(sender, Valid())).Ok);
 	}
 
 	[ProbeTheory]
@@ -204,8 +204,8 @@ public class FeedbackTests
 			await AddAt(db, spammer, now.AddDays(-7), FeedbackStatuses.Spam);
 			await AddAt(db, mixed, now.AddDays(-7), i == 0 ? FeedbackStatuses.Kept : FeedbackStatuses.Spam);
 		}
-		Assert.Equal(global::Database.FeedbackSenderBands.OftenSpam, (await global::Database.FeedbackSenderScores.For(db, [spammer]))[spammer].Band);
-		Assert.Equal(global::Database.FeedbackSenderBands.Mixed, (await global::Database.FeedbackSenderScores.For(db, [mixed]))[mixed].Band);
+		Assert.Equal(global::Database.FeedbackSenderBands.OftenSpam, (await ProbeServices.FeedbackRows.SenderScores(db, [spammer]))[spammer].Band);
+		Assert.Equal(global::Database.FeedbackSenderBands.Mixed, (await ProbeServices.FeedbackRows.SenderScores(db, [mixed]))[mixed].Band);
 
 		for (int i = 0; i < FeedbackDailyCap.OftenSpamReports; i++)
 		{
@@ -213,9 +213,9 @@ public class FeedbackTests
 			await AddAt(db, mixed, now.AddHours(-2 - i));
 		}
 
-		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, spammer, Valid()));
+		long retryAfterMs = RetryAfterMsOf(await ProbeServices.Feedback(factory).SubmitAsync(spammer, Valid()));
 		Assert.InRange(retryAfterMs, (long)TimeSpan.FromHours(19).TotalMilliseconds, (long)TimeSpan.FromHours(20).TotalMilliseconds);
-		Assert.True((await FeedbackActions.SubmitAsync(factory, mixed, Valid())).Ok);
+		Assert.True((await ProbeServices.Feedback(factory).SubmitAsync(mixed, Valid())).Ok);
 	}
 
 	[ProbeTheory]
@@ -229,9 +229,9 @@ public class FeedbackTests
 
 		for (int i = 0; i < FeedbackRateLimiter.Reports; i++)
 		{
-			Assert.True((await FeedbackActions.SubmitAsync(factory, sender, Valid())).Ok);
+			Assert.True((await ProbeServices.Feedback(factory).SubmitAsync(sender, Valid())).Ok);
 		}
-		long retryAfterMs = RetryAfterMsOf(await FeedbackActions.SubmitAsync(factory, sender, Valid()));
+		long retryAfterMs = RetryAfterMsOf(await ProbeServices.Feedback(factory).SubmitAsync(sender, Valid()));
 		Assert.InRange(retryAfterMs, 1, (long)FeedbackRateLimiter.Window.TotalMilliseconds);
 		await using AppDbContext db = probe.Open();
 		Assert.Equal(FeedbackRateLimiter.Reports, await db.FeedbackReports.CountAsync(r => r.ReporterID == sender));
@@ -248,7 +248,7 @@ public class FeedbackTests
 
 		FeedbackReport cleaned = FeedbackActions.Validate(Valid(description: "first\nsecond\0") with { MatchId = 9, Map = "Map\0", Frame = 600 }).Data!;
 		cleaned.ReporterID = 5;
-		long id = await global::Database.Feedback.Add(db, cleaned);
+		long id = await ProbeServices.FeedbackRows.Add(db, cleaned);
 		FeedbackReport stored = await db.FeedbackReports.AsNoTracking().SingleAsync(r => r.ID == id);
 		Assert.Equal("first\nsecond", stored.Description);
 		Assert.Equal("Map", stored.Map);
@@ -256,12 +256,12 @@ public class FeedbackTests
 
 		FeedbackReport other = FeedbackActions.Validate(Valid()).Data!;
 		other.ReporterID = 6;
-		long otherID = await global::Database.Feedback.Add(db, other);
+		long otherID = await ProbeServices.FeedbackRows.Add(db, other);
 
-		Assert.Equal(0, await global::Database.Feedback.PurgeExpired(db, DateTime.UtcNow));
+		Assert.Equal(0, await ProbeServices.FeedbackRows.PurgeExpired(db, DateTime.UtcNow));
 		Assert.Equal(1, await global::Database.Feedback.DeleteUserData(db, 5));
 		Assert.Equal(new[] { otherID }, await db.FeedbackReports.AsNoTracking().Select(r => r.ID).ToArrayAsync());
-		Assert.Equal(1, await global::Database.Feedback.PurgeExpired(db, DateTime.UtcNow + global::Database.Feedback.Retention + TimeSpan.FromMinutes(1)));
+		Assert.Equal(1, await ProbeServices.FeedbackRows.PurgeExpired(db, DateTime.UtcNow + global::Database.Feedback.Retention + TimeSpan.FromMinutes(1)));
 	}
 }
 

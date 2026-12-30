@@ -69,14 +69,13 @@ namespace GenOnlineService.Identity
 		private readonly GroupService m_groups;
 		private readonly EvasionCheck m_evasion;
 		private readonly Rest.ReporterService m_reporters;
-		// shortcut: for the clan, integration, appeal and report pages, whose actions are still static and take the factory
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Rest.AppealService m_appeals;
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, IDbContextFactory<AppDbContext> dbFactory)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals)
 		{
 			m_evasion = evasion;
 			m_reporters = reporters;
@@ -106,7 +105,7 @@ namespace GenOnlineService.Identity
 			m_social = social;
 			m_clans = clans;
 			m_groups = groups;
-			m_dbFactory = dbFactory;
+			m_appeals = appeals;
 		}
 
 		// no return address, or a foreign one: nothing serves /
@@ -760,8 +759,7 @@ namespace GenOnlineService.Identity
 		// A player whose name staff reset learns why before choosing a new one, a new account has no reset to explain
 		private async Task<string?> NameResetNotice(Int64 userID)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			AuditLogEntry? reset = await Database.Moderation.NameResetEntry(db, userID);
+			AuditLogEntry? reset = await m_names.OwedResetAsync(userID);
 			if (reset == null)
 			{
 				return null;
@@ -1124,11 +1122,7 @@ namespace GenOnlineService.Identity
 		};
 
 		// The integration whose app it is, for the consent page: the display name is the app's own choice, the integration name is staff's
-		private async Task<string?> IntegrationNameOf(string clientID)
-		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ClientStore.IntegrationNameOf(db, clientID);
-		}
+		private Task<string?> IntegrationNameOf(string clientID) => m_integrationClients.IntegrationNameOf(clientID);
 
 		// The host the player is sent on to, OpenIddict having matched the address to the client's registered ones. The ASCII form,
 		// so a lookalike name in another script shows as what it is

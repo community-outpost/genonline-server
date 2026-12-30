@@ -27,8 +27,9 @@ namespace GenOnlineService.Rest
 	// holds, privileged scopes stay on the host), and on top of them: a token carries machine permissions only, as a role permission
 	// on a token works on the staff routes and the player is not staff; a banned or inactive player and a disabled integration change
 	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
-	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The caller reloads the token or client cache
-	public sealed class IntegrationSelfService(IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin)
+	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The methods without a context reload the
+	// token or client cache; the others leave that to the caller
+	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin)
 	{
 		// the field names the rule that refused, for the message the profile page shows
 		private static ApiTokenAdminException Refused(string field) => new ApiTokenAdminException(field, Result.Invalid(field));
@@ -180,8 +181,60 @@ namespace GenOnlineService.Rest
 			}
 		}
 
-		public Task<List<string>> PermissionsOf(AppDbContext db, long integrationID) => integrations.PermissionsOf(db, integrationID);
+		// What the integration's page shows, null when the player is not linked to it
+		public async Task<IntegrationOverview?> OverviewAsync(long integrationID, long userID, DateTime now)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			ServiceAccount? integration = await FindAsync(db, integrationID, userID);
+			return integration == null ? null : new IntegrationOverview(integration, await integrations.PermissionsOf(db, integrationID), await integrations.LiveTokensOf(db, integrationID, now));
+		}
 
-		public Task<List<ApiToken>> LiveTokensOf(AppDbContext db, long integrationID, DateTime now) => integrations.LiveTokensOf(db, integrationID, now);
+		public async Task<HashSet<string>> TurnedOffByStaffAsync(long integrationID, IReadOnlyCollection<string> clientIDs)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			return await TurnedOffByStaffAsync(db, integrationID, clientIDs);
+		}
+
+		// Other instances follow on the reconcile tick, as after a change on the staff pages
+		public async Task<string> MintAsync(ApiTokenSettings settings, long integrationID, long userID, string name, List<string> scopes, string? allowedIPs, DateTime expiresAt)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			(_, string secret) = await MintAsync(db, settings, integrationID, userID, name, scopes, allowedIPs, expiresAt);
+			await ApiTokenCache.Reload(db);
+			return secret;
+		}
+
+		public async Task<string> RotateAsync(ApiTokenSettings settings, long integrationID, long userID, long tokenID, int overlapMinutes)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			(_, string secret) = await RotateAsync(db, settings, integrationID, userID, tokenID, overlapMinutes);
+			await ApiTokenCache.Reload(db);
+			return secret;
+		}
+
+		public async Task RevokeAsync(long integrationID, long userID, long tokenID)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await RevokeAsync(db, integrationID, userID, tokenID);
+			await ApiTokenCache.Reload(db);
+		}
+
+		public async Task<(IntegrationClientInfo Client, string? Secret)> CreateAppAsync(long integrationID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			(IntegrationClientInfo, string?) created = await CreateAppAsync(db, integrationID, userID, clientID, name, bConfidential, redirectUris);
+			await ClientRegistry.Reload(db);
+			return created;
+		}
+
+		public async Task<(IntegrationClientInfo Client, string? Secret)> UpdateAppAsync(long integrationID, long userID, string clientID, string? name = null, IReadOnlyList<string>? redirectUris = null, bool? bEnabled = null, bool bRotateSecret = false)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			(IntegrationClientInfo, string?) updated = await UpdateAppAsync(db, integrationID, userID, clientID, name, redirectUris, bEnabled, bRotateSecret);
+			await ClientRegistry.Reload(db);
+			return updated;
+		}
 	}
+
+	public sealed record IntegrationOverview(ServiceAccount Integration, List<string> Permissions, List<ApiToken> LiveTokens);
 }

@@ -173,11 +173,7 @@ namespace GenOnlineService.Identity
 
 			int requests = await m_social.IncomingRequestCountAsync(user.ID);
 			int clanInvites = await m_clans.OpenInviteCountAsync(user.ID);
-			bool integration;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				integration = await m_integrationMembers.IsLinkedAsync(db, user.ID);
-			}
+			bool integration = await m_integrationMembers.IsLinkedAsync(user.ID);
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };
 
 			// only a player linked to an integration sees its section
