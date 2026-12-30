@@ -31,6 +31,7 @@ namespace GenOnlineService.Rest
 	// and with chat.logs also every lobby and match. Lines go out under the rules of the hub (ChatSending), without a realtime session, so an open chat client or game stays connected
 	public sealed class StaffWebChatService
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatRepository m_messages;
@@ -47,8 +48,9 @@ namespace GenOnlineService.Rest
 		private readonly TextRules.TextRuleService m_textRules;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
 		{
+			m_audit = audit;
 			m_textRules = textRules;
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
@@ -262,7 +264,7 @@ namespace GenOnlineService.Rest
 			if (!own && logs)
 			{
 				rows = await m_logs.GetLog(db, filter.Kind, filter.ConversationID, filter.UserID, null, null, filter.BeforeID, limit + 1, cancellationToken);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, StaffChatLogs.AuditDetails(filter with { Limit = limit }));
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, StaffChatLogs.AuditDetails(filter with { Limit = limit }));
 				more = rows.Count > limit;
 				rows = rows.Take(limit).ToList();
 			}
@@ -517,7 +519,7 @@ namespace GenOnlineService.Rest
 				viewingFrom = away < ViewingGap ? ViewingFrom(me, start, opened) : null;
 				if (viewingFrom == null)
 				{
-					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start, away_s = (long)away.TotalSeconds });
+					await m_audit.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, web_chat = true, after_id = start, away_s = (long)away.TotalSeconds });
 					viewingFrom = start;
 				}
 				Viewing(me, viewingFrom.Value, opened);

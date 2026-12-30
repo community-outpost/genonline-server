@@ -127,15 +127,15 @@ public class BroadcastNoticeProbeTests
 	// The callers, apart from the checks above
 	private static async Task<(int Reached, string? Code)> Announce(ProbeDatabase probe, string? message)
 	{
-		Result<AnnouncementResponse> sent = await new AnnouncementService(new ProbeFactory(probe), ProbeServices.Broadcasts).SendAsync(s_staff, message);
+		Result<AnnouncementResponse> sent = await new AnnouncementService(new ProbeFactory(probe), ProbeServices.Audit, ProbeServices.Broadcasts).SendAsync(s_staff, message);
 		return (sent.Data?.DeliveredTo ?? 0, sent.Code);
 	}
 
 	private static Func<AppDbContext, Task> Motd() => new MotdUpdates(ProbeServices.Broadcasts).ReloadAsync;
 
-	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(), ProbeServices.Broadcasts);
+	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(ProbeServices.Audit), ProbeServices.Broadcasts);
 
-	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
+	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 	private static object? Mine(List<(string Group, string Method, object? Event)> sent, string method) =>
 		Assert.Single(sent, s => s.Group == RealtimeGroups.UserGame(Player) && s.Method == method).Event;

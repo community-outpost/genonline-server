@@ -289,6 +289,7 @@ namespace GenOnlineService.TextRules
 		{
 			services.AddBroadcasts();
 			services.TryAddSingleton<TextRuleRepository>();
+			services.TryAddSingleton<AuditRepository>();
 			services.TryAddSingleton<TextRuleService>();
 			return services;
 		}

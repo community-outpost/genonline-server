@@ -34,6 +34,7 @@ namespace GenOnlineService.Catalog
 		public static IServiceCollection AddCatalogs(this IServiceCollection services)
 		{
 			services.TryAddSingleton<CatalogSignals>();
+			services.TryAddSingleton<AuditRepository>();
 			services.TryAddSingleton<FlagRepository>();
 			services.TryAddSingleton<FlagCatalog>();
 			services.TryAddSingleton<FlagService>();

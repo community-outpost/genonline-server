@@ -83,7 +83,7 @@ public class ModeratorStatsProbeTests
 		await Give(db, warden, Third, SanctionTypes.Kick, now.AddDays(-1), kind: AuditActorKinds.Cli);
 		foreach (long editor in new[] { chief, warden })
 		{
-			db.AuditLog.Add(Database.Moderation.Entry(SanctionActions.ApiActorOf(editor), ModerationActions.SanctionEdit, AuditTargetKinds.User, Third, "longer",
+			db.AuditLog.Add(Database.AuditEntries.Of(SanctionActions.ApiActorOf(editor), ModerationActions.SanctionEdit, AuditTargetKinds.User, Third, "longer",
 				new { sanction_id = edited.ID, type = SanctionTypes.Ban, from = new { expires_at = (DateTime?)null, reason = "x" }, to = new { expires_at = (DateTime?)null, reason = "y" } }, now));
 		}
 

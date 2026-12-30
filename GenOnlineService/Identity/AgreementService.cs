@@ -37,12 +37,14 @@ namespace GenOnlineService.Identity
 			("service", 2)
 		];
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly AgreementsSettings m_settings;
 		private readonly UserRepository m_accounts;
 
-		public AgreementService(IDbContextFactory<AppDbContext> dbFactory, AccountsSettings settings, UserRepository accounts)
+		public AgreementService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, AccountsSettings settings, UserRepository accounts)
 		{
+			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_settings = settings.Agreements;
 			m_accounts = accounts;
@@ -108,7 +110,7 @@ namespace GenOnlineService.Identity
 
 			DateTime now = DateTime.UtcNow;
 			m_accounts.AddAgreement(db, new UserAgreement { UserID = userID, Document = document, Version = version, AgreedAt = now });
-			Database.Moderation.AddAuditRow(db, new AuditLogEntry
+			m_audit.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = now,
 				ActorKind = AuditActorKinds.User,

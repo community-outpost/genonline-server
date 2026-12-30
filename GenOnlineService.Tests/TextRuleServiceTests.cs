@@ -111,6 +111,6 @@ namespace GenOnlineService.Tests
 			Assert.Equal([TextRuleAudit.Seed, TextRuleAudit.TermAdd, TextRuleAudit.TermUpdate, TextRuleAudit.ExceptionAdd, TextRuleAudit.ExceptionRemove, TextRuleAudit.TableUpdate, TextRuleAudit.TermRemove], await Audit(probe));
 		}
 
-		private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(), ProbeServices.Broadcasts);
+		private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(ProbeServices.Audit), ProbeServices.Broadcasts);
 	}
 }

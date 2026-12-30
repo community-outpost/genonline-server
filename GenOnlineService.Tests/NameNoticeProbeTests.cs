@@ -136,7 +136,7 @@ public class NameNoticeProbeTests
 
 	private static User User(long id, string name) => new() { ID = id, Username = name, UsernameNormalized = NameNormalizer.Normalize(name), NameTag = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
 
-	private static PlayerNames Names(ProbeDatabase probe, GenOnlineService.TextRules.TextRuleService? rules = null) => new(new ProbeFactory(probe), new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, ProbeServices.Clients), ProbeServices.Access, ProbeServices.NameNotices, rules ?? ProbeServices.TextRules(new ProbeFactory(probe)));
+	private static PlayerNames Names(ProbeDatabase probe, GenOnlineService.TextRules.TextRuleService? rules = null) => new(new ProbeFactory(probe), ProbeServices.Audit, new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, ProbeServices.Clients), ProbeServices.Access, ProbeServices.NameNotices, rules ?? ProbeServices.TextRules(new ProbeFactory(probe)));
 
 	private static Task Reload(AppDbContext db) => new MemberDirectories(new GroupRepository(), ProbeServices.UserRows, ProbeServices.NameNotices).ReloadAsync(db);
 

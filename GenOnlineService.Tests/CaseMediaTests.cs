@@ -543,10 +543,10 @@ public class CaseMediaTests
 			// one, 90 days after what holds it ended (tested below)
 			await using (AppDbContext db = probe.Open())
 			{
-				await new ChatRetention(new ChatRepository(), new ReportRepository(), new GroupRepository(), ProbeServices.FeedbackRows, new MatchEventRepository(), new ConnectionReportRepository()).PurgeAsync(db, DateTime.UtcNow.AddDays(60));
+				await new ChatRetention(new ChatRepository(), new ReportRepository(), new GroupRepository(), ProbeServices.FeedbackRows, new MatchEventRepository(), new ConnectionReportRepository(ProbeServices.Audit)).PurgeAsync(db, DateTime.UtcNow.AddDays(60));
 				Assert.False(await db.PlayerReports.AnyAsync(r => r.ID == staff.ReportID));
 				await ProbeServices.SanctionRows.PurgeEndedTargets(db, DateTime.UtcNow.AddYears(3));
-				(int sanctions, _) = await Database.Moderation.PurgeExpired(db, DateTime.UtcNow.AddYears(3));
+				int sanctions = await ProbeServices.SanctionRows.PurgeExpired(db, DateTime.UtcNow.AddYears(3));
 				Assert.True(sanctions >= 1);
 				Assert.False(await db.Sanctions.AnyAsync(s => s.ID == sanctionID));
 			}

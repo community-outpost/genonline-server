@@ -159,12 +159,14 @@ namespace GenOnlineService.Flags
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
 		private static readonly ILogger s_seedLog = AppLog.For(typeof(FlagSeed));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly FlagRepository m_flags;
 		private readonly Catalog.CatalogSignals m_signals;
 
-		public FlagService(IDbContextFactory<AppDbContext> dbFactory, FlagRepository flags, Catalog.CatalogSignals signals)
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, FlagRepository flags, Catalog.CatalogSignals signals)
 		{
+			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_flags = flags;
@@ -239,7 +241,7 @@ namespace GenOnlineService.Flags
 				return (null, Result.Fail(FlagCodes.Exists, new { flag.Key }));
 			}
 			db.ChangeTracker.Clear();
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Create, AuditTargetKinds.Flag, null, null, new { key = flag.Key, after = JsonNode.Parse(row.Definition) });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Create, AuditTargetKinds.Flag, null, null, new { key = flag.Key, after = JsonNode.Parse(row.Definition) });
 			await tx.CommitAsync();
 			return (ToDraft(row), null);
 		}
@@ -327,7 +329,7 @@ namespace GenOnlineService.Flags
 			}
 			db.ChangeTracker.Clear();
 
-			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Flag, null, null, new
+			await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.Flag, null, null, new
 			{
 				key,
 				before = JsonNode.Parse(beforeDefinition),
@@ -449,7 +451,7 @@ namespace GenOnlineService.Flags
 			{
 				return (null, failure);
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, null, null, new { keys = flags!.Select(f => f.Key).ToArray() });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, null, null, new { keys = flags!.Select(f => f.Key).ToArray() });
 			await tx.CommitAsync();
 			return (await ListDraft(db), null);
 		}
@@ -474,7 +476,7 @@ namespace GenOnlineService.Flags
 			{
 				return (null, replaced);
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Reset, AuditTargetKinds.Flag, null, null, new { revision = current?.Number });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Reset, AuditTargetKinds.Flag, null, null, new { revision = current?.Number });
 			await tx.CommitAsync();
 			return (await ListDraft(db), null);
 		}
@@ -620,7 +622,7 @@ namespace GenOnlineService.Flags
 						return;
 					}
 				}
-				await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, revision?.Number, FlagSeed.TopUpComment, new
+				await m_audit.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, revision?.Number, FlagSeed.TopUpComment, new
 				{
 					top_up = true,
 					revision = revision?.Number,
@@ -709,7 +711,7 @@ namespace GenOnlineService.Flags
 			}
 
 			List<FlagChange> changes = Diff(current == null ? null : JsonNode.Parse(current.Document), document);
-			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.FlagRevision, revision.Number, revision.Comment, new
+			await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.FlagRevision, revision.Number, revision.Comment, new
 			{
 				rollback_of = rollbackOf,
 				changes = changes.Select(c => new { c.Key, c.Change, c.Fields }).ToArray()

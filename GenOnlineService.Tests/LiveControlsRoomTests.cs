@@ -174,7 +174,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
+		var rooms = new RoomService(new OneContextFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 		Result<Empty> set = await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 30, Locked = true, Reason = "raid" });
 
@@ -206,7 +206,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
+		var rooms = new RoomService(new OneContextFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 		Assert.Equal(ErrorCodes.NotFound, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), 501, new RoomModerationRequest { Locked = true })).Code);
 		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = RoomService.MaximumSlowModeS + 1 })).Code);
@@ -246,7 +246,7 @@ public class LiveControlsRoomProbeTests
 		RealtimeOut.Initialize(new RecordingHub(sent));
 		try
 		{
-			Result<RoomClearResponse> cleared = await new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals).ClearAsync(SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
+			Result<RoomClearResponse> cleared = await new RoomService(new OneContextFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals).ClearAsync(SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
 
 			Assert.True(cleared.Ok, cleared.Code);
 			Assert.Equal(3, cleared.Data!.Cleared);
@@ -279,7 +279,7 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
+		var rooms = new RoomService(new OneContextFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 		var actor = SanctionActions.ApiActorOf(42);
 
 		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { SinceS = 3600 })).Code);

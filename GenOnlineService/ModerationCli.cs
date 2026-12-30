@@ -61,7 +61,8 @@ namespace GenOnlineService
 		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
 		private static readonly ChatRepository s_messages = new();
 		private static readonly ReportRepository s_reports = new();
-		private static readonly ConnectionReportRepository s_connections = new();
+		private static readonly AuditRepository s_audit = new();
+		private static readonly ConnectionReportRepository s_connections = new(s_audit);
 
 		private const int MaximumBanDays = 36500;
 		private const int ReportListLimit = 200;
@@ -423,7 +424,7 @@ namespace GenOnlineService
 				PlayerReport report = await s_reports.GetReport(db, reportID) ?? throw new CliException($"Report {reportID} does not exist.");
 
 				// reading a report shows chat, so every read is logged before anything is printed
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ReportView, AuditTargetKinds.Report, reportID, null, new { message_id = report.MessageID, reported_user_id = report.ReportedUserID });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.ReportView, AuditTargetKinds.Report, reportID, null, new { message_id = report.MessageID, reported_user_id = report.ReportedUserID });
 
 				string resolved = report.ResolvedAt == null ? String.Empty : $" {report.ResolvedAt:yyyy-MM-dd HH:mm} UTC by {Who(report.ResolvedByKind, report.ResolvedByID)} ({report.ResolutionNote})";
 				Console.WriteLine($"report {report.ID}  {report.Status}{resolved}  {Subject(report)}  by user {report.ReporterID}  {report.CreatedAt:yyyy-MM-dd HH:mm} UTC  {report.Reason}");
@@ -472,7 +473,7 @@ namespace GenOnlineService
 					return 0;
 				}
 
-				await Database.Moderation.LogAction(db, actor, ModerationActions.ReportClose, AuditTargetKinds.Report, reportID, reason, new { status });
+				await s_audit.LogAction(db, actor, ModerationActions.ReportClose, AuditTargetKinds.Report, reportID, reason, new { status });
 				Console.WriteLine($"Resolved report {reportID} as {status}.");
 				return 0;
 			}
@@ -496,7 +497,7 @@ namespace GenOnlineService
 				ChatMessage message = await s_messages.GetMessage(db, messageID) ?? throw new CliException($"Message {messageID} does not exist.");
 
 				// the audit row is written first and a failed write stops the lookup
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.MessageLookup, AuditTargetKinds.Message, messageID, reason, new { kind = message.Kind });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.MessageLookup, AuditTargetKinds.Message, messageID, reason, new { kind = message.Kind });
 				Console.WriteLine(Describe(message));
 				return 0;
 			}
@@ -528,7 +529,7 @@ namespace GenOnlineService
 				await RequireUser(db, actor.UserID!.Value);
 
 				string targetKind = verb == "player" ? AuditTargetKinds.User : AuditTargetKinds.Lobby;
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, id, reason, new { by = verb });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, id, reason, new { by = verb });
 
 				List<ConnectionReport> rows = verb == "player"
 					? await s_connections.GetByPlayer(db, id)

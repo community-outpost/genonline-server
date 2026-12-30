@@ -37,6 +37,7 @@ namespace GenOnlineService
 	// Groups of every kind; what only clans or only staff groups do goes to their services
 	public sealed class GroupService
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
@@ -48,8 +49,9 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public GroupService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
+		public GroupService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
 		{
+			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
 			m_groups = groups;
@@ -214,10 +216,10 @@ namespace GenOnlineService
 
 				if (kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = userID, reason = "removed" });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = userID, reason = "removed" });
 					if (remaining == null)
 					{
-						await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_removed" });
+						await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_removed" });
 					}
 				}
 			}
@@ -321,7 +323,7 @@ namespace GenOnlineService
 				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				if (group.Group.Kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { name = request.Name.Value });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { name = request.Name.Value });
 				}
 			}
 			finally
@@ -362,10 +364,10 @@ namespace GenOnlineService
 
 				if (kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = me, reason = "left" });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = me, reason = "left" });
 					if (result.Remaining == null)
 					{
-						await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_left" });
+						await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_left" });
 					}
 				}
 			}
@@ -436,12 +438,5 @@ namespace GenOnlineService
 				&& !name.Any(Char.IsControl)
 				&& String.Equals(TextSanitizer.Clean(name, Database.Chat.MaximumGroupNameLength), name, StringComparison.Ordinal);
 		}
-	}
-
-	// Every clan and staff group change leaves an audit row, ids and rank words only
-	internal static class GroupAudit
-	{
-		public static Task LogAsync(AppDbContext db, Database.ModerationActor actor, string action, Int64 groupID, object? details = null) =>
-			Database.Moderation.LogAction(db, actor, action, AuditTargetKinds.Group, groupID, null, details);
 	}
 }

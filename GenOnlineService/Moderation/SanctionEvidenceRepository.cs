@@ -136,7 +136,7 @@ namespace GenOnlineService
 				}
 			}
 
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.SanctionEvidence, AuditTargetKinds.User, sanction.UserID, null,
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.SanctionEvidence, AuditTargetKinds.User, sanction.UserID, null,
 				new { sanction_id = sanctionID, match_id = matchID, files = held.Count, missing }, utcNow));
 			await db.SaveChangesAsync(cancellationToken);
 

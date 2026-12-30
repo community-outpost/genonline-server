@@ -30,6 +30,7 @@ namespace GenOnlineService.Realtime
 	// The rules of sending chat, shared by the realtime hub and the staff web chat
 	public sealed class ChatSending
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatRepository m_messages;
@@ -43,8 +44,9 @@ namespace GenOnlineService.Realtime
 		private readonly SanctionRepository m_sanctions;
 		private readonly Identity.UserRepository m_users;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
 		{
+			m_audit = audit;
 			m_users = users;
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
@@ -179,7 +181,7 @@ namespace GenOnlineService.Realtime
 				// ids only, the audit row never holds the chat text
 				if (route.StaffRecipient is Int64 staffTarget)
 				{
-					await Database.Moderation.LogAction(db, SanctionActions.ActorOf(author), ModerationActions.StaffMessage, AuditTargetKinds.User, staffTarget, null, new { message_id = stored.ID });
+					await m_audit.LogAction(db, SanctionActions.ActorOf(author), ModerationActions.StaffMessage, AuditTargetKinds.User, staffTarget, null, new { message_id = stored.ID });
 				}
 			}
 

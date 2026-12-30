@@ -74,7 +74,7 @@ namespace GenOnlineService.Identity
 				existing.LinkedBy = actor.Name;
 				existing.LinkedAt = now;
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.DiscordBotLink, AuditTargetKinds.User, userID, null, new { discord_user_id = discordUserID.ToString(), previous = previous?.ToString() }, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.DiscordBotLink, AuditTargetKinds.User, userID, null, new { discord_user_id = discordUserID.ToString(), previous = previous?.ToString() }, now));
 
 			try
 			{
@@ -99,7 +99,7 @@ namespace GenOnlineService.Identity
 			}
 
 			db.DiscordBotLinks.Remove(existing);
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.DiscordBotUnlink, AuditTargetKinds.User, userID, null, new { discord_user_id = existing.DiscordUserID.ToString() }, DateTime.UtcNow));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.DiscordBotUnlink, AuditTargetKinds.User, userID, null, new { discord_user_id = existing.DiscordUserID.ToString() }, DateTime.UtcNow));
 			await db.SaveChangesAsync();
 			return true;
 		}

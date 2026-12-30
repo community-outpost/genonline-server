@@ -28,7 +28,7 @@ using System.Text.Json;
 namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
-	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
+	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
 		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks, RoleRepository roles)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
@@ -212,7 +212,7 @@ namespace GenOnlineService.Rest
 		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
 		private async Task<Dictionary<long, List<PortalSanctionEdit>>> SanctionEditsAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
 		{
-			List<AuditLogEntry> rows = await Database.Moderation.SanctionEditRowsOf(db, userID, cancellationToken);
+			List<AuditLogEntry> rows = await audit.SanctionEditRowsOf(db, userID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, rows.Where(r => r.ActorID != null).Select(r => r.ActorID!.Value).ToHashSet());
 
 			var edits = new Dictionary<long, List<PortalSanctionEdit>>();
@@ -253,7 +253,7 @@ namespace GenOnlineService.Rest
 			if (automated.Count > 0)
 			{
 				List<DateTime> times = automated.Select(s => s.CreatedAt).Distinct().ToList();
-				rows = (await Database.Moderation.AutomationRowsAt(db, userID, times, cancellationToken))
+				rows = (await audit.AutomationRowsAt(db, userID, times, cancellationToken))
 					.Select(e => (e.CreatedAt, e.Action, e.Actor)).ToList();
 			}
 			return made.ToDictionary(s => s.ID, s => (s.CreatedByKind,
@@ -272,7 +272,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("user");
 			}
 
-			await Database.Moderation.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
+			await audit.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
 
 			List<UserIdentity> identities = await users.IdentitiesByProvider(db, userID, cancellationToken);
 			Database.LastSession? last = await inspection.GetLastSession(db, userID, cancellationToken);
@@ -280,7 +280,7 @@ namespace GenOnlineService.Rest
 			if (raw)
 			{
 				// every reveal is a row, unlike the inspection window; a failed write shows nothing
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.User, userID, null,
+				await audit.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.User, userID, null,
 					new { devices = devices.Count(d => d.ValueRaw != null) });
 			}
 			List<Database.InspectedAddress> addresses = await inspection.GetAddresses(db, userID, cancellationToken);

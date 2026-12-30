@@ -25,6 +25,7 @@ namespace GenOnlineService.Names
 	// Every rename (PATCH /api/v1/me, PATCH /api/v1/players/:id, the Discord bot): this environment owns names and tags
 	public sealed class PlayerNames
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly DisplayNameRepository m_names;
 		private readonly UserRepository m_users;
@@ -33,8 +34,9 @@ namespace GenOnlineService.Names
 		private readonly INameNotices m_notices;
 		private readonly TextRules.TextRuleService m_textRules;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
 		{
+			m_audit = audit;
 			m_textRules = textRules;
 			m_users = users;
 			m_dbFactory = dbFactory;
@@ -145,7 +147,7 @@ namespace GenOnlineService.Names
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 				(string Name, int Tag)? after = await m_names.Get(db, target);
-				await Database.Moderation.LogAction(db, actor, ModerationActions.Rename, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
+				await m_audit.LogAction(db, actor, ModerationActions.Rename, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
 				{
 					from = Database.DisplayNames.Format(before.Value.Name, before.Value.Tag),
 					to = after == null ? name : Database.DisplayNames.Format(after.Value.Name, after.Value.Tag)
@@ -174,7 +176,7 @@ namespace GenOnlineService.Names
 					return Result.NotFound("user");
 				}
 
-				await Database.Moderation.LogAction(db, actor, ModerationActions.NameReset, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
+				await m_audit.LogAction(db, actor, ModerationActions.NameReset, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
 				{
 					from = Database.DisplayNames.Format(change.OldName, change.OldTag),
 					to = Database.DisplayNames.Format(change.NewName, change.NewTag)

@@ -26,7 +26,7 @@ namespace GenOnlineService.Identity
 {
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
-	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
 		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion, MatchRepository matchRows, StaffRoleReload roles, DeviceRepository devices)
 	{
 		public const string PasswordResetAction = "password_reset";
@@ -63,7 +63,7 @@ namespace GenOnlineService.Identity
 			user.PasswordHash = new PasswordHasher<User>().HashPassword(user, chosen);
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, PasswordResetAction);
-			Database.Moderation.AddAuditRow(db, Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
+			audit.AddAuditRow(db, Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			await EndLive(db, userID, live, tokens, "password reset");
@@ -78,7 +78,7 @@ namespace GenOnlineService.Identity
 			user.AuthenticatorKey = null;
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, TwoFactorResetAction);
-			Database.Moderation.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
+			audit.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
 			await users.DeleteRecoveryCodes(db, userID);
 			await transaction.CommitAsync();
@@ -253,7 +253,7 @@ namespace GenOnlineService.Identity
 			int matches = await matchRows.RemoveNameOf(db, userID, cancellationToken);
 
 			// no name: the staff log outlives the erasure
-			Database.Moderation.AddEntry(db, actor, AccountErasure.Action, AuditTargetKinds.User, userID, reason,
+			audit.AddEntry(db, actor, AccountErasure.Action, AuditTargetKinds.User, userID, reason,
 				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now);
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);

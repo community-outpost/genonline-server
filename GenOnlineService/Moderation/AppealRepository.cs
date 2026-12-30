@@ -64,7 +64,7 @@ namespace GenOnlineService
 			Appeal appeal = new Appeal { SanctionID = sanctionID, UserID = userID, Text = text, CreatedAt = now };
 			Database.ModerationActor actor = new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = userID, Name = $"user:{userID}", Source = ModerationSources.Api };
 			db.Appeals.Add(appeal);
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.AppealOpen, AuditTargetKinds.User, userID, null, new { sanction_id = sanctionID }, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.AppealOpen, AuditTargetKinds.User, userID, null, new { sanction_id = sanctionID }, now));
 			try
 			{
 				await db.SaveChangesAsync(cancellationToken);
@@ -101,9 +101,9 @@ namespace GenOnlineService
 			}
 
 			// The end changes on the tracked row now and is saved only with a successful claim, an ended sanction keeps its end
-			bool active = Database.Moderation.IsActive(sanction, now);
+			bool active = Database.SanctionRules.IsActive(sanction, now);
 			if (status == AppealStatuses.Shortened
-				&& (expiresAt == null || (sanction.ExpiresAt != null && expiresAt >= sanction.ExpiresAt) || !(active ? Database.Moderation.TrySetExpiry(sanction, expiresAt, now) : expiresAt > now)))
+				&& (expiresAt == null || (sanction.ExpiresAt != null && expiresAt >= sanction.ExpiresAt) || !(active ? Database.SanctionRules.TrySetExpiry(sanction, expiresAt, now) : expiresAt > now)))
 			{
 				db.ChangeTracker.Clear();
 				return AppealOutcome.InvalidExpiry;
@@ -124,10 +124,10 @@ namespace GenOnlineService
 
 			if (status == AppealStatuses.Lifted && active)
 			{
-				Database.Moderation.Lift(sanction, reason, actor, now);
+				Database.SanctionRules.Lift(sanction, reason, actor, now);
 			}
 
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.AppealDecide, AuditTargetKinds.User, appeal.UserID, reason,
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.AppealDecide, AuditTargetKinds.User, appeal.UserID, reason,
 				new { appeal_id = appealID, sanction_id = sanction.ID, type = sanction.Type, decision = status, expires_at = status == AppealStatuses.Shortened ? expiresAt : null }, now));
 			try
 			{

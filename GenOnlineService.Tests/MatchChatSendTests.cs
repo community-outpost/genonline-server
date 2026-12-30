@@ -36,7 +36,7 @@ public class MatchChatSendTests
 			factory, new ChatRepository(), _ => DispatchProxy.Create<IRealtimeClient, ChatTranslationTests.Recorder>(), () => [], TimeProvider.System);
 		Task<Result<SendMatchChatResponse>> Send(long me, long match = MatchID, AgreementsSettings? required = null, long? to = null)
 		{
-			var agreements = new AgreementService(factory, new AccountsSettings { Agreements = required ?? new AgreementsSettings() }, ProbeServices.UserRows);
+			var agreements = new AgreementService(factory, ProbeServices.Audit, new AccountsSettings { Agreements = required ?? new AgreementsSettings() }, ProbeServices.UserRows);
 			return new MatchChat(factory, new ChatRepository(), agreements, new ChatTranslation(translator), ProbeServices.Sessions, lobbies, ProbeServices.SanctionRows).SendAsync(me, match, new SendMatchChatRequest { Text = " bien joué ", Scope = "allies", RecipientUserIds = [to ?? ally] });
 		}
 

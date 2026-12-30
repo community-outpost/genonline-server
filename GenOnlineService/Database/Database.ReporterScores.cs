@@ -48,6 +48,6 @@ namespace Database
 		// A decision is upheld while its case still ends in a sanction, or while the reported player was sanctioned after the report and before the case was decided, and a report decided without a case counts by its own status.
 		// A case closed as handled elsewhere is upheld by such a sanction too and otherwise no decision about the reporter at all, so it never scores worse than no action.
 		// A sanction stands when it is no kick and no staff lifted it, a mute an escalation replaced stands, and one an appeal lifted does not.
-		public static bool Standing(Sanction s) => s.Type != SanctionTypes.Kick && (s.LiftedAt == null || s.LiftReason == Moderation.EscalatedLiftReason);
+		public static bool Standing(Sanction s) => s.Type != SanctionTypes.Kick && (s.LiftedAt == null || s.LiftReason == SanctionRules.EscalatedLiftReason);
 	}
 }

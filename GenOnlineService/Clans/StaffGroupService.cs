@@ -26,6 +26,7 @@ namespace GenOnlineService
 	// Staff groups: the audience is the explicit members plus every holder of a linked role, all managed with groups.manage
 	public sealed class StaffGroupService
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
@@ -34,8 +35,9 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
+		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
 		{
+			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
 			m_groups = groups;
@@ -79,7 +81,7 @@ namespace GenOnlineService
 				group = await m_changes.CreateStaffGroup(db, caller.Me, request.Name, roles, userIds);
 				m_notices.RolesLinked(group.Group.ID, roles);
 				names = await m_liveNames.OfAsync(db, group.MemberIDs);
-				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, group.Group.ID, new { kind = "staff", name = request.Name, roles, user_ids = userIds });
+				await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupCreate, group.Group.ID, new { kind = "staff", name = request.Name, roles, user_ids = userIds });
 			}
 
 			await m_notices.CreatedAsync(GroupAudience.Of(group), group, names);
@@ -127,7 +129,7 @@ namespace GenOnlineService
 				m_notices.RolesLinked(groupID, roles);
 				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await m_liveNames.OfAsync(db, group.MemberIDs);
-				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { roles = new { before = before.LinkedRoles, after = group.LinkedRoles } });
+				await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { roles = new { before = before.LinkedRoles, after = group.LinkedRoles } });
 			}
 			finally
 			{
@@ -189,7 +191,7 @@ namespace GenOnlineService
 				await m_groups.AddGroupMembers(db, groupID, added);
 				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await m_liveNames.OfAsync(db, group.MemberIDs);
-				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberAdd, groupID, new { user_ids = added, via = "staff" });
+				await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupMemberAdd, groupID, new { user_ids = added, via = "staff" });
 			}
 			finally
 			{

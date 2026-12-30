@@ -29,6 +29,7 @@ namespace GenOnlineService.Rest
 	// Staff reading, following and translating the public chat. Every read of chat text writes an audit row
 	public sealed class ChatLogService
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatLogRepository m_logs;
@@ -40,8 +41,9 @@ namespace GenOnlineService.Rest
 		private readonly LobbyManager? m_lobbies;
 
 		// without a lobby manager a recent lobby is listed without its name
-		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, MatchRepository matches, ChatTranslation translation, LobbyManager? lobbies = null)
+		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, MatchRepository matches, ChatTranslation translation, LobbyManager? lobbies = null)
 		{
+			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
 			m_logs = logs;
@@ -78,7 +80,7 @@ namespace GenOnlineService.Rest
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken))
 			{
 				start = afterID ?? await m_logs.LastMessageId(db, cancellationToken);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, details = StaffChatLogs.AuditDetails(filter), after_id = start });
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { live = true, details = StaffChatLogs.AuditDetails(filter), after_id = start });
 			}
 
 			response.ContentType = "text/event-stream";
@@ -130,7 +132,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 			List<ChatMessage> rows = await m_logs.GetLog(db, filter.Kind, filter.ConversationID, filter.UserID, filter.From, filter.To, filter.BeforeID, filter.Limit, cancellationToken);
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, StaffChatLogs.AuditDetails(filter));
+			await m_audit.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, StaffChatLogs.AuditDetails(filter));
 
 			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 			return new PortalChatLogPage { Messages = rows.Select(r => StaffChatLogs.LineOf(r, names)).ToList() };
@@ -159,7 +161,7 @@ namespace GenOnlineService.Rest
 			{
 				return (null, Result.NotFound("message"));
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { translate = true, message_id = messageID });
+			await m_audit.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, new { translate = true, message_id = messageID });
 
 			if (row.Translation == null)
 			{

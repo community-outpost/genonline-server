@@ -24,7 +24,7 @@ using System.Text.RegularExpressions;
 namespace GenOnlineService
 {
 	// The offences staff pick from when they sanction, and the outcome suggested for a repeat
-	public sealed class OffenceService(IDbContextFactory<AppDbContext> dbFactory, OffenceRepository repository, UserRepository users)
+	public sealed class OffenceService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, OffenceRepository repository, UserRepository users)
 	{
 		private static readonly Regex s_code = new Regex("^[a-z][a-z0-9_]{1,31}$", RegexOptions.CultureInvariant);
 
@@ -143,7 +143,7 @@ namespace GenOnlineService
 			{
 				row.Position = ids.ToList().IndexOf(row.ID);
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.OffenceReorder, AuditTargetKinds.Offence, null, null, new { before, after = ids }, DateTime.UtcNow));
+			audit.AddAuditRow(db, Database.AuditEntries.Of(actor, ModerationActions.OffenceReorder, AuditTargetKinds.Offence, null, null, new { before, after = ids }, DateTime.UtcNow));
 			await db.SaveChangesAsync();
 			db.ChangeTracker.Clear();
 			return Result.Success(await AnswerAsync(db));
@@ -169,7 +169,7 @@ namespace GenOnlineService
 			}
 
 			db.SanctionOffences.Remove(row);
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.OffenceDelete, AuditTargetKinds.Offence, row.ID, null, new { before = Describe(row) }, DateTime.UtcNow));
+			audit.AddAuditRow(db, Database.AuditEntries.Of(actor, ModerationActions.OffenceDelete, AuditTargetKinds.Offence, row.ID, null, new { before = Describe(row) }, DateTime.UtcNow));
 			await db.SaveChangesAsync();
 			db.ChangeTracker.Clear();
 			return Result.Success(await AnswerAsync(db));
@@ -182,7 +182,7 @@ namespace GenOnlineService
 			{
 				await using var transaction = await db.Database.BeginTransactionAsync();
 				await db.SaveChangesAsync();
-				db.AuditLog.Add(Database.Moderation.Entry(actor, action, AuditTargetKinds.Offence, id(), null, new { before, after = Describe(after) }, DateTime.UtcNow));
+				audit.AddAuditRow(db, Database.AuditEntries.Of(actor, action, AuditTargetKinds.Offence, id(), null, new { before, after = Describe(after) }, DateTime.UtcNow));
 				await db.SaveChangesAsync();
 				await transaction.CommitAsync();
 			}

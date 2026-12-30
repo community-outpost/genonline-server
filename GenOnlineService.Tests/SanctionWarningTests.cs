@@ -55,9 +55,9 @@ public class SanctionWarningRuleTests
 		DateTime now = DateTime.UtcNow;
 		Sanction warning = new Sanction { Type = SanctionTypes.Warn, Source = AuthoritySources.Local, CreatedAt = now, ExpiresAt = now };
 
-		Assert.False(Database.Moderation.IsActive(warning, now));
+		Assert.False(Database.SanctionRules.IsActive(warning, now));
 		Assert.False(Database.Appeals.CanAppeal(warning, now));
-		Assert.False(Database.Moderation.TrySetExpiry(warning, now.AddDays(1), now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(warning, now.AddDays(1), now));
 	}
 
 	[Fact]

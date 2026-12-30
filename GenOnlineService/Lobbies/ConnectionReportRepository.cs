@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService
 {
-	public sealed class ConnectionReportRepository
+	public sealed class ConnectionReportRepository(AuditRepository audit)
 	{
 		// created_at stays from the first report
 		public async Task Upsert(AppDbContext db, ConnectionReport report, CancellationToken cancellationToken = default)
@@ -111,7 +111,7 @@ namespace GenOnlineService
 				return false;
 			}
 
-			await Moderation.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, target, null, new { by });
+			await audit.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, target, null, new { by });
 			return true;
 		}
 

@@ -1691,7 +1691,9 @@ namespace GenOnlineService
 
 						try
 						{
-							var (sanctions, auditLog) = await Database.Moderation.PurgeExpired(db, DateTime.UtcNow);
+							DateTime now = DateTime.UtcNow;
+							int sanctions = await app.Services.GetRequiredService<SanctionRepository>().PurgeExpired(db, now);
+							int auditLog = await app.Services.GetRequiredService<AuditRepository>().PurgeExpired(db, now);
 							if (sanctions > 0 || auditLog > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {SanctionCount} sanctions and {AuditLogCount} staff log rows", sanctions, auditLog);
