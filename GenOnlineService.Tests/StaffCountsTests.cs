@@ -42,14 +42,14 @@ public class StaffCountsTests
 		await using (AppDbContext db = probe.Open())
 		{
 			Assert.Equal((await Database.Cases.Queue(db, kinds)).Count, await Database.Cases.WaitingPlayers(db, kinds));
-			StaffLiveCounts junior = await StaffCounts.ReadAsync(db, new StaffCountsScope(warden, kinds, false, false), default);
+			StaffLiveCounts junior = await StaffCounts.ReadAsync(db, ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, false, false), default);
 			Assert.Equal(new StaffLiveCounts { PlayersToReview = 2, UnseenNotices = 1 }, junior);
-			Assert.Equal(1, (await StaffCounts.ReadAsync(db, new StaffCountsScope(warden, kinds, true, true), default)).Escalated);
+			Assert.Equal(1, (await StaffCounts.ReadAsync(db, ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, true, true), default)).Escalated);
 		}
 
 		var context = new DefaultHttpContext();
 		context.Response.Body = new MemoryStream();
-		await StaffCounts.StreamAsync(new ProbeFactory(probe), new StaffCountsScope(warden, kinds, false, true), context.Response, TimeProvider.System, TimeSpan.Zero, default);
+		await StaffCounts.StreamAsync(new ProbeFactory(probe), ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, false, true), context.Response, TimeProvider.System, TimeSpan.Zero, default);
 		string written = Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
 		Assert.StartsWith("event: counts\ndata: ", written);
 		JsonElement counts = JsonDocument.Parse(written.Split('\n')[1]["data: ".Length..]).RootElement;
@@ -68,7 +68,7 @@ public class StaffCountsTests
 			await db.UserRoles.Where(r => r.UserID == warden).ExecuteDeleteAsync();
 			await StaffRoles.Reload(db);
 		});
-		await StaffCounts.StreamAsync(new ProbeFactory(probe), new StaffCountsScope(warden, kinds, false, false), context.Response, new NoWait(), StaffCounts.Duration, stop.Token);
+		await StaffCounts.StreamAsync(new ProbeFactory(probe), ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, false, false), context.Response, new NoWait(), StaffCounts.Duration, stop.Token);
 		Assert.False(stop.IsCancellationRequested);
 	}
 

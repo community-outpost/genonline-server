@@ -131,5 +131,25 @@ namespace GenOnlineService
 					.SetProperty(r => r.ResolutionNote, stored), cancellationToken);
 			return updated > 0;
 		}
+
+		// Open message reports, by id after the given one, whose reported message was sent before the cutoff
+		public async Task<List<(PlayerReport Report, ChatMessage Message)>> OpenReportsOfMessagesBefore(AppDbContext db, DateTime cutoff, long afterReportId, int take, CancellationToken cancellationToken = default)
+		{
+			var rows = await (
+				from r in db.PlayerReports.AsNoTracking()
+				join m in db.ChatMessages.AsNoTracking() on r.MessageID equals (long?)m.ID
+				where r.Status == PlayerReportStatuses.Open && r.ID > afterReportId && m.CreatedAt < cutoff
+				orderby r.ID
+				select new { Report = r, Message = m })
+				.Take(take)
+				.ToListAsync(cancellationToken);
+			return rows.Select(row => (row.Report, row.Message)).ToList();
+		}
+
+		public Task<int> SetEvidence(AppDbContext db, long reportId, string evidence, CancellationToken cancellationToken = default) =>
+			db.PlayerReports.Where(r => r.ID == reportId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Evidence, evidence), cancellationToken);
+
+		public Task<int> DeleteResolvedBefore(AppDbContext db, DateTime cutoff, CancellationToken cancellationToken = default) =>
+			db.PlayerReports.Where(r => r.Status != PlayerReportStatuses.Open && r.ResolvedAt != null && r.ResolvedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
 	}
 }

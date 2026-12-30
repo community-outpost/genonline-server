@@ -48,6 +48,7 @@ namespace GenOnlineService
 		private readonly Settings m_settings;
 		private readonly HttpClient m_http;
 		private readonly IDbContextFactory<AppDbContext>? m_dbFactory;
+		private readonly ChatRepository m_messages;
 		private readonly Func<IReadOnlyList<long>, IRealtimeClient> m_usersOf;
 		private readonly Func<IEnumerable<long>> m_staff;
 		private readonly TimeProvider m_time;
@@ -58,17 +59,18 @@ namespace GenOnlineService
 		public static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(1);
 		private readonly Dictionary<string, (TranslatedText? Answer, DateTime Until)> m_cache = [];
 
-		internal ChatTranslator(Settings settings, HttpClient http, IDbContextFactory<AppDbContext>? dbFactory, Func<IReadOnlyList<long>, IRealtimeClient> usersOf, Func<IEnumerable<long>> staff, TimeProvider time)
+		internal ChatTranslator(Settings settings, HttpClient http, IDbContextFactory<AppDbContext>? dbFactory, ChatRepository messages, Func<IReadOnlyList<long>, IRealtimeClient> usersOf, Func<IEnumerable<long>> staff, TimeProvider time)
 		{
 			m_settings = settings;
 			m_http = http;
 			m_dbFactory = dbFactory;
+			m_messages = messages;
 			m_usersOf = usersOf;
 			m_staff = staff;
 			m_time = time;
 		}
 
-		public static ChatTranslator? Create(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory)
+		public static ChatTranslator? Create(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages)
 		{
 			Settings? settings = Load(config);
 			if (settings == null)
@@ -77,7 +79,7 @@ namespace GenOnlineService
 				return null;
 			}
 			HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-			return new ChatTranslator(settings, http, dbFactory, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
+			return new ChatTranslator(settings, http, dbFactory, messages, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
 		}
 
 		// Translation:provider picks LibreTranslate, the default, or Azure, which is off without a key
@@ -132,7 +134,7 @@ namespace GenOnlineService
 				if (m_dbFactory != null)
 				{
 					await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-					await Database.Chat.SetTranslation(db, stored.ID, labelled);
+					await m_messages.SetTranslation(db, stored.ID, labelled);
 				}
 
 				long[] recipients = Recipients(m_staff(), audience);

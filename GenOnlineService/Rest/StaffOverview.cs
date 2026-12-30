@@ -119,11 +119,13 @@ namespace GenOnlineService.Rest
 	public sealed class StaffOverviewController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly StaffWebChatService m_webChat;
 		private readonly IAuthorizationService m_authorization;
 		private readonly SessionRegistry m_sessions;
 
-		public StaffOverviewController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions)
+		public StaffOverviewController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, StaffWebChatService webChat)
 		{
+			m_webChat = webChat;
 			m_sessions = sessions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
@@ -179,7 +181,7 @@ namespace GenOnlineService.Rest
 				(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.ModerationEscalations))).Succeeded);
 			try
 			{
-				await StaffCounts.StreamAsync(m_dbFactory, scope, Response, TimeProvider.System, StaffCounts.Duration, HttpContext.RequestAborted);
+				await StaffCounts.StreamAsync(m_dbFactory, m_webChat, scope, Response, TimeProvider.System, StaffCounts.Duration, HttpContext.RequestAborted);
 			}
 			catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
 			{

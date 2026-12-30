@@ -21,9 +21,6 @@ namespace GenOnlineService
 	// The translator of this service, or none while translation is not set up
 	public sealed class ChatTranslation(ChatTranslator? translator)
 	{
-		// shortcut: for match chat, which does not take it by constructor yet; Program sets it, gone when match chat is converted
-		public static ChatTranslation Shared { get; set; } = new(null);
-
 		public ChatTranslator? Translator => translator;
 
 		// Fire and forget, every failure ends in ProcessAsync as a log line

@@ -434,6 +434,13 @@ namespace GenOnlineService
 			return db.ChatMessages.Where(m => m.ID == messageId).ExecuteUpdateAsync(s => s.SetProperty(m => m.Translation, translation), cancellationToken);
 		}
 
+		public Task<int> DeleteMessagesBefore(AppDbContext db, DateTime cutoff, CancellationToken cancellationToken = default) =>
+			db.ChatMessages.Where(m => m.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+
+		// A marker untouched for the retention period only points at purged messages
+		public Task<int> DeleteReadMarkersBefore(AppDbContext db, DateTime cutoff, CancellationToken cancellationToken = default) =>
+			db.ChatReadMarkers.Where(r => r.UpdatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
+
 		private ChatPage ToPage(List<ChatMessage> newestFirst, int limit)
 		{
 			bool hasMore = newestFirst.Count > limit;
@@ -444,6 +451,14 @@ namespace GenOnlineService
 
 			newestFirst.Reverse();
 			return new ChatPage(newestFirst, hasMore);
+		}
+
+		// Who may write in the chat of a match: when it started, null for an unknown match, and the accounts that played a slot
+		public async Task<(DateTime? StartedAt, List<long> Roster)> MatchRosterOf(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
+		{
+			DateTime? startedAt = matchId <= 0 ? null : await db.Matches.AsNoTracking().Where(m => m.Id == matchId).Select(m => (DateTime?)m.StartedAt).FirstOrDefaultAsync(cancellationToken);
+			List<long> roster = startedAt == null ? [] : await db.MatchPlayers.AsNoTracking().Where(p => p.MatchId == matchId && p.UserId != null).Select(p => p.UserId!.Value).ToListAsync(cancellationToken);
+			return (startedAt, roster);
 		}
 
 		// The newest match lines of one player in one match, the caller keeps the ones a reporter could see

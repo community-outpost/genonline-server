@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 		// A measured count, not a target: the reads of a table through a context outside the Database folder, the module
 		// stores and the repositories. A query of a table one module owns goes into that module's <Module>Repository.cs (or its
 		// older <Module>Store.cs), a query of a shared table into a Database method; lower the number as queries move.
-		private const int TableReadsLeft = 115;
+		private const int TableReadsLeft = 111;
 
 		// The columns already split into repository, service and API: their controllers reach the database only through the service
 		private static readonly string[] s_layeredColumns = ["Flags", "Playlists", "Integrations", "Social", "TextRules", "Rooms", "Chat"];

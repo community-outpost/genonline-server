@@ -41,7 +41,7 @@ namespace GenOnlineService.Tests
 
 		// The reads of RealtimeOut.Sessions in the service: static code that has no constructor. New code takes a
 		// SessionRegistry by its constructor; lower the number as callers move.
-		private const int StaticUsesLeft = 38;
+		private const int StaticUsesLeft = 37;
 
 		[Fact]
 		public void NoNewCodeReadsTheSessionsStatically()

@@ -58,6 +58,9 @@ namespace GenOnlineService
 			+ "  GenOnlineService realtime status\n"
 			+ "  GenOnlineService realtime handover";
 
+		private static readonly ChatRepository s_messages = new();
+		private static readonly ReportRepository s_reports = new();
+
 		private const int MaximumBanDays = 36500;
 		private const int ReportListLimit = 200;
 
@@ -392,7 +395,7 @@ namespace GenOnlineService
 			if (verb == "list" && parsed.Positional.Count == 1)
 			{
 				await using AppDbContext db = await OpenDatabase();
-				List<PlayerReport> reports = await Database.Chat.GetReports(db, PlayerReportStatuses.Open, ReportListLimit);
+				List<PlayerReport> reports = await s_reports.GetReports(db, PlayerReportStatuses.Open, ReportListLimit);
 				if (reports.Count == 0)
 				{
 					Console.WriteLine("No open reports.");
@@ -413,7 +416,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, actor.UserID!.Value);
-				PlayerReport report = await Database.Chat.GetReport(db, reportID) ?? throw new CliException($"Report {reportID} does not exist.");
+				PlayerReport report = await s_reports.GetReport(db, reportID) ?? throw new CliException($"Report {reportID} does not exist.");
 
 				// reading a report shows chat, so every read is logged before anything is printed
 				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ReportView, AuditTargetKinds.Report, reportID, null, new { message_id = report.MessageID, reported_user_id = report.ReportedUserID });
@@ -425,8 +428,8 @@ namespace GenOnlineService
 
 				if (report.MessageID is Int64 messageID && Database.Chat.SnapshotAfterPending(report.Evidence))
 				{
-					ChatMessage? reported = await Database.Chat.GetMessage(db, messageID);
-					List<ChatMessage> after = reported == null ? new List<ChatMessage>() : await Database.Chat.GetMessagesAfter(db, reported);
+					ChatMessage? reported = await s_messages.GetMessage(db, messageID);
+					List<ChatMessage> after = reported == null ? new List<ChatMessage>() : await s_messages.GetMessagesAfter(db, reported);
 					Console.WriteLine("after (live, not yet frozen, the retention purge freezes it before the reported message expires):");
 					if (after.Count == 0)
 					{
@@ -454,12 +457,12 @@ namespace GenOnlineService
 				}
 
 				await using AppDbContext db = await OpenDatabase();
-				if (await Database.Chat.GetReport(db, reportID) == null)
+				if (await s_reports.GetReport(db, reportID) == null)
 				{
 					throw new CliException($"Report {reportID} does not exist.");
 				}
 
-				if (!await Database.Chat.ResolveReport(db, reportID, status, reason, actor.Kind, actor.UserID))
+				if (!await s_reports.ResolveReport(db, reportID, status, reason, actor.Kind, actor.UserID))
 				{
 					Console.WriteLine($"Report {reportID} is already resolved, nothing changed.");
 					return 0;
@@ -486,7 +489,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, actor.UserID!.Value);
-				ChatMessage message = await Database.Chat.GetMessage(db, messageID) ?? throw new CliException($"Message {messageID} does not exist.");
+				ChatMessage message = await s_messages.GetMessage(db, messageID) ?? throw new CliException($"Message {messageID} does not exist.");
 
 				// the audit row is written first and a failed write stops the lookup
 				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.MessageLookup, AuditTargetKinds.Message, messageID, reason, new { kind = message.Kind });
@@ -497,7 +500,7 @@ namespace GenOnlineService
 			if (verb == "purge" && parsed.Positional.Count == 1)
 			{
 				await using AppDbContext db = await OpenDatabase();
-				ChatPurgeCounts counts = await Database.Chat.PurgeExpired(db, DateTime.UtcNow);
+				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports).PurgeAsync(db, DateTime.UtcNow);
 				Console.WriteLine($"Purged {counts.Messages} message(s), {counts.ReadMarkers} read marker(s), {counts.Reports} closed report(s) and {counts.ConnectionReports} connection report(s).");
 				return 0;
 			}

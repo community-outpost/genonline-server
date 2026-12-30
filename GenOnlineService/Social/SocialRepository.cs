@@ -268,6 +268,9 @@ namespace GenOnlineService
 			return await db.Blocks.AsNoTracking().AnyAsync(b => b.UserId == userId && b.BlockedUserId == blockedUserId);
 		}
 
+		public Task<bool> IsBlockedEitherWay(AppDbContext db, long userId, long otherUserId) =>
+			db.Blocks.AnyAsync(b => (b.UserId == userId && b.BlockedUserId == otherUserId) || (b.UserId == otherUserId && b.BlockedUserId == userId));
+
 		public async Task<bool> AreFriends(AppDbContext db, long userId, long otherUserId)
 		{
 			long low = Math.Min(userId, otherUserId);

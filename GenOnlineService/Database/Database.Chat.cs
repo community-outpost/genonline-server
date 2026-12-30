@@ -359,61 +359,10 @@ namespace Database
 	{
 		public static Task<bool> RoomExists(AppDbContext db, long roomID) => db.ChatRooms.AnyAsync(r => r.ID == roomID);
 
-		// shortcut: the queries live on ChatRepository, ReportRepository and ChatLogRepository; these forward to one shared instance of each for the callers that do
-		// not take them by constructor yet (the staff web chat, chat sending, match chat, translations, case evidence, the purge, the moderation commands), deleted per caller, gone by phase 11
-		private static readonly ChatRepository s_messages = new();
-		private static readonly ReportRepository s_reports = new();
+		// shortcut: one forward to ChatLogRepository for the static case evidence, gone when Cases takes the repository by constructor
 		private static readonly ChatLogRepository s_logs = new();
 
-		public static Task<ChatMessage> InsertMatchMessage(AppDbContext db, long matchId, long? lobbyId, long senderId, string content, string scope, IReadOnlyList<long> recipients, CancellationToken cancellationToken = default) => s_messages.InsertMatchMessage(db, matchId, lobbyId, senderId, content, scope, recipients, cancellationToken);
-
-		public static Task<ChatMessage?> GetMessage(AppDbContext db, long messageId, CancellationToken cancellationToken = default) => s_messages.GetMessage(db, messageId, cancellationToken);
-
-		public static Task<int> SetTranslation(AppDbContext db, long messageId, string translation, CancellationToken cancellationToken = default) => s_messages.SetTranslation(db, messageId, translation, cancellationToken);
-
-		public static Task<ChatMessage> InsertChannelMessage(AppDbContext db, long channelId, long senderId, string type, string content, IReadOnlyList<long>? mentions = null, CancellationToken cancellationToken = default) => s_messages.InsertChannelMessage(db, channelId, senderId, type, content, mentions, cancellationToken);
-
-		public static Task<ChatMessage> InsertDirectMessage(AppDbContext db, long senderId, long recipientId, string type, string content, IReadOnlyList<long>? mentions = null, CancellationToken cancellationToken = default) => s_messages.InsertDirectMessage(db, senderId, recipientId, type, content, mentions, cancellationToken);
-
-		public static Task<ChatMessage> InsertGroupMessage(AppDbContext db, long groupId, long senderId, string type, string content, IReadOnlyList<long>? mentions = null, CancellationToken cancellationToken = default) => s_messages.InsertGroupMessage(db, groupId, senderId, type, content, mentions, cancellationToken);
-
-		public static Task<ChatMessage> InsertLobbyMessage(AppDbContext db, long lobbyId, long? matchId, long senderId, string type, string content, IReadOnlyList<long>? mentions = null, CancellationToken cancellationToken = default) => s_messages.InsertLobbyMessage(db, lobbyId, matchId, senderId, type, content, mentions, cancellationToken);
-
-		public static Task<ChatPage> GetChannelHistory(AppDbContext db, long channelId, long? beforeId, int limit, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default) => s_messages.GetChannelHistory(db, channelId, beforeId, limit, excludeSenderIds, cancellationToken);
-
-		public static Task<ChatPage> GetDirectHistory(AppDbContext db, long userId, long otherUserId, long? beforeId, int limit, CancellationToken cancellationToken = default) => s_messages.GetDirectHistory(db, userId, otherUserId, beforeId, limit, cancellationToken);
-
-		public static Task<ChatPage> GetGroupHistory(AppDbContext db, long groupId, long? beforeId, int limit, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default) => s_messages.GetGroupHistory(db, groupId, beforeId, limit, excludeSenderIds, cancellationToken);
-
-		public static Task<List<GroupConversation>> GetGroupConversations(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default) => s_messages.GetGroupConversations(db, userId, groupIds, excludeSenderIds, cancellationToken);
-
-		public static Task<Dictionary<long, int>> GetUnreadDirect(AppDbContext db, long userId, long[]? senders = null, CancellationToken cancellationToken = default) => s_messages.GetUnreadDirect(db, userId, senders, cancellationToken);
-
-		public static Task<Dictionary<long, int>> GetUnreadGroups(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, IReadOnlyCollection<long>? excludeSenderIds = null, CancellationToken cancellationToken = default) => s_messages.GetUnreadGroups(db, userId, groupIds, excludeSenderIds, cancellationToken);
-
-		public static Task<long[]> GetStaffGroupIdsOf(AppDbContext db, long userId, IReadOnlyCollection<string> userRoles, CancellationToken cancellationToken = default) => s_messages.GetStaffGroupIdsOf(db, userId, userRoles, cancellationToken);
-
-		public static Task<bool> HasDirectMessage(AppDbContext db, long senderId, long recipientId, CancellationToken cancellationToken = default) => s_messages.HasDirectMessage(db, senderId, recipientId, cancellationToken);
-
-		public static Task<bool> SetReadMarker(AppDbContext db, long userId, string conversation, long messageId, CancellationToken cancellationToken = default) => s_messages.SetReadMarker(db, userId, conversation, messageId, cancellationToken);
-
-		public static Task<List<ChatMessage>> GetMessagesAfter(AppDbContext db, ChatMessage message, CancellationToken cancellationToken = default) => s_messages.GetMessagesAfter(db, message, cancellationToken);
-
-		public static Task<List<PlayerReport>> ReportsWithEvidenceMatching(AppDbContext db, string pattern, int take, CancellationToken cancellationToken = default) => s_reports.ReportsWithEvidenceMatching(db, pattern, take, cancellationToken);
-
-		public static Task<List<PlayerReport>> GetReports(AppDbContext db, string? status, int limit, CancellationToken cancellationToken = default) => s_reports.GetReports(db, status, limit, cancellationToken);
-
-		public static Task<PlayerReport?> GetReport(AppDbContext db, long reportId, CancellationToken cancellationToken = default) => s_reports.GetReport(db, reportId, cancellationToken);
-
-		public static Task<bool> ResolveReport(AppDbContext db, long reportId, string status, string? note, string actorKind, long? actorId, CancellationToken cancellationToken = default) => s_reports.ResolveReport(db, reportId, status, note, actorKind, actorId, cancellationToken);
-
 		public static Task<Dictionary<long, string>> TranslationsOf(AppDbContext db, IReadOnlyCollection<long> messageIDs, CancellationToken cancellationToken = default) => s_logs.TranslationsOf(db, messageIDs, cancellationToken);
-
-		public static Task<List<ChatMessage>> GetLog(AppDbContext db, string? kind, long? conversationId, long? senderId, DateTime? from, DateTime? to, long? beforeId, int limit, CancellationToken cancellationToken = default) => s_logs.GetLog(db, kind, conversationId, senderId, from, to, beforeId, limit, cancellationToken);
-
-		public static Task<List<ChatMessage>> GetStaffFeedAfter(AppDbContext db, long userId, IReadOnlyCollection<long> groupIds, bool games, long afterId, DateTime? since, int limit, long pageAfter = 0, IReadOnlyCollection<long>? translated = null, CancellationToken cancellationToken = default) => s_logs.GetStaffFeedAfter(db, userId, groupIds, games, afterId, since, limit, pageAfter, translated, cancellationToken);
-
-		public static Task<long> LastMessageId(AppDbContext db, CancellationToken cancellationToken = default) => s_logs.LastMessageId(db, cancellationToken);
 
 		public const int MaximumContentLength = 512;
 
@@ -473,34 +422,6 @@ namespace Database
 		{
 			ChatReportSnapshot? parsed = ParseSnapshot(snapshot);
 			return parsed != null && parsed.AfterFilledAt == null;
-		}
-
-		// Open reports are never purged.
-		public static async Task<ChatPurgeCounts> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime messageCutoff = utcNow - MessageRetention;
-			DateTime reportCutoff = utcNow - ResolvedReportRetention;
-
-			await FillReportsAfter(db, messageCutoff, utcNow, cancellationToken);
-
-			int messages = await db.ChatMessages.Where(m => m.CreatedAt < messageCutoff).ExecuteDeleteAsync(cancellationToken);
-
-			// A marker untouched for the retention period only points at purged messages
-			int markers = await db.ChatReadMarkers.Where(r => r.UpdatedAt < messageCutoff).ExecuteDeleteAsync(cancellationToken);
-
-			int reports = await db.PlayerReports
-				.Where(r => r.Status != PlayerReportStatuses.Open && r.ResolvedAt != null && r.ResolvedAt < reportCutoff)
-				.ExecuteDeleteAsync(cancellationToken);
-
-			int connectionReports = await ConnectionReports.PurgeExpired(db, utcNow, cancellationToken);
-
-			int invites = await GroupStore.PurgeExpiredInvites(db, utcNow, cancellationToken);
-
-			int matchEvents = await MatchEvents.PurgeExpired(db, utcNow, cancellationToken);
-
-			int feedback = await Feedback.PurgeExpired(db, utcNow, cancellationToken);
-
-			return new ChatPurgeCounts(messages, markers, reports, connectionReports, invites, matchEvents, feedback);
 		}
 
 		// Account deletion removes rows instead of anonymising: sent messages, read markers, resolved reports filed, group memberships and connection reports
@@ -690,46 +611,11 @@ namespace Database
 			return new GroupLeaveResult(true, await GetGroup(db, groupId, cancellationToken));
 		}
 
-		private const int FillBatchSize = 100;
-
-		// Freezes the later messages of every open message report whose reported message is about to be purged, in batches by report id
-		private static async Task FillReportsAfter(AppDbContext db, DateTime messageCutoff, DateTime utcNow, CancellationToken cancellationToken)
+		// The evidence with the later messages added, frozen at that time
+		internal static string EvidenceWithAfter(string snapshot, IReadOnlyList<ChatMessage> after, DateTime filledAt)
 		{
-			DateTime filledAt = TruncateToMicroseconds(utcNow);
-			long lastReportId = 0;
-
-			while (true)
-			{
-				var batch = await (
-					from r in db.PlayerReports.AsNoTracking()
-					join m in db.ChatMessages.AsNoTracking() on r.MessageID equals (long?)m.ID
-					where r.Status == PlayerReportStatuses.Open && r.ID > lastReportId && m.CreatedAt < messageCutoff
-					orderby r.ID
-					select new { Report = r, Message = m })
-					.Take(FillBatchSize)
-					.ToListAsync(cancellationToken);
-
-				if (batch.Count == 0)
-				{
-					return;
-				}
-
-				foreach (var row in batch)
-				{
-					ChatReportSnapshot? snapshot = ParseSnapshot(row.Report.Evidence);
-					if (snapshot == null || snapshot.AfterFilledAt != null)
-					{
-						continue;
-					}
-
-					List<ChatMessage> after = await GetMessagesAfter(db, row.Message, cancellationToken);
-					string filled = JsonSerializer.Serialize(snapshot with { After = after.Select(ToSnapshot).ToList(), AfterFilledAt = filledAt }, s_snapshotJson);
-					long reportId = row.Report.ID;
-					await db.PlayerReports.Where(r => r.ID == reportId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Evidence, filled), cancellationToken);
-				}
-
-				lastReportId = batch[^1].Report.ID;
-			}
+			ChatReportSnapshot parsed = ParseSnapshot(snapshot) ?? throw new ArgumentException("Not the evidence of a message report.", nameof(snapshot));
+			return JsonSerializer.Serialize(parsed with { After = after.Select(ToSnapshot).ToList(), AfterFilledAt = TruncateToMicroseconds(filledAt) }, s_snapshotJson);
 		}
 
 		private static ChatReportSnapshot? ParseSnapshot(string snapshot)

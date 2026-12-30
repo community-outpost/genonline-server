@@ -28,14 +28,33 @@ namespace GenOnlineService.Realtime
 		Int64? StaffRecipient = null, IEnumerable<long>? TranslationAudience = null);
 
 	// The rules of sending chat, shared by the realtime hub and the staff web chat
-	internal static class ChatSending
+	public sealed class ChatSending
 	{
-		public static async Task<ChatRoute> ChannelAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 channelID, Int64 author, string storedType, string content)
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly ChatRepository m_messages;
+		private readonly SocialRepository m_social;
+		private readonly Rooms.RoomService m_rooms;
+		private readonly TextRules.TextRuleService m_textRules;
+		private readonly ChatTranslation m_translation;
+		private readonly ILogger<ChatSending> m_log;
+
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, SocialRepository social, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, ILogger<ChatSending> log)
+		{
+			m_dbFactory = dbFactory;
+			m_messages = messages;
+			m_social = social;
+			m_rooms = rooms;
+			m_textRules = textRules;
+			m_translation = translation;
+			m_log = log;
+		}
+
+		internal async Task<ChatRoute> ChannelAsync(Int64 channelID, Int64 author, string storedType, string content)
 		{
 			Func<Message, Task> deliver;
 			if (RealtimeFanout.IsShared)
 			{
-				long[] skipped = await BlockedOfAsync(dbFactory, author);
+				long[] skipped = await BlockedOfAsync(author);
 				deliver = message => RealtimeFanout.SendAsync(RealtimeGroups.Channel(channelID), message, skipped);
 			}
 			else
@@ -49,25 +68,25 @@ namespace GenOnlineService.Realtime
 				else
 				{
 					// staff who write from the portal have no block list in memory, so theirs is read from the database
-					HashSet<long> blocked = (await BlockedOfAsync(dbFactory, author)).ToHashSet();
+					HashSet<long> blocked = (await BlockedOfAsync(author)).ToHashSet();
 					excluded = members.Where(s => blocked.Contains(s.m_UserID)).Select(RealtimeAudience.ConnectionOf).OfType<string>().ToList();
 				}
 				deliver = message => RealtimeOut.GroupExcept(RealtimeGroups.Channel(channelID), excluded).MessageCreate(message);
 			}
-			return new ChatRoute("channel", channelID, (db, mentions) => Database.Chat.InsertChannelMessage(db, channelID, author, storedType, content, mentions), deliver,
+			return new ChatRoute("channel", channelID, (db, mentions) => m_messages.InsertChannelMessage(db, channelID, author, storedType, content, mentions), deliver,
 				// an invisible member is not in the channel list of the author, so a bare @name does not find them either
 				() => RealtimeAudience.AllSessions().Where(s => s.networkRoomID == channelID && RealtimeAudience.ConnectionOf(s) != null
 					&& RealtimeHub.ChannelVisibleTo(author, s.m_UserID, RealtimePresence.StatusOf(s.m_UserID))).Select(s => s.m_UserID));
 		}
 
-		public static async Task<(ChatRoute? Route, Failure? Failure)> DirectAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 recipient, Int64 author, string storedType, string content, Lobby? lobby, Func<string, Task<Failure?>> requirePermission)
+		internal async Task<(ChatRoute? Route, Failure? Failure)> DirectAsync(Int64 recipient, Int64 author, string storedType, string content, Lobby? lobby, Func<string, Task<Failure?>> requirePermission)
 		{
 			if (recipient <= 0 || recipient == author)
 			{
 				return (null, Result.Invalid("channel_id"));
 			}
 
-			DirectAccess access = await DirectAccessAsync(dbFactory, author, recipient, requirePermission);
+			DirectAccess access = await DirectAccessAsync(author, recipient, requirePermission);
 			if (access == DirectAccess.UnknownUser)
 			{
 				return (null, Result.NotFound("user"));
@@ -81,7 +100,7 @@ namespace GenOnlineService.Realtime
 				return (null, Result.Fail(ErrorCodes.ChatNotFriends));
 			}
 
-			return (new ChatRoute("dm", recipient, (db, mentions) => Database.Chat.InsertDirectMessage(db, author, recipient, storedType, content, mentions),
+			return (new ChatRoute("dm", recipient, (db, mentions) => m_messages.InsertDirectMessage(db, author, recipient, storedType, content, mentions),
 				// each side sees the conversation as dm:<the other user>
 				async message =>
 				{
@@ -92,9 +111,9 @@ namespace GenOnlineService.Realtime
 		}
 
 		// group:<id>, members who block each other stay in the group and never receive each other's messages
-		public static async Task<(ChatRoute? Route, Failure? Failure)> GroupAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 groupID, Int64 author, string storedType, string content, Lobby? lobby)
+		internal async Task<(ChatRoute? Route, Failure? Failure)> GroupAsync(Int64 groupID, Int64 author, string storedType, string content, Lobby? lobby)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			Database.GroupInfo? group = await Database.Chat.GetGroup(db, groupID);
 			if (group == null || !GroupAudience.Contains(group, author))
 			{
@@ -107,7 +126,7 @@ namespace GenOnlineService.Realtime
 			IEnumerable<long> reachable = lobby?.OutsideStartedMatchOf(author, audience) ?? audience;
 			Int64[] recipients = reachable.Where(id => id == author || !blocked.Contains(id)).ToArray();
 			Int64[] groupMembers = audience.ToArray();
-			return (new ChatRoute("group", groupID, (context, mentions) => Database.Chat.InsertGroupMessage(context, groupID, author, storedType, content, mentions),
+			return (new ChatRoute("group", groupID, (context, mentions) => m_messages.InsertGroupMessage(context, groupID, author, storedType, content, mentions),
 				message => RealtimeOut.Users(recipients).MessageCreate(message), () => groupMembers), null);
 		}
 
@@ -121,11 +140,11 @@ namespace GenOnlineService.Realtime
 		public static object LimitKey(long user, SharedUserData connection) => s_portalLimitKeys.TryGetValue(user, out object? key) ? key : connection;
 
 		// limitKey is the object the channel rate limit and the slow mode of a room count on: LimitKey for a connection and PortalLimitKey for the portal
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, Rooms.RoomService rooms, TextRules.TextRuleSet textRules, ChatTranslation translation, ILogger log, ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
+		internal async Task<Result<SendMessageData>> SendAsync(ChatRoute route, Int64 author, string displayName, int nameTag, MessageType type, string content, object limitKey)
 		{
 			bool channel = route.Kind == "channel";
 			Sanction? mute;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				mute = await Database.Moderation.GetActiveMute(db, author)
 					?? (channel ? await Database.Moderation.GetActiveRoomMute(db, author, route.TargetID) : null);
@@ -135,7 +154,7 @@ namespace GenOnlineService.Realtime
 				return RealtimeHub.MutedFailure(mute);
 			}
 
-			if (channel && RealtimeHub.RoomRefusal(rooms.Current.Of(route.TargetID), author, limitKey, Environment.TickCount64) is Failure roomRefused)
+			if (channel && RealtimeHub.RoomRefusal(m_rooms.Current.Of(route.TargetID), author, limitKey, Environment.TickCount64) is Failure roomRefused)
 			{
 				return roomRefused;
 			}
@@ -147,7 +166,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// the text rules may block the message, the text itself is stored and delivered as written
-			if (textRules.ChatRefusal(content, author) is Failure refused)
+			if (m_textRules.Current.ChatRefusal(content, author) is Failure refused)
 			{
 				return refused;
 			}
@@ -155,7 +174,7 @@ namespace GenOnlineService.Realtime
 			// stored before delivery, so the wire id and created_at are the stored ones and history never misses a delivered message
 			ChatMessage stored;
 			long[] mentions;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				// mentions resolve on the text as stored and delivered
 				mentions = await ChatMentions.ResolveAsync(db, content, route.Mentionable(), outsidersByTag: channel);
@@ -183,12 +202,12 @@ namespace GenOnlineService.Realtime
 
 			if (channel || route.Kind == "lobby")
 			{
-				translation.Fire(stored, route.TranslationAudience);
+				m_translation.Fire(stored, route.TranslationAudience);
 			}
 
 			if (channel && mentions.Length > 0)
 			{
-				await NotifyMentionedAsync(dbFactory, log, author, route.TargetID, message, mentions);
+				await NotifyMentionedAsync(author, route.TargetID, message, mentions);
 			}
 
 			if (channel && Program.g_Discord != null)
@@ -200,7 +219,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// MentionCreate for the mentioned users outside the channel; the message is already stored and delivered, so a failure loses only the notice
-		private static async Task NotifyMentionedAsync(IDbContextFactory<AppDbContext> dbFactory, ILogger log, Int64 author, Int64 channelID, Message message, long[] mentions)
+		private async Task NotifyMentionedAsync(Int64 author, Int64 channelID, Message message, long[] mentions)
 		{
 			try
 			{
@@ -211,27 +230,25 @@ namespace GenOnlineService.Realtime
 					return;
 				}
 
-				HashSet<long> blocked = presence.Values.Any(p => p == MentionPresence.Outside) ? (await BlockedOfAsync(dbFactory, author)).ToHashSet() : new HashSet<long>();
+				HashSet<long> blocked = presence.Values.Any(p => p == MentionPresence.Outside) ? (await BlockedOfAsync(author)).ToHashSet() : new HashSet<long>();
 				long[] recipients = MentionNotices.Recipients(author, channelID, mentions, id => presence.GetValueOrDefault(id, MentionPresence.InChannel), blocked, MentionNotices.Throttle);
 				await MentionNotices.SendAsync(message, recipients, RealtimeOut.User);
 			}
 			catch (Exception ex)
 			{
-				log.LogWarning(ex, "MentionCreate for message {MessageId} failed", message.Id);
+				m_log.LogWarning(ex, "MentionCreate for message {MessageId} failed", message.Id);
 			}
 		}
 
 		private enum DirectAccess { Denied, UnknownUser, Friend, Staff, Reply }
 
 		// Mutual friends without a block, staff holding chat.message_anyone to anyone, and a user answering staff who wrote to them
-		private static async Task<DirectAccess> DirectAccessAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 author, Int64 recipient, Func<string, Task<Failure?>> requirePermission)
+		private async Task<DirectAccess> DirectAccessAsync(Int64 author, Int64 recipient, Func<string, Task<Failure?>> requirePermission)
 		{
-			Int64 low = Math.Min(author, recipient);
-			Int64 high = Math.Max(author, recipient);
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 
-			bool friends = await db.Friendships.AnyAsync(f => f.UserIdLow == low && f.UserIdHigh == high);
-			bool blocked = await db.Blocks.AnyAsync(b => (b.UserId == author && b.BlockedUserId == recipient) || (b.UserId == recipient && b.BlockedUserId == author));
+			bool friends = await m_social.AreFriends(db, author, recipient);
+			bool blocked = await m_social.IsBlockedEitherWay(db, author, recipient);
 			if (friends && !blocked)
 			{
 				return DirectAccess.Friend;
@@ -243,7 +260,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// the user answers staff for as long as the conversation holds a stored message from them
-			if (!blocked && StaffRoles.HasPermission(recipient, Permissions.ChatMessageAnyone) && await Database.Chat.HasDirectMessage(db, recipient, author))
+			if (!blocked && StaffRoles.HasPermission(recipient, Permissions.ChatMessageAnyone) && await m_messages.HasDirectMessage(db, recipient, author))
 			{
 				return DirectAccess.Reply;
 			}
@@ -251,9 +268,9 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Users blocked either way with the author, read from the database so a block made through any copy counts on every copy
-		internal static async Task<long[]> BlockedOfAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 author)
+		internal async Task<long[]> BlockedOfAsync(Int64 author)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return (await RealtimeHub.BlockedEitherWayAsync(db, author)).ToArray();
 		}
 	}
