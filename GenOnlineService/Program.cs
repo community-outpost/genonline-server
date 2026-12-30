@@ -1081,6 +1081,8 @@ namespace GenOnlineService
 			builder.Services.AddSingleton(SessionRegistry.Shared);
 			builder.Services.AddSingleton(MatchmakingQueue.Shared);
 			builder.Services.AddSingleton<LobbyManager>();
+			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
+			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
@@ -1870,8 +1872,9 @@ namespace GenOnlineService
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Flags, GenOnlineService.Flags.FlagCatalog.Reload);
 
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
-				await GenOnlineService.Flags.FlagSeed.EnsureAsync(db);
-				await GenOnlineService.Flags.FlagSeed.TopUpAsync(db);
+				GenOnlineService.Flags.FlagService flags = app.Services.GetRequiredService<GenOnlineService.Flags.FlagService>();
+				await flags.SeedAsync();
+				await flags.TopUpAsync();
 				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
 				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
 			}

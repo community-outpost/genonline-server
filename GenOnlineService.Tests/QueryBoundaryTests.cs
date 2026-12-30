@@ -23,13 +23,15 @@ namespace GenOnlineService.Tests
 {
 	public class QueryBoundaryTests
 	{
-		// A measured count, not a target: the reads of a table through a context outside the Database folder and the module
-		// stores. A query of a table one module owns goes into that module's <Module>Store.cs, a query of a shared table into
-		// a Database method; lower the number as queries move.
-		private const int TableReadsLeft = 166;
+		// A measured count, not a target: the reads of a table through a context outside the Database folder, the module
+		// stores and the repositories. A query of a table one module owns goes into that module's <Module>Repository.cs (or its
+		// older <Module>Store.cs), a query of a shared table into a Database method; lower the number as queries move.
+		private const int TableReadsLeft = 164;
 
-		[Fact]
-		public void NoNewQueryRunsOutsideDatabase()
+		// The columns already split into repository, service and API: their controllers reach the database only through the service
+		private static readonly string[] s_layeredColumns = ["Flags"];
+
+		private static (string Service, string[] Sources) ServiceSources()
 		{
 			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
 			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
@@ -43,15 +45,40 @@ namespace GenOnlineService.Tests
 			string[] sources = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}") && !file.Contains($"{slash}Migrations{slash}"))
 				.ToArray();
+			return (service, sources);
+		}
+
+		[Fact]
+		public void LayeredColumnsKeepTheirControllersOffTheDatabase()
+		{
+			(string service, string[] sources) = ServiceSources();
+			Regex context = new(@"\b(AppDbContext|IDbContextFactory|Database\.\w+\.)");
+			foreach (string column in s_layeredColumns)
+			{
+				string folder = Path.Combine(service, column) + Path.DirectorySeparatorChar;
+				string[] controllers = sources.Where(file => file.StartsWith(folder) && file.EndsWith("Controller.cs")).ToArray();
+				Assert.NotEmpty(controllers);
+				foreach (string file in controllers)
+				{
+					Assert.False(context.IsMatch(File.ReadAllText(file)), $"{Path.GetFileName(file)} reaches the database itself: call the {column} service");
+				}
+			}
+		}
+
+		[Fact]
+		public void NoNewQueryRunsOutsideDatabase()
+		{
+			(string service, string[] sources) = ServiceSources();
+			char slash = Path.DirectorySeparatorChar;
 			// the tables are the DbSet properties of the context, wherever its partial parts declare them
 			string[] tables = sources.SelectMany(file => Regex.Matches(File.ReadAllText(file), @"DbSet<[\w.]+>\s+(\w+)").Select(m => m.Groups[1].Value)).Distinct().ToArray();
 			Assert.NotEmpty(tables);
 			Regex read = new(@"(?<![\w.])(db|m_db)\.(" + String.Join("|", tables) + @")\b");
 
-			int reads = sources.Where(file => !file.StartsWith(Path.Combine(service, "Database") + slash) && !file.EndsWith("Store.cs"))
+			int reads = sources.Where(file => !file.StartsWith(Path.Combine(service, "Database") + slash) && !file.EndsWith("Store.cs") && !file.EndsWith("Repository.cs"))
 				.Sum(file => read.Matches(File.ReadAllText(file)).Count);
 
-			Assert.True(reads <= TableReadsLeft, $"{reads} table reads outside Database, {TableReadsLeft} allowed: put the query in a Database method or the module's store");
+			Assert.True(reads <= TableReadsLeft, $"{reads} table reads outside Database, {TableReadsLeft} allowed: put the query in a Database method or the module's repository");
 			Assert.True(reads == TableReadsLeft, $"{reads} table reads outside Database are left: lower TableReadsLeft to {reads}");
 		}
 	}
