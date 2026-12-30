@@ -51,13 +51,15 @@ namespace GenOnlineService.Realtime
 		private readonly SignInRevocation m_endedSignIns;
 		private readonly SocialService m_social;
 		private readonly TextRules.TextRuleService m_textRules;
+		private readonly ChatTranslation m_translation;
 		private readonly Rooms.RoomService m_rooms;
 		private readonly ChatRepository m_chat;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, Rooms.RoomService rooms, ChatRepository chat)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatTranslation translation, Rooms.RoomService rooms, ChatRepository chat)
 		{
 			m_social = social;
 			m_textRules = textRules;
+			m_translation = translation;
 			m_rooms = rooms;
 			m_chat = chat;
 			m_gameSessions = gameSessions;

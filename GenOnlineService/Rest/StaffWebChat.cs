@@ -127,7 +127,7 @@ namespace GenOnlineService.Rest
 		// A player who picks a room with enabled children sits in one of them, so a line in the room itself reaches nobody
 		private static bool HoldsPlayers(RoomCatalogEntry room) => room.TargetRoomID == room.ID;
 
-		public static async Task<PortalWebChatRooms> RoomsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, ChatRepository chat, long me, DateTime now, CancellationToken cancellationToken = default)
+		public static async Task<PortalWebChatRooms> RoomsAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, ChatRepository chat, ChatLogService chatLogs, long me, DateTime now, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
 			List<PortalWebChatRoom> rooms = [];
@@ -163,13 +163,13 @@ namespace GenOnlineService.Rest
 
 			if (logs)
 			{
-				rooms.AddRange(await GamesAsync(db, dbFactory, lobbies, SeesPlaces(me), now, cancellationToken));
+				rooms.AddRange(await GamesAsync(db, chatLogs, lobbies, SeesPlaces(me), now, cancellationToken));
 			}
 
 			Sanction? mute = await Database.Moderation.GetActiveMute(db, me);
 			// the list ends after the newest conversations, the badge counts them all
 			int unread = direct.Count < RealtimeHub.DirectConversationsMax ? rooms.Where(r => r.Kind is PortalWebChatKinds.Staff or PortalWebChatKinds.Direct).Sum(r => r.Unread) : await UnreadAsync(db, me, cancellationToken);
-			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, ReadsLogs = logs, CanTranslate = ChatTranslator.Current != null, CanTranslatePrivate = ChatTranslator.Current?.TranslatesPrivate == true, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
+			return new PortalWebChatRooms { Rooms = rooms, Unread = unread, ReadsLogs = logs, CanTranslate = chatLogs.Translator != null, CanTranslatePrivate = chatLogs.Translator?.TranslatesPrivate == true, Muted = mute != null, MutedUntil = Utc(mute?.ExpiresAt), MaxLength = RealtimeHub.ChatMaxLength };
 		}
 
 		// The badge of the sidebar: direct messages and staff groups, the conversations somebody waits for an answer in
@@ -186,9 +186,9 @@ namespace GenOnlineService.Rest
 		}
 
 		// The live lobbies of this copy, with the people in them only for those who may open the live lobby list, then the lobbies and matches that chatted lately
-		private static async Task<List<PortalWebChatRoom>> GamesAsync(AppDbContext db, IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, bool places, DateTime now, CancellationToken cancellationToken)
+		private static async Task<List<PortalWebChatRoom>> GamesAsync(AppDbContext db, ChatLogService chatLogs, LobbyManager? lobbies, bool places, DateTime now, CancellationToken cancellationToken)
 		{
-			Dictionary<string, PortalChatConversation> recent = (await StaffChatLogs.ConversationsAsync(dbFactory, lobbies, cancellationToken)).Recent.ToDictionary(c => c.Conversation);
+			Dictionary<string, PortalChatConversation> recent = (await chatLogs.ConversationsAsync(cancellationToken)).Recent.ToDictionary(c => c.Conversation);
 			List<(Lobby Lobby, long[] People)> live = (lobbies?.GetLobbies() ?? []).Where(l => l.State is ELobbyState.GAME_SETUP or ELobbyState.COUNTDOWN or ELobbyState.INGAME)
 				.Select(l => (l, places ? l.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m.UserID).ToArray() : [])).ToList();
 			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, live.SelectMany(l => l.People));
@@ -290,7 +290,7 @@ namespace GenOnlineService.Rest
 			return (new PortalWebChatPage { Messages = rows.Select(r => LineOf(r, me, logs, names, lobbies)).ToList(), HasMore = more }, null);
 		}
 
-		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, SessionRegistry sessions, TextRules.TextRuleSet textRules, ILogger log, long me, PortalWebChatSend? request)
+		public static async Task<Result<SendMessageData>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, Rooms.RoomService roomService, SessionRegistry sessions, TextRules.TextRuleSet textRules, ChatTranslation translation, ILogger log, long me, PortalWebChatSend? request)
 		{
 			string content = request?.Content?.Trim() ?? String.Empty;
 			if (content.Length == 0)
@@ -338,7 +338,7 @@ namespace GenOnlineService.Rest
 			{
 				name = (await RealtimeHub.NamesAsync(db, [me])).GetValueOrDefault(me, (String.Empty, 0));
 			}
-			return await ChatSending.SendAsync(dbFactory, roomService, textRules, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
+			return await ChatSending.SendAsync(dbFactory, roomService, textRules, translation, log, route!, me, name.Name, name.Tag, MessageType.Chat, content, ChatSending.PortalLimitKey(me, sessions.GetSharedDataForUser(me)));
 		}
 
 		public static async Task<Failure?> ReadAsync(IDbContextFactory<AppDbContext> dbFactory, long me, string? conversation, long messageID)
@@ -371,7 +371,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// A private line is translated for the reader only and the translation is not kept
-		public static async Task<(PortalWebChatLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, ChatTranslator? translator, Database.ModerationActor actor, long me, long messageID, CancellationToken cancellationToken = default)
+		public static async Task<(PortalWebChatLine? Line, Failure? Failure)> TranslateAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies, ChatLogService chatLogs, Database.ModerationActor actor, long me, long messageID, CancellationToken cancellationToken = default)
 		{
 			bool logs = ReadsLogs(me);
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
@@ -389,7 +389,7 @@ namespace GenOnlineService.Rest
 			}
 			if (IsPublic(row!) && logs)
 			{
-				(_, Failure? failure) = await StaffChatLogs.TranslateAsync(dbFactory, translator, actor, messageID, cancellationToken);
+				(_, Failure? failure) = await chatLogs.TranslateAsync(actor, messageID, cancellationToken);
 				if (failure != null)
 				{
 					return (null, failure);
@@ -398,7 +398,7 @@ namespace GenOnlineService.Rest
 			}
 			else if (row!.Translation == null)
 			{
-				(string? text, Failure? failure) = await TextAsync(IsPublic(row) || translator?.TranslatesPrivate == true ? translator : null, me, row.Content, ChatTranslator.TargetLanguage, cancellationToken, true);
+				(string? text, Failure? failure) = await TextAsync(IsPublic(row) || chatLogs.Translator?.TranslatesPrivate == true ? chatLogs.Translator : null, me, row.Content, ChatTranslator.TargetLanguage, cancellationToken, true);
 				if (failure != null)
 				{
 					return (null, failure);
@@ -641,10 +641,14 @@ namespace GenOnlineService.Rest
 		private readonly TextRules.TextRuleService m_textRules;
 		private readonly Rooms.RoomService m_rooms;
 		private readonly ChatRepository m_chat;
+		private readonly ChatLogService m_chatLogs;
+		private readonly ChatTranslation m_translation;
 		private readonly ILogger<StaffWebChatController> m_log;
 
-		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, TextRules.TextRuleService textRules, Rooms.RoomService rooms, ChatRepository chat, ILogger<StaffWebChatController> log)
+		public StaffWebChatController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, TextRules.TextRuleService textRules, Rooms.RoomService rooms, ChatRepository chat, ChatLogService chatLogs, ChatTranslation translation, ILogger<StaffWebChatController> log)
 		{
+			m_chatLogs = chatLogs;
+			m_translation = translation;
 			m_chat = chat;
 			m_rooms = rooms;
 			m_textRules = textRules;
@@ -667,7 +671,7 @@ namespace GenOnlineService.Rest
 		[RequireStaffArea]
 		[HttpGet("~/api/v1/admin/webchat/rooms")]
 		public async Task<IActionResult> Rooms() =>
-			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.RoomsAsync(m_dbFactory, Lobbies, m_rooms, m_chat, me, DateTime.UtcNow, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
+			await MeAsync() is long me and > 0 ? RestResults.Ok(await StaffWebChat.RoomsAsync(m_dbFactory, Lobbies, m_rooms, m_chat, m_chatLogs, me, DateTime.UtcNow, HttpContext.RequestAborted)) : RestResults.Fail(s_refused);
 
 		// ?conversation=channel:<id>|group:<id>|dm:<user id>|lobby:<id>|match:<id> or ?user_id=, with before_id and limit
 		[EndpointSummary("Reads one conversation of the staff web chat, newest first.")]
@@ -694,7 +698,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_rooms, m_sessions, m_textRules.Current, m_log, me, body);
+			Result<SendMessageData> sent = await StaffWebChat.SendAsync(m_dbFactory, Lobbies, m_rooms, m_sessions, m_textRules.Current, m_translation, m_log, me, body);
 			return sent.Ok ? RestResults.Ok(new PortalWebChatSent { MessageId = sent.Data!.MessageId }) : RestResults.Fail(sent.Code!, sent.Params);
 		}
 
@@ -721,7 +725,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(s_refused);
 			}
-			(PortalWebChatLine? line, Failure? failure) = await StaffWebChat.TranslateAsync(m_dbFactory, Lobbies, ChatTranslator.Current, CallerActors.Of(User), me, id, HttpContext.RequestAborted);
+			(PortalWebChatLine? line, Failure? failure) = await StaffWebChat.TranslateAsync(m_dbFactory, Lobbies, m_chatLogs, CallerActors.Of(User), me, id, HttpContext.RequestAborted);
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(line!);
 		}
 
@@ -744,7 +748,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("target");
 			}
-			(string? translated, Failure? failure) = await StaffWebChat.TextAsync(ChatTranslator.Current, me, text, body.Target, HttpContext.RequestAborted);
+			(string? translated, Failure? failure) = await StaffWebChat.TextAsync(m_translation.Translator, me, text, body.Target, HttpContext.RequestAborted);
 			return failure != null ? RestResults.Fail(failure.Value) : RestResults.Ok(new PortalWebChatTranslation { Text = translated ?? text });
 		}
 

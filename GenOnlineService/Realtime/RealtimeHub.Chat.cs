@@ -170,7 +170,7 @@ namespace GenOnlineService.Realtime
 					break;
 				}
 			}
-			return await ChatSending.SendAsync(m_dbFactory, m_rooms, m_textRules.Current, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
+			return await ChatSending.SendAsync(m_dbFactory, m_rooms, m_textRules.Current, m_translation, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
 		}
 
 		private partial async Task RestoreChannelAsync(UserSession session)

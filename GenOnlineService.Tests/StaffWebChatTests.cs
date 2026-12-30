@@ -607,7 +607,7 @@ public class StaffWebChatTests
 		await StaffRoles.Reload(db);
 		await rooms.ReloadAsync(db);
 		await Database.Chat.InsertDirectMessage(db, plain, warden, ChatMessageTypes.Chat, "the oldest one");
-		async Task<PortalWebChatRooms> Rooms() => await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow, CancellationToken.None);
+		async Task<PortalWebChatRooms> Rooms() => await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), ProbeServices.ChatLogs(probe), warden, DateTime.UtcNow, CancellationToken.None);
 		Assert.Equal(1, (await Rooms()).Unread);
 
 		// newer conversations push it off the list, and it still waits for an answer
@@ -647,7 +647,7 @@ public class StaffWebChatTests
 			old = await Database.Chat.InsertChannelMessage(db, 0, plain, ChatMessageTypes.Chat, "buenas noches");
 		}
 		// the history hides the group line of a blocked member, so nobody translates it either
-		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, null, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, ProbeServices.ChatLogs(probe, null), new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = warden, Name = "user:" + warden, Source = ModerationSources.Api }, warden, hidden.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -759,7 +759,7 @@ public class StaffWebChatTests
 
 		var handler = new ChatTranslationTests.FakeLibreTranslate(ChatTranslationTests.French);
 		ChatTranslator translator = ChatTranslationTests.Translator(handler);
-		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, translator, Actor(warden), warden, secret.ID);
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, ProbeServices.ChatLogs(probe, translator), Actor(warden), warden, secret.ID);
 		Assert.Equal((null, RestCodes.ServiceUnavailable), (refused.Line, refused.Failure?.Code));
 		Assert.Equal(RestCodes.ServiceUnavailable, (await StaffWebChat.TextAsync(translator, warden, "Bien joue", "en", default)).Failure?.Code);
 		Assert.Empty(handler.Requests);
@@ -769,7 +769,7 @@ public class StaffWebChatTests
 		var body = new MemoryStream();
 		context.Response.Body = body;
 		Task stream = StaffWebChat.StreamAsync(new ProbeFactory(probe), null, Actor(second), second, old.ID, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
-		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, translator, Actor(warden), warden, old.ID)).Line?.Line.Translation);
+		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, ProbeServices.ChatLogs(probe, translator), Actor(warden), warden, old.ID)).Line?.Line.Translation);
 		while (!Encoding.UTF8.GetString(body.ToArray()).Contains("Good game everyone") && !stop.IsCancellationRequested)
 		{
 			await Task.Delay(50);
@@ -779,7 +779,7 @@ public class StaffWebChatTests
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream);
 
 		ChatTranslator allowed = ChatTranslationTests.Translator(handler, forPrivate: true);
-		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, allowed, Actor(warden), warden, secret.ID)).Line?.Line.Translation);
+		Assert.NotNull((await StaffWebChat.TranslateAsync(new ProbeFactory(probe), null, ProbeServices.ChatLogs(probe, allowed), Actor(warden), warden, secret.ID)).Line?.Line.Translation);
 		Assert.Null((await StaffWebChat.TextAsync(allowed, warden, "Bien joue", "en", default)).Failure);
 	}
 
@@ -1017,7 +1017,7 @@ public class StaffWebChatTests
 
 		// the room list names the match to a reader of the chat logs, and the players in it only to a reader of the lobby list
 		async Task<int> Listed(long reader) =>
-			(await StaffWebChat.RoomsAsync(new ProbeFactory(probe), lobbies, rooms, new ChatRepository(), reader, DateTime.UtcNow)).Rooms.Single(r => r.Conversation == Database.Chat.MatchConversationKey(97121)).Players.Count;
+			(await StaffWebChat.RoomsAsync(new ProbeFactory(probe), lobbies, rooms, new ChatRepository(), ProbeServices.ChatLogs(probe, lobbies: lobbies), reader, DateTime.UtcNow)).Rooms.Single(r => r.Conversation == Database.Chat.MatchConversationKey(97121)).Players.Count;
 		Assert.Equal(1, await Listed(chief));
 		Assert.Equal(0, await Listed(archivist));
 	}
@@ -1092,7 +1092,7 @@ public class StaffWebChatTests
 		feed.Seed(conversation, (await Page()).Messages);
 		Assert.Equal([(conversation, held.ID)], feed.Held());
 		Assert.Empty(feed.Reveal(conversation, held.ID, onlyHeld));
-		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), lobbies, null, actor, warden, held.ID);
+		var refused = await StaffWebChat.TranslateAsync(new ProbeFactory(probe), lobbies, ProbeServices.ChatLogs(probe, null), actor, warden, held.ID);
 		Assert.Equal((null, "not_found"), (refused.Line, refused.Failure?.Code));
 
 		Match(ELobbyState.COMPLETE);
@@ -1113,7 +1113,7 @@ public class StaffWebChatTests
 			async Task<(string? Refused, string To)> Send(string to)
 			{
 				sent.Clear();
-				Result<SendMessageData> result = await StaffWebChat.SendAsync(new ProbeFactory(probe), lobbies, rooms, SessionRegistry.Shared, GenOnlineService.TextRules.TextChecks.Current, NullLogger.Instance, warden, new PortalWebChatSend { Conversation = to, Content = "hello" });
+				Result<SendMessageData> result = await StaffWebChat.SendAsync(new ProbeFactory(probe), lobbies, rooms, SessionRegistry.Shared, GenOnlineService.TextRules.TextChecks.Current, new ChatTranslation(null), NullLogger.Instance, warden, new PortalWebChatSend { Conversation = to, Content = "hello" });
 				return (result.Code, String.Join(";", sent.Where(e => e.Method == nameof(IRealtimeClient.MessageCreate)).Select(e => e.Group)));
 			}
 			string To(params long[] users) => String.Join(",", users.Select(RealtimeGroups.User));
@@ -1181,7 +1181,7 @@ public class StaffWebChatTests
 		await db.SaveChangesAsync();
 		await rooms.ReloadAsync(db);
 
-		List<string> listed = (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow)).Rooms.Select(r => r.Conversation).ToList();
+		List<string> listed = (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), ProbeServices.ChatLogs(probe), warden, DateTime.UtcNow)).Rooms.Select(r => r.Conversation).ToList();
 		Assert.Contains("channel:512", listed);
 		Assert.DoesNotContain("channel:511", listed);
 		Dictionary<string, string> csrf = await moderator.Csrf();
@@ -1276,7 +1276,7 @@ public class StaffWebChatTests
 		await Until(() => written().Split("\"deleted\":true").Length - 1 == cleared + 1);
 
 		Task<int> Views() => db.AuditLog.CountAsync(a => a.Action == ModerationActions.ChatLogView);
-		async Task<bool> ReadsLogs() => (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), warden, DateTime.UtcNow)).ReadsLogs;
+		async Task<bool> ReadsLogs() => (await StaffWebChat.RoomsAsync(new ProbeFactory(probe), null, rooms, new ChatRepository(), ProbeServices.ChatLogs(probe), warden, DateTime.UtcNow)).ReadsLogs;
 		Assert.Equal((0, false), (await Views(), await ReadsLogs()));
 		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Admin);
 		await StaffRoles.Reload(db);
