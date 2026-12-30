@@ -183,7 +183,7 @@ namespace GenOnlineService.Identity
 				requests = await Database.Social.IncomingRequestCount(db, user.ID);
 				DateTime now = DateTime.UtcNow;
 				clanInvites = await ClanOfAsync(db, user.ID) != null ? 0 : await Database.GroupStore.OpenInviteCountOf(db, user.ID, now);
-				integration = await Database.Integrations.IsMember(db, user.ID);
+				integration = await IntegrationMembers.IsLinkedAsync(db, user.ID);
 			}
 			var badges = new Dictionary<string, (int, string)> { [FriendsPath] = (requests, T("Social.Requests.Count", requests)), [ClanPath] = (clanInvites, T("Clan.Invites.Count", clanInvites)) };
 

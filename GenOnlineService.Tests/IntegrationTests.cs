@@ -77,6 +77,7 @@ public class IntegrationProbeTests
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new OneContextFactory(probe));
+		services.AddIntegrations();
 		services.AddOpenIddictCore();
 		return services.BuildServiceProvider();
 	}
@@ -120,7 +121,7 @@ public class IntegrationProbeTests
 		await using ServiceProvider services = Services(probe);
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
-		(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
+		(IntegrationClientInfo client, string? secret) = await services.Admin().CreateClient(Staff, integration.ID, Strata());
 
 		Assert.False(String.IsNullOrEmpty(secret));
 		Assert.Equal("strata", client.ClientId);
@@ -143,9 +144,9 @@ public class IntegrationProbeTests
 		// the audit key keeps the name of the column, as in the rows written before the rename
 		Assert.Equal(integration.ID, DetailsOf(audit).GetProperty("partner_id").GetInt64());
 
-		List<IntegrationClientInfo> listed = await IntegrationAdmin.ListClients(services, integration.ID);
+		List<IntegrationClientInfo> listed = await services.Admin().ListClients(integration.ID);
 		Assert.Equal("strata", Assert.Single(listed).ClientId);
-		Assert.Empty(await IntegrationAdmin.ListClients(services, integration.ID + 1));
+		Assert.Empty(await services.Admin().ListClients(integration.ID + 1));
 	}
 
 	[ProbeTheory]
@@ -158,24 +159,24 @@ public class IntegrationProbeTests
 		await using ServiceProvider services = Services(probe);
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
-		ApiTokenAdminException http = await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata(["http://strata.example.com/callback"])));
+		ApiTokenAdminException http = await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata(["http://strata.example.com/callback"])));
 		Assert.Equal(ErrorCodes.InvalidArgument, http.Failure.Code);
 		Assert.Contains("must be https", http.Message);
 
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata([])));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { ClientId = "Bad Id" }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Scopes = [Scopes.Profile] }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Scopes = [Scopes.OpenId, AccountsSettings.GameScope] }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Type = ClientTypes.Public, Scopes = [Scopes.OpenId, "made_up"] }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { ThirdParty = null }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Type = "other" }));
-		await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata() with { Name = "  " }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata([])));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { ClientId = "Bad Id" }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { Scopes = [Scopes.Profile] }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { Scopes = [Scopes.OpenId, AccountsSettings.GameScope] }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { Type = ClientTypes.Public, Scopes = [Scopes.OpenId, "made_up"] }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { ThirdParty = null }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { Type = "other" }));
+		await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata() with { Name = "  " }));
 
 		Assert.Empty(await db.Clients.AsNoTracking().ToListAsync());
 		Assert.Empty(await db.AuditLog.AsNoTracking().ToListAsync());
 
-		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
-		ApiTokenAdminException twice = await Refusal(() => IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata()));
+		await services.Admin().CreateClient(Staff, integration.ID, Strata());
+		ApiTokenAdminException twice = await Refusal(() => services.Admin().CreateClient(Staff, integration.ID, Strata()));
 		Assert.Equal(RestCodes.Conflict, twice.Failure.Code);
 		Assert.Equal(1, await db.Clients.CountAsync());
 	}
@@ -190,23 +191,23 @@ public class IntegrationProbeTests
 		await using ServiceProvider services = Services(probe);
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
 		ServiceAccount other = await AddIntegration(db, "other-team");
-		(_, string? first) = await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
+		(_, string? first) = await services.Admin().CreateClient(Staff, integration.ID, Strata());
 
-		(IntegrationClientInfo edited, string? none) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata",
+		(IntegrationClientInfo edited, string? none) = await services.Admin().UpdateClient(Staff, integration.ID, "strata",
 			new UpdateIntegrationClientRequest { Name = "Strata Login", RedirectUris = ["https://strata.example.com/callback", "https://strata.example.com/second"], Reason = "second host" });
 		Assert.Null(none);
 		Assert.Equal("Strata Login", edited.Name);
 		Assert.Equal(2, edited.RedirectUris.Count);
 
-		ApiTokenAdminException bad = await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RedirectUris = ["ftp://strata.example.com"] }));
+		ApiTokenAdminException bad = await Refusal(() => services.Admin().UpdateClient(Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RedirectUris = ["ftp://strata.example.com"] }));
 		Assert.Equal(ErrorCodes.InvalidArgument, bad.Failure.Code);
-		Assert.Equal(2, (await IntegrationAdmin.ListClients(services, integration.ID)).Single().RedirectUris.Count);
+		Assert.Equal(2, (await services.Admin().ListClients(integration.ID)).Single().RedirectUris.Count);
 
-		(_, string? rotated) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true });
+		(_, string? rotated) = await services.Admin().UpdateClient(Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true });
 		Assert.False(String.IsNullOrEmpty(rotated));
 		Assert.NotEqual(first, rotated);
 
-		(IntegrationClientInfo disabled, string? afterDisable) = await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false, Reason = "paused" });
+		(IntegrationClientInfo disabled, string? afterDisable) = await services.Admin().UpdateClient(Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false, Reason = "paused" });
 		Assert.False(disabled.Enabled);
 		Assert.Null(afterDisable);
 		Assert.False((await db.Clients.AsNoTracking().SingleAsync()).Enabled);
@@ -220,15 +221,15 @@ public class IntegrationProbeTests
 		Assert.All(audit, e => Assert.DoesNotContain(rotated!, e.Details!));
 
 		// a client of another integration is not found, and a repeated no-op writes nothing
-		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, other.ID, "strata", new UpdateIntegrationClientRequest { Enabled = true }))).Failure.Code);
-		await IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false });
+		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => services.Admin().UpdateClient(Staff, other.ID, "strata", new UpdateIntegrationClientRequest { Enabled = true }))).Failure.Code);
+		await services.Admin().UpdateClient(Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { Enabled = false });
 		Assert.Equal(4, await db.AuditLog.CountAsync());
 
-		List<AuditLogEntry> trail = await IntegrationAdmin.AuditOf(db, integration.ID, 50);
+		List<AuditLogEntry> trail = await services.Admin().AuditOf(db, integration.ID, 50);
 		Assert.Equal(4, trail.Count);
-		Assert.Empty(await IntegrationAdmin.AuditOf(db, other.ID, 50));
+		Assert.Empty(await services.Admin().AuditOf(db, other.ID, 50));
 
-		(List<AuditLogEntry> second, int total) = await IntegrationAdmin.AuditPageOf(db, integration.ID, 1, 2);
+		(List<AuditLogEntry> second, int total) = await services.Admin().AuditPageOf(db, integration.ID, 1, 2);
 		Assert.Equal(4, total);
 		Assert.Equal(trail.Skip(1).Take(2).Select(e => e.ID), second.Select(e => e.ID));
 	}
@@ -244,11 +245,11 @@ public class IntegrationProbeTests
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
 
 		// first party, so made from the host: over HTTP only an admin may
-		(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(services, ApiTokenActor.Cli(), integration.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
+		(IntegrationClientInfo client, string? secret) = await services.Admin().CreateClient(ApiTokenActor.Cli(), integration.ID, Strata() with { Type = ClientTypes.Public, ThirdParty = false });
 		Assert.Null(secret);
 		Assert.True(client.FirstParty);
 
-		await Refusal(() => IntegrationAdmin.UpdateClient(services, Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true }));
+		await Refusal(() => services.Admin().UpdateClient(Staff, integration.ID, "strata", new UpdateIntegrationClientRequest { RotateSecret = true }));
 		Assert.Equal(1, await db.AuditLog.CountAsync());
 	}
 
@@ -263,8 +264,8 @@ public class IntegrationProbeTests
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
 		ServiceAccount other = await AddIntegration(db, "other-team");
 
-		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
-		await IntegrationAdmin.CreateClient(services, Staff, other.ID, Strata() with { ClientId = "other_app", Name = "Other" });
+		await services.Admin().CreateClient(Staff, integration.ID, Strata());
+		await services.Admin().CreateClient(Staff, other.ID, Strata() with { ClientId = "other_app", Name = "Other" });
 
 		await using (AsyncServiceScope scope = services.CreateAsyncScope())
 		{
@@ -294,7 +295,7 @@ public class IntegrationProbeTests
 		await db.SaveChangesAsync();
 		long integrationClientID = (await db.Clients.AsNoTracking().SingleAsync(c => c.ClientID == "strata")).ID;
 
-		IntegrationDeleteSummary summary = await IntegrationAdmin.Delete(services, ApiTokenActor.User(9), integration.ID, "ended the deal");
+		IntegrationDeleteSummary summary = await services.Admin().Delete(ApiTokenActor.User(9), integration.ID, "ended the deal");
 
 		Assert.Equal(new IntegrationDeleteSummary("strata-team", 1, 2, 1, 1, 1), summary);
 		Assert.Null(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == integration.ID));
@@ -351,11 +352,11 @@ public class IntegrationProbeTests
 		await using AppDbContext db = probe.Open();
 		await using ServiceProvider services = Services(probe);
 		ServiceAccount integration = await AddIntegration(db, "strata-team");
-		await IntegrationAdmin.CreateClient(services, Staff, integration.ID, Strata());
+		await services.Admin().CreateClient(Staff, integration.ID, Strata());
 
-		ApiTokenAdminException noReason = await Refusal(() => IntegrationAdmin.Delete(services, Staff, integration.ID, "   "));
+		ApiTokenAdminException noReason = await Refusal(() => services.Admin().Delete(Staff, integration.ID, "   "));
 		Assert.Equal(ErrorCodes.InvalidArgument, noReason.Failure.Code);
-		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => IntegrationAdmin.Delete(services, Staff, integration.ID + 100, "reason"))).Failure.Code);
+		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => services.Admin().Delete(Staff, integration.ID + 100, "reason"))).Failure.Code);
 
 		Assert.NotNull(await db.ServiceAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.ID == integration.ID));
 		Assert.Equal(1, await db.Clients.CountAsync());

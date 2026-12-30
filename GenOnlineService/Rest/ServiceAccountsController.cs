@@ -50,10 +50,10 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			int total = await Database.Integrations.Count(db);
-			List<ServiceAccount> accounts = await Database.Integrations.PageByName(db, page.Skip, page.PerPage);
+			int total = await ApiTokenAdmin.Integrations.Count(db);
+			List<ServiceAccount> accounts = await ApiTokenAdmin.Integrations.PageByName(db, page.Skip, page.PerPage);
 			List<Int64> ids = accounts.Select(a => a.ID).ToList();
-			ILookup<Int64, string> grants = (await Database.Integrations.PermissionsAmong(db, ids))
+			ILookup<Int64, string> grants = (await ApiTokenAdmin.Integrations.PermissionsAmong(db, ids))
 				.ToLookup(p => p.ServiceAccountID, p => p.Permission);
 
 			Dictionary<Int64, TokenSummary> summaries = await SummariesOf(db, ids);
@@ -90,13 +90,13 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
+			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
 			}
 
-			List<string> grants = await Database.Integrations.PermissionsOf(db, accountID);
+			List<string> grants = await ApiTokenAdmin.Integrations.PermissionsOf(db, accountID);
 			return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [accountID])).GetValueOrDefault(accountID)));
 		}
 
@@ -153,7 +153,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await Database.Integrations.GetTracked(db, accountID);
+			ServiceAccount? account = await ApiTokenAdmin.Integrations.GetTracked(db, accountID);
 			if (account == null)
 			{
 				return RestResults.NotFound("service_account");
@@ -197,7 +197,7 @@ namespace GenOnlineService.Rest
 
 				await db.SaveChangesAsync();
 				await ApiTokenCache.Reload(db);
-				List<string> grants = await Database.Integrations.PermissionsOf(db, account.ID);
+				List<string> grants = await ApiTokenAdmin.Integrations.PermissionsOf(db, account.ID);
 				return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [account.ID])).GetValueOrDefault(account.ID)));
 			});
 		}
@@ -214,7 +214,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
+			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
 			return account == null ? RestResults.NotFound("service_account") : await ListTokens(db, ApiTokenOwner.Service(account));
 		}
 
@@ -231,7 +231,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await Database.Integrations.Get(db, accountID);
+			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
 			return account == null ? RestResults.NotFound("service_account") : await MintToken(db, ApiTokenOwner.Service(account));
 		}
 

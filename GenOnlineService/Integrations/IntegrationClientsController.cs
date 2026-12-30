@@ -30,21 +30,16 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TokensManage)]
 	public sealed class IntegrationClientsController : ApiTokenAdminControllerBase
 	{
-		public IntegrationClientsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
+		private readonly IntegrationAdminService m_admin;
+
+		public IntegrationClientsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IntegrationAdminService admin) : base(dbFactory, configuration)
 		{
+			m_admin = admin;
 		}
 
-		private async Task<bool> Exists(long accountID)
-		{
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			return await Database.Integrations.Exists(db, accountID);
-		}
+		private Task<bool> Exists(long accountID) => m_admin.Exists(accountID);
 
-		private async Task ReloadClients()
-		{
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			await ClientRegistry.Reload(db);
-		}
+		private Task ReloadClients() => m_admin.ReloadClients();
 
 		[AllowSignInCookie]
 		[EndpointSummary("Lists the OAuth clients of a service account.")]
@@ -58,7 +53,7 @@ namespace GenOnlineService.Rest
 			}
 
 			return await Exists(accountID)
-				? RestResults.Ok(new IntegrationClientsResponse { Clients = await IntegrationAdmin.ListClients(HttpContext.RequestServices, accountID) })
+				? RestResults.Ok(new IntegrationClientsResponse { Clients = await m_admin.ListClients(accountID) })
 				: RestResults.NotFound("service_account");
 		}
 
@@ -87,7 +82,7 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.CreateClient(HttpContext.RequestServices, Actor, accountID, body ?? new CreateIntegrationClientRequest());
+				(IntegrationClientInfo client, string? secret) = await m_admin.CreateClient(Actor, accountID, body ?? new CreateIntegrationClientRequest());
 				await ReloadClients();
 				return RestResults.Created(new SavedIntegrationClient { Client = client, ClientSecret = secret });
 			});
@@ -113,7 +108,7 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				(IntegrationClientInfo client, string? secret) = await IntegrationAdmin.UpdateClient(HttpContext.RequestServices, Actor, accountID, clientID, body ?? new UpdateIntegrationClientRequest());
+				(IntegrationClientInfo client, string? secret) = await m_admin.UpdateClient(Actor, accountID, clientID, body ?? new UpdateIntegrationClientRequest());
 				await ReloadClients();
 				return RestResults.Ok(new SavedIntegrationClient { Client = client, ClientSecret = secret });
 			});
@@ -135,16 +130,12 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(badPage.Value);
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			if (!await Database.Integrations.Exists(db, accountID))
+			if (await m_admin.AuditPage(accountID, page.Skip, page.PerPage) is not (var rows, var total, var names))
 			{
 				return RestResults.NotFound("service_account");
 			}
 
-			(List<AuditLogEntry> rows, int total) = await IntegrationAdmin.AuditPageOf(db, accountID, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			List<long> userIDs = rows.Where(r => r.ActorID != null && r.ActorKind == AuditActorKinds.User).Select(r => r.ActorID!.Value).Distinct().ToList();
-			Dictionary<long, string> names = await Database.Users.UsernamesOf(db, userIDs);
 
 			return RestResults.Ok(new AuditEventsResponse
 			{
@@ -205,10 +196,8 @@ namespace GenOnlineService.Rest
 
 			return await Answer(async () =>
 			{
-				await IntegrationAdmin.Delete(HttpContext.RequestServices, Actor, accountID, body?.Reason);
-				await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-				await ApiTokenCache.Reload(db);
-				await ClientRegistry.Reload(db);
+				await m_admin.Delete(Actor, accountID, body?.Reason);
+				await m_admin.ReloadTokensAndClients();
 				return NoContent();
 			});
 		}

@@ -17,6 +17,7 @@
 */
 
 using GenOnlineService.Identity;
+using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -68,6 +69,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton(diagnostics);
 		services.AddSingleton<System.Diagnostics.DiagnosticSource>(diagnostics);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		services.AddIntegrations();
 		configure?.Invoke(services);
 		services.AddSingleton(accounts);
 		services.AddGenOnlineIdentity(accounts, development: true);
