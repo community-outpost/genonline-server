@@ -31,7 +31,7 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IntegrationMemberService m_members;
 
-		public IntegrationMembersController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IntegrationMemberService members) : base(dbFactory, configuration)
+		public IntegrationMembersController(TokenService tokens, IConfiguration configuration, IntegrationMemberService members) : base(tokens, configuration)
 		{
 			m_members = members;
 		}

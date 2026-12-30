@@ -89,7 +89,7 @@ namespace GenOnlineService.Identity
 			int tokens = 0;
 			foreach (ApiToken token in owned)
 			{
-				if (await Rest.ApiTokenAdmin.Revoke(db, tokenActor, token, action))
+				if (await Rest.TokenService.Revoke(db, tokenActor, token, action))
 				{
 					tokens++;
 				}

@@ -29,7 +29,7 @@ namespace GenOnlineService.Tests
 		private const int TableReadsLeft = 164;
 
 		// The columns already split into repository, service and API: their controllers reach the database only through the service
-		private static readonly string[] s_layeredColumns = ["Flags", "Playlists"];
+		private static readonly string[] s_layeredColumns = ["Flags", "Playlists", "Integrations"];
 
 		private static (string Service, string[] Sources) ServiceSources()
 		{
@@ -56,7 +56,7 @@ namespace GenOnlineService.Tests
 			foreach (string column in s_layeredColumns)
 			{
 				string folder = Path.Combine(service, column) + Path.DirectorySeparatorChar;
-				string[] controllers = sources.Where(file => file.StartsWith(folder) && file.EndsWith("Controller.cs")).ToArray();
+				string[] controllers = sources.Where(file => file.StartsWith(folder) && (file.EndsWith("Controller.cs") || file.EndsWith("ControllerBase.cs"))).ToArray();
 				Assert.NotEmpty(controllers);
 				foreach (string file in controllers)
 				{

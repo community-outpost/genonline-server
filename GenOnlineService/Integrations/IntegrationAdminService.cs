@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
 	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
-	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations)
+	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens)
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -288,13 +288,13 @@ namespace GenOnlineService.Rest
 			}
 
 			List<string> permissions = await integrations.PermissionsOf(db, integrationID);
-			List<ApiToken> apiTokens = await Database.Tokens.TrackedOfService(db, integrationID);
+			List<ApiToken> apiTokens = await tokens.TrackedOfService(db, integrationID);
 			DateTime now = DateTime.UtcNow;
 			int activeTokens = apiTokens.Count(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now));
 
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
-				Database.Tokens.RemoveRange(db, apiTokens);
+				tokens.RemoveRange(db, apiTokens);
 				ClientStore.RemoveRange(db, clients);
 				integrations.Remove(db, account);
 				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new

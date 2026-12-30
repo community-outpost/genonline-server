@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	// on a token works on the staff routes and the player is not staff; a banned or inactive player and a disabled integration change
 	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
 	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The caller reloads the token or client cache
-	public sealed class IntegrationSelfService(IntegrationRepository integrations, IntegrationMemberService members, IntegrationAdminService admin)
+	public sealed class IntegrationSelfService(IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin)
 	{
 		// the field names the rule that refused, for the message the profile page shows
 		private static ApiTokenAdminException Refused(string field) => new ApiTokenAdminException(field, Result.Invalid(field));
@@ -65,11 +65,11 @@ namespace GenOnlineService.Rest
 		{
 			ServiceAccount account = await WritableAsync(db, integrationID, userID);
 			RequireMintable(scopes);
-			return await ApiTokenAdmin.Mint(db, settings, ApiTokenActor.IntegrationMember(userID), ApiTokenOwner.Service(account), name, scopes, allowedIPs, () => expiresAt, bFromHost: false);
+			return await tokenService.Mint(db, settings, ApiTokenActor.IntegrationMember(userID), ApiTokenOwner.Service(account), name, scopes, allowedIPs, () => expiresAt, bFromHost: false);
 		}
 
 		private async Task<ApiToken> TokenAsync(AppDbContext db, long integrationID, long tokenID) =>
-			await Database.Tokens.GetTrackedOfService(db, tokenID, integrationID) ?? throw new ApiTokenAdminException("token", Result.NotFound("token"));
+			await tokens.GetTrackedOfService(db, tokenID, integrationID) ?? throw new ApiTokenAdminException("token", Result.NotFound("token"));
 
 		// The old token keeps working for the overlap, so the new secret can be put in place first
 		public async Task<(ApiToken Token, string Secret)> RotateAsync(AppDbContext db, ApiTokenSettings settings, long integrationID, long userID, long tokenID, int overlapMinutes)
@@ -78,7 +78,7 @@ namespace GenOnlineService.Rest
 			ApiToken old = await TokenAsync(db, integrationID, tokenID);
 			// a token staff made with a role permission is renewed by staff, else the player would hold it for good
 			RequireMintable(ApiTokenFormat.ParseScopes(old.Scopes));
-			return await ApiTokenAdmin.Rotate(db, settings, ApiTokenActor.IntegrationMember(userID), old, () => overlapMinutes, () => null, bFromHost: false);
+			return await tokenService.Rotate(db, settings, ApiTokenActor.IntegrationMember(userID), old, () => overlapMinutes, () => null, bFromHost: false);
 		}
 
 		// Revoking stays open while the integration is disabled: it only takes access away
@@ -93,7 +93,7 @@ namespace GenOnlineService.Rest
 			{
 				throw new ApiTokenAdminException("privileged", Result.Forbidden(Permissions.TokensManage));
 			}
-			return await ApiTokenAdmin.Revoke(db, ApiTokenActor.IntegrationMember(userID), token, "Revoked by a linked player on the integration page.");
+			return await TokenService.Revoke(db, ApiTokenActor.IntegrationMember(userID), token, "Revoked by a linked player on the integration page.");
 		}
 
 		public async Task<(IntegrationClientInfo Client, string? Secret)> CreateAppAsync(AppDbContext db, long integrationID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)
@@ -183,14 +183,5 @@ namespace GenOnlineService.Rest
 		public Task<List<string>> PermissionsOf(AppDbContext db, long integrationID) => integrations.PermissionsOf(db, integrationID);
 
 		public Task<List<ApiToken>> LiveTokensOf(AppDbContext db, long integrationID, DateTime now) => integrations.LiveTokensOf(db, integrationID, now);
-	}
-
-	public static class IntegrationWiring
-	{
-		public static IServiceCollection AddIntegrations(this IServiceCollection services) => services
-			.AddSingleton<IntegrationRepository>()
-			.AddSingleton<IntegrationMemberService>()
-			.AddSingleton<IntegrationAdminService>()
-			.AddSingleton<IntegrationSelfService>();
 	}
 }

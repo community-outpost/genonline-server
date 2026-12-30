@@ -185,7 +185,7 @@ public class IntegrationMemberProbeTests
 		Assert.InRange(old.RevokedAt!.Value, DateTime.UtcNow.AddMinutes(58), DateTime.UtcNow.AddMinutes(61));
 
 		// a token of another integration is not found through this one
-		(ApiToken theirs, _) = await ApiTokenAdmin.Mint(db, Settings, Staff, ApiTokenOwner.Service(other), "theirs", [Permissions.LobbiesRead], null, () => expiresAt, bFromHost: false);
+		(ApiToken theirs, _) = await services.Tokens().Mint(db, Settings, Staff, ApiTokenOwner.Service(other), "theirs", [Permissions.LobbiesRead], null, () => expiresAt, bFromHost: false);
 		Assert.Equal(ErrorCodes.NotFound, (await Refusal(() => services.Self().RevokeAsync(db, integration.ID, member, theirs.ID))).Failure.Code);
 
 		Assert.True(await services.Self().RevokeAsync(db, integration.ID, member, rotated.ID));
@@ -207,7 +207,7 @@ public class IntegrationMemberProbeTests
 		(ApiToken token, _) = await services.Self().MintAsync(db, Settings, integration.ID, member, "website", [Permissions.LobbiesRead], null, expiresAt);
 
 		ServiceAccount tracked = await db.ServiceAccounts.AsTracking().SingleAsync(a => a.ID == integration.ID);
-		ApiTokenAdmin.StageSetDisabled(db, Staff, tracked, true);
+		services.Tokens().StageSetDisabled(db, Staff, tracked, true);
 		await db.SaveChangesAsync();
 
 		Assert.Equal("disabled", FieldOf(await Refusal(() => services.Self().MintAsync(db, Settings, integration.ID, member, "again", [Permissions.LobbiesRead], null, expiresAt))));
@@ -291,7 +291,7 @@ public class IntegrationMemberProbeTests
 		Assert.Empty(await db.ApiTokens.AsNoTracking().ToListAsync());
 
 		// staff may still make one; the player cannot renew it for good, but may take it away
-		(ApiToken staffToken, _) = await ApiTokenAdmin.Mint(db, Settings, Staff, ApiTokenOwner.Service(integration), "site-admin", [Permissions.PlayersInspect], null, () => expiresAt, bFromHost: false);
+		(ApiToken staffToken, _) = await services.Tokens().Mint(db, Settings, Staff, ApiTokenOwner.Service(integration), "site-admin", [Permissions.PlayersInspect], null, () => expiresAt, bFromHost: false);
 		Assert.Equal("staff_permission", FieldOf(await Refusal(() => services.Self().RotateAsync(db, Settings, integration.ID, member, staffToken.ID, 0))));
 		Assert.True(await services.Self().RevokeAsync(db, integration.ID, member, staffToken.ID));
 
@@ -817,7 +817,7 @@ public class IntegrationPagesProbeTests
 		long tokenID;
 		await using (AppDbContext db = probe.Open())
 		{
-			(ApiToken token, _) = await ApiTokenAdmin.Mint(db, new ApiTokenSettings(), Staff, ApiTokenOwner.Service(integration), "website", [Permissions.LobbiesRead], null, () => DateTime.UtcNow.AddDays(30), bFromHost: false);
+			(ApiToken token, _) = await browser.Services.Tokens().Mint(db, new ApiTokenSettings(), Staff, ApiTokenOwner.Service(integration), "website", [Permissions.LobbiesRead], null, () => DateTime.UtcNow.AddDays(30), bFromHost: false);
 			tokenID = token.ID;
 		}
 		string path = AccountsController.IntegrationsPath + "/" + integration.ID;
@@ -866,6 +866,8 @@ public class IntegrationPagesProbeTests
 // The integration services of a test host, as the service wires them
 internal static class IntegrationServices
 {
+	public static TokenService Tokens(this IServiceProvider services) => services.GetRequiredService<TokenService>();
+
 	public static IntegrationMemberService Members(this IServiceProvider services) => services.GetRequiredService<IntegrationMemberService>();
 
 	public static IntegrationSelfService Self(this IServiceProvider services) => services.GetRequiredService<IntegrationSelfService>();

@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TokensManage)]
 	public sealed class ServiceAccountsController : ApiTokenAdminControllerBase
 	{
-		public ServiceAccountsController(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : base(dbFactory, configuration)
+		public ServiceAccountsController(TokenService tokens, IConfiguration configuration) : base(tokens, configuration)
 		{
 		}
 
@@ -49,17 +49,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(badPage.Value);
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			int total = await ApiTokenAdmin.Integrations.Count(db);
-			List<ServiceAccount> accounts = await ApiTokenAdmin.Integrations.PageByName(db, page.Skip, page.PerPage);
-			List<Int64> ids = accounts.Select(a => a.ID).ToList();
-			ILookup<Int64, string> grants = (await ApiTokenAdmin.Integrations.PermissionsAmong(db, ids))
-				.ToLookup(p => p.ServiceAccountID, p => p.Permission);
-
-			Dictionary<Int64, TokenSummary> summaries = await SummariesOf(db, ids);
-
+			(int total, List<ServiceAccountView> accounts) = await Tokens.AccountPage(page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			return RestResults.Ok(new ServiceAccountsResponse { ServiceAccounts = accounts.Select(a => InfoOf(a, grants[a.ID], summaries.GetValueOrDefault(a.ID))).ToList() });
+			return RestResults.Ok(new ServiceAccountsResponse { ServiceAccounts = accounts.Select(InfoOf).ToList() });
 		}
 
 		// Privileged ones are listed and never grantable here; an admin grants a machine permission, and a role permission while holding it
@@ -89,15 +81,8 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
-			if (account == null)
-			{
-				return RestResults.NotFound("service_account");
-			}
-
-			List<string> grants = await ApiTokenAdmin.Integrations.PermissionsOf(db, accountID);
-			return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [accountID])).GetValueOrDefault(accountID)));
+			ServiceAccountView? view = await Tokens.AccountView(accountID);
+			return view == null ? RestResults.NotFound("service_account") : RestResults.Ok(InfoOf(view));
 		}
 
 		[AllowSignInCookie]
@@ -118,13 +103,12 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(malformed.Value);
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
 			return await Answer(async () =>
 			{
 				try
 				{
-					ServiceAccount account = await ApiTokenAdmin.CreateServiceAccount(db, Actor, body?.Name ?? String.Empty, (body?.Description ?? String.Empty).Trim());
-					return RestResults.Created(InfoOf(account, [], default));
+					ServiceAccount account = await Tokens.CreateAccount(Actor, body?.Name ?? String.Empty, (body?.Description ?? String.Empty).Trim());
+					return RestResults.Created(InfoOf(new ServiceAccountView(account, [], default)));
 				}
 				catch (DbUpdateException)
 				{
@@ -152,54 +136,11 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(malformed.Value);
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await ApiTokenAdmin.Integrations.GetTracked(db, accountID);
-			if (account == null)
-			{
-				return RestResults.NotFound("service_account");
-			}
-
 			List<string> add = (body?.Grants?.Add ?? []).Distinct(StringComparer.Ordinal).ToList();
 			List<string> remove = (body?.Grants?.Remove ?? []).Distinct(StringComparer.Ordinal).ToList();
-			string? description = body?.Description?.Trim();
-
-			return await Answer(async () =>
-			{
-				if (add.Count > 0 || remove.Count > 0)
-				{
-					ApiTokenAdmin.RequireGrantManager(Me);
-				}
-				IReadOnlyCollection<string> mine = StaffRoles.PermissionsOf(Me);
-				add.ForEach(p => ApiTokenAdmin.CheckHttpGrant(p, mine));
-				remove.ForEach(p => ApiTokenAdmin.RequirePermission(p, "grants"));
-				if (add.Intersect(remove, StringComparer.Ordinal).Any())
-				{
-					return RestResults.Invalid("grants");
-				}
-				// the description check is the last one, so nothing is staged before every change has passed
-				if (description != null)
-				{
-					ApiTokenAdmin.StageDescription(db, Actor, account, description);
-				}
-
-				foreach (string permission in add)
-				{
-					await ApiTokenAdmin.StageGrant(db, Actor, account, permission);
-				}
-				foreach (string permission in remove)
-				{
-					await ApiTokenAdmin.StageRevokeGrant(db, Actor, account, permission);
-				}
-				if (body?.Disabled is bool bDisabled)
-				{
-					ApiTokenAdmin.StageSetDisabled(db, Actor, account, bDisabled);
-				}
-
-				await db.SaveChangesAsync();
-				await ApiTokenCache.Reload(db);
-				List<string> grants = await ApiTokenAdmin.Integrations.PermissionsOf(db, account.ID);
-				return RestResults.Ok(InfoOf(account, grants, (await SummariesOf(db, [account.ID])).GetValueOrDefault(account.ID)));
-			});
+			return await Answer(async () => await Tokens.UpdateAccount(Me, accountID, body?.Description?.Trim(), add, remove, body?.Disabled) is ServiceAccountView view
+				? RestResults.Ok(InfoOf(view))
+				: RestResults.NotFound("service_account"));
 		}
 
 		[AllowSignInCookie]
@@ -213,9 +154,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
-			return account == null ? RestResults.NotFound("service_account") : await ListTokens(db, ApiTokenOwner.Service(account));
+			return await Tokens.GetAccount(accountID) == null ? RestResults.NotFound("service_account") : await ListTokens(true, accountID);
 		}
 
 		[AllowSignInCookie]
@@ -230,12 +169,11 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ServiceAccount? account = await ApiTokenAdmin.Integrations.Get(db, accountID);
-			return account == null ? RestResults.NotFound("service_account") : await MintToken(db, ApiTokenOwner.Service(account));
+			ServiceAccount? account = await Tokens.GetAccount(accountID);
+			return account == null ? RestResults.NotFound("service_account") : await MintToken(ApiTokenOwner.Service(account));
 		}
 
-		// Same query as the personal token rotate; a token of another owner answers not_found {what: token}
+		// Same query as the personal token rotate
 		[AllowSignInCookie]
 		[EndpointSummary("Replaces a token of a service account with a new secret.")]
 		[ProducesResponseType<CreatedPersonalAccessToken>(StatusCodes.Status201Created)]
@@ -247,9 +185,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? old = await FindAccountToken(db, accountID, tokenID);
-			return old == null ? RestResults.NotFound("token") : await RotateToken(db, old);
+			return await RotateToken(true, accountID, tokenID);
 		}
 
 		[AllowSignInCookie]
@@ -263,29 +199,12 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-			ApiToken? token = await FindAccountToken(db, accountID, tokenID);
-			return token == null ? RestResults.NotFound("token") : await RevokeToken(db, token);
+			return await RevokeToken(true, accountID, tokenID);
 		}
 
-		private static Task<ApiToken?> FindAccountToken(AppDbContext db, long accountID, long tokenID)
-		{
-			return Database.Tokens.GetTrackedOfService(db, tokenID, accountID);
-		}
+		private static ServiceAccountInfo InfoOf(ServiceAccountView view) => InfoOf(view.Account, view.Grants, view.Tokens);
 
-		private readonly record struct TokenSummary(int Active, DateTime? LastUsedAt);
-
-		// The active tokens and the latest token use of each account, counted as the active token limit counts them
-		private static async Task<Dictionary<Int64, TokenSummary>> SummariesOf(AppDbContext db, List<Int64> accountIDs)
-		{
-			DateTime now = DateTime.UtcNow;
-			var rows = await Database.Tokens.UsageOfServices(db, accountIDs);
-			return rows.GroupBy(r => r.Owner).ToDictionary(g => g.Key, g => new TokenSummary(
-				g.Count(r => r.ExpiresAt > now && (r.RevokedAt == null || r.RevokedAt > now)),
-				g.Max(r => r.LastUsedAt)));
-		}
-
-		private static ServiceAccountInfo InfoOf(ServiceAccount account, IEnumerable<string> grants, TokenSummary tokens) => new ServiceAccountInfo
+		private static ServiceAccountInfo InfoOf(ServiceAccount account, IEnumerable<string> grants, ServiceAccountTokenSummary tokens) => new ServiceAccountInfo
 		{
 			Id = account.ID,
 			Name = account.Name,
