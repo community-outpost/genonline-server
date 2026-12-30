@@ -31,6 +31,8 @@ namespace GenOnlineService
 			services.TryAddSingleton<ISanctionNotices, Realtime.RealtimeSanctionNotices>();
 			return services
 				.AddSingleton<SanctionRepository>()
+				.AddSingleton<OffenceRepository>()
+				.AddSingleton<OffenceService>()
 				.AddSingleton<SanctionService>()
 				.AddSingleton<EvasionCheck>();
 		}

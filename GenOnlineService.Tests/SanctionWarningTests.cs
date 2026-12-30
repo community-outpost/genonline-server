@@ -72,9 +72,9 @@ public class SanctionWarningRuleTests
 			Ladder = [new OffenceStep { Type = SanctionType.Warn }, new OffenceStep { Type = SanctionType.Mute, DurationS = 86400 }]
 		};
 
-		Assert.Null(OffenceActions.Validate(request));
-		Assert.NotNull(OffenceActions.Validate(request with { Ladder = [new OffenceStep { Type = SanctionType.Warn, DurationS = 3600 }] }));
-		Assert.NotNull(OffenceActions.Validate(request with { Ladder = [new OffenceStep { Type = SanctionType.Warn, Permanent = true }] }));
+		Assert.Null(OffenceService.Validate(request));
+		Assert.NotNull(OffenceService.Validate(request with { Ladder = [new OffenceStep { Type = SanctionType.Warn, DurationS = 3600 }] }));
+		Assert.NotNull(OffenceService.Validate(request with { Ladder = [new OffenceStep { Type = SanctionType.Warn, Permanent = true }] }));
 		Assert.True(new OffenceStep { Type = SanctionType.Warn }.Matches(SanctionType.Warn, null));
 		Assert.False(new OffenceStep { Type = SanctionType.Warn }.Matches(SanctionType.Kick, null));
 		Assert.Contains(Permissions.ModerationWarn, typeof(OffencesController).GetMethod(nameof(OffencesController.Suggest))!.GetCustomAttribute<RequirePermissionAttribute>()!.AnyOf);

@@ -88,10 +88,8 @@ namespace Database
 {
 	public static class Offences
 	{
-		public static Task<Dictionary<Int64, string>> TitlesByID(AppDbContext db, CancellationToken cancellationToken = default) =>
-			db.SanctionOffences.AsNoTracking().ToDictionaryAsync(o => o.ID, o => o.Title, cancellationToken);
-
-		public static Task<SanctionOffence?> GetEnabled(AppDbContext db, Int64 offenceID) => db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
+		// shortcut: a static way in for the staff player page, gone when that page takes the repository
+		public static Task<Dictionary<Int64, string>> TitlesByID(AppDbContext db, CancellationToken cancellationToken = default) => new GenOnlineService.OffenceRepository().TitlesByID(db, cancellationToken);
 
 		public const int CodeMaxLength = 32;
 		public const int TitleMaxLength = 64;
@@ -122,18 +120,5 @@ namespace Database
 			int count = standing.Count(s => s.ReplacesID is not Int64 replaced || !counted.Contains(replaced));
 			return new OffenceSuggestion(Math.Min(count, steps - 1), count);
 		}
-
-		public static async Task<OffenceSuggestion> SuggestAsync(AppDbContext db, SanctionOffence offence, Int64 userID, DateTime now, CancellationToken cancellationToken = default)
-		{
-			DateTime since = now.AddDays(-offence.LookbackDays);
-			var rows = await db.Sanctions.AsNoTracking()
-				.Where(s => s.UserID == userID && s.OffenceID == offence.ID && s.CreatedAt >= since)
-				.Select(s => new { Sanction = s, Appeal = db.Appeals.Where(a => a.SanctionID == s.ID).Select(a => a.Status).FirstOrDefault() })
-				.ToListAsync(cancellationToken);
-			return Suggest(LadderOf(offence).Count, offence.LookbackDays, offence.ID, rows.Select(r => (r.Sanction, (string?)r.Appeal)), now);
-		}
-
-		public static Task<List<SanctionOffence>> ListAsync(AppDbContext db, CancellationToken cancellationToken = default) =>
-			db.SanctionOffences.AsNoTracking().OrderBy(o => o.Position).ThenBy(o => o.ID).ToListAsync(cancellationToken);
 	}
 }

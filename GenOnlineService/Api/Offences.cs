@@ -19,9 +19,7 @@
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 
 namespace GenOnlineService.Api
 {
@@ -71,264 +69,27 @@ namespace GenOnlineService.Api
 		public int LookbackDays { get; init; }
 	}
 
-	public static class OffenceActions
-	{
-		private static readonly Regex s_code = new Regex("^[a-z][a-z0-9_]{1,31}$", RegexOptions.CultureInvariant);
-
-		public static OffenceInfo Describe(SanctionOffence row) => new()
-		{
-			Id = row.ID,
-			Code = row.Code,
-			Title = row.Title,
-			PlayerText = row.PlayerText,
-			Ladder = Database.Offences.LadderOf(row),
-			LookbackDays = row.LookbackDays,
-			Position = row.Position,
-			Enabled = row.Enabled
-		};
-
-		private static async Task<OffencesResponse> AnswerAsync(AppDbContext db) =>
-			new() { Offences = (await Database.Offences.ListAsync(db)).Select(Describe).ToArray() };
-
-		// Whoever may sanction picks from the list, whoever manages it sees it too
-		public static async Task<Result<OffencesResponse>> ListAsync(IDbContextFactory<AppDbContext> dbFactory, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await RequireAnyAsync(requirePermission, Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.ModerationOffencesManage) is Failure denied)
-			{
-				return denied;
-			}
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			return Result.Success(await AnswerAsync(db));
-		}
-
-		public static async Task<Result<OffenceSuggestionResponse>> SuggestAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 userID, Int64 offenceID, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await RequireAnyAsync(requirePermission, Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan) is Failure denied)
-			{
-				return denied;
-			}
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return Result.NotFound("user");
-			}
-			SanctionOffence? offence = await db.SanctionOffences.AsNoTracking().FirstOrDefaultAsync(o => o.ID == offenceID && o.Enabled);
-			if (offence == null)
-			{
-				return Result.NotFound("offence");
-			}
-
-			OffenceSuggestion suggestion = await Database.Offences.SuggestAsync(db, offence, userID, DateTime.UtcNow);
-			return Result.Success(new OffenceSuggestionResponse
-			{
-				OffenceId = offence.ID,
-				Step = suggestion.Step,
-				Suggested = Database.Offences.LadderOf(offence)[suggestion.Step],
-				Count = suggestion.Count,
-				LookbackDays = offence.LookbackDays
-			});
-		}
-
-		public static async Task<Result<OffencesResponse>> CreateAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, OffenceRequest request, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await requirePermission(Permissions.ModerationOffencesManage) is Failure denied)
-			{
-				return denied;
-			}
-			if (Validate(request) is Failure invalid)
-			{
-				return invalid;
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			int position = (await db.SanctionOffences.MaxAsync(o => (int?)o.Position) ?? -1) + 1;
-			var row = new SanctionOffence { Position = position };
-			Apply(row, request);
-			db.SanctionOffences.Add(row);
-			return await SaveAsync(db, actor, ModerationActions.OffenceCreate, () => row.ID, null, row);
-		}
-
-		public static async Task<Result<OffencesResponse>> UpdateAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 offenceID, OffenceRequest request, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await requirePermission(Permissions.ModerationOffencesManage) is Failure denied)
-			{
-				return denied;
-			}
-			if (Validate(request) is Failure invalid)
-			{
-				return invalid;
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			SanctionOffence? row = await db.SanctionOffences.AsTracking().FirstOrDefaultAsync(o => o.ID == offenceID);
-			if (row == null)
-			{
-				return Result.NotFound("offence");
-			}
-			OffenceInfo before = Describe(row);
-			Apply(row, request);
-			return await SaveAsync(db, actor, ModerationActions.OffenceUpdate, () => row.ID, before, row);
-		}
-
-		public static async Task<Result<OffencesResponse>> ReorderAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, OffenceReorderRequest request, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await requirePermission(Permissions.ModerationOffencesManage) is Failure denied)
-			{
-				return denied;
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			List<SanctionOffence> rows = await db.SanctionOffences.AsTracking().ToListAsync();
-			IReadOnlyList<long> ids = request.Ids ?? [];
-			if (ids.Count != rows.Count || ids.Distinct().Count() != ids.Count || rows.Any(r => !ids.Contains(r.ID)))
-			{
-				return Result.Invalid("ids");
-			}
-
-			long[] before = rows.OrderBy(r => r.Position).ThenBy(r => r.ID).Select(r => r.ID).ToArray();
-			foreach (SanctionOffence row in rows)
-			{
-				row.Position = ids.ToList().IndexOf(row.ID);
-			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.OffenceReorder, AuditTargetKinds.Offence, null, null, new { before, after = ids }, DateTime.UtcNow));
-			await db.SaveChangesAsync();
-			db.ChangeTracker.Clear();
-			return Result.Success(await AnswerAsync(db));
-		}
-
-		// An offence any sanction carries stays, as a disabled one keeps the history readable
-		public static async Task<Result<OffencesResponse>> DeleteAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, Int64 offenceID, Func<string, Task<Failure?>> requirePermission)
-		{
-			if (await requirePermission(Permissions.ModerationOffencesManage) is Failure denied)
-			{
-				return denied;
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			SanctionOffence? row = await db.SanctionOffences.AsTracking().FirstOrDefaultAsync(o => o.ID == offenceID);
-			if (row == null)
-			{
-				return Result.NotFound("offence");
-			}
-			if (await db.Sanctions.AnyAsync(s => s.OffenceID == offenceID))
-			{
-				return Result.Fail(GenOnlineService.Rest.RestCodes.Conflict, new { What = "offence" });
-			}
-
-			db.SanctionOffences.Remove(row);
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.OffenceDelete, AuditTargetKinds.Offence, row.ID, null, new { before = Describe(row) }, DateTime.UtcNow));
-			await db.SaveChangesAsync();
-			db.ChangeTracker.Clear();
-			return Result.Success(await AnswerAsync(db));
-		}
-
-		// The row is saved first, so a new offence has its id for the audit row; both go in one transaction
-		private static async Task<Result<OffencesResponse>> SaveAsync(AppDbContext db, Database.ModerationActor actor, string action, Func<Int64> id, OffenceInfo? before, SanctionOffence after)
-		{
-			try
-			{
-				await using var transaction = await db.Database.BeginTransactionAsync();
-				await db.SaveChangesAsync();
-				db.AuditLog.Add(Database.Moderation.Entry(actor, action, AuditTargetKinds.Offence, id(), null, new { before, after = Describe(after) }, DateTime.UtcNow));
-				await db.SaveChangesAsync();
-				await transaction.CommitAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				return Result.Fail(GenOnlineService.Rest.RestCodes.Conflict, new { What = "code" });
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-			return Result.Success(await AnswerAsync(db));
-		}
-
-		private static void Apply(SanctionOffence row, OffenceRequest request)
-		{
-			row.Code = request.Code!;
-			row.Title = request.Title!.Trim();
-			row.PlayerText = request.PlayerText!.Trim();
-			row.Ladder = Database.Offences.LadderText(request.Ladder!.Select(Normalized).ToArray());
-			row.LookbackDays = request.LookbackDays!.Value;
-			row.Enabled = request.Enabled ?? true;
-		}
-
-		// A permanent flag only on a permanent ban, so equal outcomes compare equal
-		private static OffenceStep Normalized(OffenceStep step) => step with
-		{
-			DurationS = step.Type is SanctionType.Kick or SanctionType.Warn ? null : step.DurationS,
-			Permanent = step.Permanent == true ? true : null
-		};
-
-		public static Failure? Validate(OffenceRequest request)
-		{
-			if (request.Code == null || !s_code.IsMatch(request.Code))
-			{
-				return Result.Invalid("code");
-			}
-			if (String.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Database.Offences.TitleMaxLength)
-			{
-				return Result.Invalid("title");
-			}
-			if (String.IsNullOrWhiteSpace(request.PlayerText) || request.PlayerText.Trim().Length > ModerationManager.MaximumReasonLength)
-			{
-				return Result.Invalid("player_text");
-			}
-			if (request.Ladder is not { Count: > 0 and <= Database.Offences.MaxSteps } ladder || !ladder.All(IsValidStep))
-			{
-				return Result.Invalid("ladder");
-			}
-			if (request.LookbackDays is not (> 0 and <= Database.Offences.MaxLookbackDays))
-			{
-				return Result.Invalid("lookback_days");
-			}
-			return null;
-		}
-
-		private static bool IsValidStep(OffenceStep step) => step.Type switch
-		{
-			SanctionType.Kick or SanctionType.Warn => step.DurationS == null && step.Permanent != true,
-			// a ladder step has no room to name
-			SanctionType.RoomMute => false,
-			SanctionType.Mute => step.Permanent != true && SanctionActions.CheckDuration(step.DurationS, required: true) == null,
-			_ => step.Permanent == true ? step.DurationS == null : SanctionActions.CheckDuration(step.DurationS, required: true) == null
-		};
-
-		private static async Task<Failure?> RequireAnyAsync(Func<string, Task<Failure?>> requirePermission, params string[] permissions)
-		{
-			foreach (string permission in permissions)
-			{
-				if (await requirePermission(permission) == null)
-				{
-					return null;
-				}
-			}
-			return Result.Forbidden(permissions[0]);
-		}
-	}
-
 	[AllowSignInCookie]
 	public sealed class OffencesController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly OffenceService m_offences;
 
-		public OffencesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public OffencesController(OffenceService offences, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_offences = offences;
 		}
 
 		[EndpointSummary("Lists the sanction offences in picker order, the disabled ones included.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
 		[RequirePermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan, Permissions.ModerationOffencesManage)]
 		[HttpGet("~/api/v1/offences")]
-		public async Task<IActionResult> List() => ApiResults.Answer(await OffenceActions.ListAsync(m_dbFactory, RequirePermissionAsync));
+		public async Task<IActionResult> List() => ApiResults.Answer(await m_offences.ListAsync(RequirePermissionAsync));
 
 		[EndpointSummary("Suggests the outcome of an offence for a player from their earlier sanctions for it.")]
 		[ProducesResponseType<OffenceSuggestionResponse>(StatusCodes.Status200OK)]
 		[RequirePermission(Permissions.ModerationKick, Permissions.ModerationWarn, Permissions.ModerationMute, Permissions.ModerationBan)]
 		[HttpGet("~/api/v1/players/{userID:long}/offences/{offenceID:long}/suggestion")]
-		public async Task<IActionResult> Suggest(long userID, long offenceID) => ApiResults.Answer(await OffenceActions.SuggestAsync(m_dbFactory, userID, offenceID, RequirePermissionAsync));
+		public async Task<IActionResult> Suggest(long userID, long offenceID) => ApiResults.Answer(await m_offences.SuggestAsync(userID, offenceID, RequirePermissionAsync));
 
 		[EndpointSummary("Adds a sanction offence at the end of the list.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
@@ -340,7 +101,7 @@ namespace GenOnlineService.Api
 			(OffenceRequest? body, Failure? malformed) = await ReadBodyAsync<OffenceRequest>();
 			return malformed != null
 				? ApiResults.Fail(malformed.Value)
-				: ApiResults.Answer(await OffenceActions.CreateAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), body ?? new OffenceRequest(), RequirePermissionAsync));
+				: ApiResults.Answer(await m_offences.CreateAsync(SanctionActions.ApiActorOf(Me), body ?? new OffenceRequest(), RequirePermissionAsync));
 		}
 
 		[EndpointSummary("Replaces a sanction offence, which enables or disables it too.")]
@@ -353,7 +114,7 @@ namespace GenOnlineService.Api
 			(OffenceRequest? body, Failure? malformed) = await ReadBodyAsync<OffenceRequest>();
 			return malformed != null
 				? ApiResults.Fail(malformed.Value)
-				: ApiResults.Answer(await OffenceActions.UpdateAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), offenceID, body ?? new OffenceRequest(), RequirePermissionAsync));
+				: ApiResults.Answer(await m_offences.UpdateAsync(SanctionActions.ApiActorOf(Me), offenceID, body ?? new OffenceRequest(), RequirePermissionAsync));
 		}
 
 		[EndpointSummary("Sets the picker order of every sanction offence.")]
@@ -366,13 +127,13 @@ namespace GenOnlineService.Api
 			(OffenceReorderRequest? body, Failure? malformed) = await ReadBodyAsync<OffenceReorderRequest>();
 			return malformed != null
 				? ApiResults.Fail(malformed.Value)
-				: ApiResults.Answer(await OffenceActions.ReorderAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), body ?? new OffenceReorderRequest(), RequirePermissionAsync));
+				: ApiResults.Answer(await m_offences.ReorderAsync(SanctionActions.ApiActorOf(Me), body ?? new OffenceReorderRequest(), RequirePermissionAsync));
 		}
 
 		[EndpointSummary("Deletes a sanction offence that no sanction carries.")]
 		[ProducesResponseType<OffencesResponse>(StatusCodes.Status200OK)]
 		[RequirePermission(Permissions.ModerationOffencesManage)]
 		[HttpDelete("~/api/v1/offences/{offenceID:long}")]
-		public async Task<IActionResult> Delete(long offenceID) => ApiResults.Answer(await OffenceActions.DeleteAsync(m_dbFactory, SanctionActions.ApiActorOf(Me), offenceID, RequirePermissionAsync));
+		public async Task<IActionResult> Delete(long offenceID) => ApiResults.Answer(await m_offences.DeleteAsync(SanctionActions.ApiActorOf(Me), offenceID, RequirePermissionAsync));
 	}
 }
