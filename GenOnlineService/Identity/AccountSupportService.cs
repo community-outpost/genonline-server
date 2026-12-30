@@ -305,6 +305,8 @@ namespace GenOnlineService.Identity
 		public static IServiceCollection AddAccountSupport(this IServiceCollection services) => services
 			.AddSingleton<UserRepository>()
 			.AddSingleton<Names.DisplayNameRepository>()
-			.AddSingleton<AccountSupportService>();
+			.AddSingleton<AccountSupportService>()
+			.AddSingleton<AgreementService>()
+			.AddSingleton<GameSessionService>();
 	}
 }

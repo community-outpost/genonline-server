@@ -71,7 +71,7 @@ namespace GenOnlineService
 		public static Failure? CheckAgreements(IReadOnlyList<AgreementDocument> owed) =>
 			owed.Count == 0 ? null : Result.Fail(ErrorCodes.AgreementsOwed, new { Documents = owed.Select(d => d.Name).ToArray() });
 
-		public static async Task<Result<SendMatchChatResponse>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, AgreementsSettings agreements, Int64 me, Int64 matchID, SendMatchChatRequest request)
+		public static async Task<Result<SendMatchChatResponse>> SendAsync(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, AgreementService agreements, Int64 me, Int64 matchID, SendMatchChatRequest request)
 		{
 			if (Validate(request, out string text, out string scope, out long[] recipients) is Failure invalid)
 			{
@@ -88,7 +88,7 @@ namespace GenOnlineService
 					return refused;
 				}
 
-				if (CheckAgreements(await Agreements.OwedAsync(db, agreements, me)) is Failure owes)
+				if (CheckAgreements(await agreements.OwedAsync(db, me)) is Failure owes)
 				{
 					return owes;
 				}

@@ -20,6 +20,7 @@ using GenOnlineService.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using Xunit;
 
@@ -134,13 +135,15 @@ public class AccountSupportTests
 
 	internal static async Task<(AdminBrowser Game, User User)> GamePlayerAsync(ProbeDatabase probe, string name)
 	{
-		var game = new AdminBrowser(probe, s_gameClient);
+		var game = new AdminBrowser(probe, services => services.AddSingleton(new PermissionTickets(null, null, "test")), s_gameClient);
 		await game.SeedClients();
 		string email = name.ToLowerInvariant() + "@example.org";
 		await game.SignUp(name, email);
 		await using (AppDbContext db = probe.Open())
 		{
 			await ClientRegistry.Reload(db);
+			// user ids repeat between probe databases, so a ban an earlier test left in the process-wide cache would hit this player
+			await AccessControl.Reload(db);
 		}
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}
@@ -193,7 +196,7 @@ public class AccountSupportTests
 	{
 		(string access, string refresh) = await GameSignIn(game);
 		PageResponse refreshed = await Refresh(game, refresh);
-		Assert.Equal(200, refreshed.Status);
+		Assert.True(refreshed.Status == 200, refreshed.Body);
 		refresh = JsonDocument.Parse(refreshed.Body).RootElement.GetProperty("refresh_token").GetString()!;
 		// the access token authenticates here, so a later 401 at the session registration is the revoked sign-in
 		Assert.Equal(200, (await game.Get("/api/v1/me", new Dictionary<string, string> { ["Authorization"] = "Bearer " + access })).Status);
@@ -228,6 +231,46 @@ public class AccountSupportTests
 		=> (await new AdminBrowser(probe).Get("/api/v1/personal_access_tokens/self", new Dictionary<string, string> { ["Authorization"] = "Bearer " + secret })).Status;
 
 	private static int TokensRevokedIn(AuditLogEntry entry) => JsonDocument.Parse(entry.Details!).RootElement.GetProperty("tokens_revoked").GetInt32();
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task RevokingSessionsEndsTheGameSignInAndIsAudited(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		(AdminBrowser game, User player) = await GamePlayerAsync(probe, "Runner");
+		(string access, string refresh) = await SignedInGame(game);
+		// the revocation and the lobby cleanup still find their services process-wide; this collection runs alone
+		IServiceProvider previousServices = ServiceLocator.Services;
+		LobbyManager previousLobbies = SessionRegistry.Shared.Lobbies;
+		ServiceLocator.Services = game.Services;
+		SessionRegistry.Shared.Lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared);
+		try
+		{
+			Assert.Equal(200, await RegisterSession(game, access));
+			Dictionary<string, string> token = await ServiceToken(probe, Permissions.UsersRevoke);
+			var caller = new AdminBrowser(probe);
+
+			Assert.Equal(404, (await caller.SendJson("POST", $"/api/v1/users/{player.ID + 1000}/revoke_sessions", new { }, token)).Status);
+			Assert.Empty(await AuditOf(probe, "revoke_sessions"));
+
+			PageResponse revoked = await caller.SendJson("POST", $"/api/v1/users/{player.ID}/revoke_sessions", new { }, token);
+			Assert.Equal(200, revoked.Status);
+			int count = JsonDocument.Parse(revoked.Body).RootElement.GetProperty("revoked_authorizations").GetInt32();
+			Assert.True(count > 0);
+			await AssertGameSignInEnded(game, access, refresh);
+
+			AuditLogEntry entry = Assert.Single(await AuditOf(probe, "revoke_sessions"));
+			Assert.Equal(player.ID, entry.TargetID);
+			Assert.NotNull(entry.ActorID);
+			Assert.Equal(count, JsonDocument.Parse(entry.Details!).RootElement.GetProperty("authorizations").GetInt32());
+		}
+		finally
+		{
+			ServiceLocator.Services = previousServices;
+			SessionRegistry.Shared.Lobbies = previousLobbies;
+		}
+	}
 
 	// a taken-over staff account loses its personal tokens with a reset, from the staff pages and from the CLI alike
 	[ProbeTheory]

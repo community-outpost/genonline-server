@@ -55,7 +55,7 @@ public class AgreementGateTests
 	{
 		await using AppDbContext db = probe.Open();
 		await db.UserAgreements.Where(a => a.UserID == userID).ExecuteDeleteAsync();
-		await db.AuditLog.Where(a => a.Action == Agreements.AcceptedAction && a.TargetID == userID).ExecuteDeleteAsync();
+		await db.AuditLog.Where(a => a.Action == AgreementService.AcceptedAction && a.TargetID == userID).ExecuteDeleteAsync();
 	}
 
 	internal static async Task Agree(ProbeDatabase probe, long userID, string document, string version)
