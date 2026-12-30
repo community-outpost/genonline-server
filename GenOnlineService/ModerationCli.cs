@@ -590,15 +590,16 @@ namespace GenOnlineService
 			}
 
 			await using AppDbContext db = await OpenDatabase();
-			RealtimeLease before = await Database.Lease.Read(db) ?? throw new CliException("realtime_lease has no row.");
-			DateTime now = await Database.Lease.DatabaseNow(db);
+			GenOnlineService.Failover.LeaseRepository leases = new();
+			RealtimeLease before = await leases.Read(db) ?? throw new CliException("realtime_lease has no row.");
+			DateTime now = await leases.DatabaseNow(db);
 			if (verb == "status")
 			{
 				Console.WriteLine(DescribeLease(before, now));
 				return 0;
 			}
 
-			if (!await Database.Lease.RequestHandover(db))
+			if (!await leases.RequestHandover(db))
 			{
 				Console.Error.WriteLine("No handover: it needs a live lease holder and a live standby.");
 				Console.Error.WriteLine(DescribeLease(before, now));
@@ -614,7 +615,7 @@ namespace GenOnlineService
 			while (DateTime.UtcNow < until)
 			{
 				await Task.Delay(250);
-				RealtimeLease? current = await Database.Lease.Read(db);
+				RealtimeLease? current = await leases.Read(db);
 				if (current == null || current.Epoch == before.Epoch)
 				{
 					continue;

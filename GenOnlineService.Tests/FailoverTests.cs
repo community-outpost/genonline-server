@@ -202,14 +202,14 @@ public class FailoverTests
 			}
 		}
 
-		public Task<Database.Lease.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken)
+		public Task<LeaseRepository.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken)
 		{
 			lock (m_lock)
 			{
 				Check();
 				if (Holder != copyID || Epoch != epoch || HandoverTarget == null || !HandoverConfirmed || Standby != HandoverTarget || StandbyExpiresAt <= m_clock.Read())
 				{
-					return Task.FromResult<Database.Lease.Handover?>(null);
+					return Task.FromResult<LeaseRepository.Handover?>(null);
 				}
 				Holder = HandoverTarget;
 				Epoch++;
@@ -217,7 +217,7 @@ public class FailoverTests
 				Standby = null;
 				HandoverTarget = null;
 				HandoverConfirmed = false;
-				return Task.FromResult<Database.Lease.Handover?>(new Database.Lease.Handover(Holder, Epoch, At(ExpiresAt)));
+				return Task.FromResult<LeaseRepository.Handover?>(new LeaseRepository.Handover(Holder, Epoch, At(ExpiresAt)));
 			}
 		}
 

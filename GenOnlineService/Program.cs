@@ -1100,7 +1100,9 @@ namespace GenOnlineService
 			GenOnlineService.Rooms.RoomWiring.AddRooms(builder.Services);
 			GenOnlineService.ChatWiring.AddChat(builder.Services);
 			GenOnlineService.Catalog.CatalogWiring.AddCatalogs(builder.Services);
+			GenOnlineService.Settings.SettingWiring.AddSettings(builder.Services);
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
+			builder.Services.AddSingleton<GenOnlineService.Failover.LeaseRepository>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReplayGenerations>();
@@ -1341,7 +1343,7 @@ namespace GenOnlineService
 			{
 				GenOnlineService.Failover.RealtimeConnectionDrain drain = new(app.Services.GetRequiredService<SessionRegistry>());
 				failover = new GenOnlineService.Failover.FailoverCoordinator(failoverSettings, GenOnlineService.Failover.CopyIdentity.ID,
-					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()), drain);
+					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), app.Services.GetRequiredService<GenOnlineService.Failover.LeaseRepository>()), drain);
 				GenOnlineService.Failover.RealtimeFailover.Install(failover);
 				if (failoverSettings.PodDeletionCost)
 				{
@@ -1871,7 +1873,7 @@ namespace GenOnlineService
 				signals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
 				signals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
 				signals.Register(GenOnlineService.Catalog.CatalogResources.Playlists, app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistCatalog>().Reload);
-				await GenOnlineService.Catalog.MotdSeed.EnsureAsync(db);
+				await GenOnlineService.Catalog.MotdSeed.EnsureAsync(db, app.Services.GetRequiredService<GenOnlineService.Settings.ApplicationSettingRepository>());
 				await app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistRepository>().EnsureSeedAsync(db);
 				await signals.ReloadAllAsync(db);
 			}

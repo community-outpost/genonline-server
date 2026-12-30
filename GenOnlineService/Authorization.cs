@@ -280,7 +280,7 @@ namespace GenOnlineService
 		public const string Admin = RoleCatalog.Admin;
 
 		// The top rank: admin's permissions, and the only rank above admin, so an owner manages admins. Granted with the
-		// roles CLI only (nobody outranks it), and never by a sign-in provider (Database.Upstream drops it)
+		// roles CLI only (nobody outranks it), and never by a sign-in provider
 		public const string Owner = RoleCatalog.Owner;
 
 		// Caster chats to everyone as an observer and switches on client features through Features:roles

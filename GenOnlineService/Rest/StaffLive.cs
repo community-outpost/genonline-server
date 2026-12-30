@@ -201,14 +201,14 @@ namespace GenOnlineService.Rest
 	{
 		public static readonly TimeSpan LookupAuditWindow = TimeSpan.FromHours(1);
 
-		public static async Task<StaffRealtimeResponse> StatusAsync(IDbContextFactory<AppDbContext> dbFactory, MatchmakingQueue matchmaking, int playersOnline, int lobbiesOpen, CancellationToken cancellationToken = default)
+		public static async Task<StaffRealtimeResponse> StatusAsync(IDbContextFactory<AppDbContext> dbFactory, Failover.LeaseRepository leases, MatchmakingQueue matchmaking, int playersOnline, int lobbiesOpen, CancellationToken cancellationToken = default)
 		{
 			StaffRealtimeLease? lease = null;
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
 			{
-				if (await Database.Lease.Read(db, cancellationToken) is RealtimeLease row)
+				if (await leases.Read(db, cancellationToken) is RealtimeLease row)
 				{
-					lease = StaffRealtimeLease.Of(row, await Database.Lease.DatabaseNow(db, cancellationToken));
+					lease = StaffRealtimeLease.Of(row, await leases.DatabaseNow(db, cancellationToken));
 				}
 			}
 
@@ -297,9 +297,11 @@ namespace GenOnlineService.Rest
 		private readonly ConnectionReportRepository m_reports;
 		private readonly Identity.UserRepository m_users;
 		private readonly Names.DisplayNameRepository m_names;
+		private readonly Failover.LeaseRepository m_leases;
 
-		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names)
+		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names, Failover.LeaseRepository leases)
 		{
+			m_leases = leases;
 			m_audit = audit;
 			m_names = names;
 			m_users = users;
@@ -320,7 +322,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/admin/realtime")]
 		public async Task<IActionResult> Realtime()
 		{
-			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, m_matchmaking, m_presence.SessionCount, LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
+			return RestResults.Ok(await StaffLive.StatusAsync(m_dbFactory, m_leases, m_matchmaking, m_presence.SessionCount, LiveLobbies?.GetNumLobbies() ?? 0, HttpContext.RequestAborted));
 		}
 
 		[AllowSignInCookie]

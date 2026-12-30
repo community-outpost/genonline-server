@@ -49,7 +49,7 @@ namespace GenOnlineService.Failover
 		Task<bool> ConfirmHandoverAsync(string copyID, CancellationToken cancellationToken);
 		Task<bool> TargetAliveAsync(string copyID, long epoch, string target, CancellationToken cancellationToken);
 		Task<long?> CancelHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken);
-		Task<Database.Lease.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken);
+		Task<LeaseRepository.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken);
 		Task ReleaseAsync(string copyID, long epoch, CancellationToken cancellationToken);
 		Task ClearHandoverRequestAsync(string copyID, long epoch, CancellationToken cancellationToken);
 	}
@@ -751,7 +751,7 @@ namespace GenOnlineService.Failover
 			moved += await m_drain.SwitchAsync(int.MaxValue, NextRetryAfterMs);
 			await m_drain.EndIdleSessionsAsync();
 
-			Database.Lease.Handover? handover;
+			LeaseRepository.Handover? handover;
 			await m_lock.WaitAsync();
 			try
 			{

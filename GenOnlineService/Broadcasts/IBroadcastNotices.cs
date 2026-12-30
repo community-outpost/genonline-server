@@ -44,6 +44,7 @@ namespace GenOnlineService
 			Realtime.PresenceWiring.AddPresence(services);
 			services.TryAddSingleton<AuditRepository>();
 			services.TryAddSingleton<IBroadcastNotices, Realtime.RealtimeBroadcastNotices>();
+			services.TryAddSingleton<Settings.ApplicationSettingRepository>();
 			services.TryAddSingleton<MotdUpdates>();
 			services.TryAddSingleton<AnnouncementService>();
 			return services;
