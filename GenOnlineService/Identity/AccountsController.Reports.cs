@@ -38,7 +38,7 @@ namespace GenOnlineService.Identity
 			}
 
 			List<Database.ReporterReport> reports;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				reports = await Database.ReportOutcomeQueries.Mine(db, user.ID);
 			}

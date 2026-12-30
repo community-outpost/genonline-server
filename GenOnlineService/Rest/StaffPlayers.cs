@@ -298,7 +298,7 @@ namespace GenOnlineService.Rest
 			var sessions = new List<PortalPlayerSession>();
 			foreach ((EUserSessionType sessionType, string kind) in s_sessionKinds)
 			{
-				if (GameSessions.Get(userID, sessionType) is GameSessionRegistration registration)
+				if (GameSessions.Shared.Get(userID, sessionType) is GameSessionRegistration registration)
 				{
 					sessions.Add(new PortalPlayerSession { Kind = kind, ClientId = registration.ClientID, RegisteredAt = registration.RegisteredAt });
 				}

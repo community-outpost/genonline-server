@@ -129,7 +129,7 @@ namespace GenOnlineService.Identity
 
 		private async Task<long?> MyClanAsync(User user)
 		{
-			await using AppDbContext db = await Db.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await ClanOfAsync(db, user.ID);
 		}
 
@@ -193,7 +193,7 @@ namespace GenOnlineService.Identity
 			{
 				return await ClanView(429, user, "toomany", typed);
 			}
-			Result<CreateGroupResponse> result = await ClanActions.CreateAsync(Db, ClanCaller(user), new CreateGroupRequest { Kind = GroupKind.Clan, Name = name ?? String.Empty, Tag = tag, Description = Typed(description) });
+			Result<CreateGroupResponse> result = await ClanActions.CreateAsync(m_dbFactory, ClanCaller(user), new CreateGroupRequest { Kind = GroupKind.Clan, Name = name ?? String.Empty, Tag = tag, Description = Typed(description) });
 			return result.Ok ? LocalRedirect($"{ClanPath}?{AnswerField}=created") : await ClanView(422, user, ClanAnswerOf(result), typed);
 		}
 
@@ -216,7 +216,7 @@ namespace GenOnlineService.Identity
 				return await ClanView(429, user, "toomany", typed);
 			}
 			Database.GroupInfo? clan;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				long? clanID = await ClanOfAsync(db, user.ID);
 				clan = clanID == null ? null : await Database.Chat.GetGroup(db, clanID.Value);
@@ -232,7 +232,7 @@ namespace GenOnlineService.Identity
 				Tag = tag == clan.Group.Tag ? null : Typed(tag),
 				Description = new Optional<string?>(description ?? String.Empty)
 			};
-			Result<Empty> result = await ClanActions.UpdateAsync(Db, ClanCaller(user), clan.Group.ID, request);
+			Result<Empty> result = await ClanActions.UpdateAsync(m_dbFactory, ClanCaller(user), clan.Group.ID, request);
 			return result.Ok ? LocalRedirect($"{ClanPath}?{AnswerField}=saved") : await ClanView(422, user, ClanAnswerOf(result), typed);
 		}
 
@@ -253,17 +253,17 @@ namespace GenOnlineService.Identity
 			{
 				return "gone";
 			}
-			Result<Empty> result = await ClanActions.InviteAsync(Db, ClanCaller(user), clan.Value, new AddGroupMembersRequest { UserIds = [target] });
+			Result<Empty> result = await ClanActions.InviteAsync(m_dbFactory, ClanCaller(user), clan.Value, new AddGroupMembersRequest { UserIds = [target] });
 			return result.Ok ? "invited" : ClanAnswerOf(result);
 		});
 
 		[HttpPost("~" + ClanPath + "/revoke")]
 		public Task<IActionResult> ClanRevoke([FromForm(Name = UserField)] string? id)
-			=> ClanMemberPost(id, (user, clan, target) => ClanActions.RevokeInviteAsync(Db, ClanCaller(user), clan, target), "revoked");
+			=> ClanMemberPost(id, (user, clan, target) => ClanActions.RevokeInviteAsync(m_dbFactory, ClanCaller(user), clan, target), "revoked");
 
 		[HttpPost("~" + ClanPath + "/remove")]
 		public Task<IActionResult> ClanRemove([FromForm(Name = UserField)] string? id)
-			=> ClanMemberPost(id, async (user, clan, target) => target == user.ID ? Result.Invalid("user_id") : await GroupActions.RemoveMemberAsync(Db, ClanCaller(user), clan, target), "removed");
+			=> ClanMemberPost(id, async (user, clan, target) => target == user.ID ? Result.Invalid("user_id") : await GroupActions.RemoveMemberAsync(m_dbFactory, ClanCaller(user), clan, target), "removed");
 
 		[HttpPost("~" + ClanPath + "/rank")]
 		public Task<IActionResult> ClanRank([FromForm(Name = UserField)] string? id, [FromForm(Name = ClanRankField)] string? rank)
@@ -274,13 +274,13 @@ namespace GenOnlineService.Identity
 				"member" => GroupRank.Member,
 				_ => null
 			};
-			return ClanMemberPost(id, (user, clan, target) => wanted == null ? Task.FromResult<Result<Empty>>(Result.Invalid("rank")) : ClanActions.SetRankAsync(Db, ClanCaller(user), clan, target, new SetRankRequest { Rank = wanted }),
+			return ClanMemberPost(id, (user, clan, target) => wanted == null ? Task.FromResult<Result<Empty>>(Result.Invalid("rank")) : ClanActions.SetRankAsync(m_dbFactory, ClanCaller(user), clan, target, new SetRankRequest { Rank = wanted }),
 				wanted == GroupRank.Officer ? "promoted" : "demoted");
 		}
 
 		[HttpPost("~" + ClanPath + "/owner")]
 		public Task<IActionResult> ClanTransfer([FromForm(Name = UserField)] string? id)
-			=> ClanMemberPost(id, (user, clan, target) => ClanActions.TransferAsync(Db, ClanCaller(user), clan, new TransferOwnerRequest { UserId = target }), "transferred");
+			=> ClanMemberPost(id, (user, clan, target) => ClanActions.TransferAsync(m_dbFactory, ClanCaller(user), clan, new TransferOwnerRequest { UserId = target }), "transferred");
 
 		// Leaving as the owner hands the clan to the oldest officer, else the oldest member, and the last one out ends it
 		[HttpPost("~" + ClanPath + "/leave")]
@@ -291,7 +291,7 @@ namespace GenOnlineService.Identity
 			{
 				return "gone";
 			}
-			Result<Empty> result = await GroupActions.RemoveMemberAsync(Db, ClanCaller(user), clan.Value, user.ID);
+			Result<Empty> result = await GroupActions.RemoveMemberAsync(m_dbFactory, ClanCaller(user), clan.Value, user.ID);
 			return result.Ok ? "left" : ClanAnswerOf(result);
 		});
 
@@ -307,7 +307,7 @@ namespace GenOnlineService.Identity
 			{
 				return "gone";
 			}
-			Result<Empty> result = await ClanActions.DisbandAsync(Db, ClanCaller(user), clan.Value);
+			Result<Empty> result = await ClanActions.DisbandAsync(m_dbFactory, ClanCaller(user), clan.Value);
 			return result.Ok ? "disbanded" : ClanAnswerOf(result);
 		});
 
@@ -318,7 +318,7 @@ namespace GenOnlineService.Identity
 			{
 				return "invite_gone";
 			}
-			Result<Empty> result = await ClanActions.AcceptInviteAsync(Db, ClanCaller(user), clan);
+			Result<Empty> result = await ClanActions.AcceptInviteAsync(m_dbFactory, ClanCaller(user), clan);
 			return result.Ok ? "joined" : ClanAnswerOf(result);
 		});
 
@@ -329,7 +329,7 @@ namespace GenOnlineService.Identity
 			{
 				return "invite_gone";
 			}
-			Result<Empty> result = await ClanActions.DeclineInviteAsync(Db, ClanCaller(user), clan);
+			Result<Empty> result = await ClanActions.DeclineInviteAsync(m_dbFactory, ClanCaller(user), clan);
 			return result.Ok ? "declined" : ClanAnswerOf(result);
 		});
 
@@ -380,7 +380,7 @@ namespace GenOnlineService.Identity
 			List<Database.GroupStore.OpenInvite> received = new();
 			List<long> invitable = new();
 			Dictionary<long, (string Name, int Tag)> names;
-			await using (AppDbContext db = await Db.CreateDbContextAsync())
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				long? clanID = await ClanOfAsync(db, user.ID);
 				clan = clanID == null ? null : await Database.Chat.GetGroup(db, clanID.Value);

@@ -26,15 +26,15 @@ using OpenIddict.EntityFrameworkCore.Models;
 
 namespace GenOnlineService.Identity
 {
-	public static class SignInRevocation
+	public sealed class SignInRevocation(GameSessions gameSessions)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SignInRevocation));
 
 		// Ended sign-ins are remembered for longer than an access token lives, so a connect racing the revocation is refused
 		private static readonly TimeSpan s_rememberEnded = TimeSpan.FromHours(1);
-		private static readonly ConcurrentDictionary<string, DateTime> s_ended = new(StringComparer.Ordinal);
+		private readonly ConcurrentDictionary<string, DateTime> m_ended = new(StringComparer.Ordinal);
 
-		public static bool HasEnded(string authorizationID) => s_ended.TryGetValue(authorizationID, out DateTime endedAt) && DateTime.UtcNow - endedAt < s_rememberEnded;
+		public bool HasEnded(string authorizationID) => m_ended.TryGetValue(authorizationID, out DateTime endedAt) && DateTime.UtcNow - endedAt < s_rememberEnded;
 
 		// Without the running service (CLI, tests); the service's own path is SessionRevocation.RevokeUser.
 		public static async Task<int> RevokeStored(AppDbContext db, Int64 userID)
@@ -53,7 +53,7 @@ namespace GenOnlineService.Identity
 			return authorizations;
 		}
 
-		public static async Task EndAsync(string? authorizationID)
+		public async Task EndAsync(string? authorizationID)
 		{
 			if (String.IsNullOrEmpty(authorizationID))
 			{
@@ -61,15 +61,15 @@ namespace GenOnlineService.Identity
 			}
 
 			DateTime now = DateTime.UtcNow;
-			s_ended[authorizationID] = now;
-			foreach (var entry in s_ended.Where(e => now - e.Value >= s_rememberEnded))
+			m_ended[authorizationID] = now;
+			foreach (var entry in m_ended.Where(e => now - e.Value >= s_rememberEnded))
 			{
-				s_ended.TryRemove(entry);
+				m_ended.TryRemove(entry);
 			}
 
 			try
 			{
-				await GameSessions.RemoveSignInAsync(authorizationID);
+				await gameSessions.RemoveSignInAsync(authorizationID);
 				await Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, CloseCodes.AuthRevoked));
 			}
 			catch (Exception ex)
@@ -81,13 +81,17 @@ namespace GenOnlineService.Identity
 
 	public sealed class SignInTokenManager : OpenIddictTokenManager<OpenIddictEntityFrameworkCoreToken>
 	{
+		private readonly SignInRevocation m_revocation;
+
 		public SignInTokenManager(
 			IOpenIddictTokenCache<OpenIddictEntityFrameworkCoreToken> cache,
 			ILogger<OpenIddictTokenManager<OpenIddictEntityFrameworkCoreToken>> logger,
 			IOptionsMonitor<OpenIddictCoreOptions> options,
-			IOpenIddictTokenStore<OpenIddictEntityFrameworkCoreToken> store)
+			IOpenIddictTokenStore<OpenIddictEntityFrameworkCoreToken> store,
+			SignInRevocation revocation)
 			: base(cache, logger, options, store)
 		{
+			m_revocation = revocation;
 		}
 
 		// Revoking a refresh token ends its sign-in, an access token alone does not
@@ -96,7 +100,7 @@ namespace GenOnlineService.Identity
 			bool revoked = await base.TryRevokeAsync(token, cancellationToken);
 			if (revoked && await GetTypeAsync(token, cancellationToken) == OpenIddictConstants.TokenTypeIdentifiers.RefreshToken)
 			{
-				await SignInRevocation.EndAsync(await GetAuthorizationIdAsync(token, cancellationToken));
+				await m_revocation.EndAsync(await GetAuthorizationIdAsync(token, cancellationToken));
 			}
 			return revoked;
 		}
@@ -104,20 +108,24 @@ namespace GenOnlineService.Identity
 		public override async ValueTask<long> RevokeByAuthorizationIdAsync(string identifier, CancellationToken cancellationToken = default)
 		{
 			long revoked = await base.RevokeByAuthorizationIdAsync(identifier, cancellationToken);
-			await SignInRevocation.EndAsync(identifier);
+			await m_revocation.EndAsync(identifier);
 			return revoked;
 		}
 	}
 
 	public sealed class SignInAuthorizationManager : OpenIddictAuthorizationManager<OpenIddictEntityFrameworkCoreAuthorization>
 	{
+		private readonly SignInRevocation m_revocation;
+
 		public SignInAuthorizationManager(
 			IOpenIddictAuthorizationCache<OpenIddictEntityFrameworkCoreAuthorization> cache,
 			ILogger<OpenIddictAuthorizationManager<OpenIddictEntityFrameworkCoreAuthorization>> logger,
 			IOptionsMonitor<OpenIddictCoreOptions> options,
-			IOpenIddictAuthorizationStore<OpenIddictEntityFrameworkCoreAuthorization> store)
+			IOpenIddictAuthorizationStore<OpenIddictEntityFrameworkCoreAuthorization> store,
+			SignInRevocation revocation)
 			: base(cache, logger, options, store)
 		{
+			m_revocation = revocation;
 		}
 
 		public override async ValueTask<bool> TryRevokeAsync(OpenIddictEntityFrameworkCoreAuthorization authorization, CancellationToken cancellationToken = default)
@@ -125,7 +133,7 @@ namespace GenOnlineService.Identity
 			bool revoked = await base.TryRevokeAsync(authorization, cancellationToken);
 			if (revoked)
 			{
-				await SignInRevocation.EndAsync(await GetIdAsync(authorization, cancellationToken));
+				await m_revocation.EndAsync(await GetIdAsync(authorization, cancellationToken));
 			}
 			return revoked;
 		}

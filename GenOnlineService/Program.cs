@@ -1304,6 +1304,8 @@ namespace GenOnlineService
 
 			var app = builder.Build();
 			ServiceLocator.Services = app.Services;
+			GameSessions.Shared = app.Services.GetRequiredService<GameSessions>();
+			AccessControl.Shared = app.Services.GetRequiredService<AccessControl>();
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
@@ -1788,7 +1790,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await AccessControl.Reload(db);
+						await app.Services.GetRequiredService<AccessControl>().Reload(db);
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("client_registry_reload", app.Logger, async () =>
@@ -1861,8 +1863,8 @@ namespace GenOnlineService
 				await Database.FactionStats.Refresh(db, DateTime.UtcNow);
 
 				// seeds user state and bans before any token is validated
-				await AccessControl.Reload(db);
-				await AccessControl.SweepBlockedUsers(factory);
+				await app.Services.GetRequiredService<AccessControl>().Reload(db);
+				await app.Services.GetRequiredService<AccessControl>().SweepBlockedUsers(factory);
 				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
 				await StaffRoles.Reload(db);
 				await GenOnlineService.ClanDirectory.Reload(db);

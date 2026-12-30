@@ -295,7 +295,7 @@ public class LiftHardwareProbeTests
 		http.Request.Body = new MemoryStream(json);
 		http.Request.ContentLength = json.Length;
 		http.Request.ContentType = "application/json";
-		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan), GenOnlineService.Identity.AccessControl.Shared) { ControllerContext = new ControllerContext { HttpContext = http } };
 		return await controller.Decide(appealID) switch
 		{
 			JsonResult result => result.StatusCode ?? 200,

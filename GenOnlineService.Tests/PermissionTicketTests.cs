@@ -44,7 +44,7 @@ public class PermissionTicketTests
 		claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
 		// a chat client has no game registration, so the database is never read
-		return new MeProfileController(null!, tickets) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return new MeProfileController(null!, tickets, null!) { ControllerContext = new ControllerContext { HttpContext = http } };
 	}
 
 	[Fact]

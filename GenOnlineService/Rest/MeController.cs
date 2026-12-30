@@ -39,11 +39,13 @@ namespace GenOnlineService.Rest
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PermissionTickets m_tickets;
+		private readonly GameSessions m_gameSessions;
 
-		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets)
+		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets, GameSessions gameSessions)
 		{
 			m_dbFactory = dbFactory;
 			m_tickets = tickets;
+			m_gameSessions = gameSessions;
 		}
 
 		private Int64 Me => RealtimeClaims.UserID(User);
@@ -83,7 +85,7 @@ namespace GenOnlineService.Rest
 			RealtimeAdmission.Refusal? refusal = await RealtimeAdmission.CheckAsync(GenOnlineService.Failover.RealtimeFailover.Serving, User, null, async () =>
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-				return await GameSessions.LoadAsync(db, Me, RealtimeClaims.SessionType(User), HttpContext.RequestAborted);
+				return await m_gameSessions.LoadAsync(db, Me, RealtimeClaims.SessionType(User), HttpContext.RequestAborted);
 			});
 			if (refusal != null)
 			{
@@ -106,7 +108,7 @@ namespace GenOnlineService.Rest
 			List<MeSession> sessions = new List<MeSession>();
 			foreach ((EUserSessionType sessionType, SessionKind kind) in s_sessionKinds)
 			{
-				GameSessionRegistration? registration = GameSessions.Get(Me, sessionType);
+				GameSessionRegistration? registration = m_gameSessions.Get(Me, sessionType);
 				if (registration != null)
 				{
 					sessions.Add(new MeSession { Type = kind, ClientId = registration.ClientID, RegisteredAt = registration.RegisteredAt });

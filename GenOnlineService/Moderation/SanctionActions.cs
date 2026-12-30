@@ -530,7 +530,7 @@ namespace GenOnlineService
 				mute = added;
 
 				// lobbies show the mute from the reloaded view
-				await AccessControl.Reload(db);
+				await AccessControl.Shared.Reload(db);
 			}
 
 			ModerationNoticeEvent notice = new ModerationNoticeEvent { Action = ModerationAction.Mute, Reason = String.IsNullOrEmpty(reason) ? null : reason, ExpiresAt = expiresAt };
@@ -569,7 +569,7 @@ namespace GenOnlineService
 				ban = added;
 
 				// the reload refuses new connections and revokes and closes the game sessions at once
-				await AccessControl.Reload(db);
+				await AccessControl.Shared.Reload(db);
 			}
 			return Result.Success(new CreateSanctionResponse { SanctionId = ban.ID });
 		}
@@ -927,7 +927,7 @@ namespace GenOnlineService
 			}
 
 			// a ban end reaches the connection checks at once, a mute end reaches the lobby view
-			await AccessControl.Reload(db);
+			await AccessControl.Shared.Reload(db);
 			bool mute = sanction.Type == SanctionTypes.Mute;
 			await RealtimeOut.User(sanction.UserID).ModerationNotice(new ModerationNoticeEvent { Action = mute ? ModerationAction.Mute : ModerationAction.Ban, Reason = sanction.Reason, ExpiresAt = sanction.ExpiresAt });
 			if (mute)
@@ -981,7 +981,7 @@ namespace GenOnlineService
 			}
 
 			// the reload disconnects the player on every copy with the ban notice, as a new ban does
-			await AccessControl.Reload(db);
+			await AccessControl.Shared.Reload(db);
 			return Result.Success(new CreateSanctionResponse { SanctionId = ban.ID });
 		}
 
@@ -1042,7 +1042,7 @@ namespace GenOnlineService
 			}
 
 			// a ban lets the player connect again without waiting for the reload tick, a mute leaves the lobby view current
-			await AccessControl.Reload(db);
+			await AccessControl.Shared.Reload(db);
 			if (sanction.Type == SanctionTypes.Mute)
 			{
 				// another mute of the player may still run

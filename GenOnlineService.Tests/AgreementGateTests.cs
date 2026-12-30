@@ -41,11 +41,6 @@ public class AgreementGateTests
 		Assert.Equal(302, (await PasswordPagesTests.SignUp(browser, name, email, "a long enough password")).Status);
 		User user = (await PasswordPagesTests.UserByEmail(probe, email))!;
 		await Owing(probe, user.ID);
-		// The ban cache is shared by every test, and a sanction test that banned its own user 1 would otherwise refuse this one
-		await using (AppDbContext db = probe.Open())
-		{
-			await AccessControl.Reload(db);
-		}
 		return (browser, user);
 	}
 

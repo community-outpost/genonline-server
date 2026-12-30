@@ -39,74 +39,78 @@ namespace GenOnlineService.Identity
 	{
 	}
 
-	public static class AccessControl
+	// Who may not sign in, play or chat, as this copy last read it
+	public sealed class AccessControl(SessionRevocation revocation, GameSessions gameSessions, UserRepository users, SessionRegistry sessions)
 	{
+		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
+		public static AccessControl Shared { get; set; } = new(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), SessionRegistry.Shared);
+
 		private static readonly ILogger s_log = AppLog.For(typeof(AccessControl));
 
-		private static volatile Dictionary<Int64, string> s_inactive = new();
-		private static volatile Dictionary<Int64, PlayBan> s_banned = new();
-		private static volatile Dictionary<Int64, DateTime> s_muted = new();
-		private static bool s_seeded;
+		private volatile Dictionary<Int64, string> m_inactive = new();
+		private volatile Dictionary<Int64, PlayBan> m_banned = new();
+		private volatile Dictionary<Int64, DateTime> m_muted = new();
+		private bool m_seeded;
 
-		public static bool IsInactive(Int64 userID) => s_inactive.ContainsKey(userID);
+		public bool IsInactive(Int64 userID) => m_inactive.ContainsKey(userID);
 
-		public static PlayBan? GetPlayBan(Int64 userID) => s_banned.GetValueOrDefault(userID);
+		public PlayBan? GetPlayBan(Int64 userID) => m_banned.GetValueOrDefault(userID);
 
 		// Until when the player is muted, from the last reload so a lobby update costs no query
-		public static DateTime? GetMute(Int64 userID) => s_muted.TryGetValue(userID, out DateTime until) && until > DateTime.UtcNow ? until : null;
+		public DateTime? GetMute(Int64 userID) => m_muted.TryGetValue(userID, out DateTime until) && until > DateTime.UtcNow ? until : null;
 
 		// A mute always has an end, one without reads as the latest moment
 		public static DateTime MutedUntilOf(Sanction mute) => mute.ExpiresAt == null ? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc) : DateTime.SpecifyKind(mute.ExpiresAt.Value, DateTimeKind.Utc);
 
 		internal static Dictionary<Int64, DateTime> MutesOf(IEnumerable<Sanction> mutes) => mutes.GroupBy(m => m.UserID).ToDictionary(g => g.Key, g => g.Select(MutedUntilOf).Max());
 
-		private static volatile HashSet<Int64> s_nameRequired = new();
+		private volatile HashSet<Int64> m_nameRequired = new();
 
-		public static bool MustChooseName(Int64 userID) => s_nameRequired.Contains(userID);
+		public bool MustChooseName(Int64 userID) => m_nameRequired.Contains(userID);
 
-		private static readonly SemaphoreSlim s_reloadGate = new SemaphoreSlim(1, 1);
+		private readonly SemaphoreSlim m_reloadGate = new SemaphoreSlim(1, 1);
 
 		// A name chosen or set here lets the player in at once on this copy; other copies catch up on their reconcile tick.
 		// Behind the reload gate, so a reload that read the database before the change cannot put the player back.
-		public static async Task NameChosen(Int64 userID)
+		public async Task NameChosen(Int64 userID)
 		{
-			await s_reloadGate.WaitAsync();
+			await m_reloadGate.WaitAsync();
 			try
 			{
-				if (s_nameRequired.Contains(userID))
+				if (m_nameRequired.Contains(userID))
 				{
-					s_nameRequired = new HashSet<Int64>(s_nameRequired.Where(id => id != userID));
+					m_nameRequired = new HashSet<Int64>(m_nameRequired.Where(id => id != userID));
 				}
 			}
 			finally
 			{
-				s_reloadGate.Release();
+				m_reloadGate.Release();
 			}
 		}
 
 		// Moderation calls this right after a ban as well as the reconcile tick, so reloads never overlap
-		public static async Task Reload(AppDbContext db)
+		public async Task Reload(AppDbContext db)
 		{
-			await s_reloadGate.WaitAsync();
+			await m_reloadGate.WaitAsync();
 			try
 			{
 				await ReloadCore(db);
 			}
 			finally
 			{
-				s_reloadGate.Release();
+				m_reloadGate.Release();
 			}
 		}
 
-		private static async Task ReloadCore(AppDbContext db)
+		private async Task ReloadCore(AppDbContext db)
 		{
 			DateTime now = DateTime.UtcNow;
 
-			Dictionary<Int64, string> inactive = await Database.Users.InactiveStates(db);
+			Dictionary<Int64, string> inactive = await users.InactiveStates(db);
 
 			List<Sanction> bans = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
 
-			s_muted = MutesOf(await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
+			m_muted = MutesOf(await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
 
 			Dictionary<Int64, PlayBan> banned = bans
 				.GroupBy(b => b.UserID)
@@ -116,17 +120,17 @@ namespace GenOnlineService.Identity
 					return new PlayBan(longest.Reason ?? String.Empty, longest.ExpiresAt);
 				});
 
-			HashSet<Int64> nameRequired = await Database.Users.NameRequiredIDs(db);
+			HashSet<Int64> nameRequired = await users.NameRequiredIDs(db);
 
-			Dictionary<Int64, string> previousInactive = s_inactive;
-			Dictionary<Int64, PlayBan> previousBanned = s_banned;
-			HashSet<Int64> previousNameRequired = s_nameRequired;
-			bool bSeeded = s_seeded;
+			Dictionary<Int64, string> previousInactive = m_inactive;
+			Dictionary<Int64, PlayBan> previousBanned = m_banned;
+			HashSet<Int64> previousNameRequired = m_nameRequired;
+			bool bSeeded = m_seeded;
 
-			s_inactive = inactive;
-			s_banned = banned;
-			s_nameRequired = nameRequired;
-			s_seeded = true;
+			m_inactive = inactive;
+			m_banned = banned;
+			m_nameRequired = nameRequired;
+			m_seeded = true;
 
 			// the first load only seeds, so a restart does not act on every existing ban again
 			if (!bSeeded)
@@ -143,7 +147,7 @@ namespace GenOnlineService.Identity
 			foreach ((Int64 userID, PlayBan ban) in banned.Where(b => !previousBanned.ContainsKey(b.Key)))
 			{
 				s_log.LogInformation("User {UserId} was banned: revoking game client authorizations", userID);
-				await SessionRevocation.RevokeUser(userID, true, "banned", ban);
+				await revocation.RevokeUser(userID, true, "banned", ban);
 			}
 
 			// a name reset the API did not kick (the CLI runs apart from the service): a player still connected here is signed out now,
@@ -151,29 +155,29 @@ namespace GenOnlineService.Identity
 			foreach (Int64 userID in nameRequired.Where(id => !previousNameRequired.Contains(id) && IsConnectedHere(id)))
 			{
 				s_log.LogInformation("User {UserId} must choose a new name: ending their sessions", userID);
-				await SessionRevocation.RevokeUser(userID, false, "name reset", notice: Names.PlayerNames.ResetNotice((await Database.Moderation.NameResetEntry(db, userID))?.Reason));
+				await revocation.RevokeUser(userID, false, "name reset", notice: Names.PlayerNames.ResetNotice((await Database.Moderation.NameResetEntry(db, userID))?.Reason));
 			}
 		}
 
-		private static bool IsConnectedHere(Int64 userID)
+		private bool IsConnectedHere(Int64 userID)
 		{
-			return GenOnlineService.Realtime.RealtimeOut.Sessions.GetAllDataFromUser(userID).Count > 0
-				|| Enum.GetValues<EUserSessionType>().Any(type => type != EUserSessionType.None && GameSessions.Get(userID, type) != null);
+			return sessions.GetAllDataFromUser(userID).Count > 0
+				|| Enum.GetValues<EUserSessionType>().Any(type => type != EUserSessionType.None && gameSessions.Get(userID, type) != null);
 		}
 
 		// The block path and the startup sweep share this, so the two never diverge
-		public static async Task<int> RevokeInactiveUser(AppDbContext db, Int64 userID, string state)
+		public async Task<int> RevokeInactiveUser(AppDbContext db, Int64 userID, string state)
 		{
-			await Database.Users.RenewSecurityStamp(db, userID);
-			return await SessionRevocation.RevokeUser(userID, false, "account " + state);
+			await users.RenewSecurityStamp(db, userID);
+			return await revocation.RevokeUser(userID, false, "account " + state);
 		}
 
-		public static async Task SweepBlockedUsers(IDbContextFactory<AppDbContext> dbFactory)
+		public async Task SweepBlockedUsers(IDbContextFactory<AppDbContext> dbFactory)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			string valid = OpenIddictConstants.Statuses.Valid;
 
-			List<string> subjects = await Database.Users.BlockedSubjectsWithValidAuthorizations(db, valid);
+			List<string> subjects = await users.BlockedSubjectsWithValidAuthorizations(db, valid);
 
 			if (subjects.Count == 0)
 			{
@@ -299,78 +303,78 @@ namespace GenOnlineService.Identity
 
 	// The database holds them, so every copy and a restarted copy accept the realtime upgrade;
 	// memory is this copy's cache, refreshed by the upgrade, so later hub and lobby checks need no database call
-	public static class GameSessions
+	public sealed class GameSessions(IDbContextFactory<AppDbContext>? dbFactory)
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(GameSessions));
-		private static readonly ConcurrentDictionary<(Int64, EUserSessionType), GameSessionRegistration> s_sessions = new();
+		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
+		public static GameSessions Shared { get; set; } = new(null);
 
-		public static async Task RegisterAsync(AppDbContext db, Int64 userID, EUserSessionType sessionType, GameSessionRegistration registration)
+		private static readonly ILogger s_log = AppLog.For(typeof(GameSessions));
+		private readonly ConcurrentDictionary<(Int64, EUserSessionType), GameSessionRegistration> m_sessions = new();
+
+		public async Task RegisterAsync(AppDbContext db, Int64 userID, EUserSessionType sessionType, GameSessionRegistration registration)
 		{
 			await Database.GameSessionStore.Save(db, userID, sessionType, registration);
-			s_sessions[(userID, sessionType)] = registration;
+			m_sessions[(userID, sessionType)] = registration;
 		}
 
-		public static GameSessionRegistration? Get(Int64 userID, EUserSessionType sessionType)
+		public GameSessionRegistration? Get(Int64 userID, EUserSessionType sessionType)
 		{
-			return s_sessions.GetValueOrDefault((userID, sessionType));
+			return m_sessions.GetValueOrDefault((userID, sessionType));
 		}
 
-		public static async Task<GameSessionRegistration?> LoadAsync(AppDbContext db, Int64 userID, EUserSessionType sessionType, CancellationToken cancellationToken = default)
+		public async Task<GameSessionRegistration?> LoadAsync(AppDbContext db, Int64 userID, EUserSessionType sessionType, CancellationToken cancellationToken = default)
 		{
 			GameSessionRegistration? registration = await Database.GameSessionStore.Load(db, userID, sessionType, cancellationToken);
 			if (registration == null)
 			{
-				s_sessions.TryRemove((userID, sessionType), out _);
+				m_sessions.TryRemove((userID, sessionType), out _);
 			}
 			else
 			{
-				s_sessions[(userID, sessionType)] = registration;
+				m_sessions[(userID, sessionType)] = registration;
 			}
 			return registration;
 		}
 
 		// Removals drop the cached entry first, so this copy refuses at once even when the database write fails
-		public static Task RemoveAsync(Int64 userID, EUserSessionType sessionType)
+		public Task RemoveAsync(Int64 userID, EUserSessionType sessionType)
 		{
-			s_sessions.TryRemove((userID, sessionType), out _);
+			m_sessions.TryRemove((userID, sessionType), out _);
 			return Store(db => Database.GameSessionStore.Delete(db, userID, sessionType), "user " + userID);
 		}
 
-		public static Task RemoveSignInAsync(string authorizationID)
+		public Task RemoveSignInAsync(string authorizationID)
 		{
-			foreach (var entry in s_sessions.Where(e => e.Value.AuthorizationID == authorizationID))
+			foreach (var entry in m_sessions.Where(e => e.Value.AuthorizationID == authorizationID))
 			{
-				s_sessions.TryRemove(entry);
+				m_sessions.TryRemove(entry);
 			}
 			return Store(db => Database.GameSessionStore.DeleteSignIn(db, authorizationID), "sign-in " + authorizationID);
 		}
 
-		public static Task RemoveUserAsync(Int64 userID, bool bOnlyForAuthorizations, IReadOnlySet<string>? authorizationIDs = null)
+		public Task RemoveUserAsync(Int64 userID, bool bOnlyForAuthorizations, IReadOnlySet<string>? authorizationIDs = null)
 		{
-			foreach (var key in s_sessions.Keys.Where(k => k.Item1 == userID))
+			foreach (var key in m_sessions.Keys.Where(k => k.Item1 == userID))
 			{
-				if (!bOnlyForAuthorizations || (authorizationIDs != null && s_sessions.TryGetValue(key, out GameSessionRegistration? r) && authorizationIDs.Contains(r.AuthorizationID)))
+				if (!bOnlyForAuthorizations || (authorizationIDs != null && m_sessions.TryGetValue(key, out GameSessionRegistration? r) && authorizationIDs.Contains(r.AuthorizationID)))
 				{
-					s_sessions.TryRemove(key, out _);
+					m_sessions.TryRemove(key, out _);
 				}
 			}
 			IReadOnlyCollection<string>? only = bOnlyForAuthorizations ? (IReadOnlyCollection<string>?)authorizationIDs ?? Array.Empty<string>() : null;
 			return Store(db => Database.GameSessionStore.DeleteUser(db, userID, only), "user " + userID);
 		}
 
-		internal static void ForgetCached() => s_sessions.Clear();
-
 		// A failed delete is logged: the cache already refuses here, and the revoked sign-in fails the upgrade's sign-in check on every copy
-		private static async Task Store(Func<AppDbContext, Task> write, string what)
+		private async Task Store(Func<AppDbContext, Task> write, string what)
 		{
-			IDbContextFactory<AppDbContext>? factory = ServiceLocator.Services?.GetService<IDbContextFactory<AppDbContext>>();
-			if (factory == null)
+			if (dbFactory == null)
 			{
 				return;
 			}
 			try
 			{
-				await using AppDbContext db = await factory.CreateDbContextAsync();
+				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 				await write(db);
 			}
 			catch (Exception ex)
@@ -380,7 +384,8 @@ namespace GenOnlineService.Identity
 		}
 	}
 
-	public static class SessionRevocation
+	// scopes is null only outside the running service, which has no live sessions to end
+	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionRevocation));
 
@@ -392,11 +397,8 @@ namespace GenOnlineService.Identity
 			return client != null && client.SessionType != EUserSessionType.None;
 		}
 
-		public static Task<int> RevokeUser(Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
-			=> RevokeUser(ServiceLocator.Services, userID, bOnlyGameClients, reason, ban, notice);
-
 		// notice reaches the realtime connections just before they close, a ban sends its own
-		public static async Task<int> RevokeUser(IServiceProvider services, Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
+		public async Task<int> RevokeUser(Int64 userID, bool bOnlyGameClients, string reason, PlayBan? ban = null, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 		{
 			var revoked = new HashSet<string>(StringComparer.Ordinal);
 
@@ -408,7 +410,7 @@ namespace GenOnlineService.Identity
 
 			try
 			{
-				using IServiceScope scope = services.CreateScope();
+				using IServiceScope scope = (scopes ?? throw new InvalidOperationException("Sign-ins are revoked by the running service only.")).CreateScope();
 				var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
 				var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 				var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
@@ -450,7 +452,7 @@ namespace GenOnlineService.Identity
 				s_log.LogError(ex, "Revoking authorizations of user {UserId} failed", userID);
 			}
 
-			await GameSessions.RemoveUserAsync(userID, bOnlyGameClients, revoked);
+			await gameSessions.RemoveUserAsync(userID, bOnlyGameClients, revoked);
 
 			if (ban == null)
 			{
@@ -482,9 +484,12 @@ namespace GenOnlineService.Identity
 		public static PlayBan? BanOf(HttpContext context) => context.Items.TryGetValue(BanItemKey, out object? value) ? value as PlayBan : null;
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionTokenHandler));
 
-		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+		private readonly AccessControl m_access;
+
+		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessControl access)
 			: base(options, logger, encoder)
 		{
+			m_access = access;
 		}
 
 		protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -506,21 +511,21 @@ namespace GenOnlineService.Identity
 				return AuthenticateResult.Fail("invalid subject");
 			}
 
-			if (AccessControl.IsInactive(userID))
+			if (m_access.IsInactive(userID))
 			{
 				s_log.LogInformation("Refused access token of inactive user {UserId}", userID);
 				return AuthenticateResult.Fail("inactive user");
 			}
 
 			// a name reset ends what the access token still allows within one reconcile tick, CLI resets included
-			if (AccessControl.MustChooseName(userID))
+			if (m_access.MustChooseName(userID))
 			{
 				s_log.LogInformation("Refused access token of user {UserId}, who must choose a new name", userID);
 				return AuthenticateResult.Fail("name required");
 			}
 
 			// a banned player may still read their sanctions and appeal them; every other route, the hub included, refuses the token
-			PlayBan? ban = AccessControl.GetPlayBan(userID);
+			PlayBan? ban = m_access.GetPlayBan(userID);
 			if (ban != null && Context.GetEndpoint()?.Metadata.GetMetadata<AllowBannedSessionAttribute>() == null)
 			{
 				Context.Items[BanItemKey] = ban;
