@@ -42,6 +42,10 @@ public sealed record MatchPeerHealth
     [JsonPropertyName("routeReady")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RouteReady { get; init; }
+    // The reporter voted to remove this silent player.
+    [JsonPropertyName("voted")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Voted { get; init; }
 }
 
 public sealed record MatchBridgePeer(
