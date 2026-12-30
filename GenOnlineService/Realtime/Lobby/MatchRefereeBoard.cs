@@ -22,6 +22,10 @@ public sealed record MatchPeerHealth
     [JsonPropertyName("routeReady")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RouteReady { get; init; }
+    // The reporter voted to remove this silent player.
+    [JsonPropertyName("voted")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Voted { get; init; }
 
 
 }
@@ -68,6 +72,7 @@ public sealed class MatchRefereeBoard(long seed)
     private static readonly TimeSpan RestoreHold = TimeSpan.FromSeconds(30);
     private readonly Dictionary<long, MatchRefereeReport> m_reports = new();
     private readonly Dictionary<(long A, long? B), LossTrack> m_loss = new();
+    private readonly Dictionary<long, (DateTimeOffset At, HashSet<long> Targets)> m_observerVotes = new();
     private readonly SortedSet<long> m_removed = new();
     private readonly List<MatchRefereeDecision> m_decisions = new();
     // The highest signed frame each sender delivered over its bridge to each peer, a lower or equal one is a replay.
@@ -319,9 +324,24 @@ public sealed class MatchRefereeBoard(long seed)
         return true;
     }
 
+    // An observer gives no evidence, its vote only completes the vote of the players.
+    public void ObserverVotes(long observer, IReadOnlyList<MatchPeerHealth>? peers, DateTimeOffset now) =>
+        m_observerVotes[observer] = (now, (peers ?? []).Where(peer => peer != null && peer.Voted && !IsHealthy(peer)).Select(peer => peer.UserId).ToHashSet());
+
+    // A vote removes a player gone from the service at once when every connected player reports it silent and votes, and every connected observer votes too.
+    private long[] VotedOut(HashSet<long> active, IReadOnlySet<long> connected, IReadOnlySet<long> observers, DateTimeOffset now)
+    {
+        long[] voters = active.Where(connected.Contains).ToArray();
+        return active.Where(target => !connected.Contains(target) && voters.Length > 0
+            && voters.All(voter => IsSilent(voter, target, active) && m_reports[voter].Peers.Any(peer => peer.UserId == target && peer.Voted))
+            && observers.All(observer => m_observerVotes.TryGetValue(observer, out var vote) && now - vote.At <= ReportLifetime && vote.Targets.Contains(target)))
+            .Order().ToArray();
+    }
+
     public void ResetEvidence()
     {
         m_reports.Clear();
+        m_observerVotes.Clear();
         if (m_loss.Count != 0) Changes++;
         m_loss.Clear();
         m_confirming.Clear();
@@ -331,7 +351,7 @@ public sealed class MatchRefereeBoard(long seed)
     // A confirmation between two bridged players waits for their bridge, any other starts at the accusation.
     public IReadOnlyList<long>? Report(long reporter, uint frame, IReadOnlyList<MatchPeerHealth>? peers,
         IReadOnlySet<long> members, IReadOnlySet<long> connected, DateTimeOffset now, IReadOnlySet<long>? unkeyed = null,
-        IReadOnlySet<long>? bridged = null)
+        IReadOnlySet<long>? bridged = null, IReadOnlySet<long>? observers = null)
     {
         HashSet<long> active = members.Where(id => !m_removed.Contains(id)).ToHashSet();
         if (!active.Contains(reporter) || !connected.Contains(reporter) || peers == null || peers.Count > 16)
@@ -385,6 +405,9 @@ public sealed class MatchRefereeBoard(long seed)
         HashSet<(long A, long? B)> conditions = UpdateConditions(active, connected, now);
         // Evidence is incomplete while restored timers wait for the players to report again.
         if (m_holding) return Removed;
+        long[] voted = VotedOut(active, connected, observers ?? new HashSet<long>(), now);
+        foreach (long user in voted) RemovePlayer(user, connected, now);
+        if (voted.Length > 0) return Removed;
         HashSet<long> accused = m_accused = new();
         foreach ((long user, Confirmation confirm) in m_confirming.ToArray())
         {

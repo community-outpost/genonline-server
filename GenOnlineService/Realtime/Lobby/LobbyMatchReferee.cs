@@ -301,6 +301,7 @@ public partial class Lobby
         Dictionary<long, UserSession> observers = BridgeObserversLocked();
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
+        int decided = board.Decisions.Count;
         int cleared = board.Cleared.Count;
         int changes = board.Changes;
         bool confirming = board.Confirming.Any();
@@ -311,7 +312,7 @@ public partial class Lobby
         HashSet<long> unkeyed = capable.Where(id => !m_refereeKeys.ContainsKey(id)).ToHashSet();
         HashSet<long> bridged = capable.Where(id => m_refereeKeys.ContainsKey(id) && live.ContainsKey(id)).ToHashSet();
         IReadOnlyList<long>? removed = board.Report(session.m_UserID, request.Frame, peers, m_refereeRoster,
-            live.Keys.ToHashSet(), now, unkeyed, bridged);
+            live.Keys.ToHashSet(), now, unkeyed, bridged, ConnectedObserversLocked().Keys.ToHashSet());
         // An open confirmation changes with most reports, the publisher writes only a capture that differs.
         if (board.Changes != changes || confirming || board.Confirming.Any()) MarkLiveDirty();
         if (removed == null)
@@ -322,12 +323,9 @@ public partial class Lobby
         }
 
         bool changed = previous != removed.Count;
-        if (changed)
-        {
-            MatchRefereeDecision decision = board.Decisions[^1];
+        foreach (MatchRefereeDecision decision in board.Decisions.Skip(decided))
             s_log.LogInformation("Match {MatchId} referee removed {UserId} with evidence {Evidence}",
                 request.MatchId, decision.Removed, System.Text.Json.JsonSerializer.Serialize(decision, RealtimeJson.Create()));
-        }
 
         List<MatchBridgeChange> bridgeChanges = new();
         foreach (long id in removed) bridgeChanges.AddRange(m_matchBridges.Remove(id));
@@ -377,13 +375,17 @@ public partial class Lobby
     // Observers have no say in a removal but run the match in lockstep, so they need the frames of every player.
     private Dictionary<long, UserSession> BridgeObserversLocked()
     {
+        Dictionary<long, UserSession> observers = ConnectedObserversLocked();
+        foreach ((long user, UserSession session) in observers)
+            if (m_sessions.GetWebSocketForSession(session) is not RealtimeConnection connection || MatchRefereeCapabilities.VersionOf(connection) < 2) observers.Remove(user);
+        return observers;
+    }
+
+    private Dictionary<long, UserSession> ConnectedObserversLocked()
+    {
         Dictionary<long, UserSession> observers = new();
         foreach (LobbyMember member in Members)
-        {
-            if (ObserverSessionLocked(member.UserID) is UserSession session && m_sessions.GetWebSocketForSession(session) is RealtimeConnection connection
-                && MatchRefereeCapabilities.VersionOf(connection) >= 2)
-                observers[member.UserID] = session;
-        }
+            if (ObserverSessionLocked(member.UserID) is UserSession session && m_sessions.GetWebSocketForSession(session) != null) observers[member.UserID] = session;
         return observers;
     }
 
@@ -398,13 +400,14 @@ public partial class Lobby
             connected.Concat(observers.Keys).ToHashSet(), now, observers.Keys.ToHashSet());
     }
 
-    // An observer never provides evidence. It hears removals and bridge changes only while its report differs from them, so its own timers decide everything else.
+    // An observer never provides evidence, only its vote. It hears removals and bridge changes only while its report differs from them, so its own timers decide everything else.
     private MatchRefereeDelivery? ObserverOrdersLocked(UserSession session, RealtimeConnection connection, ReportMatchHealthRequest request)
     {
         if (!WasEverMember(session.m_UserID) || session.IsRetired || MatchRefereeCapabilities.VersionOf(connection) < 1
             || !ReferenceEquals(m_sessions.GetSessionFromUser(session.m_UserID, EUserSessionType.GameClient), session)
             || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection))
             return null;
+        if (ObserverSessionLocked(session.m_UserID) != null) m_matchReferee!.ObserverVotes(session.m_UserID, request.Peers, RefereeNow);
         Dictionary<long, UserSession> live = LiveRefereeSessionsLocked();
         Dictionary<long, UserSession> observers = BridgeObserversLocked();
         IReadOnlyList<MatchBridgeChange> changes = [];

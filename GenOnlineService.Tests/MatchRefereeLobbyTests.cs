@@ -420,6 +420,37 @@ public class MatchRefereeLobbyTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task AVoteNeedsTheSeatedObserverWhileItIsConnected(bool observerVotes, bool observerGone, bool removed)
+    {
+        Lobby lobby = await StartWatchedAsync();
+        MatchPeerHealth vote = Silent(98103) with { Voted = true };
+        Disconnect(98103);
+        if (observerGone) Disconnect(98109);
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), observerVotes ? vote : Silent(98103));
+        await ReportAsync(lobby, 98101, Ok(98102), vote, Ok(98109));
+        await ReportAsync(lobby, 98102, Ok(98101), vote, Ok(98109));
+        Assert.Equal(removed ? [98103L] : [], Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverAloneCannotVoteAPlayerOut()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        Disconnect(98103);
+        for (int second = 0; second < 30; second++)
+        {
+            await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103) with { Voted = true });
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98109));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     public async Task VersionTogglingAndReconnectsKeepTimersAndBridges(int version)
