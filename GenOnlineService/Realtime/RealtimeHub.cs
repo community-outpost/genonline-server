@@ -50,10 +50,12 @@ namespace GenOnlineService.Realtime
 		private readonly GameSessions m_gameSessions;
 		private readonly SignInRevocation m_endedSignIns;
 		private readonly SocialService m_social;
+		private readonly TextRules.TextRuleService m_textRules;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules)
 		{
 			m_social = social;
+			m_textRules = textRules;
 			m_gameSessions = gameSessions;
 			m_endedSignIns = endedSignIns;
 			m_sanctions = sanctions;
@@ -208,7 +210,7 @@ namespace GenOnlineService.Realtime
 			return authorization != null && await m_signIns.HasStatusAsync(authorization, OpenIddictConstants.Statuses.Valid);
 		}
 
-		private static ReadyEvent BuildReady(UserSession session)
+		private ReadyEvent BuildReady(UserSession session)
 		{
 			Int64 userID = session.m_UserID;
 			return new ReadyEvent
@@ -219,7 +221,7 @@ namespace GenOnlineService.Realtime
 				Undercover = UndercoverDirectory.Is(userID),
 				Permissions = ReadyPermissions(userID),
 				Features = ReadyFeatures(userID),
-				ChatFilterRevision = TextRules.TextChecks.Current.ChatFilter.Revision,
+				ChatFilterRevision = m_textRules.Current.ChatFilter.Revision,
 				Badges = RealtimeBadges.Definitions(StaffRoles.Catalog),
 				Channels = RoomCatalog.Channels(),
 				Limits = BuildLimits(),

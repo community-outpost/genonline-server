@@ -39,7 +39,7 @@ public class TextLevelTests
 	public void ANewTermTakesTheLevelOfItsCategoryWhenNoneIsGiven()
 	{
 		var term = new TextRuleTerm();
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "sexual", Severity = "block", Match = "word" }, true));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "sexual", Severity = "block", Match = "word" }, true));
 		Assert.Equal(TextLevels.Standard, term.Level);
 	}
 
@@ -47,7 +47,7 @@ public class TextLevelTests
 	public void AGivenLevelWins()
 	{
 		var term = new TextRuleTerm();
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "sexual", Severity = "block", Match = "word", Level = "strict" }, true));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "sexual", Severity = "block", Match = "word", Level = "strict" }, true));
 		Assert.Equal(TextLevels.Strict, term.Level);
 	}
 
@@ -59,7 +59,7 @@ public class TextLevelTests
 	public void ALevelOutsideTheThreeOrOnANameOnlyCategoryIsInvalid(string level, string category)
 	{
 		var term = new TextRuleTerm();
-		Failure? failure = TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = category, Severity = "block", Match = "word", Level = level }, true);
+		Failure? failure = TextRuleService.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = category, Severity = "block", Match = "word", Level = level }, true);
 		Assert.NotNull(failure);
 		Assert.Equal("level", Json(failure!.Value.Params));
 	}
@@ -68,7 +68,7 @@ public class TextLevelTests
 	public void ANameOnlyTermHoldsNoLevelAndAnEmptyLevelIsAccepted()
 	{
 		var term = new TextRuleTerm();
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "reserved", Severity = "block", Match = "word", Level = "" }, true));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Term = "heck", Language = "en", Category = "reserved", Severity = "block", Match = "word", Level = "" }, true));
 		Assert.Null(term.Level);
 	}
 
@@ -76,9 +76,9 @@ public class TextLevelTests
 	public void ChangingTheCategoryWithoutALevelTakesTheLevelOfTheNewCategory()
 	{
 		var term = new TextRuleTerm { Term = "heck", Category = TextCategories.Profanity, Level = TextLevels.Strict };
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Category = "slur" }, false));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Category = "slur" }, false));
 		Assert.Equal(TextLevels.Extreme, term.Level);
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Category = "reserved" }, false));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Category = "reserved" }, false));
 		Assert.Null(term.Level);
 	}
 
@@ -86,7 +86,7 @@ public class TextLevelTests
 	public void ChangingOtherFieldsKeepsAStaffLevel()
 	{
 		var term = new TextRuleTerm { Term = "heck", Category = TextCategories.Profanity, Level = TextLevels.Extreme };
-		Assert.Null(TextRulesAdmin.Apply(term, new Rest.TextTermRequest { Severity = "flag" }, false));
+		Assert.Null(TextRuleService.Apply(term, new Rest.TextTermRequest { Severity = "flag" }, false));
 		Assert.Equal(TextLevels.Extreme, term.Level);
 	}
 

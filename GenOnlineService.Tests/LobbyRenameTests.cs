@@ -35,7 +35,7 @@ namespace GenOnlineService.Tests
 		[InlineData("bad\u2069name", ErrorCodes.InvalidArgument)]
 		public void NameCheckIsTheCreateCheck(string name, string? code)
 		{
-			Assert.Equal(code, RealtimeHub.LobbyNameFailure(name)?.Code);
+			Assert.Equal(code, RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, name)?.Code);
 		}
 
 		[Fact]
@@ -49,8 +49,8 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void NameLongerThanTheLimitIsInvalid()
 		{
-			Assert.Null(RealtimeHub.LobbyNameFailure(new string('a', RealtimeHub.LobbyNameMaxLength)));
-			Failure? failure = RealtimeHub.LobbyNameFailure(new string('a', RealtimeHub.LobbyNameMaxLength + 1));
+			Assert.Null(RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, new string('a', RealtimeHub.LobbyNameMaxLength)));
+			Failure? failure = RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, new string('a', RealtimeHub.LobbyNameMaxLength + 1));
 			Assert.Equal(ErrorCodes.InvalidArgument, failure?.Code);
 			Assert.Contains("name", JsonSerializer.Serialize(failure?.Params));
 		}

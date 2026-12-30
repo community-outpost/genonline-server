@@ -1091,7 +1091,7 @@ public class StaffWebChatTests
 			async Task<(string? Refused, string To)> Send(string to)
 			{
 				sent.Clear();
-				Result<SendMessageData> result = await StaffWebChat.SendAsync(new ProbeFactory(probe), lobbies, SessionRegistry.Shared, NullLogger.Instance, warden, new PortalWebChatSend { Conversation = to, Content = "hello" });
+				Result<SendMessageData> result = await StaffWebChat.SendAsync(new ProbeFactory(probe), lobbies, SessionRegistry.Shared, GenOnlineService.TextRules.TextChecks.Current, NullLogger.Instance, warden, new PortalWebChatSend { Conversation = to, Content = "hello" });
 				return (result.Code, String.Join(";", sent.Where(e => e.Method == nameof(IRealtimeClient.MessageCreate)).Select(e => e.Group)));
 			}
 			string To(params long[] users) => String.Join(",", users.Select(RealtimeGroups.User));

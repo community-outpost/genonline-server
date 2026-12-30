@@ -13,19 +13,19 @@ public class ChatTextRulesTests
 	[InlineData("SHIT happens")]
 	public void FlagWordsDoNotRefuseChat(string text)
 	{
-		Assert.Null(TextChecks.ChatRefusal(text));
+		Assert.Null(TextChecks.Current.ChatRefusal(text));
 	}
 
 	[Fact]
 	public void ExtremeBlockWordsStillRefuseChat()
 	{
-		Assert.Equal(TextChecks.ChatBlocked, TextChecks.ChatRefusal("you kkk")!.Value.Code);
+		Assert.Equal(TextChecks.ChatBlocked, TextChecks.Current.ChatRefusal("you kkk")!.Value.Code);
 	}
 
 	[Fact]
 	public void CleanChatPasses()
 	{
-		Assert.Null(TextChecks.ChatRefusal("good game"));
+		Assert.Null(TextChecks.Current.ChatRefusal("good game"));
 	}
 
 	[Theory]
@@ -35,7 +35,7 @@ public class ChatTextRulesTests
 	[InlineData("Gandalf", TextOutcomes.Allow)]
 	public void DisplayNamesAreCheckedAsBefore(string name, string outcome)
 	{
-		Assert.Equal(outcome, TextChecks.Check(TextKinds.DisplayName, name).Outcome);
+		Assert.Equal(outcome, TextChecks.Current.Check(TextKinds.DisplayName, name).Outcome);
 		Assert.Equal(outcome == TextOutcomes.Block, TextChecks.NameRefusal(name) != null);
 	}
 
@@ -45,7 +45,7 @@ public class ChatTextRulesTests
 	[InlineData("friendly lobby", false)]
 	public void LobbyNamesAreCheckedAsBefore(string name, bool refused)
 	{
-		Failure? failure = TextChecks.LobbyNameRefusal(name);
+		Failure? failure = TextChecks.Current.LobbyNameRefusal(name);
 		Assert.Equal(refused, failure != null);
 		if (refused)
 		{
@@ -63,7 +63,7 @@ public class ChatTextRulesTests
 	[Fact]
 	public void ChatRefusalCarriesTheCategoryAndNeverTheWord()
 	{
-		Failure refusal = TextChecks.ChatRefusal("you kkk")!.Value;
+		Failure refusal = TextChecks.Current.ChatRefusal("you kkk")!.Value;
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
 	}
 
@@ -101,7 +101,7 @@ public class ChatTextRulesTests
 	[Fact]
 	public void LobbyNameRefusalCarriesTheCategoryAndNeverTheWord()
 	{
-		Failure refusal = TextChecks.LobbyNameRefusal("fuck lobby")!.Value;
+		Failure refusal = TextChecks.Current.LobbyNameRefusal("fuck lobby")!.Value;
 		Assert.Equal("{\"category\":\"profanity\"}", Json(refusal.Params));
 	}
 

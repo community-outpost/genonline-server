@@ -21,7 +21,6 @@ using GenOnlineService.OpenApi;
 using GenOnlineService.TextRules;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
 namespace GenOnlineService.Rest
@@ -141,11 +140,11 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TextRulesManage)]
 	public sealed class TextRulesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly TextRuleService m_rules;
 
-		public TextRulesController(IDbContextFactory<AppDbContext> dbFactory)
+		public TextRulesController(TextRuleService rules)
 		{
-			m_dbFactory = dbFactory;
+			m_rules = rules;
 		}
 
 		[EndpointSummary("Lists the words of the text rules, filtered by text, language, category and severity, one page at a time.")]
@@ -158,8 +157,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(badPage.Value);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			List<TextRuleTerm> terms = await TextRulesAdmin.Terms(db, query, language, category, severity);
+			List<TextRuleTerm> terms = await m_rules.TermsAsync(query, language, category, severity);
 			Paging.WriteOffsetHeaders(HttpContext, page, terms.Count);
 			return RestResults.Ok(new TextTermListResponse { Total = terms.Count, Terms = terms.Skip(page.Skip).Take(page.PerPage).Select(TextTermView.Of).ToList() });
 		}
@@ -169,8 +167,7 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/text_rules/terms")]
 		public async Task<IActionResult> AddTerm([FromBody] TextTermRequest? body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<TextRuleTerm> added = await TextRulesAdmin.AddTerm(db, CallerActors.Of(User), body ?? new TextTermRequest());
+			Result<TextRuleTerm> added = await m_rules.AddTermAsync(CallerActors.Of(User), body ?? new TextTermRequest());
 			return added.Ok ? RestResults.Created(TextTermView.Of(added.Data!)) : RestResults.Fail(new Failure(added.Code!, added.Params!));
 		}
 
@@ -179,8 +176,7 @@ namespace GenOnlineService.Rest
 		[HttpPatch("~/api/v1/text_rules/terms/{id:long}")]
 		public async Task<IActionResult> UpdateTerm(long id, [FromBody] TextTermRequest? body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<TextRuleTerm> updated = await TextRulesAdmin.UpdateTerm(db, CallerActors.Of(User), id, body ?? new TextTermRequest());
+			Result<TextRuleTerm> updated = await m_rules.UpdateTermAsync(CallerActors.Of(User), id, body ?? new TextTermRequest());
 			return updated.Ok ? RestResults.Ok(TextTermView.Of(updated.Data!)) : RestResults.Fail(new Failure(updated.Code!, updated.Params!));
 		}
 
@@ -189,8 +185,7 @@ namespace GenOnlineService.Rest
 		[HttpDelete("~/api/v1/text_rules/terms/{id:long}")]
 		public async Task<IActionResult> RemoveTerm(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<Empty> removed = await TextRulesAdmin.RemoveTerm(db, CallerActors.Of(User), id);
+			Result<Empty> removed = await m_rules.RemoveTermAsync(CallerActors.Of(User), id);
 			return removed.Ok ? NoContent() : RestResults.Fail(new Failure(removed.Code!, removed.Params!));
 		}
 
@@ -199,8 +194,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/text_rules/exceptions")]
 		public async Task<IActionResult> Exceptions()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return RestResults.Ok(new TextExceptionListResponse { Exceptions = (await TextRulesAdmin.Exceptions(db)).Select(TextExceptionView.Of).ToList() });
+			return RestResults.Ok(new TextExceptionListResponse { Exceptions = (await m_rules.ExceptionsAsync()).Select(TextExceptionView.Of).ToList() });
 		}
 
 		[EndpointSummary("Adds an exception word.")]
@@ -208,8 +202,7 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/text_rules/exceptions")]
 		public async Task<IActionResult> AddException([FromBody] TextExceptionRequest? body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<TextRuleException> added = await TextRulesAdmin.AddException(db, CallerActors.Of(User), body ?? new TextExceptionRequest());
+			Result<TextRuleException> added = await m_rules.AddExceptionAsync(CallerActors.Of(User), body ?? new TextExceptionRequest());
 			return added.Ok ? RestResults.Created(TextExceptionView.Of(added.Data!)) : RestResults.Fail(new Failure(added.Code!, added.Params!));
 		}
 
@@ -218,8 +211,7 @@ namespace GenOnlineService.Rest
 		[HttpDelete("~/api/v1/text_rules/exceptions/{id:long}")]
 		public async Task<IActionResult> RemoveException(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<Empty> removed = await TextRulesAdmin.RemoveException(db, CallerActors.Of(User), id);
+			Result<Empty> removed = await m_rules.RemoveExceptionAsync(CallerActors.Of(User), id);
 			return removed.Ok ? NoContent() : RestResults.Fail(new Failure(removed.Code!, removed.Params!));
 		}
 
@@ -228,8 +220,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/text_rules/decisions")]
 		public async Task<IActionResult> Decisions()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return RestResults.Ok(ViewOf(await TextRulesAdmin.Table(db)));
+			return RestResults.Ok(ViewOf(await m_rules.TableAsync()));
 		}
 
 		[EndpointSummary("Replaces the decision table after it validates; a kind left out keeps its default.")]
@@ -238,8 +229,7 @@ namespace GenOnlineService.Rest
 		[HttpPut("~/api/v1/text_rules/decisions")]
 		public async Task<IActionResult> SaveDecisions([FromBody] JsonElement body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<ApplicationSetting> saved = await TextRulesAdmin.SaveTable(db, CallerActors.Of(User), body.GetRawText());
+			Result<ApplicationSetting> saved = await m_rules.SaveTableAsync(CallerActors.Of(User), body.GetRawText());
 			return saved.Ok ? RestResults.Ok(ViewOf(saved.Data!)) : RestResults.Fail(new Failure(saved.Code!, saved.Params!));
 		}
 
@@ -260,12 +250,12 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("kind");
 			}
 			string text = body!.Text ?? String.Empty;
-			if (text.Length == 0 || text.Length > TextRulesAdmin.TestTextMaxLength)
+			if (text.Length == 0 || text.Length > TextRuleService.TestTextMaxLength)
 			{
 				return RestResults.Invalid("text");
 			}
 
-			TextCheck check = TextChecks.Check(body.Kind!, text);
+			TextCheck check = m_rules.Current.Check(body.Kind!, text);
 			return RestResults.Ok(new TextTestResponse
 			{
 				Kind = check.Kind,

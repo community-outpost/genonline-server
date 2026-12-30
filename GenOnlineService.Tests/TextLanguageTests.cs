@@ -189,7 +189,7 @@ public class TextLanguageTests
 			Assert.Equal(language == "de" ? 54 : 135, seeded.Length);
 			Assert.All(seeded, t => Assert.Equal(t.Category == TextCategories.Slur ? TextSeverities.Block : TextSeverities.Flag, t.Severity));
 			Assert.Equal(new HashSet<string?> { TextLevels.Extreme, TextLevels.Standard, TextLevels.Strict }, seeded.Select(t => TextLevels.OfCategory(t.Category)).ToHashSet());
-			Assert.All(seeded, t => Assert.NotNull(TextRulesAdmin.CleanTerm(t.Term)));
+			Assert.All(seeded, t => Assert.NotNull(TextRuleService.CleanTerm(t.Term)));
 		}
 	}
 

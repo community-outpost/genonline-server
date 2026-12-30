@@ -190,7 +190,7 @@ public class ChatFilterTests
 	[InlineData("   ")]
 	public void ATermThatFoldsToNothingIsRefusedOnSave(string term)
 	{
-		Assert.Null(TextRulesAdmin.CleanTerm(term));
+		Assert.Null(TextRuleService.CleanTerm(term));
 	}
 
 	[Fact]
@@ -222,7 +222,7 @@ public class ChatFilterTests
 			TextRuleSeeds.Exceptions()));
 		string[] bad = list.Terms.Select(t => t.Text).Concat(list.Exceptions.Select(e => e.Text)).Where(t => !ChatFilterList.IsClean(t)).ToArray();
 		Assert.Empty(bad);
-		Assert.All(TextRuleSeeds.Terms(), t => Assert.NotNull(TextRulesAdmin.CleanTerm(t.Term)));
-		Assert.All(TextRuleSeeds.Exceptions(), e => Assert.NotNull(TextRulesAdmin.CleanTerm(e.Term)));
+		Assert.All(TextRuleSeeds.Terms(), t => Assert.NotNull(TextRuleService.CleanTerm(t.Term)));
+		Assert.All(TextRuleSeeds.Exceptions(), e => Assert.NotNull(TextRuleService.CleanTerm(e.Term)));
 	}
 }

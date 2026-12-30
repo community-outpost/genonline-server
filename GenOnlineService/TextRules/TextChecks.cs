@@ -16,10 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
 
 namespace GenOnlineService.TextRules
 {
@@ -135,6 +133,26 @@ namespace GenOnlineService.TextRules
 				.OrderBy(h => h.Start).ThenByDescending(h => h.End).ThenByDescending(h => h.Term.Term.Length).ToList();
 			return (distinct, readings);
 		}
+
+		// name.reserved when the rules refuse a chosen display name, null when they allow it
+		public Failure? NameRefusal(string name, Int64 userID = 0)
+		{
+			TextCheck check = Check(TextKinds.DisplayName, name, userID);
+			return check.Outcome == TextOutcomes.Block ? TextChecks.Refusal(ErrorCodes.NameReserved, check) : null;
+		}
+
+		public Failure? LobbyNameRefusal(string name, Int64 userID = 0)
+		{
+			TextCheck check = Check(TextKinds.LobbyName, name, userID);
+			return check.Outcome == TextOutcomes.Block ? TextChecks.Refusal(ErrorCodes.NameReserved, check) : null;
+		}
+
+		// Chat is stored and delivered as written: a block rule refuses it, a filter rule only feeds the client filter list
+		public Failure? ChatRefusal(string content, Int64 userID = 0)
+		{
+			TextCheck check = Check(TextKinds.Chat, content, userID);
+			return check.Outcome == TextOutcomes.Block ? TextChecks.Refusal(TextChecks.ChatBlocked, check) : null;
+		}
 	}
 
 	public static class TextRuleSeeds
@@ -213,7 +231,7 @@ namespace GenOnlineService.TextRules
 		}
 	}
 
-	// Word lists and rules live in the database; each copy rebuilds them on the 5 s reload when text_rules.revision changes.
+	// The refusals of the text rules, and the current rules for callers that take no services yet
 	public static class TextChecks
 	{
 		public const string ChatBlocked = "chat.blocked";
@@ -222,23 +240,14 @@ namespace GenOnlineService.TextRules
 
 		public const string SeedVersionKey = "text_rules.seed_version";
 
-		private static readonly ILogger s_log = AppLog.For(typeof(TextChecks));
-		private static readonly Lazy<TextRuleSet> s_defaults = new(BuildDefaults);
-		private static volatile TextRuleSet? s_current;
-		private static readonly SemaphoreSlim s_reload = new(1, 1);
-
-		public static TextRuleSet Current => s_current ?? s_defaults.Value;
-
-		private static TextRuleSet BuildDefaults()
-		{
-			return new TextRuleSet(TextRuleSeeds.Terms().Select(Info), TextRuleSeeds.Exceptions().Select(Info), String.Empty);
-		}
+		// shortcut: the clan and name rules are still static, their services take TextRuleService in phase 9
+		public static TextRuleSet Current => TextRuleService.Shared?.Current ?? TextRuleService.Defaults;
 
 		public static TextTermInfo Info(TextRuleTerm t) => new TextTermInfo(t.ID, t.Term, t.Language, t.Category, t.Severity, t.Match, false, t.Level ?? TextLevels.OfCategory(t.Category), t.Source);
 
 		public static TextTermInfo Info(TextRuleException e) => new TextTermInfo(e.ID, e.Term, e.Language, String.Empty, String.Empty, TextMatchModes.Anywhere, true);
 
-		public static TextCheck Check(string kind, string text, Int64 userID = 0) => Current.Check(kind, text, userID);
+		public static Failure? NameRefusal(string name, Int64 userID = 0) => Current.NameRefusal(name, userID);
 
 		public const string OtherCategory = "other";
 		public const string ExtremeCategory = "extreme";
@@ -264,168 +273,6 @@ namespace GenOnlineService.TextRules
 			string category = s_categoryPriority.FirstOrDefault(c => terms.Any(t => t.Category == c)) ?? OtherCategory;
 			return Result.Fail(code, check.Message == null ? new { Category = category } : new { Category = category, Message = check.Message });
 		}
-
-		// name.reserved when the rules refuse a chosen display name, null when they allow it
-		public static Failure? NameRefusal(string name, Int64 userID = 0)
-		{
-			TextCheck check = Check(TextKinds.DisplayName, name, userID);
-			return check.Outcome == TextOutcomes.Block ? Refusal(ErrorCodes.NameReserved, check) : null;
-		}
-
-		public static Failure? LobbyNameRefusal(string name, Int64 userID = 0)
-		{
-			TextCheck check = Check(TextKinds.LobbyName, name, userID);
-			return check.Outcome == TextOutcomes.Block ? Refusal(ErrorCodes.NameReserved, check) : null;
-		}
-
-		// Chat is stored and delivered as written: a block rule refuses it, a filter rule only feeds the client filter list
-		public static Failure? ChatRefusal(string content, Int64 userID = 0)
-		{
-			TextCheck check = Check(TextKinds.Chat, content, userID);
-			return check.Outcome == TextOutcomes.Block ? Refusal(ChatBlocked, check) : null;
-		}
-
-		// A database seeded with an older version gets only what later versions added; staff edits and removals stay. One transaction, so a second copy starting at the same time fails and writes nothing.
-		public static async Task<bool> SeedAsync(AppDbContext db)
-		{
-			bool seeded = await db.ApplicationSettings.AsNoTracking().AnyAsync(s => s.Key == RevisionKey);
-			string? stored = await db.ApplicationSettings.AsNoTracking().Where(s => s.Key == SeedVersionKey).Select(s => s.Value).FirstOrDefaultAsync();
-			// a database seeded before versions were kept holds version 1
-			int from = !seeded ? 0 : stored == null ? 1 : Int32.Parse(stored, System.Globalization.CultureInfo.InvariantCulture);
-			if (from >= TextRuleSeeds.Version)
-			{
-				return false;
-			}
-
-			DateTime now = DateTime.UtcNow;
-			try
-			{
-				await using var transaction = await db.Database.BeginTransactionAsync();
-				string version = TextRuleSeeds.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
-				if (!seeded)
-				{
-					db.ApplicationSettings.Add(new ApplicationSetting { Key = RevisionKey, Value = NewRevision(), UpdatedBy = "startup", UpdatedAt = now });
-				}
-				if (stored == null)
-				{
-					db.ApplicationSettings.Add(new ApplicationSetting { Key = SeedVersionKey, Value = version, UpdatedBy = "startup", UpdatedAt = now });
-					await db.SaveChangesAsync();
-				}
-				else
-				{
-					ApplicationSetting row = await db.ApplicationSettings.AsTracking().SingleAsync(s => s.Key == SeedVersionKey);
-					row.Value = version;
-					row.UpdatedAt = now;
-				}
-
-				HashSet<(string, string)> termsHeld = (await db.TextRuleTerms.AsNoTracking().Select(t => new { t.Language, t.Term }).ToListAsync()).Select(t => (t.Language, t.Term)).ToHashSet();
-				HashSet<(string, string)> exceptionsHeld = (await db.TextRuleExceptions.AsNoTracking().Select(e => new { e.Language, e.Term }).ToListAsync()).Select(e => (e.Language, e.Term)).ToHashSet();
-				List<TextRuleTerm> terms = TextRuleSeeds.Terms(from).Where(t => !termsHeld.Contains((t.Language, t.Term))).ToList();
-				List<TextRuleException> exceptions = TextRuleSeeds.Exceptions(from).Where(e => !exceptionsHeld.Contains((e.Language, e.Term))).ToList();
-				foreach (TextRuleTerm term in terms)
-				{
-					term.UpdatedBy = "startup";
-					term.UpdatedAt = now;
-					db.TextRuleTerms.Add(term);
-				}
-				foreach (TextRuleException exception in exceptions)
-				{
-					exception.UpdatedBy = "startup";
-					exception.UpdatedAt = now;
-					db.TextRuleExceptions.Add(exception);
-				}
-
-				if (!await db.ApplicationSettings.AnyAsync(s => s.Key == TextDecisionTable.SettingKey))
-				{
-					db.ApplicationSettings.Add(new ApplicationSetting { Key = TextDecisionTable.SettingKey, Value = TextDecisionTable.Serialize(TextDecisionTable.Defaults), UpdatedBy = "startup", UpdatedAt = now });
-				}
-				if (seeded)
-				{
-					await TouchAsync(db, "startup");
-				}
-
-				db.AuditLog.Add(new AuditLogEntry
-				{
-					CreatedAt = now,
-					ActorKind = AuditActorKinds.Cli,
-					Actor = "startup",
-					Action = TextRuleAudit.Seed,
-					TargetKind = TextRuleAudit.TargetKind,
-					Source = "seed",
-					Details = JsonSerializer.Serialize(new { from_version = from, to_version = TextRuleSeeds.Version, terms = terms.Count, exceptions = exceptions.Count })
-				});
-				await db.SaveChangesAsync();
-				await transaction.CommitAsync();
-				s_log.LogInformation("Seeded the text rules from version {FromVersion} to {ToVersion}: {TermCount} words, {ExceptionCount} exceptions",
-					from, TextRuleSeeds.Version, terms.Count, exceptions.Count);
-			}
-			catch (Exception ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				return false;
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-			return true;
-		}
-
-		public static string NewRevision() => JsonSerializer.Serialize(Guid.NewGuid().ToString("N"));
-
-		public static async Task TouchAsync(AppDbContext db, string updatedBy)
-		{
-			ApplicationSetting? row = await db.ApplicationSettings.AsTracking().FirstOrDefaultAsync(s => s.Key == RevisionKey);
-			if (row == null)
-			{
-				db.ApplicationSettings.Add(new ApplicationSetting { Key = RevisionKey, Value = NewRevision(), UpdatedBy = updatedBy, UpdatedAt = DateTime.UtcNow });
-			}
-			else
-			{
-				row.Value = NewRevision();
-				row.UpdatedBy = updatedBy;
-				row.UpdatedAt = DateTime.UtcNow;
-			}
-		}
-
-		public static async Task ReloadAsync(AppDbContext db, bool force = false)
-		{
-			await s_reload.WaitAsync();
-			try
-			{
-				string? revision = await db.ApplicationSettings.AsNoTracking().Where(s => s.Key == RevisionKey).Select(s => s.Value).FirstOrDefaultAsync();
-				if (revision == null)
-				{
-					s_current = null;
-					return;
-				}
-				if (!force && s_current != null && s_current.Revision == revision)
-				{
-					return;
-				}
-
-				List<TextRuleTerm> terms = await db.TextRuleTerms.AsNoTracking().OrderBy(t => t.ID).ToListAsync();
-				List<TextRuleException> exceptions = await db.TextRuleExceptions.AsNoTracking().OrderBy(e => e.ID).ToListAsync();
-				string? stored = await db.ApplicationSettings.AsNoTracking().Where(s => s.Key == TextDecisionTable.SettingKey).Select(s => s.Value).FirstOrDefaultAsync();
-				(TextDecisionTable? table, string? error) = TextDecisionTable.Parse(stored);
-				if (stored != null && table == null)
-				{
-					s_log.LogError("The stored text decision table is invalid ({Error}); the default table applies", error);
-				}
-
-				string filterBefore = Current.ChatFilter.Revision;
-				s_current = new TextRuleSet(terms.Select(Info), exceptions.Select(Info), revision, table);
-				if (s_current.ChatFilter.Revision != filterBefore)
-				{
-					ChatFilterList.Publish(s_current.ChatFilter.Revision);
-				}
-			}
-			finally
-			{
-				s_reload.Release();
-			}
-		}
-
-		public static void UseDefaults() => s_current = null;
 	}
 
 	public static class TextRuleAudit

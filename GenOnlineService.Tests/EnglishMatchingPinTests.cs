@@ -6,7 +6,7 @@ namespace GenOnlineService.Tests;
 // English and Arabic matching of the seed lists, pinned before the German and Russian folding was added
 public class EnglishMatchingPinTests
 {
-	private static IEnumerable<string> Words(string text) => TextChecks.Check(TextKinds.Chat, text).Hits.Select(h => h.Term.Term).Distinct();
+	private static IEnumerable<string> Words(string text) => TextChecks.Current.Check(TextKinds.Chat, text).Hits.Select(h => h.Term.Term).Distinct();
 
 	[Theory]
 	[InlineData("sh1t", "shit")]

@@ -164,7 +164,7 @@ namespace GenOnlineService.Realtime
 				return handingOver;
 			}
 
-			if (LobbyNameFailure(request.Name, UserID) is Failure badName)
+			if (LobbyNameFailure(m_textRules.Current, request.Name, UserID) is Failure badName)
 			{
 				return badName;
 			}
@@ -318,7 +318,7 @@ namespace GenOnlineService.Realtime
 			if (request.Settings?.StartingCash < 0) return Invalid("settings.starting_cash");
 			if (CameraHeightFailure(request.Settings?.MaxCameraHeight) is Failure badHeight) return Task.FromResult<Result<Empty>>(badHeight);
 			if (request.Visibility is LobbyVisibility visibility && !Enum.IsDefined(visibility)) return Invalid("visibility");
-			if (request.Name != null && LobbyNameFailure(request.Name, UserID) is Failure badName) return Task.FromResult<Result<Empty>>(badName);
+			if (request.Name != null && LobbyNameFailure(m_textRules.Current, request.Name, UserID) is Failure badName) return Task.FromResult<Result<Empty>>(badName);
 
 			string detail = RealtimeLobbies.DescribeEdit(request);
 			return ChangeLobbyAsync(nameof(UpdateLobby), detail, hostOnly: true, resetsReady: ChangesGameTerms(request), async (lobby, member) =>
@@ -1202,8 +1202,8 @@ namespace GenOnlineService.Realtime
 		private static Task<Result<Empty>> Invalid(string field) => Task.FromResult<Result<Empty>>(Result.Invalid(field));
 
 		// the one check of a lobby name, on create and rename: length and text rules, then a blocked word is refused as in a display name
-		internal static Failure? LobbyNameFailure(string? name, Int64 userID = 0) =>
-			!IsValidLobbyName(name) ? Result.Invalid("name") : TextRules.TextChecks.LobbyNameRefusal(name!.Trim(), userID);
+		internal static Failure? LobbyNameFailure(TextRules.TextRuleSet rules, string? name, Int64 userID = 0) =>
+			!IsValidLobbyName(name) ? Result.Invalid("name") : rules.LobbyNameRefusal(name!.Trim(), userID);
 
 		private static bool IsValidText(string? text, int maxLength) => text != null && text.Length <= maxLength && !text.Contains('\0');
 
