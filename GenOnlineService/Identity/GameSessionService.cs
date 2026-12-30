@@ -23,7 +23,7 @@ namespace GenOnlineService.Identity
 {
 	// Starts the game session of a sign-in, and ends every session of a user for staff
 	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions,
-		GameSessions registrations, SessionRevocation revocation, EvasionCheck evasion, AntiCheatRepository antiCheat, DeviceRepository devices)
+		GameSessions registrations, SessionRevocation revocation, EvasionCheck evasion, AntiCheatRepository antiCheat, DeviceRepository devices, Rules.RuleEvents ruleEvents)
 	{
 		// The caller has checked the sign-in, the client and the body. A ban means the session was refused and nothing was registered
 		public async Task<(PlayBan? Ban, string Name, int Tag)> RegisterAsync(Int64 userID, EUserSessionType sessionType, RegisteredClient client, string authorizationID, AuthSessionRequest body, string ipAddress)
@@ -57,7 +57,7 @@ namespace GenOnlineService.Identity
 				}
 			}
 			AppMetrics.RecordAuthentication("session", client.ClientID, "success");
-			Rules.RuleRunner.Raise(Rules.RuleEvent.Of(Rules.RuleTriggers.GameSession, userID, ipAddress, (Rules.RuleEventFields.Client, client.ClientID)));
+			ruleEvents.Raise(Rules.RuleEvent.Of(Rules.RuleTriggers.GameSession, userID, ipAddress, (Rules.RuleEventFields.Client, client.ClientID)));
 
 			return (null, name.Name, name.Tag);
 		}

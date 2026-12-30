@@ -63,13 +63,15 @@ namespace GenOnlineService.Realtime
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly SocialRepository m_socialRows;
 		private readonly AntiCheatRepository m_antiCheat;
+		private readonly Rules.RuleEvents m_ruleEvents;
 		private readonly RealtimePresence m_presence;
 		private readonly RoomMembers m_members;
 		private readonly Names.INameNotices m_nameNotices;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients, Rules.RuleEvents ruleEvents)
 		{
+			m_ruleEvents = ruleEvents;
 			m_clients = clients;
 			m_presence = presence;
 			m_members = members;

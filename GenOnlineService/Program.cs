@@ -1152,6 +1152,7 @@ namespace GenOnlineService
 
 			builder.Services.AddSingleton<GenOnlineService.Investigation.IAddressDirectory>(_ => GenOnlineService.Investigation.MaxMindAddressDirectory.Default);
 			builder.Services.AddSingleton(_ => GenOnlineService.Investigation.OuiRegistry.Default);
+			GenOnlineService.Rules.RuleWiring.AddRules(builder.Services, builder.Configuration.GetSection("AutomatedRules"));
 
 			// bearer tokens everywhere, and the sign-in cookie on the /api/v1 routes the staff pages call, where accounts run
 			GenOnlineService.Api.ApiAuthentication.AddApiAuthentication(builder.Services, signInCookie: accountsSettings.Enabled);
@@ -1428,11 +1429,7 @@ namespace GenOnlineService
 			GenOnlineService.Investigation.MaxMindAddressDirectory addressDirectory = GenOnlineService.Investigation.MaxMindAddressDirectory.Default;
 			app.Logger.LogInformation("Staff enrichment: GeoIP city {HasCity}, GeoIP ASN {HasAsn}, {OuiBlocks} OUI blocks", addressDirectory.HasCity, addressDirectory.HasAsn, GenOnlineService.Investigation.OuiRegistry.Default.Count);
 
-			IConfigurationSection automatedRules = builder.Configuration.GetSection("AutomatedRules");
-			GenOnlineService.Rules.RuleRunner.DuplicateWindow = TimeSpan.FromSeconds(automatedRules.GetValue("duplicate_window_s", 600));
-			GenOnlineService.Rules.RuleRunner.BreakerLimitPerHour = automatedRules.GetValue("breaker_actions_per_hour", 20);
-			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>(),
-				app.Services.GetRequiredService<SanctionRepository>(), app.Services.GetRequiredService<RoleRepository>(), app.Services.GetRequiredService<GenOnlineService.Rules.RuleStore>()));
+			app.Services.GetRequiredService<GenOnlineService.Rules.RuleRunner>().Start();
 
 			if (useForwardedHeaders)
 			{
@@ -1867,7 +1864,7 @@ namespace GenOnlineService
 				GenOnlineService.Flags.FlagService flags = app.Services.GetRequiredService<GenOnlineService.Flags.FlagService>();
 				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
 				signals.Register(GenOnlineService.Catalog.CatalogResources.Flags, app.Services.GetRequiredService<GenOnlineService.Flags.FlagCatalog>().Reload);
-				signals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Rules, app.Services.GetRequiredService<GenOnlineService.Rules.RuleEngine>().ReloadAsync);
 				await flags.SeedAsync();
 				await flags.TopUpAsync();
 				await rooms.SeedAsync();

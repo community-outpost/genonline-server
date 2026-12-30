@@ -30,25 +30,33 @@ namespace GenOnlineService.TextRules
 		public const int TestTextMaxLength = 512;
 
 		private static readonly ILogger s_log = AppLog.For(typeof(TextRuleService));
-		private static readonly Lazy<TextRuleSet> s_defaults = new(() => new TextRuleSet(TextRuleSeeds.Terms().Select(TextChecks.Info), TextRuleSeeds.Exceptions().Select(TextChecks.Info), String.Empty));
+		private static readonly Lazy<TextRuleSet> s_defaults = new(() => Seeded(null));
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly TextRuleRepository m_rules;
 		private readonly IBroadcastNotices m_notices;
+		private readonly Rules.RuleTextEvents m_events;
+		private readonly Lazy<TextRuleSet> m_unread;
 		private readonly SemaphoreSlim m_reload = new(1, 1);
 		private volatile TextRuleSet? m_current;
 
-		public TextRuleService(IDbContextFactory<AppDbContext> dbFactory, TextRuleRepository rules, IBroadcastNotices notices)
+		public TextRuleService(IDbContextFactory<AppDbContext> dbFactory, TextRuleRepository rules, IBroadcastNotices notices, Rules.RuleTextEvents events)
 		{
 			m_dbFactory = dbFactory;
 			m_rules = rules;
 			m_notices = notices;
+			m_events = events;
+			m_unread = new(() => Seeded(events));
 		}
 
-		// The seeded words with the default table, until the database is read and where there is none
+		// The seeded words with the default table, telling no automated rule
 		public static TextRuleSet Defaults => s_defaults.Value;
 
-		public TextRuleSet Current => m_current ?? Defaults;
+		// The seeded words apply until the database is read and where there is none
+		public TextRuleSet Current => m_current ?? m_unread.Value;
+
+		private static TextRuleSet Seeded(Rules.RuleTextEvents? events) =>
+			new(TextRuleSeeds.Terms().Select(TextChecks.Info), TextRuleSeeds.Exceptions().Select(TextChecks.Info), String.Empty, events: events);
 
 		public async Task<bool> SeedAsync()
 		{
@@ -86,7 +94,7 @@ namespace GenOnlineService.TextRules
 				}
 
 				string filterBefore = Current.ChatFilter.Revision;
-				m_current = new TextRuleSet(terms.Select(TextChecks.Info), exceptions.Select(TextChecks.Info), revision, table);
+				m_current = new TextRuleSet(terms.Select(TextChecks.Info), exceptions.Select(TextChecks.Info), revision, table, m_events);
 				if (m_current.ChatFilter.Revision != filterBefore)
 				{
 					m_notices.ChatFilterChanged(m_current.ChatFilter.Revision);
@@ -288,6 +296,7 @@ namespace GenOnlineService.TextRules
 		public static IServiceCollection AddTextRules(this IServiceCollection services)
 		{
 			services.AddBroadcasts();
+			Rules.RuleWiring.AddRuleEvents(services);
 			services.TryAddSingleton<TextRuleRepository>();
 			services.TryAddSingleton<AuditRepository>();
 			services.TryAddSingleton<TextRuleService>();

@@ -23,38 +23,29 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rules
 {
 	// Each change and its audit row are one save, then every copy reloads the rules
-	public sealed class RuleStore
+	public sealed class RuleService
 	{
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly AuditRepository m_audit;
 		private readonly CatalogSignals m_signals;
+		private readonly RuleRepository m_rules;
+		private readonly RuleSweepBoard m_sweeps;
 
-		public RuleStore(AuditRepository audit, CatalogSignals signals)
+		public RuleService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, CatalogSignals signals, RuleRepository rules, RuleSweepBoard sweeps)
 		{
+			m_dbFactory = dbFactory;
 			m_audit = audit;
 			m_signals = signals;
+			m_rules = rules;
+			m_sweeps = sweeps;
 		}
-
-		public static async Task<Dictionary<long, string>> NamesOf(AppDbContext db, IReadOnlyCollection<long> ruleIDs, CancellationToken cancellationToken = default) =>
-			ruleIDs.Count == 0 ? [] : await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name, cancellationToken);
-
-		public static async Task<List<AutomatedRule>> ListAsync(AppDbContext db, bool archived) =>
-			await db.AutomatedRules.AsNoTracking().Where(r => (r.ArchivedAt != null) == archived).OrderBy(r => r.Name).ThenBy(r => r.ID).ToListAsync();
-
-		public static async Task<AutomatedRule?> GetAsync(AppDbContext db, Int64 id) => await db.AutomatedRules.AsNoTracking().FirstOrDefaultAsync(r => r.ID == id);
-
-		public static async Task<List<AutomatedRuleVersion>> VersionsAsync(AppDbContext db, Int64 id) =>
-			await db.AutomatedRuleVersions.AsNoTracking().Where(v => v.RuleID == id).OrderByDescending(v => v.Number)
-				.Select(v => new AutomatedRuleVersion { RuleID = v.RuleID, Number = v.Number, CreatedBy = v.CreatedBy, Comment = v.Comment, CreatedAt = v.CreatedAt })
-				.ToListAsync();
-
-		public static async Task<AutomatedRuleVersion?> GetVersionAsync(AppDbContext db, Int64 id, int number) =>
-			await db.AutomatedRuleVersions.AsNoTracking().FirstOrDefaultAsync(v => v.RuleID == id && v.Number == number);
 
 		public static Failure Refused(IEnumerable<RuleProblem> problems) =>
 			Result.Fail(ErrorCodes.InvalidArgument, new { Field = "document", Problems = problems.Select(p => new { p.Path, p.Reason }).ToList() });
 
-		public async Task<Result<AutomatedRule>> CreateAsync(AppDbContext db, Database.ModerationActor actor, string? name, string? description, string? mode, bool? enabled, string? documentJson, string? comment)
+		public async Task<Result<AutomatedRule>> CreateAsync(Database.ModerationActor actor, string? name, string? description, string? mode, bool? enabled, string? documentJson, string? comment)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (CleanName(name) is not string cleanName)
 			{
 				return Result.Invalid("name");
@@ -93,9 +84,9 @@ namespace GenOnlineService.Rules
 			};
 			await using (var transaction = await db.Database.BeginTransactionAsync())
 			{
-				db.AutomatedRules.Add(rule);
+				m_rules.Add(db, rule);
 				await db.SaveChangesAsync();
-				db.AutomatedRuleVersions.Add(VersionOf(rule.ID, 1, document, actor, comment, now));
+				m_rules.AddVersion(db, VersionOf(rule.ID, 1, document, actor, comment, now));
 				await db.SaveChangesAsync();
 				db.ChangeTracker.Clear();
 				await m_audit.AddAuditEntry(db, actor, RuleAudit.Create, RuleAudit.TargetKind, rule.ID, null, new { name = rule.Name, mode = rule.Mode, enabled = rule.Enabled, version = 1, comment });
@@ -106,9 +97,10 @@ namespace GenOnlineService.Rules
 		}
 
 		// Each save is the next immutable version. A base version that is not the current one means another change won.
-		public async Task<Result<AutomatedRuleVersion>> SaveVersionAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? documentJson, string? comment, int? baseVersion)
+		public async Task<Result<AutomatedRuleVersion>> SaveVersionAsync(Database.ModerationActor actor, Int64 id, string? documentJson, string? comment, int? baseVersion)
 		{
-			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			AutomatedRule? rule = await m_rules.FindToEdit(db, id);
 			if (rule == null)
 			{
 				return Result.NotFound("rule");
@@ -132,7 +124,7 @@ namespace GenOnlineService.Rules
 			AutomatedRuleVersion version = VersionOf(id, number, document, actor, comment, now);
 			rule.CurrentVersion = number;
 			Touch(rule, actor, now);
-			db.AutomatedRuleVersions.Add(version);
+			m_rules.AddVersion(db, version);
 			try
 			{
 				await using var transaction = await db.Database.BeginTransactionAsync();
@@ -150,9 +142,10 @@ namespace GenOnlineService.Rules
 			return Result.Success(version);
 		}
 
-		public async Task<Result<AutomatedRule>> UpdateAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? name, string? description, string? mode, bool? enabled)
+		public async Task<Result<AutomatedRule>> UpdateAsync(Database.ModerationActor actor, Int64 id, string? name, string? description, string? mode, bool? enabled)
 		{
-			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			AutomatedRule? rule = await m_rules.FindToEdit(db, id);
 			if (rule == null)
 			{
 				return Result.NotFound("rule");
@@ -189,9 +182,10 @@ namespace GenOnlineService.Rules
 			return await ChangeAsync(db, actor, rule, RuleAudit.Update, new { from = before, to = Details(rule) });
 		}
 
-		public async Task<Result<AutomatedRule>> ArchiveAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, bool archive)
+		public async Task<Result<AutomatedRule>> ArchiveAsync(Database.ModerationActor actor, Int64 id, bool archive)
 		{
-			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			AutomatedRule? rule = await m_rules.FindToEdit(db, id);
 			if (rule == null)
 			{
 				return Result.NotFound("rule");
@@ -201,23 +195,22 @@ namespace GenOnlineService.Rules
 		}
 
 		// Removes the rule with its versions and recorded matches, refused while a sweep of it runs on this copy
-		public async Task<Result<Empty>> DeleteAsync(AppDbContext db, Database.ModerationActor actor, Int64 id)
+		public async Task<Result<Empty>> DeleteAsync(Database.ModerationActor actor, Int64 id)
 		{
-			AutomatedRule? rule = await GetAsync(db, id);
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			AutomatedRule? rule = await m_rules.GetAsync(db, id);
 			if (rule == null)
 			{
 				return Result.NotFound("rule");
 			}
-			if (RuleSweeps.IsActive(id))
+			if (m_sweeps.IsActive(id))
 			{
 				return Result.Fail(RestCodes.Conflict, new { What = "sweep" });
 			}
 
 			await using (var transaction = await db.Database.BeginTransactionAsync())
 			{
-				int matches = await db.AutomatedRuleMatches.Where(m => m.RuleID == id).ExecuteDeleteAsync();
-				int versions = await db.AutomatedRuleVersions.Where(v => v.RuleID == id).ExecuteDeleteAsync();
-				await db.AutomatedRules.Where(r => r.ID == id).ExecuteDeleteAsync();
+				(int versions, int matches) = await m_rules.DeleteAsync(db, id);
 				await m_audit.AddAuditEntry(db, actor, RuleAudit.Delete, RuleAudit.TargetKind, id, null, new { name = rule.Name, mode = rule.Mode, versions, matches });
 				await transaction.CommitAsync();
 			}
@@ -228,10 +221,7 @@ namespace GenOnlineService.Rules
 		// The circuit breaker: an Enforce rule that acted too often falls back to Flag, once, with an audit row
 		public async Task<bool> TripAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, int actions, int limit)
 		{
-			DateTime now = DateTime.UtcNow;
-			int changed = await db.AutomatedRules.Where(r => r.ID == id && r.Mode == RuleModes.Enforce)
-				.ExecuteUpdateAsync(set => set.SetProperty(r => r.Mode, RuleModes.Flag).SetProperty(r => r.UpdatedBy, actor.Name).SetProperty(r => r.UpdatedAt, now));
-			if (changed == 0)
+			if (!await m_rules.FallBackToFlag(db, id, actor.Name, DateTime.UtcNow))
 			{
 				return false;
 			}

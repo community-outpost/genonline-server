@@ -21,7 +21,6 @@ using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
@@ -57,13 +56,11 @@ namespace GenOnlineService.Rules
 	[RequirePermission(Permissions.AnticheatReview)]
 	public sealed class RuleMatchesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly Names.LiveNames m_liveNames;
+		private readonly RuleReadService m_reads;
 
-		public RuleMatchesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames)
+		public RuleMatchesController(RuleReadService reads)
 		{
-			m_dbFactory = dbFactory;
-			m_liveNames = liveNames;
+			m_reads = reads;
 		}
 
 		[EndpointSummary("Lists the matches of the automated rules, newest first, filtered by review state, rule, player, trigger and outcome.")]
@@ -86,56 +83,9 @@ namespace GenOnlineService.Rules
 				return RestResults.Invalid("trigger");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			IQueryable<AutomatedRuleMatch> query = db.AutomatedRuleMatches.AsNoTracking();
-			if (review != "all")
-			{
-				query = query.Where(m => m.ReviewState == review);
-			}
-			if (ruleID != null)
-			{
-				query = query.Where(m => m.RuleID == ruleID);
-			}
-			if (userID != null)
-			{
-				query = query.Where(m => m.UserID == userID);
-			}
-			if (trigger != null)
-			{
-				query = query.Where(m => m.Trigger == trigger);
-			}
-			if (outcome != null)
-			{
-				query = query.Where(m => m.Outcome == outcome);
-			}
-			int total = await query.CountAsync();
-			List<AutomatedRuleMatch> rows = await query.OrderByDescending(m => m.ID).Skip(page.Skip).Take(page.PerPage).ToListAsync();
+			(int total, RuleMatchListResponse matches) = await m_reads.MatchesAsync(review == "all" ? null : review, ruleID, userID, trigger, outcome, page.Skip, page.PerPage);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			return RestResults.Ok(new RuleMatchListResponse { Matches = await ViewsOf(db, rows) });
-		}
-
-		private async Task<List<RuleMatchView>> ViewsOf(AppDbContext db, List<AutomatedRuleMatch> rows)
-		{
-			List<long> ruleIDs = rows.Select(r => r.RuleID).Distinct().ToList();
-			Dictionary<long, string> rules = await RuleStore.NamesOf(db, ruleIDs);
-			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, rows.Select(r => r.UserID));
-			return rows.Select(m => new RuleMatchView
-			{
-				Id = m.ID,
-				RuleId = m.RuleID,
-				RuleName = rules.GetValueOrDefault(m.RuleID, ""),
-				RuleVersion = m.RuleVersion,
-				Player = RealtimeMembers.StaffOf(m.UserID, names),
-				Trigger = m.Trigger,
-				MatchedAt = m.MatchedAt,
-				Mode = m.Mode,
-				Actions = m.Actions == null ? [] : m.Actions.Split(','),
-				Outcome = m.Outcome,
-				Facts = JsonDocument.Parse(RuleFields.CurrentFactsJson(m.Facts)).RootElement.Clone(),
-				ReviewState = m.ReviewState,
-				ReviewedBy = m.ReviewedBy,
-				ReviewedAt = m.ReviewedAt
-			}).ToList();
+			return RestResults.Ok(matches);
 		}
 	}
 }
