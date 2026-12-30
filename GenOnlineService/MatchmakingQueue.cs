@@ -193,14 +193,16 @@ public sealed partial class MatchmakingQueue
 	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 	private readonly LeaderboardRepository m_standings;
 	private readonly SocialSets m_sets;
+	private readonly StaffRoleMap m_staffRoles;
 	private readonly GenOnlineService.Playlists.PlaylistCatalog m_playlists;
 
-	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings, SocialSets sets, GenOnlineService.Playlists.PlaylistCatalog playlists)
+	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, LeaderboardRepository standings, SocialSets sets, GenOnlineService.Playlists.PlaylistCatalog playlists)
 	{
 		m_clients = clients;
 		m_dbFactory = dbFactory;
 		m_standings = standings;
 		m_sets = sets;
+		m_staffRoles = staffRoles;
 		m_playlists = playlists;
 		PublishPresence = clients.PresenceChanged;
 	}
@@ -435,7 +437,7 @@ public sealed partial class MatchmakingQueue
 			return null;
 		}
 
-		internal static bool IsBot(UserSession session) => StaffRoles.HasPermission(session.m_UserID, Permissions.BotsRun);
+		private bool IsBot(UserSession session) => m_queue.m_staffRoles.HasPermission(session.m_UserID, Permissions.BotsRun);
 
 		// Two buckets or a bucket and a joiner pair only when no kind of player would appear twice
 		internal static bool BotKindsPair(bool leftHasBot, bool leftHasHuman, bool rightHasBot, bool rightHasHuman) =>

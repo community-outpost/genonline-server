@@ -75,7 +75,7 @@ public static class Helpers
 	}
 }
 
-public class DiscordBot(DiscordLinkService links, SessionRegistry sessions, LobbyManager lobbies, DiscordCommandRunner commands)
+public class DiscordBot(StaffRoleMap staffRoles, DiscordLinkService links, SessionRegistry sessions, LobbyManager lobbies, DiscordCommandRunner commands)
 {
 	private static readonly Microsoft.Extensions.Logging.ILogger s_log = AppLog.For(typeof(DiscordBot));
 
@@ -391,11 +391,11 @@ public class DiscordBot(DiscordLinkService links, SessionRegistry sessions, Lobb
 		m_bCommandsRegistered = true;
 	}
 
-	private static Database.ModerationActor? ActorFor(ulong discordUserID, IEnumerable<Int64> accounts, string permission)
+	private Database.ModerationActor? ActorFor(ulong discordUserID, IEnumerable<Int64> accounts, string permission)
 	{
 		foreach (Int64 userID in accounts)
 		{
-			if (StaffRoles.HasPermission(userID, permission))
+			if (staffRoles.HasPermission(userID, permission))
 			{
 				return new Database.ModerationActor { Kind = AuditActorKinds.Discord, UserID = userID, Name = $"discord:{discordUserID}", Source = ModerationSources.Discord };
 			}
@@ -442,7 +442,7 @@ public class DiscordBot(DiscordLinkService links, SessionRegistry sessions, Lobb
 			List<Int64> accounts = await links.AccountsOfAsync(command.User.Id);
 			if (known.Name == DiscordCommands.Help)
 			{
-				await command.RespondAsync(DiscordCommands.HelpText(m_root, permission => accounts.Any(a => StaffRoles.HasPermission(a, permission))), ephemeral: true);
+				await command.RespondAsync(DiscordCommands.HelpText(m_root, permission => accounts.Any(a => staffRoles.HasPermission(a, permission))), ephemeral: true);
 				return;
 			}
 

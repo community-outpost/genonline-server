@@ -24,7 +24,7 @@ namespace GenOnlineService.Rest
 {
 	public sealed class PersonalAccessTokensController : ApiTokenAdminControllerBase
 	{
-		public PersonalAccessTokensController(TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(tokens, configuration, clients)
+		public PersonalAccessTokensController(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(staffRoles, tokens, configuration, clients)
 		{
 		}
 

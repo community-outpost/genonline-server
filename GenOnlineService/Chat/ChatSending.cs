@@ -30,6 +30,7 @@ namespace GenOnlineService.Realtime
 	// The rules of sending chat, shared by the realtime hub and the staff web chat
 	public sealed class ChatSending
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
@@ -44,8 +45,9 @@ namespace GenOnlineService.Realtime
 		private readonly SanctionRepository m_sanctions;
 		private readonly Identity.UserRepository m_users;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_users = users;
 			m_sanctions = sanctions;
@@ -113,13 +115,13 @@ namespace GenOnlineService.Realtime
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			Database.GroupInfo? group = await m_groups.GetGroup(db, groupID);
-			if (group == null || !GroupAudience.Contains(group, author))
+			if (group == null || !GroupAudience.Contains(m_staffRoles, group, author))
 			{
 				return (null, Result.Fail(ErrorCodes.GroupNotMember));
 			}
 
 			// a staff group reaches the holders of its linked roles as well
-			IReadOnlyList<long> audience = GroupAudience.Of(group);
+			IReadOnlyList<long> audience = GroupAudience.Of(m_staffRoles, group);
 			HashSet<long> blocked = await m_social.BlockedEitherWay(db, author);
 			IEnumerable<long> reachable = lobby?.OutsideStartedMatchOf(author, audience) ?? audience;
 			Int64[] recipients = reachable.Where(id => id == author || !blocked.Contains(id)).ToArray();
@@ -152,7 +154,7 @@ namespace GenOnlineService.Realtime
 				return RealtimeHub.MutedFailure(mute);
 			}
 
-			if (channel && RealtimeHub.RoomRefusal(m_rooms.Current.Of(route.TargetID), author, limitKey, Environment.TickCount64) is Failure roomRefused)
+			if (channel && RealtimeHub.RoomRefusal(m_staffRoles, m_rooms.Current.Of(route.TargetID), author, limitKey, Environment.TickCount64) is Failure roomRefused)
 			{
 				return roomRefused;
 			}
@@ -236,7 +238,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// the user answers staff for as long as the conversation holds a stored message from them
-			if (!blocked && StaffRoles.HasPermission(recipient, Permissions.ChatMessageAnyone) && await m_messages.HasDirectMessage(db, recipient, author))
+			if (!blocked && m_staffRoles.HasPermission(recipient, Permissions.ChatMessageAnyone) && await m_messages.HasDirectMessage(db, recipient, author))
 			{
 				return DirectAccess.Reply;
 			}

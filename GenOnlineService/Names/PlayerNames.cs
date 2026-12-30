@@ -25,6 +25,7 @@ namespace GenOnlineService.Names
 	// Every rename (PATCH /api/v1/me, PATCH /api/v1/players/:id, the Discord bot): this environment owns names and tags
 	public sealed class PlayerNames
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly DisplayNameRepository m_names;
@@ -34,8 +35,9 @@ namespace GenOnlineService.Names
 		private readonly INameNotices m_notices;
 		private readonly TextRules.TextRuleService m_textRules;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_textRules = textRules;
 			m_users = users;
@@ -116,8 +118,8 @@ namespace GenOnlineService.Names
 		// moderation.rename is checked by the caller
 		public async Task<Result<Empty>> RenameByStaffAsync(Database.ModerationActor actor, Int64 target, string? requested, string? reason)
 		{
-			int actorRank = actor.UserID is Int64 actorID ? StaffRoles.Rank(actorID) : StaffRoles.AdminRank;
-			Failure? failure = CheckStaff(actor.UserID, actorRank, target, StaffRoles.Rank(target), reason);
+			int actorRank = actor.UserID is Int64 actorID ? m_staffRoles.Rank(actorID) : StaffRoles.AdminRank;
+			Failure? failure = CheckStaff(actor.UserID, actorRank, target, m_staffRoles.Rank(target), reason);
 			if (failure != null)
 			{
 				return failure.Value;
@@ -160,8 +162,8 @@ namespace GenOnlineService.Names
 		// live is false outside the running service (the CLI), which can only revoke the stored sign-ins.
 		public async Task<Result<Empty>> ResetNameByStaffAsync(Database.ModerationActor actor, Int64 target, string? reason, bool live = true)
 		{
-			int actorRank = actor.UserID is Int64 actorID ? StaffRoles.Rank(actorID) : StaffRoles.AdminRank;
-			Failure? failure = CheckStaff(actor.UserID, actorRank, target, StaffRoles.Rank(target), reason);
+			int actorRank = actor.UserID is Int64 actorID ? m_staffRoles.Rank(actorID) : StaffRoles.AdminRank;
+			Failure? failure = CheckStaff(actor.UserID, actorRank, target, m_staffRoles.Rank(target), reason);
 			if (failure != null)
 			{
 				return failure.Value;
@@ -225,12 +227,12 @@ namespace GenOnlineService.Names
 			{
 				return invalid;
 			}
-			bool unrestricted = actor is Int64 actorID && StaffRoles.HasPermission(actorID, Permissions.NamesUnrestricted);
+			bool unrestricted = actor is Int64 actorID && m_staffRoles.HasPermission(actorID, Permissions.NamesUnrestricted);
 			if (unrestricted && !AccountErasure.IsTombstoneShaped(name))
 			{
 				return null;
 			}
-			if (!StaffRoles.HasPermission(owner, Permissions.NamesProtected))
+			if (!m_staffRoles.HasPermission(owner, Permissions.NamesProtected))
 			{
 				if (ProfileActions.ReservedNameRefusal(m_textRules.Current, name, owner) is Failure reserved)
 				{

@@ -36,7 +36,7 @@ namespace GenOnlineService.Rest
 
 	public static class RoleRules
 	{
-		public static (IReadOnlyList<string>? Roles, Failure? Failure) Normalize(IReadOnlyList<string?>? roles)
+		public static (IReadOnlyList<string>? Roles, Failure? Failure) Normalize(StaffRoleMap staffRoles, IReadOnlyList<string?>? roles)
 		{
 			if (roles == null)
 			{
@@ -47,7 +47,7 @@ namespace GenOnlineService.Rest
 			foreach (string? role in roles)
 			{
 				string name = role?.ToLowerInvariant() ?? String.Empty;
-				if (!StaffRoles.IsKnown(name))
+				if (!staffRoles.IsKnown(name))
 				{
 					return (null, Result.Invalid("roles"));
 				}
@@ -59,17 +59,17 @@ namespace GenOnlineService.Rest
 
 		// The rank of a user, the position of their highest role, from the role rows in the database (every source), so a change
 		// made a moment ago counts; a failed read throws instead of ranking the user as a player
-		public static async Task<int> RankAsync(RoleRepository rows, AppDbContext db, long userID) => StaffRoles.RankOf((await rows.Of(db, userID)).Select(r => r.Role));
+		public static async Task<int> RankAsync(StaffRoleMap staffRoles, RoleRepository rows, AppDbContext db, long userID) => staffRoles.RankOf((await rows.Of(db, userID)).Select(r => r.Role));
 
 		// The account acting: a session or a user's token; a service account token stores its own id in UserID
 		internal static long? AccountOf(Database.ModerationActor actor) => actor.Kind == AuditActorKinds.User ? actor.UserID : null;
 
 		// A caller without an account (a service account token) keeps admin standing, as for staff renames
-		public static async Task<int> CallerRankAsync(RoleRepository rows, AppDbContext db, Database.ModerationActor actor) => AccountOf(actor) is long id ? await RankAsync(rows, db, id) : StaffRoles.AdminRank;
+		public static async Task<int> CallerRankAsync(StaffRoleMap staffRoles, RoleRepository rows, AppDbContext db, Database.ModerationActor actor) => AccountOf(actor) is long id ? await RankAsync(staffRoles, rows, db, id) : StaffRoles.AdminRank;
 
 		// The moderation rank rule applied to roles: the caller outranks the player (so never acts on themself or a peer), and every role granted or revoked ranks strictly below the caller's own.
 		// So an owner manages admins, an admin the roles below admin, and owner itself is granted with the CLI only
-		public static Failure? Check(Database.ModerationActor actor, int actorRank, long target, int targetRank, IEnumerable<string> changed)
+		public static Failure? Check(StaffRoleMap staffRoles, Database.ModerationActor actor, int actorRank, long target, int targetRank, IEnumerable<string> changed)
 		{
 			Failure? failure = Names.PlayerNames.CheckStaff(AccountOf(actor), actorRank, target, targetRank, null);
 			if (failure != null)
@@ -79,8 +79,8 @@ namespace GenOnlineService.Rest
 			foreach (string role in changed)
 			{
 				// A role with a bot permission skips anticheat, so only an owner grants or revokes it
-				bool botRole = StaffRoles.Catalog.Roles.TryGetValue(role, out RoleDefinition? definition) && definition.Permissions.Any(Permissions.Bot.Contains);
-				if (StaffRoles.PositionOf([role]) >= actorRank || (botRole && actorRank < StaffRoles.OwnerRank))
+				bool botRole = staffRoles.Catalog.Roles.TryGetValue(role, out RoleDefinition? definition) && definition.Permissions.Any(Permissions.Bot.Contains);
+				if (staffRoles.PositionOf([role]) >= actorRank || (botRole && actorRank < StaffRoles.OwnerRank))
 				{
 					return Result.Fail(RestCodes.RoleRank, new { Role = role });
 				}
@@ -88,13 +88,13 @@ namespace GenOnlineService.Rest
 			return null;
 		}
 
-		public static IReadOnlyList<string> Assignable(Database.ModerationActor actor, int actorRank, long target, int targetRank)
+		public static IReadOnlyList<string> Assignable(StaffRoleMap staffRoles, Database.ModerationActor actor, int actorRank, long target, int targetRank)
 		{
 			if (Names.PlayerNames.CheckStaff(AccountOf(actor), actorRank, target, targetRank, null) != null)
 			{
 				return [];
 			}
-			return StaffRoles.All.Where(role => StaffRoles.PositionOf([role]) < actorRank).Order(StringComparer.Ordinal).ToList();
+			return staffRoles.All.Where(role => staffRoles.PositionOf([role]) < actorRank).Order(StringComparer.Ordinal).ToList();
 		}
 	}
 
@@ -104,10 +104,12 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.RolesManage)]
 	public sealed class RolesController : ControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly RoleService m_roles;
 
-		public RolesController(RoleService roles)
+		public RolesController(StaffRoleMap staffRoles, RoleService roles)
 		{
+			m_staffRoles = staffRoles;
 			m_roles = roles;
 		}
 
@@ -125,7 +127,7 @@ namespace GenOnlineService.Rest
 		[HttpPut("~/api/v1/players/{id:long}/roles")]
 		public async Task<IActionResult> Put(long id, [FromBody] RolesRequest? body)
 		{
-			(IReadOnlyList<string>? roles, Failure? failure) = RoleRules.Normalize(body?.Roles);
+			(IReadOnlyList<string>? roles, Failure? failure) = RoleRules.Normalize(m_staffRoles, body?.Roles);
 			if (failure != null)
 			{
 				return RestResults.Fail(failure.Value);

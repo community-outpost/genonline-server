@@ -53,7 +53,7 @@ public class StaffGroupTests
 			Database.GroupInfo group = new(new ChatGroup { ID = 6, Kind = kind, OwnerID = 9 }, [9], new Dictionary<long, GroupRank> { [9] = GroupRank.Owner }, ["admin"]);
 			Assert.False(GroupAudience.Contains(group, Admin, ["admin"]));
 			Assert.True(GroupAudience.Contains(group, 9, []));
-			Assert.Equal([9L], GroupAudience.Of(group));
+			Assert.Equal([9L], GroupAudience.Of(ProbeServices.StaffRoleMap, group));
 		}
 	}
 
@@ -162,10 +162,10 @@ public class StaffGroupTests
 	[Fact]
 	public void OnlyKnownRolesMayBeLinked()
 	{
-		Assert.True(StaffGroupService.AreKnownRoles(["owner", "admin", "moderator", "caster"]));
-		Assert.False(StaffGroupService.AreKnownRoles(["admin", "nonsense"]));
-		Assert.False(StaffGroupService.AreKnownRoles(["everyone"]));
-		Assert.True(StaffGroupService.AreKnownRoles([]));
+		Assert.True(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["owner", "admin", "moderator", "caster"]));
+		Assert.False(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["admin", "nonsense"]));
+		Assert.False(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["everyone"]));
+		Assert.True(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, []));
 	}
 
 	[Fact]
@@ -202,8 +202,8 @@ public class StaffGroupTests
 		Assert.Contains(id, (await new GroupRepository().GetGroupsOf(db, 4)).Select(g => g.Group.ID));
 		Assert.Single(await new GroupRepository().GetGroupsOf(db, 4, ["moderator"]), g => g.Group.ID == id);
 
-		Assert.True(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 4));
-		Assert.False(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 7));
+		Assert.True(await GroupAudience.IsAudienceAsync(ProbeServices.StaffRoleMap, new GroupRepository(), db, id, 4));
+		Assert.False(await GroupAudience.IsAudienceAsync(ProbeServices.StaffRoleMap, new GroupRepository(), db, id, 7));
 
 		await ProbeServices.GroupChanges.LeaveGroup(db, id, 4);
 		Database.GroupInfo afterLeave = (await ProbeServices.GroupChanges.LeaveGroup(db, id, 5)).Remaining!;

@@ -31,6 +31,7 @@ namespace GenOnlineService
 
 	public sealed class ClanService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
@@ -44,8 +45,9 @@ namespace GenOnlineService
 		private readonly IGroupNotices m_notices;
 		private readonly SanctionRepository m_sanctions;
 
-		public ClanService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices, SanctionRepository sanctions)
+		public ClanService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository social, TextRules.TextRuleService textRules, GroupLocks locks, IGroupNotices notices, SanctionRepository sanctions)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
@@ -121,7 +123,7 @@ namespace GenOnlineService
 
 		public async Task<Result<CreateGroupResponse>> CreateAsync(GroupCaller caller, CreateGroupRequest request)
 		{
-			if (!StaffRoles.HasPermission(caller.Me, Permissions.ClansCreate))
+			if (!m_staffRoles.HasPermission(caller.Me, Permissions.ClansCreate))
 			{
 				return Result.Forbidden(Permissions.ClansCreate);
 			}
@@ -157,7 +159,7 @@ namespace GenOnlineService
 			{
 				return Result.Invalid("description");
 			}
-			if (GroupRules.CheckTag(request.Tag, ReservedTagKeys(), StaffRoles.HasPermission(caller.Me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
+			if (GroupRules.CheckTag(request.Tag, ReservedTagKeys(), m_staffRoles.HasPermission(caller.Me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
 			{
 				return tagRefused;
 			}
@@ -171,7 +173,7 @@ namespace GenOnlineService
 				{
 					return Result.NotFound("user");
 				}
-				if (!StaffRoles.HasPermission(caller.Me, Permissions.ClansAgeUnrestricted) && GroupRules.CheckAccountAge(createdAt.Value, DateTime.UtcNow, GroupRules.ClanMinAccountAgeDays) is Failure tooNew)
+				if (!m_staffRoles.HasPermission(caller.Me, Permissions.ClansAgeUnrestricted) && GroupRules.CheckAccountAge(createdAt.Value, DateTime.UtcNow, GroupRules.ClanMinAccountAgeDays) is Failure tooNew)
 				{
 					return tooNew;
 				}
@@ -223,7 +225,7 @@ namespace GenOnlineService
 			{
 				return Result.Invalid("description");
 			}
-			if (request.Tag != null && GroupRules.CheckTag(request.Tag, ReservedTagKeys(), StaffRoles.HasPermission(me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
+			if (request.Tag != null && GroupRules.CheckTag(request.Tag, ReservedTagKeys(), m_staffRoles.HasPermission(me, Permissions.ClansTagsUnrestricted), TagTextRefusal) is Failure tagRefused)
 			{
 				return tagRefused;
 			}
@@ -555,7 +557,7 @@ namespace GenOnlineService
 				}
 
 				group = current;
-				audience = GroupAudience.Of(group);
+				audience = GroupAudience.Of(m_staffRoles, group);
 				invitees = await m_groups.InviteTargets(db, groupID);
 				await m_changes.Disband(db, groupID);
 				await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { kind = group.Group.Kind.ToString().ToLowerInvariant(), name = group.Group.Name, tag = group.Group.Tag, members = group.MemberIDs.Count });
@@ -619,7 +621,7 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await m_notices.UpdatedAsync(GroupAudience.Of(group), group, names);
+			await m_notices.UpdatedAsync(GroupAudience.Of(m_staffRoles, group), group, names);
 			return Result.Success();
 		}
 
@@ -668,7 +670,7 @@ namespace GenOnlineService
 			return Result.Fail(needed == GroupRank.Owner ? ErrorCodes.GroupNotOwner : ErrorCodes.GroupNotOfficer);
 		}
 
-		private static IReadOnlySet<string> ReservedTagKeys() => GroupRules.ReservedTagKeys(StaffRoles.Catalog.Roles.Values.Select(r => (r.Name, r.Tag)));
+		private IReadOnlySet<string> ReservedTagKeys() => GroupRules.ReservedTagKeys(m_staffRoles.Catalog.Roles.Values.Select(r => (r.Name, r.Tag)));
 
 		private Failure? TagTextRefusal(string tag) => m_textRules.Current.NameRefusal(tag);
 	}

@@ -28,7 +28,7 @@ using System.Text.Json;
 namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
-	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
+	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
 		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks, RoleRepository roles)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
@@ -145,7 +145,7 @@ namespace GenOnlineService.Rest
 				State = user.State,
 				CreatedAt = user.CreatedAt,
 				LastSignInAt = user.LastSignInAt,
-				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
+				Roles = staffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
 				Online = presence.IsOnline(userID),
 				Agreements = (agreements?.Settings.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
@@ -360,14 +360,14 @@ namespace GenOnlineService.Rest
 		public async Task<PortalPlayer> WithRoleActionsAsync(PortalPlayer player, Database.ModerationActor actor, CancellationToken cancellationToken)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			int callerRank = await RoleRules.CallerRankAsync(roles, db, actor);
-			int targetRank = await RoleRules.RankAsync(roles, db, player.Id);
+			int callerRank = await RoleRules.CallerRankAsync(staffRoles, roles, db, actor);
+			int targetRank = await RoleRules.RankAsync(staffRoles, roles, db, player.Id);
 			Int64? discordBotUser = await discordLinks.Get(db, player.Id);
 			return player with
 			{
-				AssignableRoles = RoleRules.Assignable(actor, callerRank, player.Id, targetRank),
+				AssignableRoles = RoleRules.Assignable(staffRoles, actor, callerRank, player.Id, targetRank),
 				DiscordBotUserId = discordBotUser?.ToString(),
-				CanLinkDiscordBot = RoleRules.Check(actor, callerRank, player.Id, targetRank, []) == null
+				CanLinkDiscordBot = RoleRules.Check(staffRoles, actor, callerRank, player.Id, targetRank, []) == null
 			};
 		}
 	}

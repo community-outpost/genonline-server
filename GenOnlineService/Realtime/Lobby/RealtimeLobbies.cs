@@ -179,7 +179,7 @@ namespace GenOnlineService.Realtime
 				Team = member.Team < 0 ? null : member.Team,
 				StartPosition = member.StartingPosition,
 				MutedUntil = human ? member.Records.Access.GetMute(member.UserID) : null,
-				ObserverChatEveryone = human && StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
+				ObserverChatEveryone = human && member.Records.StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
 			};
 		}
 

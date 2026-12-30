@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The numbers of the staff overview page and of the portal sidebar
-	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat, MatchRepository matchRows)
+	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat, MatchRepository matchRows)
 	{
 		public const int RecentCount = 5;
 
@@ -94,11 +94,11 @@ namespace GenOnlineService.Rest
 
 			DateTime end = time.GetUtcNow().UtcDateTime + duration;
 			StaffLiveCounts? last = null;
-			IReadOnlySet<string> permissions = StaffRoles.PermissionsOf(scope.Me).ToHashSet();
+			IReadOnlySet<string> permissions = staffRoles.PermissionsOf(scope.Me).ToHashSet();
 			while (true)
 			{
 				// a changed role ends the stream, and the next one is opened with the new permissions or refused
-				if (!permissions.SetEquals(StaffRoles.PermissionsOf(scope.Me)))
+				if (!permissions.SetEquals(staffRoles.PermissionsOf(scope.Me)))
 				{
 					return;
 				}

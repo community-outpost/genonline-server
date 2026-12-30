@@ -27,6 +27,7 @@ namespace GenOnlineService
 	// Staff deleting chat messages, and players reporting messages and players
 	public sealed class MessageService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private const int EvidenceMessages = 10;
 		private const int EvidenceCandidates = 200;
 
@@ -44,8 +45,9 @@ namespace GenOnlineService
 		private readonly IMessageNotices m_notices;
 		private readonly SocialRepository m_social;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_social = social;
 			m_dbFactory = dbFactory;
@@ -84,7 +86,7 @@ namespace GenOnlineService
 				{
 					return Result.NotFound("message");
 				}
-				if (existing.SenderID != me && !StaffRoles.CanModerate(me, existing.SenderID))
+				if (existing.SenderID != me && !m_staffRoles.CanModerate(me, existing.SenderID))
 				{
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}
@@ -107,7 +109,7 @@ namespace GenOnlineService
 				if (row.Kind == ChatMessageKinds.Group)
 				{
 					Database.GroupInfo? group = await m_groups.GetGroup(db, row.GroupID ?? -1);
-					groupMembers = group == null ? new List<long>() : GroupAudience.Of(group).ToList();
+					groupMembers = group == null ? new List<long>() : GroupAudience.Of(m_staffRoles, group).ToList();
 				}
 			}
 
@@ -162,9 +164,9 @@ namespace GenOnlineService
 
 			// a message the caller never received answers like an unknown one, so reports cannot probe for messages
 			bool received = row != null && (row.Kind == ChatMessageKinds.Group
-				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me)
+				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, row.GroupID ?? -1, me)
 				: ReceivedBy(row, me));
-			if (row == null || !received || ((await m_social.BlockedEitherWay(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && RealtimeHub.IsStaffConversation(me, row.SenderID))))
+			if (row == null || !received || ((await m_social.BlockedEitherWay(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && m_staffRoles.IsStaffConversation(me, row.SenderID))))
 			{
 				return Result.NotFound("message");
 			}
@@ -241,7 +243,7 @@ namespace GenOnlineService
 		private async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
 		{
 			bool blocked = (await m_social.BlockedEitherWay(db, me)).Contains(player);
-			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
+			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, m_staffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
 			List<ChatMessage> recent = await m_messages.GetRecentMessagesBy(db, player, EvidenceCandidates);
 
 			List<ChatMessage> seen = recent.Where(m => m.Kind switch
@@ -315,6 +317,6 @@ namespace GenOnlineService
 			.AddSingleton<IChatDelivery, Realtime.RealtimeChatDelivery>()
 			.AddSingleton<Realtime.ChatSending>()
 			.AddSingleton<Rest.StaffWebChatService>()
-			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<ChatRepository>())));
+			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<StaffRoleMap>(), sp.GetRequiredService<ChatRepository>())));
 	}
 }

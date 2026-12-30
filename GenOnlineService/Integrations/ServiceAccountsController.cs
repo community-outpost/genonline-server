@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TokensManage)]
 	public sealed class ServiceAccountsController : ApiTokenAdminControllerBase
 	{
-		public ServiceAccountsController(TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(tokens, configuration, clients)
+		public ServiceAccountsController(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(staffRoles, tokens, configuration, clients)
 		{
 		}
 
@@ -67,8 +67,8 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			bool bMayManage = ApiTokenAdmin.MayManageGrants(Me);
-			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(StaffRoles.PermissionsOf(Me), bMayManage), MayManage = bMayManage });
+			bool bMayManage = ApiTokenAdmin.MayManageGrants(Roles, Me);
+			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(Roles.PermissionsOf(Me), bMayManage), MayManage = bMayManage });
 		}
 
 		[AllowSignInCookie]

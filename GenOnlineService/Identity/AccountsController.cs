@@ -39,6 +39,7 @@ namespace GenOnlineService.Identity
 	[ApiExplorerSettings(IgnoreApi = true)]
 	public sealed partial class AccountsController : ControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private static readonly ILogger s_log = AppLog.For(typeof(AccountsController));
 
 		private readonly AccountsSettings m_settings;
@@ -73,12 +74,13 @@ namespace GenOnlineService.Identity
 		private readonly Rest.ReporterService m_reporters;
 		private readonly Rest.AppealService m_appeals;
 
-		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
+		public AccountsController(StaffRoleMap staffRoles, AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, PlayerPresence presence,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
 			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals, ClientRegistry clients, Rules.RuleEvents ruleEvents)
 		{
+			m_staffRoles = staffRoles;
 			m_ruleEvents = ruleEvents;
 			m_clients = clients;
 			m_evasion = evasion;
@@ -1023,7 +1025,7 @@ namespace GenOnlineService.Identity
 			if (!client.FirstParty)
 			{
 				IActionResult? consent = await Consent(request, cookie.Principal!, await m_applications.GetDisplayNameAsync(application) ?? client.ClientID,
-					await IntegrationNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(user.ID)));
+					await IntegrationNameOf(client.ClientID), ReturnHostOf(request.RedirectUri), GenOnlineService.Permissions.AnyNeedsTwoFactor(m_staffRoles.PermissionsOf(user.ID)));
 				if (consent != null)
 				{
 					return consent;

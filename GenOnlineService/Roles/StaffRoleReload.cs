@@ -29,7 +29,7 @@ namespace GenOnlineService
 	}
 
 	// Reads the roles again after a change and on the reconcile tick, so one made in the database applies without a restart
-	public sealed class StaffRoleReload(RoleRepository rows, IRoleNotices notices, ILogger<StaffRoleReload> log)
+	public sealed class StaffRoleReload(StaffRoleMap map, RoleRepository rows, IRoleNotices notices, ILogger<StaffRoleReload> log)
 	{
 		private string m_lastUnknownRoles = String.Empty;
 
@@ -37,7 +37,7 @@ namespace GenOnlineService
 		{
 			RoleCatalog catalog = await rows.LoadCatalogAsync(db);
 			List<UserRole> held = await rows.All(db);
-			RolesChange change = StaffRoles.Apply(catalog, held);
+			RolesChange change = map.Apply(catalog, held);
 
 			// the warning repeats only when the set of unknown roles changes, not on every reload
 			string unknown = string.Join(", ", held.Select(r => r.Role).Where(r => !catalog.IsKnown(r)).Distinct().OrderBy(r => r, StringComparer.Ordinal));

@@ -98,12 +98,12 @@ public class StaffRolesCookieTests
 	[Fact]
 	public void AnOwnerHoldsEveryAdminPermissionAndTheTopRank()
 	{
-		Assert.True(StaffRoles.IsKnown(StaffRoles.Owner));
-		Assert.True(StaffRoles.NeedsTwoFactor("owner"));
-		Assert.Equal(StaffRoles.PermissionsFor([StaffRoles.Admin]).Order(), StaffRoles.PermissionsFor(["owner"]).Order());
-		Assert.Equal(StaffRoles.OwnerRank, StaffRoles.RankOf(["owner"]));
-		Assert.Equal((StaffRoles.AdminRank, RoleCatalog.ModeratorPosition, RoleCatalog.CasterPosition), (StaffRoles.RankOf([StaffRoles.Admin]), StaffRoles.RankOf([StaffRoles.Moderator]), StaffRoles.RankOf([StaffRoles.Caster])));
+		Assert.True(ProbeServices.StaffRoleMap.IsKnown(StaffRoles.Owner));
+		Assert.True(ProbeServices.StaffRoleMap.NeedsTwoFactor("owner"));
+		Assert.Equal(ProbeServices.StaffRoleMap.PermissionsFor([StaffRoles.Admin]).Order(), ProbeServices.StaffRoleMap.PermissionsFor(["owner"]).Order());
+		Assert.Equal(StaffRoles.OwnerRank, ProbeServices.StaffRoleMap.RankOf(["owner"]));
+		Assert.Equal((StaffRoles.AdminRank, RoleCatalog.ModeratorPosition, RoleCatalog.CasterPosition), (ProbeServices.StaffRoleMap.RankOf([StaffRoles.Admin]), ProbeServices.StaffRoleMap.RankOf([StaffRoles.Moderator]), ProbeServices.StaffRoleMap.RankOf([StaffRoles.Caster])));
 		Assert.Equal(ClientFeatures.Defaults[StaffRoles.Admin], ClientFeatures.Defaults["owner"]);
-		Assert.Equal((IReadOnlyList<string>?)["owner"], Rest.RoleRules.Normalize(["Owner"]).Roles);
+		Assert.Equal((IReadOnlyList<string>?)["owner"], Rest.RoleRules.Normalize(ProbeServices.StaffRoleMap, ["Owner"]).Roles);
 	}
 }

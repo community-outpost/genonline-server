@@ -125,7 +125,7 @@ namespace GenOnlineService.Flags
 		// draft and revisions name routes under /api/v1/flags
 		public static bool IsValidKey(string? key) => key != null && key.Length <= MaximumKeyLength && s_key.IsMatch(key) && key != "draft" && key != "revisions";
 
-		public static string? Check(FlagDefinition flag)
+		public static string? Check(StaffRoleMap staffRoles, FlagDefinition flag)
 		{
 			if (!IsValidKey(flag.Key)) return "key";
 			if (!FlagScopes.All.Contains(flag.Scope)) return "scope";
@@ -162,7 +162,7 @@ namespace GenOnlineService.Flags
 			}
 
 			if (!IsValueOf(flag, flag.Value)) return "value";
-			return CheckRules(flag);
+			return CheckRules(staffRoles, flag);
 		}
 
 		private static string? CheckBounds(FlagDefinition flag)
@@ -184,7 +184,7 @@ namespace GenOnlineService.Flags
 			return null;
 		}
 
-		private static string? CheckRules(FlagDefinition flag)
+		private static string? CheckRules(StaffRoleMap staffRoles, FlagDefinition flag)
 		{
 			if (flag.Rules.Count > MaximumRules) return "rules";
 			for (int i = 0; i < flag.Rules.Count; i++)
@@ -203,7 +203,7 @@ namespace GenOnlineService.Flags
 					{
 						bool ok = rule.Kind switch
 						{
-							FlagRuleKinds.Role => StaffRoles.IsKnown(value),
+							FlagRuleKinds.Role => staffRoles.IsKnown(value),
 							FlagRuleKinds.Country => s_country.IsMatch(value),
 							_ => !String.IsNullOrWhiteSpace(value) && value.Length <= 64
 						};

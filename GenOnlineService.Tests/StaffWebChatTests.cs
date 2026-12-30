@@ -412,7 +412,7 @@ public class StaffWebChatTests
 
 	private static List<string> Texts(PageResponse response) => Json(response).GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("line").GetProperty("text").GetString()!).ToList();
 
-	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
+	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 	private static async Task<RoomService> LoadedRooms(ProbeDatabase probe)
 	{
@@ -825,7 +825,7 @@ public class StaffWebChatTests
 			await using AppDbContext other = probe.Open();
 			await other.UserRoles.Where(r => r.UserID == chief && r.Role == StaffRoles.Admin).ExecuteDeleteAsync();
 			await ProbeServices.Roles.RunAsync(other);
-			Assert.True(Permissions.OpensPortalArea(StaffRoles.PermissionsOf(chief)));
+			Assert.True(Permissions.OpensPortalArea(ProbeServices.StaffRoleMap.PermissionsOf(chief)));
 		});
 		context.Response.Body = body;
 		await ProbeServices.WebChat(probe).StreamAsync(new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = chief, Name = "user:" + chief, Source = ModerationSources.Api }, chief, 0, TimeSpan.Zero, context.Response, TimeProvider.System, stop.Token);
@@ -942,7 +942,7 @@ public class StaffWebChatTests
 		(_, long clearer) = await Person(probe, "Clearer", "clearer");
 		(_, long plain) = await Person(probe, "Plain");
 		await ProbeServices.Roles.RunAsync(db);
-		Assert.True(Permissions.OpensPortalArea(StaffRoles.PermissionsOf(clearer)));
+		Assert.True(Permissions.OpensPortalArea(ProbeServices.StaffRoleMap.PermissionsOf(clearer)));
 
 		using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 		var context = new DefaultHttpContext();
@@ -1238,7 +1238,7 @@ public class StaffWebChatTests
 		await using AppDbContext db = probe.Open();
 		await ProbeServices.Roles.RunAsync(db);
 		RoomService rooms = await LoadedRooms(probe);
-		Assert.False(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
+		Assert.False(ProbeServices.StaffRoleMap.HasPermission(warden, Permissions.ChatLogs));
 
 		// a cleared room of more lines than one batch, a minute before the page is back
 		int cleared = StaffChatLogs.LiveBatch + 20;
@@ -1288,7 +1288,7 @@ public class StaffWebChatTests
 		await AdminArea.Grant(probe, "warden@example.org", StaffRoles.Admin);
 		await ProbeServices.Roles.RunAsync(db);
 		Assert.True(await ReadsLogs());
-		Assert.True(StaffRoles.HasPermission(warden, Permissions.ChatLogs));
+		Assert.True(ProbeServices.StaffRoleMap.HasPermission(warden, Permissions.ChatLogs));
 		await s_messages.InsertLobbyMessage(db, 880002, null, plain, ChatMessageTypes.Chat, "lobby talk");
 		await Until(() => written().Contains("lobby talk"));
 		Assert.Equal(1, await Views());

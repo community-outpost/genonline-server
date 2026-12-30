@@ -30,11 +30,13 @@ namespace GenOnlineService.Flags
 	// The evaluation context comes from the session; whatever context the client sends is ignored.
 	public sealed class OfrepController : ApiControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly FlagCatalog m_catalog;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public OfrepController(IAuthorizationService authorization, FlagCatalog catalog, Identity.ClientRegistry clients) : base(authorization)
+		public OfrepController(StaffRoleMap staffRoles, IAuthorizationService authorization, FlagCatalog catalog, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_staffRoles = staffRoles;
 			m_clients = clients;
 			m_catalog = catalog;
 		}
@@ -72,15 +74,15 @@ namespace GenOnlineService.Flags
 			return Json(Evaluation(key, FlagEvaluator.Evaluate(key, flag, ContextOf())));
 		}
 
-		private JsonObject ContextOf() => ContextOf(HttpContext, m_clients);
+		private JsonObject ContextOf() => ContextOf(HttpContext, m_staffRoles, m_clients);
 
 		// The environment is the service environment's name (Service:environment), never the ASP.NET environment name
-		internal static JsonObject ContextOf(HttpContext http, Identity.ClientRegistry clients)
+		internal static JsonObject ContextOf(HttpContext http, StaffRoleMap staffRoles, Identity.ClientRegistry clients)
 		{
 			Int64 userID = RealtimeClaims.UserID(http.User);
 			string ipAddress = IPHelpers.NormalizeIP(http.Connection.RemoteIpAddress?.ToString());
 			ServiceEnvironment environment = http.RequestServices.GetRequiredService<ServiceEnvironment>();
-			return FlagContext.Create(userID, StaffRoles.RolesOf(userID), clients.CallerID(http.User), null, GeoLocation.Lookup(ipAddress).Country, environment.Name);
+			return FlagContext.Create(userID, staffRoles.RolesOf(userID), clients.CallerID(http.User), null, GeoLocation.Lookup(ipAddress).Country, environment.Name);
 		}
 
 		private static JsonObject Evaluation(string key, FlagResult result)

@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 
 	// Mints, rotates and revokes API tokens and keeps the service accounts, by the rules of ApiTokenAdmin. A method that takes a context adds
 	// to the caller's unit of work (the CLI, the integration pages); the others open their own and reload the token cache after a change
-	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows, ApiTokenCache tokenCache)
+	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Invalid(string field, string message) => new ApiTokenAdminException(message, Result.Invalid(field));
 
@@ -44,7 +44,7 @@ namespace GenOnlineService.Rest
 			}
 
 			List<string> roles = await roleRows.NamesOf(db, owner.ID);
-			return StaffRoles.PermissionsFor(roles);
+			return staffRoles.PermissionsFor(roles);
 		}
 
 		public async Task CheckActiveLimit(AppDbContext db, ApiTokenSettings settings, ApiTokenOwner owner)
@@ -332,10 +332,10 @@ namespace GenOnlineService.Rest
 
 			if (add.Count > 0 || remove.Count > 0)
 			{
-				ApiTokenAdmin.RequireGrantManager(callerID);
+				ApiTokenAdmin.RequireGrantManager(staffRoles, callerID);
 			}
 
-			IReadOnlyCollection<string> mine = StaffRoles.PermissionsOf(callerID);
+			IReadOnlyCollection<string> mine = staffRoles.PermissionsOf(callerID);
 			add.ForEach(p => ApiTokenAdmin.CheckHttpGrant(p, mine));
 			remove.ForEach(p => ApiTokenAdmin.RequirePermission(p, "grants"));
 			if (add.Intersect(remove, StringComparer.Ordinal).Any())

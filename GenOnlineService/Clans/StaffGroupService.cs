@@ -26,6 +26,7 @@ namespace GenOnlineService
 	// Staff groups: the audience is the explicit members plus every holder of a linked role, all managed with groups.manage
 	public sealed class StaffGroupService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
@@ -35,8 +36,9 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
+		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
@@ -59,7 +61,7 @@ namespace GenOnlineService
 			}
 
 			string[] roles = (request.Roles ?? []).Distinct(StringComparer.Ordinal).ToArray();
-			if (!AreKnownRoles(roles))
+			if (!AreKnownRoles(m_staffRoles, roles))
 			{
 				return Result.Invalid("roles");
 			}
@@ -84,7 +86,7 @@ namespace GenOnlineService
 				await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupCreate, group.Group.ID, new { kind = "staff", name = request.Name, roles, user_ids = userIds });
 			}
 
-			await m_notices.CreatedAsync(GroupAudience.Of(group), group, names);
+			await m_notices.CreatedAsync(GroupAudience.Of(m_staffRoles, group), group, names);
 			return Result.Success(new CreateGroupResponse { GroupId = group.Group.ID });
 		}
 
@@ -97,7 +99,7 @@ namespace GenOnlineService
 			}
 
 			string[] roles = (request.Roles ?? []).Distinct(StringComparer.Ordinal).ToArray();
-			if (!AreKnownRoles(roles))
+			if (!AreKnownRoles(m_staffRoles, roles))
 			{
 				return Result.Invalid("roles");
 			}
@@ -205,8 +207,8 @@ namespace GenOnlineService
 		// The audience of a staff group changed: new audience members get the group, lost ones lose it, the rest get the update
 		private async Task AnnounceAudienceChangeAsync(Database.GroupInfo before, Database.GroupInfo after, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
-			IReadOnlyList<long> audienceBefore = GroupAudience.Of(before);
-			IReadOnlyList<long> audienceAfter = GroupAudience.Of(after);
+			IReadOnlyList<long> audienceBefore = GroupAudience.Of(m_staffRoles, before);
+			IReadOnlyList<long> audienceAfter = GroupAudience.Of(m_staffRoles, after);
 			(IReadOnlyList<long> gained, IReadOnlyList<long> lost) = StaffGroupAudience.Between(audienceBefore, audienceAfter);
 
 			await m_notices.CreatedAsync(gained, after, names);
@@ -215,6 +217,6 @@ namespace GenOnlineService
 		}
 
 		// Only roles the service knows may be linked, a typo never creates an audience nobody holds
-		internal static bool AreKnownRoles(IEnumerable<string> roles) => roles.All(StaffRoles.IsKnown);
+		internal static bool AreKnownRoles(StaffRoleMap staffRoles, IEnumerable<string> roles) => roles.All(staffRoles.IsKnown);
 	}
 }

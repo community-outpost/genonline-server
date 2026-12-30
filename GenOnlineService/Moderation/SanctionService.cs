@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -766,7 +766,7 @@ namespace GenOnlineService
 			return Result.Success();
 		}
 
-		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(repository, audit, sanction, await HardwareTargetsOfAsync(db, sanction, now));
+		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(staffRoles, repository, audit, sanction, await HardwareTargetsOfAsync(db, sanction, now));
 
 		// The device targets that stop the player from signing in once the ban ends: those on another account's active ban that match
 		// one of the player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner
@@ -998,7 +998,7 @@ namespace GenOnlineService
 		}
 
 		// staff never act on themselves
-		private static Failure? CheckModeration(Int64 me, Int64 target, string? reason, bool reasonRequired = false)
+		private Failure? CheckModeration(Int64 me, Int64 target, string? reason, bool reasonRequired = false)
 		{
 			if (target <= 0 || target == me)
 			{
@@ -1012,7 +1012,7 @@ namespace GenOnlineService
 			{
 				return SanctionActions.ReasonTooLong();
 			}
-			if (!StaffRoles.CanModerate(me, target))
+			if (!staffRoles.CanModerate(me, target))
 			{
 				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 			}
@@ -1021,12 +1021,12 @@ namespace GenOnlineService
 	}
 
 	// The device targets a lift with remove_hardware takes away, found before the lift and removed in its transaction
-	public sealed class HardwareUnlock(SanctionRepository repository, AuditRepository audit, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
+	public sealed class HardwareUnlock(StaffRoleMap staffRoles, SanctionRepository repository, AuditRepository audit, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
 	{
 		// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
 		// unlocked player too: an appeal decision checks no rank, and the lifted ban loses its device targets here
 		public Failure? Refusal(Int64 me) =>
-			targets.Select(t => t.Owner).Append(sanction.UserID).Distinct().Any(owner => !StaffRoles.CanModerate(me, owner))
+			targets.Select(t => t.Owner).Append(sanction.UserID).Distinct().Any(owner => !staffRoles.CanModerate(me, owner))
 				? Result.Fail(ErrorCodes.ModerationTargetOutranks)
 				: null;
 

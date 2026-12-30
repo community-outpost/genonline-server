@@ -154,6 +154,7 @@ namespace GenOnlineService.Flags
 	// The flag column's application layer: validation, transactions and audit over FlagRepository; each call is one unit of work
 	public sealed class FlagService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const int MaximumCommentLength = 500;
 
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
@@ -164,8 +165,9 @@ namespace GenOnlineService.Flags
 		private readonly FlagRepository m_flags;
 		private readonly Catalog.CatalogSignals m_signals;
 
-		public FlagService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, FlagRepository flags, Catalog.CatalogSignals signals)
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, FlagRepository flags, Catalog.CatalogSignals signals)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
@@ -222,7 +224,7 @@ namespace GenOnlineService.Flags
 
 		public async Task<(DraftFlag? Flag, Failure? Failure)> Create(FlagDefinition flag, Database.ModerationActor actor)
 		{
-			string? field = FlagRules.Check(flag);
+			string? field = FlagRules.Check(m_staffRoles, flag);
 			if (field != null)
 			{
 				return (null, Result.Invalid(field));
@@ -252,7 +254,7 @@ namespace GenOnlineService.Flags
 			{
 				return (null, Result.Invalid("key"));
 			}
-			string? field = FlagRules.Check(flag);
+			string? field = FlagRules.Check(m_staffRoles, flag);
 			if (field != null)
 			{
 				return (null, Result.Invalid(field));
@@ -481,7 +483,7 @@ namespace GenOnlineService.Flags
 			return (await ListDraft(db), null);
 		}
 
-		public static (List<FlagDefinition>? Flags, Failure? Failure) ReadDocument(JsonNode? document)
+		public (List<FlagDefinition>? Flags, Failure? Failure) ReadDocument(JsonNode? document)
 		{
 			if (document is not JsonObject root || root["flags"] is not JsonObject map)
 			{
@@ -500,7 +502,7 @@ namespace GenOnlineService.Flags
 				{
 					return (null, Result.Invalid(field!));
 				}
-				string? invalid = FlagRules.Check(flag);
+				string? invalid = FlagRules.Check(m_staffRoles, flag);
 				if (invalid != null)
 				{
 					return (null, Result.Invalid("flags." + key + "." + invalid));
@@ -589,7 +591,7 @@ namespace GenOnlineService.Flags
 							m_flags.Add(db, new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = FlagSeed.Actor, UpdatedAt = now });
 							added.Add(flag);
 						}
-						else if (row.UpdatedBy == FlagSeed.Actor && FlagSeed.Complete((FlagDefinition?)Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
+						else if (row.UpdatedBy == FlagSeed.Actor && FlagSeed.Complete(m_staffRoles, (FlagDefinition?)Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
 						{
 							row.Definition = Serialize(next);
 							row.Version++;

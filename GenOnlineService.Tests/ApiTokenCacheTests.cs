@@ -6,7 +6,7 @@ namespace GenOnlineService.Tests;
 
 public class ApiTokenCacheTests
 {
-	private readonly ApiTokenCache m_cache = new(new Rest.TokenRepository(), new Rest.IntegrationRepository());
+	private readonly ApiTokenCache m_cache = new(ProbeServices.StaffRoleMap, new Rest.TokenRepository(), new Rest.IntegrationRepository());
 
 	private static async Task<long> AddUser(AppDbContext db, string name, string state = UserStates.Active)
 	{

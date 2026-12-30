@@ -30,6 +30,7 @@ namespace GenOnlineService.Rest
 	[Authorize(AuthenticationSchemes = SessionTokenHandler.SchemeName)]
 	public sealed class MeProfileController : ControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private static readonly (EUserSessionType SessionType, SessionKind Kind)[] s_sessionKinds =
 		{
 			(EUserSessionType.GameClient, SessionKind.Game),
@@ -43,8 +44,9 @@ namespace GenOnlineService.Rest
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly SanctionRepository m_sanctions;
 
-		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, PermissionTickets tickets, GameSessions gameSessions, Names.DisplayNameRepository names, SanctionRepository sanctions)
+		public MeProfileController(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, PermissionTickets tickets, GameSessions gameSessions, Names.DisplayNameRepository names, SanctionRepository sanctions)
 		{
+			m_staffRoles = staffRoles;
 			m_sanctions = sanctions;
 			m_names = names;
 			m_dbFactory = dbFactory;
@@ -73,8 +75,8 @@ namespace GenOnlineService.Rest
 				UserId = Me,
 				DisplayName = name?.Name ?? String.Empty,
 				Tag = PlayerTags.Of(name?.Tag ?? 0),
-				Roles = StaffRoles.RolesOf(Me).Order(StringComparer.Ordinal).ToList(),
-				Permissions = StaffRoles.PermissionsOf(Me).Order(StringComparer.Ordinal).ToList(),
+				Roles = m_staffRoles.RolesOf(Me).Order(StringComparer.Ordinal).ToList(),
+				Permissions = m_staffRoles.PermissionsOf(Me).Order(StringComparer.Ordinal).ToList(),
 				MutedUntil = mute == null ? null : AccessControl.MutedUntilOf(mute)
 			});
 		}
@@ -96,7 +98,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(refusal.Code);
 			}
 
-			PermissionTicket? ticket = m_tickets.Issue(Me, DateTimeOffset.UtcNow, RealtimeHub.ReadyPermissions(Me), RealtimeHub.ReadyFeatures(Me));
+			PermissionTicket? ticket = m_tickets.Issue(Me, DateTimeOffset.UtcNow, RealtimeHub.ReadyPermissions(m_staffRoles, Me), RealtimeHub.ReadyFeatures(m_staffRoles, Me));
 			if (ticket == null)
 			{
 				return RestResults.Fail(RestCodes.PermissionTicketUnavailable);

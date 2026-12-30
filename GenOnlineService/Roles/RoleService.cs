@@ -25,7 +25,7 @@ namespace GenOnlineService.Rest
 	public sealed record RoleCaller(Database.ModerationActor Actor, IReadOnlySet<string> TokenPermissions);
 
 	// The role definitions and who holds them. Every change follows the rank rule (RoleRules.Check, RoleDefinitionRules), is audited and applies at once
-	public sealed class RoleService(IDbContextFactory<AppDbContext> dbFactory, RoleRepository rows, UserRepository users, GroupRepository groups, StaffRoleReload reload)
+	public sealed class RoleService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, RoleRepository rows, UserRepository users, GroupRepository groups, StaffRoleReload reload)
 	{
 		public async Task<Result<RolesResponse>> RolesOfAsync(long userID)
 		{
@@ -67,7 +67,7 @@ namespace GenOnlineService.Rest
 		public async Task<Result<RolesResponse>> GrantAsync(Database.ModerationActor actor, long userID, string role)
 		{
 			string name = role.ToLowerInvariant();
-			if (!StaffRoles.IsKnown(name))
+			if (!staffRoles.IsKnown(name))
 			{
 				return Result.Invalid("role");
 			}
@@ -93,7 +93,7 @@ namespace GenOnlineService.Rest
 		public async Task<Result<Empty>> RevokeAsync(Database.ModerationActor actor, long userID, string role)
 		{
 			string name = role.ToLowerInvariant();
-			if (!StaffRoles.IsKnown(name))
+			if (!staffRoles.IsKnown(name))
 			{
 				return Result.Invalid("role");
 			}
@@ -310,7 +310,7 @@ namespace GenOnlineService.Rest
 		}
 
 		private async Task<Failure?> CheckAsync(AppDbContext db, Database.ModerationActor actor, long userID, IEnumerable<string> changed) =>
-			RoleRules.Check(actor, await RoleRules.CallerRankAsync(rows, db, actor), userID, await RoleRules.RankAsync(rows, db, userID), changed);
+			RoleRules.Check(staffRoles, actor, await RoleRules.CallerRankAsync(staffRoles, rows, db, actor), userID, await RoleRules.RankAsync(staffRoles, rows, db, userID), changed);
 
 		// Every source counts, so a role granted upstream shows next to the local ones
 		private async Task<RolesResponse> HeldAsync(AppDbContext db, long userID)
@@ -325,7 +325,7 @@ namespace GenOnlineService.Rest
 			if (RoleRules.AccountOf(caller.Actor) is long id)
 			{
 				List<string> roles = (await rows.Of(db, id)).Select(r => r.Role).ToList();
-				return (StaffRoles.RankOf(roles), StaffRoles.PermissionsFor(roles));
+				return (staffRoles.RankOf(roles), staffRoles.PermissionsFor(roles));
 			}
 			return (StaffRoles.AdminRank, caller.TokenPermissions);
 		}

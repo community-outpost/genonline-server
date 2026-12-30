@@ -29,6 +29,7 @@ namespace GenOnlineService.Identity
 
 	public sealed partial class PasswordAccounts
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const string ErrorHoneypot = "honeypot";
 		public const string ErrorInvalidEmail = "invalid_email";
 		public const string ErrorEmailDenied = "email_denied";
@@ -58,8 +59,9 @@ namespace GenOnlineService.Identity
 		private readonly DeviceRepository m_devices;
 		private readonly TextRules.TextRuleService m_textRules;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
+		public PasswordAccounts(StaffRoleMap staffRoles, AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_textRules = textRules;
 			m_devices = devices;
@@ -78,7 +80,7 @@ namespace GenOnlineService.Identity
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			List<string> roles = await m_roles.NamesOf(db, userID);
-			return roles.Any(StaffRoles.NeedsTwoFactor);
+			return roles.Any(m_staffRoles.NeedsTwoFactor);
 		}
 
 		// A user with a password and no second factor sets it up before any token is issued when a role needs it: Identity rebuilds the cookie every minute, so its claims are not evidence

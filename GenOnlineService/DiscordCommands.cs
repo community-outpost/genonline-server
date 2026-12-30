@@ -158,7 +158,7 @@ public static class DiscordCommands
 }
 
 // Runs a staff command for the bot through the services of the staff pages
-public sealed class DiscordCommandRunner(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, LobbyManager lobbies, StaffPlayerService players, SanctionService sanctions, SanctionRepository sanctionRows,
+public sealed class DiscordCommandRunner(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, SessionRegistry sessions, LobbyManager lobbies, StaffPlayerService players, SanctionService sanctions, SanctionRepository sanctionRows,
 	GenOnlineService.Names.PlayerNames names, AnnouncementService announcements, AccountsSettings accounts)
 {
 	private static T? Option<T>(IEnumerable<SocketSlashCommandDataOption> options, string name)
@@ -178,7 +178,7 @@ public sealed class DiscordCommandRunner(IDbContextFactory<AppDbContext> dbFacto
 	// The staff routes' own code runs, so every rule, rank check and audit row is the same as on the staff pages
 	public async Task<string> RunAsync(string name, IReadOnlyCollection<SocketSlashCommandDataOption> command, Database.ModerationActor actor)
 	{
-		Func<string, Task<Failure?>> requirePermission = permission => Task.FromResult<Failure?>(StaffRoles.HasPermission(actor.UserID!.Value, permission) ? null : Result.Forbidden(permission));
+		Func<string, Task<Failure?>> requirePermission = permission => Task.FromResult<Failure?>(staffRoles.HasPermission(actor.UserID!.Value, permission) ? null : Result.Forbidden(permission));
 		long target = Option<long>(command, "user_id");
 		string? reason = Option<string>(command, "reason");
 

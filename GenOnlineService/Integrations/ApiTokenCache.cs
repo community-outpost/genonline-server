@@ -23,7 +23,7 @@ using System.Net;
 namespace GenOnlineService
 {
 	// The API tokens that may work and what their owners hold, held in memory so a request needs no query
-	public sealed class ApiTokenCache(Rest.TokenRepository tokenRows, Rest.IntegrationRepository integrations)
+	public sealed class ApiTokenCache(StaffRoleMap staffRoles, Rest.TokenRepository tokenRows, Rest.IntegrationRepository integrations)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(ApiTokenCache));
 
@@ -137,7 +137,7 @@ namespace GenOnlineService
 			{
 				bool bHeld = entry.OwnerKind == ApiTokenOwnerKinds.ServiceAccount
 					? snapshot.ServiceGrants.TryGetValue(entry.OwnerID, out HashSet<string>? grants) && grants.Contains(scope)
-					: !Permissions.IsMachine(scope) && StaffRoles.HasPermission(entry.OwnerID, scope);
+					: !Permissions.IsMachine(scope) && staffRoles.HasPermission(entry.OwnerID, scope);
 
 				if (bHeld)
 				{
