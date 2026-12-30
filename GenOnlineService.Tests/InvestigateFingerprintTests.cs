@@ -59,13 +59,13 @@ public class InvestigateFingerprintTests
 		db.Devices.Add(new Device { UserID = user.ID, Kind = DeviceKinds.MachineGuid, ValueHmac = Hash("ffffffff"), FirstSeenAt = now, LastSeenAt = now });
 		await db.SaveChangesAsync();
 
-		var found = Assert.Single(await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString("32fe2eee")));
+		var found = Assert.Single(await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString("32fe2eee")));
 		Assert.Equal(DeviceKinds.VolumeSerial, found.Kind);
 		Assert.Equal(Hash("32fe2eee"), found.Hash);
-		Assert.Equal(DeviceKinds.MachineGuid, Assert.Single(await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString("ffffffff"))).Kind);
-		Assert.Equal(2, (await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString("c8753459"))).Count);
-		Assert.Single(await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString("c8753459aa")));
-		Assert.Empty(await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString("32fe2eef")));
+		Assert.Equal(DeviceKinds.MachineGuid, Assert.Single(await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString("ffffffff"))).Kind);
+		Assert.Equal(2, (await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString("c8753459"))).Count);
+		Assert.Single(await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString("c8753459aa")));
+		Assert.Empty(await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString("32fe2eef")));
 	}
 
 	[ProbeTheory]
@@ -88,7 +88,7 @@ public class InvestigateFingerprintTests
 		await db.SaveChangesAsync();
 
 		IdentifierAccount Seen(User u) => new(u.ID, u.Username, u.NameTag, "active", now, now, null);
-		List<GenOnlineService.Portal.Client.PortalInvestigationAccount> rows = await GenOnlineService.Rest.StaffInvestigation.AccountsOf(db, [Seen(clean), Seen(muted), Seen(banned), Seen(lifted)], id => id == clean.ID, now);
+		List<GenOnlineService.Portal.Client.PortalInvestigationAccount> rows = await ProbeServices.Investigation(new ProbeFactory(probe)).AccountsOf(db, [Seen(clean), Seen(muted), Seen(banned), Seen(lifted)], id => id == clean.ID, now);
 
 		Assert.Equal(new[] { banned.ID, clean.ID, muted.ID, lifted.ID }, rows.Select(r => r.Id));
 		Assert.Equal(new[] { true, false, false, false }, rows.Select(r => r.Banned));

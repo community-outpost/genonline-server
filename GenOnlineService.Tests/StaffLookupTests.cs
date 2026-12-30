@@ -55,12 +55,12 @@ public class StaffLookupTests
 		DateTime now = DateTime.UtcNow;
 
 		// ignoring case, each part in name order
-		Database.StaffPlayerLookup found = await Database.StaffPlayerLists.LookupAsync(db, "tAnK", antiCheat: false, now, 8);
+		Database.StaffPlayerLookup found = await new StaffPlayerRepository().LookupAsync(db, "tAnK", antiCheat: false, now, 8);
 		Assert.Equal(["Tank", "TankBuster", "Tanker", "BigTank", "SuperTank"], Names(found));
 		Assert.False(found.MoreNamed);
 		Assert.Null(found.ByID);
 
-		found = await Database.StaffPlayerLists.LookupAsync(db, "ank", antiCheat: false, now, 8);
+		found = await new StaffPlayerRepository().LookupAsync(db, "ank", antiCheat: false, now, 8);
 		Assert.Equal(["BigTank", "SuperTank", "Tank", "TankBuster", "Tanker"], Names(found));
 	}
 
@@ -74,16 +74,16 @@ public class StaffLookupTests
 		await Seed(db);
 		DateTime now = DateTime.UtcNow;
 
-		Database.StaffPlayerLookup found = await Database.StaffPlayerLists.LookupAsync(db, "tank", antiCheat: false, now, 4);
+		Database.StaffPlayerLookup found = await new StaffPlayerRepository().LookupAsync(db, "tank", antiCheat: false, now, 4);
 		Assert.Equal(["Tank", "TankBuster", "Tanker", "BigTank"], Names(found));
 		Assert.True(found.MoreNamed);
 
 		// a full list of prefix hits skips the second part
-		found = await Database.StaffPlayerLists.LookupAsync(db, "tank", antiCheat: false, now, 2);
+		found = await new StaffPlayerRepository().LookupAsync(db, "tank", antiCheat: false, now, 2);
 		Assert.Equal(["Tank", "TankBuster"], Names(found));
 		Assert.True(found.MoreNamed);
 
-		found = await Database.StaffPlayerLists.LookupAsync(db, "tank", antiCheat: false, now, 5);
+		found = await new StaffPlayerRepository().LookupAsync(db, "tank", antiCheat: false, now, 5);
 		Assert.Equal(5, found.Named.Count);
 		Assert.False(found.MoreNamed);
 	}
@@ -98,8 +98,8 @@ public class StaffLookupTests
 		await Seed(db);
 		DateTime now = DateTime.UtcNow;
 
-		Assert.Equal(["Tank", "TankBuster", "Tanker"], Names(await Database.StaffPlayerLists.LookupAsync(db, "ta", antiCheat: false, now, 8)));
-		Assert.Empty(Names(await Database.StaffPlayerLists.LookupAsync(db, "an", antiCheat: false, now, 8)));
+		Assert.Equal(["Tank", "TankBuster", "Tanker"], Names(await new StaffPlayerRepository().LookupAsync(db, "ta", antiCheat: false, now, 8)));
+		Assert.Empty(Names(await new StaffPlayerRepository().LookupAsync(db, "an", antiCheat: false, now, 8)));
 	}
 
 	[ProbeTheory]
@@ -113,8 +113,8 @@ public class StaffLookupTests
 		DateTime now = DateTime.UtcNow;
 
 		User super = users["SuperTank"];
-		Assert.Equal(["SuperTank"], Names(await Database.StaffPlayerLists.LookupAsync(db, $"tank#{super.NameTag}", antiCheat: false, now, 8)));
-		Assert.Empty(Names(await Database.StaffPlayerLists.LookupAsync(db, $"tanker#{super.NameTag}", antiCheat: false, now, 8)));
+		Assert.Equal(["SuperTank"], Names(await new StaffPlayerRepository().LookupAsync(db, $"tank#{super.NameTag}", antiCheat: false, now, 8)));
+		Assert.Empty(Names(await new StaffPlayerRepository().LookupAsync(db, $"tanker#{super.NameTag}", antiCheat: false, now, 8)));
 
 		// a number is a part of a name too, next to the account id lookup; the account with the typed id shows once, as the id
 		// hit, even when its own name holds the number
@@ -122,11 +122,11 @@ public class StaffLookupTests
 		var other = new User { ID = 900124, Username = "Fan900123", UsernameNormalized = NameNormalizer.Normalize("Fan900123"), NameTag = 4998, CreatedAt = now, UpdatedAt = now };
 		db.Users.AddRange(numbered, other);
 		await db.SaveChangesAsync();
-		Database.StaffPlayerLookup found = await Database.StaffPlayerLists.LookupAsync(db, "0012", antiCheat: false, now, 8);
+		Database.StaffPlayerLookup found = await new StaffPlayerRepository().LookupAsync(db, "0012", antiCheat: false, now, 8);
 		Assert.Null(found.ByID);
 		Assert.Equal(["Fan900123", "Player900123"], Names(found));
 
-		found = await Database.StaffPlayerLists.LookupAsync(db, "900123", antiCheat: false, now, 8);
+		found = await new StaffPlayerRepository().LookupAsync(db, "900123", antiCheat: false, now, 8);
 		Assert.Equal(numbered.ID, found.ByID?.ID);
 		Assert.Equal(["Fan900123"], Names(found));
 		Assert.True(found.Facts.ContainsKey(numbered.ID));

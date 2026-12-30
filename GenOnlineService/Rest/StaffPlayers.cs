@@ -21,13 +21,10 @@ using GenOnlineService.Identity;
 using GenOnlineService.Investigation;
 using GenOnlineService.OpenApi;
 using GenOnlineService.Portal.Client;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
-using System.Text.Json;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Rest
@@ -92,19 +89,6 @@ namespace GenOnlineService.Rest
 		public const int MaxSearchLength = User.UsernameMaxLength;
 
 		internal static readonly TimeSpan InspectionAuditWindow = TimeSpan.FromHours(1);
-
-		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
-		{
-			[IdentityProviders.Steam] = "https://steamcommunity.com/profiles/",
-			[IdentityProviders.Discord] = "https://discord.com/users/"
-		};
-
-		private static readonly (EUserSessionType SessionType, string Kind)[] s_sessionKinds =
-		{
-			(EUserSessionType.GameClient, "game"),
-			(EUserSessionType.GameLauncher, "launcher"),
-			(EUserSessionType.ChatClient, "chat")
-		};
 
 		// The limit counts the name: the #tag of a Name#tag search comes on top, so the longest stored name is found with its tag too
 		public static (string? Search, Failure? Failure) ReadSearch(string? text)
@@ -198,347 +182,22 @@ namespace GenOnlineService.Rest
 			return (new StaffPlayerListArgs { Search = search, Filters = filters, SignedInWithin = within, OrderBy = orderBy, Descending = descending }, null);
 		}
 
-		public static async Task<(Database.StaffPlayerList List, StaffPlayerListResponse Response)> ListAsync(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerListArgs args, IReadOnlySet<long> onlineIDs, bool antiCheat, DateTime utcNow, int skip, int take, CancellationToken cancellationToken = default)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			Database.StaffPlayerList list = await Database.StaffPlayerLists.ListAsync(db, new Database.StaffPlayerQuery
-			{
-				Term = args.Search,
-				OnlyIDs = args.Filters.Contains(StaffPlayerFilters.Online) ? onlineIDs : null,
-				Banned = args.Filters.Contains(StaffPlayerFilters.Banned),
-				Muted = args.Filters.Contains(StaffPlayerFilters.Muted),
-				Staff = args.Filters.Contains(StaffPlayerFilters.Staff),
-				Flagged = args.Filters.Contains(StaffPlayerFilters.Flagged),
-				AntiCheat = antiCheat,
-				SignedInSince = args.SignedInWithin is TimeSpan within ? utcNow - within : null,
-				OrderBy = args.OrderBy,
-				Descending = args.Descending
-			}, utcNow, skip, take, cancellationToken: cancellationToken);
-
-			return (list, new StaffPlayerListResponse
-			{
-				Players = list.Players.Select(row =>
-				{
-					Database.StaffPlayerFacts facts = list.Facts[row.ID];
-					return new StaffPlayer
-					{
-						Id = row.ID,
-						Name = row.Name,
-						Tag = PlayerTags.Of(row.NameTag),
-						State = row.State,
-						CreatedAt = row.CreatedAt,
-						LastSignInAt = row.LastSignInAt,
-						Online = onlineIDs.Contains(row.ID),
-						Banned = facts.Banned,
-						Muted = facts.Muted,
-						Roles = facts.Roles,
-						Flagged = facts.Flagged,
-						Matches = facts.Matches,
-						Rating = facts.Rating
-					};
-				}).ToArray()
-			});
-		}
-
-		public static IReadOnlySet<long> OnlineIDs(SessionRegistry sessions)
-		{
-			var online = new HashSet<long>();
-			foreach (var byUser in sessions.GetUserDataCache().Values)
-			{
-				foreach (long userID in byUser.Keys)
-				{
-					if (sessions.GetSharedDataForUser(userID) != null)
-					{
-						online.Add(userID);
-					}
-				}
-			}
-			return online;
-		}
-
-		// The account with its sessions, ratings and sanctions, nothing here is personal data beyond the public profile
-		public static async Task<Result<PortalPlayer>> GetAsync(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctionService, GameSessions gameSessions, long userID, CancellationToken cancellationToken = default, AgreementService? agreements = null)
-		{
-			User? user;
-			Dictionary<string, EloData> ratings;
-			List<UserRole> roleRows;
-			Dictionary<long, (string? Kind, long? By, string? Reason)> lifts;
-			Dictionary<long, (string Name, int Tag)> lifters;
-			Dictionary<string, UserAgreement> agreed;
-			Dictionary<long, (string Kind, string? Name)> makers;
-			Dictionary<long, List<PortalSanctionEdit>> edits;
-			Dictionary<long, string> offences;
-			Dictionary<long, List<PortalMember>> together;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken))
-			{
-				user = await Database.Users.Find(db, userID, cancellationToken);
-				if (user == null)
-				{
-					return Result.NotFound("user");
-				}
-				ratings = await Database.PlayerRatings.GetGames(db, userID);
-				roleRows = await Database.Moderation.GetRoles(db, userID);
-
-				lifts = (await Database.Moderation.LiftedOf(db, userID, cancellationToken))
-					.ToDictionary(s => s.ID, s => (s.LiftedByKind, s.LiftedByID, String.IsNullOrEmpty(s.LiftReason) ? null : s.LiftReason));
-				lifters = await Database.DisplayNames.GetBulk(db, lifts.Values.Where(l => l.Kind == AuditActorKinds.User && l.By != null).Select(l => l.By!.Value).ToHashSet());
-				agreed = agreements == null ? [] : await agreements.LatestAsync(db, userID, cancellationToken);
-				makers = await SanctionMakersAsync(db, userID, cancellationToken);
-				edits = await SanctionEditsAsync(db, userID, cancellationToken);
-				offences = await Database.Offences.TitlesByID(db, cancellationToken);
-				together = await SanctionedTogetherAsync(db, userID, cancellationToken);
-			}
-
-			Result<SanctionsResponse> sanctions = await sanctionService.ListAsync(userID, activeOnly: false);
-			if (!sanctions.Ok)
-			{
-				return new Failure(sanctions.Code!, sanctions.Params!);
-			}
-
-			var sessions = new List<PortalPlayerSession>();
-			foreach ((EUserSessionType sessionType, string kind) in s_sessionKinds)
-			{
-				if (gameSessions.Get(userID, sessionType) is GameSessionRegistration registration)
-				{
-					sessions.Add(new PortalPlayerSession { Kind = kind, ClientId = registration.ClientID, RegisteredAt = registration.RegisteredAt });
-				}
-			}
-
-			Int64 lobbyID = RealtimeOut.Sessions.GetAllDataFromUser(userID).Select(session => session.currentLobbyID).FirstOrDefault(id => id != -1, -1);
-			DateTime now = DateTime.UtcNow;
-			return Result.Success(new PortalPlayer
-			{
-				Id = user.ID,
-				Name = user.Username,
-				Tag = PlayerTags.Of(user.NameTag),
-				State = user.State,
-				CreatedAt = user.CreatedAt,
-				LastSignInAt = user.LastSignInAt,
-				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
-				Online = RealtimeOut.Sessions.GetSharedDataForUser(userID) != null,
-				Agreements = (agreements?.Settings.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
-				{
-					Document = d.Name,
-					Version = d.Version!,
-					AgreedVersion = agreed.GetValueOrDefault(d.Name)?.Version,
-					AgreedAt = agreed.GetValueOrDefault(d.Name)?.AgreedAt,
-					Current = agreed.GetValueOrDefault(d.Name)?.Version == d.Version
-				}).ToList(),
-				LobbyId = lobbyID == -1 ? null : lobbyID,
-				Sessions = sessions,
-				EloRating = ratings[ClientGames.ZeroHour].Rating,
-				MonthlyEloRating = ratings[ClientGames.ZeroHour].MonthlyRating,
-				EloMatches = ratings[ClientGames.ZeroHour].NumMatches,
-				Ratings = ratings.Select(pair => new PortalGameRating { Game = pair.Key, EloRating = pair.Value.Rating, MonthlyEloRating = pair.Value.MonthlyRating, EloMatches = pair.Value.NumMatches }).ToList(),
-				Sanctions = sanctions.Data!.Sanctions.Select(sanction => new PortalSanction
-				{
-					Id = sanction.Id,
-					Type = SanctionActions.TypeName(sanction.Type),
-					Reason = sanction.Reason,
-					CreatedAt = sanction.CreatedAt,
-					ExpiresAt = sanction.ExpiresAt,
-					LiftedAt = sanction.LiftedAt,
-					Hardware = sanction.Hardware,
-					AddressBlock = sanction.AddressBlock,
-					CreatedBy = sanction.CreatedBy is Member by ? new PortalMember { Id = by.Id, Name = by.Name, Tag = by.Tag } : null,
-					CreatedByKind = makers.TryGetValue(sanction.Id, out var maker) ? maker.Kind : null,
-					CreatedByName = maker.Name,
-					LiftedByKind = lifts.TryGetValue(sanction.Id, out var lift) ? lift.Kind : null,
-					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && RealtimeMembers.StaffOf(lifter, lifters) is Member liftedBy
-						? new PortalMember { Id = liftedBy.Id, Name = liftedBy.Name, Tag = liftedBy.Tag } : null,
-					LiftReason = lift.Reason,
-					Edits = edits.GetValueOrDefault(sanction.Id) ?? [],
-					ReplacesId = sanction.ReplacesId,
-					OffenceTitle = sanction.OffenceId is long offence ? offences.GetValueOrDefault(offence) : null,
-					Together = together.GetValueOrDefault(sanction.Id) ?? [],
-					TogetherCount = together.GetValueOrDefault(sanction.Id)?.Count ?? 0,
-					AcknowledgedAt = sanction.AcknowledgedAt,
-					RoomId = sanction.RoomId,
-					Active = sanction.Type is not (SanctionType.Kick or SanctionType.Warn) && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now)
-				}).ToList(),
-				RoleGrants = roleRows.Select(r => new PortalRoleGrant { Role = r.Role, Source = r.Source }).ToList(),
-				// each environment owns its names since the identity hub, so staff can always rename here
-				CanRename = true
-			});
-		}
-
 		// The accounts sanctioned together are what the duplicates tab shows, so staff without players.inspect learn only how many
 		internal static PortalPlayer ForCaller(PortalPlayer player, bool canInspect) =>
 			canInspect ? player : player with { Sanctions = player.Sanctions.Select(s => s with { Together = [] }).ToList() };
-
-		// The other accounts of each sanction given to linked accounts in one step, by sanction id. A sibling whose account or row
-		// is gone drops out, so the count is what is left.
-		internal static async Task<Dictionary<long, List<PortalMember>>> SanctionedTogetherAsync(AppDbContext db, long userID, CancellationToken cancellationToken = default)
-		{
-			List<Sanction> mine = await Database.Moderation.GroupedOf(db, userID, cancellationToken);
-			if (mine.Count == 0)
-			{
-				return [];
-			}
-			List<Guid?> groups = mine.Select(s => s.GroupID).Distinct().ToList();
-			List<Sanction> others = await Database.Moderation.OthersInGroups(db, groups, userID, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, others.Select(o => o.UserID).ToHashSet());
-			return mine.ToDictionary(s => s.ID, s => others.Where(o => o.GroupID == s.GroupID && names.ContainsKey(o.UserID)).OrderBy(o => o.UserID)
-				.Select(o => new PortalMember { Id = o.UserID, Name = names[o.UserID].Name, Tag = PlayerTags.Of(names[o.UserID].Tag) }).ToList());
-		}
-
-		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
-		private static async Task<Dictionary<long, List<PortalSanctionEdit>>> SanctionEditsAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
-		{
-			List<AuditLogEntry> rows = await Database.Moderation.SanctionEditRowsOf(db, userID, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Where(r => r.ActorID != null).Select(r => r.ActorID!.Value).ToHashSet());
-
-			var edits = new Dictionary<long, List<PortalSanctionEdit>>();
-			foreach (var row in rows)
-			{
-				JsonElement details = JsonDocument.Parse(row.Details!).RootElement;
-				JsonElement from = details.GetProperty("from");
-				JsonElement to = details.GetProperty("to");
-				Member? by = row.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null;
-				PortalSanctionEdit edit = new PortalSanctionEdit
-				{
-					At = row.CreatedAt,
-					By = by == null ? null : new PortalMember { Id = by.Id, Name = by.Name, Tag = by.Tag },
-					Why = row.Reason,
-					FromExpiresAt = TimeOf(from.GetProperty("expires_at")),
-					ToExpiresAt = TimeOf(to.GetProperty("expires_at")),
-					FromReason = from.GetProperty("reason").GetString(),
-					ToReason = to.GetProperty("reason").GetString()
-				};
-				long sanctionID = details.GetProperty("sanction_id").GetInt64();
-				if (!edits.TryAdd(sanctionID, [edit]))
-				{
-					edits[sanctionID].Add(edit);
-				}
-			}
-			return edits;
-
-			static DateTime? TimeOf(JsonElement value) => value.ValueKind == JsonValueKind.Null ? null : DateTime.SpecifyKind(value.GetDateTime(), DateTimeKind.Utc);
-		}
-
-		// The kind of actor that made each sanction of a player, and for an automated rule its actor name rule:<id>@v<version>,
-		// which only the audit row the sanction was written with keeps
-		private static async Task<Dictionary<long, (string Kind, string? Name)>> SanctionMakersAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
-		{
-			List<Sanction> made = await Database.Moderation.SanctionsOf(db, userID, cancellationToken);
-			var automated = made.Where(s => s.CreatedByKind == AuditActorKinds.Automation).ToList();
-			var rows = new List<(DateTime At, string Action, string Actor)>();
-			if (automated.Count > 0)
-			{
-				List<DateTime> times = automated.Select(s => s.CreatedAt).Distinct().ToList();
-				rows = (await Database.Moderation.AutomationRowsAt(db, userID, times, cancellationToken))
-					.Select(e => (e.CreatedAt, e.Action, e.Actor)).ToList();
-			}
-			return made.ToDictionary(s => s.ID, s => (s.CreatedByKind,
-				s.CreatedByKind == AuditActorKinds.Automation ? rows.Where(r => r.At == s.CreatedAt && r.Action == s.Type).Select(r => r.Actor).FirstOrDefault() : (string?)null));
-		}
-
-		// Sign-ins, devices, addresses and possible duplicates, after one audit row an hour per staff member and player;
-		// addresses carry their GeoIP facts and MAC addresses their vendor, without enrichment the files of the service are used.
-		// With raw the devices also carry the value the client sent, after a device_reveal audit row on every call
-		public static async Task<Result<PortalInspection>> InspectAsync(IDbContextFactory<AppDbContext> dbFactory, Database.ModerationActor actor, long userID, CancellationToken cancellationToken = default, StaffEnrichment? enrichment = null, bool raw = false)
-		{
-			enrichment ??= new StaffEnrichment(MaxMindAddressDirectory.Default, OuiRegistry.Default);
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			if (!await Database.Users.Exists(db, userID))
-			{
-				return Result.NotFound("user");
-			}
-
-			await Database.Moderation.LogInspection(db, actor, userID, DateTime.UtcNow, InspectionAuditWindow);
-
-			List<UserIdentity> identities = await Database.Users.IdentitiesByProvider(db, userID, cancellationToken);
-			Database.LastSession? last = await Database.StaffInspection.GetLastSession(db, userID, cancellationToken);
-			List<Database.InspectedDevice> devices = await Database.StaffInspection.GetDevices(db, userID, cancellationToken);
-			if (raw)
-			{
-				// every reveal is a row, unlike the inspection window; a failed write shows nothing
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.User, userID, null,
-					new { devices = devices.Count(d => d.ValueRaw != null) });
-			}
-			List<Database.InspectedAddress> addresses = await Database.StaffInspection.GetAddresses(db, userID, cancellationToken);
-			List<Database.InspectedMachine> machines = await Database.StaffInspection.GetMachines(db, userID, cancellationToken);
-			List<Database.DuplicateAccount> duplicates = await Database.StaffInspection.GetDuplicates(db, userID, cancellationToken);
-
-			return Result.Success(new PortalInspection
-			{
-				LastIp = last?.Ip,
-				LastCountry = last?.Country,
-				LastSeenAt = last?.At,
-				Identities = identities.Select(i => new PortalIdentity
-				{
-					Provider = i.Provider,
-					ExternalId = i.ExternUid,
-					LinkedAt = i.CreatedAt,
-					LastUsedAt = i.LastUsedAt,
-					ProfileUrl = s_profileUrls.TryGetValue(i.Provider, out string? prefix) ? prefix + Uri.EscapeDataString(i.ExternUid) : null
-				}).ToList(),
-				Devices = devices.Select(d => new PortalDevice
-				{
-					Kind = d.Kind,
-					Fingerprint = d.Fingerprint,
-					FirstSeenAt = d.FirstSeenAt,
-					LastSeenAt = d.LastSeenAt,
-					Key = d.Key,
-					Vendor = enrichment.VendorOf(d.Kind, d.ValueRaw),
-					HasValue = d.ValueRaw != null,
-					Value = raw ? d.ValueRaw : null
-				}).ToList(),
-				Machines = machines.Select(m => new PortalMachine
-				{
-					Keys = m.Keys,
-					FirstSeenAt = m.FirstSeenAt,
-					LastSeenAt = m.LastSeenAt,
-					Addresses = m.Addresses.Select(a => new PortalMachineAddress
-					{
-						Ip = a.Ip,
-						Country = addresses.FirstOrDefault(s => s.Ip == a.Ip)?.Country ?? enrichment.Addresses.Lookup(a.Ip)?.Country,
-						FirstSeenAt = a.FirstSeenAt,
-						LastSeenAt = a.LastSeenAt,
-						SignIns = a.SignIns
-					}).ToList(),
-					Matches = m.Matches.Select(x => new PortalMachineMatch { Id = x.MatchID, StartedAt = x.StartedAt }).ToList()
-				}).ToList(),
-				Addresses = addresses.Select(a =>
-				{
-					AddressFacts? facts = enrichment.Addresses.Lookup(a.Ip);
-					// the country stored at sign-in stays, the database fills it for older rows
-					return new PortalAddress { Ip = a.Ip, Country = a.Country ?? facts?.Country, FirstSeenAt = a.FirstSeenAt, LastSeenAt = a.LastSeenAt, Events = a.Events, City = facts?.City, Asn = facts?.Asn, NetworkOwner = facts?.NetworkOwner };
-				}).ToList(),
-				Duplicates = duplicates.Select(d => new PortalDuplicate
-				{
-					Id = d.UserID,
-					Name = d.Name,
-					Tag = PlayerTags.Of(d.NameTag),
-					State = d.State,
-					Match = d.Match,
-					Shared = d.Shared,
-					Kinds = d.Kinds,
-					LastSeenAt = d.LastSeenAt,
-					Sanctions = d.Sanctions.Select(s => new PortalDuplicateSanction { Type = s.Type, ExpiresAt = s.ExpiresAt }).ToList()
-				}).ToList()
-			});
-		}
 	}
 
 	[ApiController]
 	[Authorize]
 	public sealed class StaffPlayersController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly StaffPlayerService m_players;
 		private readonly IAuthorizationService m_authorization;
-
 		private readonly AgreementService m_agreements;
-		private readonly SessionRegistry m_sessions;
-		private readonly SanctionService m_sanctions;
-		private readonly GameSessions m_gameSessions;
 
-		public StaffPlayersController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, AgreementService agreements, SessionRegistry sessions, SanctionService sanctions, GameSessions gameSessions)
+		public StaffPlayersController(StaffPlayerService players, IAuthorizationService authorization, AgreementService agreements)
 		{
-			m_sanctions = sanctions;
-			m_gameSessions = gameSessions;
-			m_sessions = sessions;
-			m_dbFactory = dbFactory;
+			m_players = players;
 			m_authorization = authorization;
 			m_agreements = agreements;
 		}
@@ -557,7 +216,7 @@ namespace GenOnlineService.Rest
 				if (pageFailure == null)
 				{
 					bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await StaffPlayerActions.ListAsync(m_dbFactory, args, StaffPlayerActions.OnlineIDs(m_sessions), antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
+					(Database.StaffPlayerList list, StaffPlayerListResponse response) = await m_players.ListAsync(args, antiCheat, DateTime.UtcNow, page.Skip, page.PerPage, HttpContext.RequestAborted);
 					// past 10,000 rows the list is not counted, as the match list
 					if (list.Total is int total)
 					{
@@ -581,30 +240,17 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/players/{userID:long}/staff_view")]
 		public async Task<IActionResult> StaffView(long userID)
 		{
-			Result<PortalPlayer> player = await StaffPlayerActions.GetAsync(m_dbFactory, m_sanctions, m_gameSessions, userID, HttpContext.RequestAborted, m_agreements);
+			Result<PortalPlayer> player = await m_players.GetAsync(userID, HttpContext.RequestAborted, m_agreements);
 			if (player.Ok)
 			{
 				bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-				Database.StaffPlayerFacts facts = await Database.StaffPlayerLists.FactsOfAsync(db, userID, antiCheat, DateTime.UtcNow, HttpContext.RequestAborted);
-				int waiting = facts.Flagged ? await Database.StaffPlayerLists.WaitingSignalsAsync(db, userID, antiCheat, HttpContext.RequestAborted) : 0;
-				player = Result.Success(player.Data! with { Flagged = facts.Flagged, WaitingSignals = waiting, Matches = facts.Matches });
+				player = Result.Success(await m_players.WithFactsAsync(player.Data!, antiCheat, HttpContext.RequestAborted));
 				bool inspect = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.PlayersInspect))).Succeeded;
 				player = Result.Success(StaffPlayerActions.ForCaller(player.Data!, inspect));
 			}
 			if (player.Ok && (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.RolesManage))).Succeeded)
 			{
-				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-				Database.ModerationActor actor = CallerActors.Of(User);
-				int callerRank = await RoleRules.CallerRankAsync(db, actor);
-				int targetRank = await RoleRules.RankAsync(db, userID);
-				Int64? discordBotUser = await Database.DiscordBotLinks.Get(db, userID);
-				player = Result.Success(player.Data! with
-				{
-					AssignableRoles = RoleRules.Assignable(actor, callerRank, userID, targetRank),
-					DiscordBotUserId = discordBotUser?.ToString(),
-					CanLinkDiscordBot = RoleRules.Check(actor, callerRank, userID, targetRank, []) == null
-				});
+				player = Result.Success(await m_players.WithRoleActionsAsync(player.Data!, CallerActors.Of(User), HttpContext.RequestAborted));
 			}
 			return ApiResults.Answer(player);
 		}
@@ -618,7 +264,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/players/{userID:long}/inspection")]
 		public async Task<IActionResult> Inspect(long userID, [FromQuery] bool raw = false)
 		{
-			return ApiResults.Answer(await StaffPlayerActions.InspectAsync(m_dbFactory, CallerActors.Of(User), userID, HttpContext.RequestAborted, StaffEnrichment.Of(HttpContext.RequestServices), raw));
+			return ApiResults.Answer(await m_players.InspectAsync(CallerActors.Of(User), userID, HttpContext.RequestAborted, StaffEnrichment.Of(HttpContext.RequestServices), raw));
 		}
 	}
 }

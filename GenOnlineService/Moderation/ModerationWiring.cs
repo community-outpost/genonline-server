@@ -45,6 +45,9 @@ namespace GenOnlineService
 				.AddSingleton<StaffNoticeRepository>()
 				.AddSingleton<StaffAlertRepository>()
 				.AddSingleton<ModeratorStatsRepository>()
+				.AddSingleton<StaffPlayerRepository>()
+				.AddSingleton<InspectionRepository>()
+				.AddSingleton<IdentifierRepository>()
 				.AddSingleton<OffenceService>()
 				.AddSingleton<SanctionService>()
 				.AddSingleton<SanctionEvidenceService>()
@@ -57,6 +60,9 @@ namespace GenOnlineService
 				.AddSingleton<Rest.StaffNoticeService>()
 				.AddSingleton<Rest.ModeratorStatsService>()
 				.AddSingleton<Rest.StaffOverviewService>()
+				.AddSingleton<Rest.StaffPlayerService>()
+				.AddSingleton<Rest.StaffLookupService>()
+				.AddSingleton<Rest.StaffInvestigationService>()
 				.AddSingleton<StaffAlertService>()
 				.AddSingleton<EvasionCheck>();
 		}

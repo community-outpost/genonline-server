@@ -96,13 +96,13 @@ public class BrowserFingerprintTests
 		await UserDevices.RegisterBrowserFingerprint(db, other.ID, "fedcba9876543210fedcba9876543210");
 
 		IdentifierQuery query = IdentifierSearch.Read(IdentifierKinds.BrowserFingerprint, VisitorId, null).Query!;
-		var found = await IdentifierAccounts.Find(db, query, 0, 10);
+		var found = await new IdentifierRepository().Find(db, query, 0, 10);
 		Assert.Equal([first.ID, second.ID], found!.Value.Accounts.Select(a => a.UserID).Order().ToArray());
-		Assert.Empty(await IdentifierAccounts.MatchesOf(db, query));
+		Assert.Empty(await new IdentifierRepository().MatchesOf(db, query));
 
 		// the fingerprint the player page shows finds the browser too
 		string prefix = Convert.ToHexString(DeviceHasher.HashRaw(VisitorId)[..4]);
-		var device = Assert.Single(await IdentifierAccounts.ByHashPrefix(db, Convert.FromHexString(prefix)));
+		var device = Assert.Single(await new IdentifierRepository().ByHashPrefix(db, Convert.FromHexString(prefix)));
 		Assert.Equal(DeviceKinds.BrowserFingerprint, device.Kind);
 	}
 }

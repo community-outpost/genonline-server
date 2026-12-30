@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -139,7 +139,7 @@ namespace GenOnlineService
 			}
 
 			// only accounts the duplicates tab lists, so the step never sanctions an arbitrary list
-			HashSet<long> linked = (await Database.StaffInspection.GetDuplicates(db, player)).Select(d => d.UserID).Append(player).ToHashSet();
+			HashSet<long> linked = (await inspection.GetDuplicates(db, player)).Select(d => d.UserID).Append(player).ToHashSet();
 			if (!ids.All(linked.Contains))
 			{
 				return Result.Invalid("user_ids");

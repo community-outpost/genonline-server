@@ -16,13 +16,10 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 
 namespace GenOnlineService.Rest
 {
@@ -65,57 +62,18 @@ namespace GenOnlineService.Rest
 		// One rule with the list's search, which the "all players" row of the suggestions opens: a term the lookup takes is one
 		// the list takes too
 		public static (string? Term, Failure? Failure) ReadTerm(string? text) => StaffPlayerActions.ReadSearch(text);
-
-		public static async Task<StaffLookupResponse> LookupAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, string term, bool antiCheat, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			Database.StaffPlayerLookup players = await Database.StaffPlayerLists.LookupAsync(db, term, antiCheat, utcNow, MaxPlayers, cancellationToken);
-			Database.StaffMatchRow? match = long.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out long matchID) && matchID > 0
-				? await Database.StaffMatchLists.OneAsync(db, matchID, antiCheat, cancellationToken)
-				: null;
-
-			StaffLookupPlayer PlayerOf(Database.StaffPlayerRow row)
-			{
-				Database.StaffPlayerFacts facts = players.Facts[row.ID];
-				return new StaffLookupPlayer
-				{
-					Id = row.ID,
-					Name = row.Name,
-					Tag = PlayerTags.Of(row.NameTag),
-					State = row.State,
-					LastSignInAt = row.LastSignInAt,
-					Online = sessions.GetSharedDataForUser(row.ID) != null,
-					Banned = facts.Banned,
-					Muted = facts.Muted,
-					Flagged = facts.Flagged,
-					Watched = players.Watched.Contains(row.ID),
-					Matches = facts.Matches,
-					Rating = facts.Rating
-				};
-			}
-
-			return new StaffLookupResponse
-			{
-				IdPlayer = players.ByID is Database.StaffPlayerRow byID ? PlayerOf(byID) : null,
-				Match = match == null ? null : StaffMatchActions.SummaryOf(match),
-				Players = players.Named.Select(PlayerOf).ToArray(),
-				MorePlayers = players.MoreNamed
-			};
-		}
 	}
 
 	[ApiController]
 	[Authorize]
 	public sealed class StaffLookupController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly StaffLookupService m_lookup;
 		private readonly IAuthorizationService m_authorization;
-		private readonly SessionRegistry m_sessions;
 
-		public StaffLookupController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions)
+		public StaffLookupController(StaffLookupService lookup, IAuthorizationService authorization)
 		{
-			m_sessions = sessions;
-			m_dbFactory = dbFactory;
+			m_lookup = lookup;
 			m_authorization = authorization;
 		}
 
@@ -142,7 +100,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool antiCheat = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AnticheatReview))).Succeeded;
-			return RestResults.Ok(await StaffLookupActions.LookupAsync(m_dbFactory, m_sessions, term!, antiCheat, now, HttpContext.RequestAborted));
+			return RestResults.Ok(await m_lookup.LookupAsync(term!, antiCheat, now, HttpContext.RequestAborted));
 		}
 	}
 }
