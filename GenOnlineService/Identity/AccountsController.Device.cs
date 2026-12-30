@@ -61,7 +61,7 @@ namespace GenOnlineService.Identity
 			{
 				return LocalRedirect(ConfirmationPendingUrl(again));
 			}
-			if (!await Passkeys.HasSignInMethod(m_settings, DbFactory, user))
+			if (!await m_passwords.HasSignInMethod(user))
 			{
 				return LocalRedirect($"{PasskeyNewPath}?{ReturnUrlField}={Uri.EscapeDataString(again)}");
 			}

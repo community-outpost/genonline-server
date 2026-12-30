@@ -286,7 +286,7 @@ namespace GenOnlineService.Identity
 			}
 
 			byte[] id = Base64Url.DecodeFromChars(credentialId);
-			if (!await Passkeys.CanRemove(m_settings, DbFactory, user, id))
+			if (!await m_passwords.CanRemovePasskey(user, id))
 			{
 				return DeadEnd(400, "Passkey.Title", "Passkey.Last", "shield-alert", AccountPath, "Account.Back");
 			}

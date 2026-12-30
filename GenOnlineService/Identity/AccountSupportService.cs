@@ -25,7 +25,7 @@ namespace GenOnlineService.Identity
 {
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
-	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Rest.TokenService tokenService)
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -215,7 +215,7 @@ namespace GenOnlineService.Identity
 			string name = AccountErasure.TombstoneName();
 			user.Username = name;
 			user.UsernameNormalized = NameNormalizer.Normalize(name);
-			user.NameTag = await Database.DisplayNames.FreeTag(db, name, userID);
+			user.NameTag = await names.FreeTag(db, name, userID);
 			user.Email = null;
 			user.EmailNormalized = null;
 			user.EmailConfirmedAt = null;
@@ -304,6 +304,7 @@ namespace GenOnlineService.Identity
 	{
 		public static IServiceCollection AddAccountSupport(this IServiceCollection services) => services
 			.AddSingleton<UserRepository>()
+			.AddSingleton<Names.DisplayNameRepository>()
 			.AddSingleton<AccountSupportService>();
 	}
 }
