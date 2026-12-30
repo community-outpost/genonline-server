@@ -280,6 +280,8 @@ public partial class Lobby
         if (State != ELobbyState.INGAME || IsMovingAway || request.MatchId <= 0 || (ulong)request.MatchId != MatchID)
             return Task.FromResult<MatchRefereeDelivery?>(null);
         EnsureMatchRefereeLocked();
+        if (!m_refereeRoster.Contains(session.m_UserID))
+            return Task.FromResult(ObserverOrdersLocked(session, connection, request));
         if (RefereeSessionLocked(session.m_UserID) is not UserSession current || !ReferenceEquals(current, session)
             || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection))
             return Task.FromResult<MatchRefereeDelivery?>(null);
@@ -368,6 +370,17 @@ public partial class Lobby
             .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id, proves.TryGetValue(id, out var prove) ? prove : null))).ToArray();
         return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
+
+    // An observer never provides evidence. It hears the removals only while it still counts a removed player, so its own timers decide everything else.
+    private MatchRefereeDelivery? ObserverOrdersLocked(UserSession session, RealtimeConnection connection, ReportMatchHealthRequest request)
+    {
+        if (!WasEverMember(session.m_UserID) || session.IsRetired || MatchRefereeCapabilities.VersionOf(connection) < 1
+            || !ReferenceEquals(m_sessions.GetSessionFromUser(session.m_UserID, EUserSessionType.GameClient), session)
+            || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection)
+            || request.Peers?.Any(peer => peer != null && m_matchReferee!.IsRemoved(peer.UserId)) != true)
+            return null;
+        return new MatchRefereeDelivery([new MatchRefereeNotice(session, RefereeEventLocked(session.m_UserID))]);
+    }
 
     // The current game session of a roster player, seated or not.
     private UserSession? RefereeSessionLocked(long user) =>
