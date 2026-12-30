@@ -51,7 +51,7 @@ public sealed class MatchBridgeTable
     private static (long Low, long High) Key(long a, long b) => (Math.Min(a, b), Math.Max(a, b));
 
     public IReadOnlyList<MatchBridgeChange> Update(long reporter, IReadOnlyList<MatchPeerHealth> peers,
-        IReadOnlySet<long> active, IReadOnlySet<long> connected, DateTimeOffset now)
+        IReadOnlySet<long> active, IReadOnlySet<long> connected, DateTimeOffset now, IReadOnlySet<long>? observers = null)
     {
         if (!active.Contains(reporter) || !connected.Contains(reporter)) return [];
         List<MatchBridgeChange> changes = new();
@@ -85,8 +85,11 @@ public sealed class MatchBridgeTable
 
             // A bridge opens when gameplay stops arriving, a link reported down that still delivers over a relay or router needs none.
             // Silence on every link is ambiguous while the simulation is stalled.
-            bool distinctLoss = peer.SilentMs >= BridgeSilenceMs && (active.Count == 2 || peers.Any(other =>
-                other.UserId != peer.UserId && active.Contains(other.UserId) && other.SilentMs < MatchRefereeBoard.SilenceThresholdMs));
+            // An observer never decides whether two players get a bridge.
+            bool playersOnly = observers != null && !observers.Contains(reporter) && !observers.Contains(peer.UserId);
+            HashSet<long> judged = playersOnly ? active.Where(id => !observers!.Contains(id)).ToHashSet() : active.ToHashSet();
+            bool distinctLoss = peer.SilentMs >= BridgeSilenceMs && (judged.Count == 2 || peers.Any(other =>
+                other.UserId != peer.UserId && judged.Contains(other.UserId) && other.SilentMs < MatchRefereeBoard.SilenceThresholdMs));
             if (!distinctLoss || peer.BridgeAttempt > m_firstAttempt || m_nextAttempt == Int32.MaxValue) continue;
             OpenBridge(key, changes);
         }

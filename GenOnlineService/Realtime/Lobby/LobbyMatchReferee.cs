@@ -298,13 +298,8 @@ public partial class Lobby
             return Task.FromResult<MatchRefereeDelivery?>(null);
         }
 
-        Dictionary<long, UserSession> live = new();
-        foreach (long user in m_refereeRoster)
-        {
-            if (RefereeSessionLocked(user) is UserSession target && m_sessions.GetWebSocketForSession(target) != null)
-                live[user] = target;
-        }
-
+        Dictionary<long, UserSession> live = LiveRefereeSessionsLocked();
+        Dictionary<long, UserSession> observers = BridgeObserversLocked();
         MatchRefereeBoard board = m_matchReferee!;
         int previous = board.Removed.Count;
         int cleared = board.Cleared.Count;
@@ -337,11 +332,8 @@ public partial class Lobby
 
         List<MatchBridgeChange> bridgeChanges = new();
         foreach (long id in removed) bridgeChanges.AddRange(m_matchBridges.Remove(id));
-        HashSet<long> active = m_refereeRoster.Where(id => !board.IsRemoved(id)).ToHashSet();
-        HashSet<long> bridgeCapable = BridgeCapableUsers(active, m_refereeVersions);
-        HashSet<long> bridgeConnected = live.Keys.Where(bridgeCapable.Contains).ToHashSet();
-        if (bridgeCapable.Contains(session.m_UserID))
-            bridgeChanges.AddRange(m_matchBridges.Update(session.m_UserID, peers!, active, bridgeConnected, now));
+        HashSet<long> bridgeConnected = BridgeConnectedLocked(live);
+        bridgeChanges.AddRange(UpdateBridgesLocked(session.m_UserID, request.Peers, bridgeConnected, observers, now));
         HashSet<(long Low, long High)> routeReady = bridgeChanges.Where(change => !change.Opened).Select(change => (change.Low, change.High)).ToHashSet();
         // An accused player gets a bridge to each accuser, its signed frames over the bridge decide the accusation.
         foreach ((long accused, long accuser) in board.Confirming.ToArray())
@@ -366,20 +358,70 @@ public partial class Lobby
         foreach (long accused in board.Confirming.Select(pair => pair.Accused).Distinct().Where(live.ContainsKey))
             if (board.TakeProveFrame(accused, now) is (long, uint) prove) proves[accused] = prove;
         notify.UnionWith(proves.Keys);
+        foreach ((long id, UserSession observer) in observers) live[id] = observer;
         MatchRefereeNotice[] notices = notify.Where(live.ContainsKey)
             .Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id, proves.TryGetValue(id, out var prove) ? prove : null))).ToArray();
         return Task.FromResult<MatchRefereeDelivery?>(new MatchRefereeDelivery(notices));
     });
 
-    // An observer never provides evidence. It hears the removals only while it still counts a removed player, so its own timers decide everything else.
+    private Dictionary<long, UserSession> LiveRefereeSessionsLocked()
+    {
+        Dictionary<long, UserSession> live = new();
+        foreach (long user in m_refereeRoster)
+        {
+            if (RefereeSessionLocked(user) is UserSession target && m_sessions.GetWebSocketForSession(target) != null)
+                live[user] = target;
+        }
+        return live;
+    }
+
+    // Observers have no say in a removal but run the match in lockstep, so they need the frames of every player.
+    private Dictionary<long, UserSession> BridgeObserversLocked()
+    {
+        Dictionary<long, UserSession> observers = new();
+        foreach (LobbyMember member in Members)
+        {
+            if (ObserverSessionLocked(member.UserID) is UserSession session && m_sessions.GetWebSocketForSession(session) is RealtimeConnection connection
+                && MatchRefereeCapabilities.VersionOf(connection) >= 2)
+                observers[member.UserID] = session;
+        }
+        return observers;
+    }
+
+    private HashSet<long> BridgeConnectedLocked(Dictionary<long, UserSession> live) =>
+        BridgeCapableUsers(live.Keys.Where(id => !m_matchReferee!.IsRemoved(id)), m_refereeVersions);
+
+    private IReadOnlyList<MatchBridgeChange> UpdateBridgesLocked(long reporter, IEnumerable<MatchPeerHealth>? peers, HashSet<long> connected,
+        Dictionary<long, UserSession> observers, DateTimeOffset now)
+    {
+        HashSet<long> active = m_refereeRoster.Where(id => !m_matchReferee!.IsRemoved(id)).Concat(observers.Keys).ToHashSet();
+        return m_matchBridges.Update(reporter, peers?.Where(peer => peer != null).ToArray() ?? [], active,
+            connected.Concat(observers.Keys).ToHashSet(), now, observers.Keys.ToHashSet());
+    }
+
+    // An observer never provides evidence. It hears removals and bridge changes only while its report differs from them, so its own timers decide everything else.
     private MatchRefereeDelivery? ObserverOrdersLocked(UserSession session, RealtimeConnection connection, ReportMatchHealthRequest request)
     {
         if (!WasEverMember(session.m_UserID) || session.IsRetired || MatchRefereeCapabilities.VersionOf(connection) < 1
             || !ReferenceEquals(m_sessions.GetSessionFromUser(session.m_UserID, EUserSessionType.GameClient), session)
-            || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection)
-            || request.Peers?.Any(peer => peer != null && m_matchReferee!.IsRemoved(peer.UserId)) != true)
+            || !ReferenceEquals(m_sessions.GetWebSocketForSession(session), connection))
             return null;
-        return new MatchRefereeDelivery([new MatchRefereeNotice(session, RefereeEventLocked(session.m_UserID))]);
+        Dictionary<long, UserSession> live = LiveRefereeSessionsLocked();
+        Dictionary<long, UserSession> observers = BridgeObserversLocked();
+        IReadOnlyList<MatchBridgeChange> changes = [];
+        // Without a referee version of every player the match has no bridges.
+        if (observers.ContainsKey(session.m_UserID) && !m_refereeVersions.Any(entry => m_refereeRoster.Contains(entry.Key) && entry.Value < 1))
+            changes = UpdateBridgesLocked(session.m_UserID, request.Peers, BridgeConnectedLocked(live), observers, RefereeNow);
+        ApplyBridgeChangesLocked(changes);
+
+        HashSet<long> notify = changes.SelectMany(change => new[] { change.Low, change.High }).ToHashSet();
+        if (request.Peers?.Any(peer => peer != null && (m_matchReferee!.IsRemoved(peer.UserId)
+            || (observers.ContainsKey(session.m_UserID) && peer.BridgeAttempt != m_matchBridges.AttemptFor(session.m_UserID, peer.UserId)))) == true)
+            notify.Add(session.m_UserID);
+        if (notify.Count == 0) return null;
+        foreach ((long id, UserSession observer) in observers) live[id] = observer;
+        live[session.m_UserID] = session;
+        return new MatchRefereeDelivery(notify.Where(live.ContainsKey).Select(id => new MatchRefereeNotice(live[id], RefereeEventLocked(id))).ToArray());
     }
 
     // The current game session of a roster player, seated or not.
@@ -387,10 +429,15 @@ public partial class Lobby
         m_refereeRoster.Contains(user) && m_sessions.GetSessionFromUser(user, EUserSessionType.GameClient) is UserSession session
             && !session.IsRetired ? session : null;
 
+    // The current game session of an observer that still has its seat.
+    private UserSession? ObserverSessionLocked(long user) =>
+        !m_refereeRoster.Contains(user) && GetMemberFromUserID(user) is LobbyMember member && member.IsHuman() && member.Side == ClientFeatures.ObserverSide
+            && m_sessions.GetSessionFromUser(user, EUserSessionType.GameClient) is UserSession session && !session.IsRetired ? session : null;
+
     private bool BridgeEndpointLocked(long user, out RealtimeConnection? connection)
     {
         connection = null;
-        if (m_matchReferee == null || m_matchReferee.IsRemoved(user) || RefereeSessionLocked(user) is not UserSession session)
+        if (m_matchReferee == null || m_matchReferee.IsRemoved(user) || (RefereeSessionLocked(user) ?? ObserverSessionLocked(user)) is not UserSession session)
             return false;
         connection = m_sessions.GetWebSocketForSession(session);
         return connection != null && MatchRefereeCapabilities.VersionOf(connection) >= 2;
@@ -436,7 +483,7 @@ public partial class Lobby
     // A frame counts as delivered over the bridge only when the sender signed it for this match, user and slot and it is newer than the last one.
     private void NoteFrameProofLocked(long from, long to, MatchFrameProofRequest? proof)
     {
-        if (proof == null || m_matchReferee is not MatchRefereeBoard board || !board.IsNewFrame(from, to, proof.Frame) || !VerifiedLocked(from, proof))
+        if (proof == null || !m_refereeRoster.Contains(to) || m_matchReferee is not MatchRefereeBoard board || !board.IsNewFrame(from, to, proof.Frame) || !VerifiedLocked(from, proof))
             return;
         if (board.NoteVerifiedFrame(from, to, proof.Frame, RefereeNow)) MarkLiveDirty();
     }
