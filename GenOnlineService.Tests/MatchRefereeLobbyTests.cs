@@ -222,6 +222,73 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.Empty(Removed(lobby));
     }
 
+    // Two players remove the third one while an observer watches.
+    private async Task<Lobby> RemoveWatchedPlayerAsync(int observerVersion = 1)
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
+        MatchRefereeCapabilities.Set(m_sockets[98109], observerVersion);
+        Disconnect(98103);
+        for (int second = 0; second <= Budget; second++)
+        {
+            if (Removed(lobby).Count == 0)
+                Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103)));
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98109));
+            Tick();
+        }
+        Assert.Equal([98103L], Removed(lobby));
+        return lobby;
+    }
+
+    [Fact]
+    public async Task AnObserverHearsARemovalUntilItDroppedThePlayer()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        MatchRefereeNotice notice = Assert.Single(delivery!.Notices);
+        Assert.Equal(98109, notice.Session.m_UserID);
+        Assert.Equal((long)MatchID, notice.Event.MatchId);
+        Assert.Equal([98103L], notice.Event.Removed);
+        Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102)));
+    }
+
+    [Fact]
+    public async Task AnObserverThatLosesOnlyThePlayersKeepsItsOwnTimers()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        Assert.Null(await ReportAsync(lobby, 98109, Silent(98101), Silent(98102)));
+        Assert.Equal([98103L], Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverHearsARemovalAfterARestart()
+    {
+        Lobby restored = Restore(RoundTrip(await RemoveWatchedPlayerAsync()));
+        Connect(restored, 98109, 1);
+        MatchRefereeDelivery? delivery = await ReportAsync(restored, 98109, Ok(98101), Ok(98102), Silent(98103));
+        Assert.Equal([98103L], Assert.Single(delivery!.Notices).Event.Removed);
+    }
+
+    [Fact]
+    public async Task OnlyACurrentObserverOfTheMatchHearsARemoval()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        RealtimeConnection old = m_sockets[98109];
+        Connect(lobby, 98109, 1);
+        ReportMatchHealthRequest request = new() { MatchId = (long)MatchID, Frame = m_frame, Peers = [Silent(98103)] };
+        Assert.Null(await lobby.ReportMatchHealthAsync(m_sessions[98109], old, request));
+        Lobby other = Restore(Live((98110, 0)));
+        Connect(other, 98110, 1);
+        Assert.Null(await ReportAsync(lobby, 98110, Silent(98103)));
+    }
+
+    [Fact]
+    public async Task AnObserverWithoutARefereeVersionHearsNothing()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync(observerVersion: 0);
+        Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
