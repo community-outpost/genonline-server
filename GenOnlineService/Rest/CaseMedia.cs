@@ -22,7 +22,6 @@ using GenOnlineService.Service;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text.Json.Serialization;
 using GenOnlineService.Contracts;
@@ -213,6 +212,8 @@ namespace GenOnlineService.Rest
 			return null;
 		}
 
+		public static Failure TooLarge(string field, long max) => Result.Fail(RestCodes.TooLarge, new { Field = field, Max = max });
+
 		public static string FileUrl(long id) => $"/api/v1/admin/case-media/{id}/file";
 
 		public static CaseMediaView ViewOf(CaseMedia media, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseMediaView
@@ -234,61 +235,6 @@ namespace GenOnlineService.Rest
 			AddedBy = media.AddedByKind == AuditActorKinds.User && media.AddedByID is long by ? RealtimeMembers.StaffOf(by, names) : null
 		};
 
-		// Every media of the player on signals of the kinds, newest first, with the state of its signal and case. The rows outlive the case
-		// close, the lift of the sanction and the purge of the signal row, until CaseMediaRepository.PurgeExpired deletes them 90 days after what
-		// holds them ended.
-		public static async Task<(int Total, List<PlayerMediaItem> Items)> HistoryAsync(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken)
-		{
-			(int total, List<CaseMedia> rows) = await Database.CaseMediaStore.HistoryPage(db, userID, signalKinds, kind, skip, take, cancellationToken);
-
-			Dictionary<(string, long), CaseMediaRepository.SignalState> signals = new();
-			foreach (IGrouping<string, CaseMedia> group in rows.Where(m => m.SignalKind != null).GroupBy(m => m.SignalKind!))
-			{
-				foreach ((long id, CaseMediaRepository.SignalState state) in await Database.CaseMediaStore.SignalStatesAsync(db, group.Key, group.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken))
-				{
-					signals[(group.Key, id)] = state;
-				}
-			}
-			long?[] caseIDs = rows.Select(m => m.CaseID ?? SignalOf(signals, m)?.CaseID).Where(id => id != null).Distinct().ToArray();
-			Dictionary<long, ModerationCase> cases = caseIDs.Length == 0 ? [] : await Database.Cases.ByIDs(db, caseIDs, cancellationToken);
-			long?[] sanctionIDs = cases.Values.Select(c => c.SanctionID).Where(id => id != null).Distinct().ToArray();
-			Dictionary<long, Sanction> sanctions = sanctionIDs.Length == 0 ? [] : await Database.Moderation.SanctionsByID(db, sanctionIDs, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, rows.Where(m => m.AddedByKind == AuditActorKinds.User && m.AddedByID > 0).Select(m => m.AddedByID!.Value).ToHashSet());
-
-			DateTime now = DateTime.UtcNow;
-			List<PlayerMediaItem> items = new();
-			foreach (CaseMedia media in rows)
-			{
-				CaseMediaRepository.SignalState? signal = SignalOf(signals, media);
-				long? caseID = media.CaseID ?? signal?.CaseID;
-				CaseMediaContext context;
-				if (caseID is long id && cases.TryGetValue(id, out ModerationCase? decided))
-				{
-					Sanction? sanction = decided.SanctionID is long sid ? sanctions.GetValueOrDefault(sid) : null;
-					context = new CaseMediaContext
-					{
-						Status = decided.Status == ModerationCaseStatuses.Closed ? "closed" : "open",
-						CaseId = decided.ID,
-						Outcome = decided.Outcome,
-						ClosedAt = decided.ClosedAt,
-						SanctionId = decided.SanctionID,
-						SanctionType = sanction?.Type,
-						SanctionState = decided.SanctionID == null ? (decided.Outcome == ModerationCaseOutcomes.Sanctioned ? "deleted" : null) : sanction == null ? "deleted"
-							: sanction.LiftedAt != null ? "lifted" : sanction.ExpiresAt != null && sanction.ExpiresAt <= now ? "expired" : "active"
-					};
-				}
-				else
-				{
-					context = new CaseMediaContext { Status = media.SignalKind == null ? "unlinked" : signal == null ? "unknown" : signal.Waiting ? "waiting" : "reviewed" };
-				}
-				items.Add(new PlayerMediaItem { Media = ViewOf(media, names), Case = context });
-			}
-			return (total, items);
-		}
-
-		private static CaseMediaRepository.SignalState? SignalOf(Dictionary<(string, long), CaseMediaRepository.SignalState> signals, CaseMedia media) =>
-			media.SignalKind is string kind && media.SignalID is long id ? signals.GetValueOrDefault((kind, id)) : null;
-
 		public sealed record PlayerSignal
 		{
 			public string Kind { get; init; } = "";
@@ -304,47 +250,6 @@ namespace GenOnlineService.Rest
 		}
 
 		public const int MaxSignalsListed = 100;
-
-		// The player's open and past signals of the kinds, newest first, for linking a media to one
-		public static async Task<List<PlayerSignal>> SignalsOfAsync(AppDbContext db, long userID, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
-		{
-			List<PlayerSignal> found = new();
-			foreach (string kind in kinds)
-			{
-				found.AddRange((await Database.CaseMediaStore.SignalRowsOf(db, kind, userID, MaxSignalsListed, cancellationToken))
-					.Select(r => new PlayerSignal { Kind = kind, Id = r.Id, At = r.At, Waiting = r.Waiting, CaseId = r.CaseId, MatchId = r.MatchId, Category = r.Category }));
-			}
-			return found.OrderByDescending(s => s.At).Take(MaxSignalsListed).ToList();
-		}
-
-		// The case that decided the signal, read under the player's lock of Cases.Close: a close that ran meanwhile has set it, and a close
-		// that comes later waits and then finds the media row. Runs inside the caller's transaction.
-		private static async Task<long?> LockedCaseOfAsync(AppDbContext db, long userID, string signalKind, long signalID, CancellationToken cancellationToken)
-		{
-			await Database.Cases.LockPlayer(db, userID, cancellationToken);
-			return (await Database.CaseMediaStore.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID)?.CaseID;
-		}
-
-		// Links a media of the player only to a signal of the player; the caller checked the permission for the signal kind
-		public static async Task<bool> LinkAsync(AppDbContext db, CaseMedia media, string signalKind, long signalID, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
-		{
-			long? caseID;
-			await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
-			{
-				caseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken);
-				int linked = await Database.CaseMediaStore.LinkUnlinked(db, media.ID, signalKind, signalID, caseID, cancellationToken);
-				if (linked == 0)
-				{
-					return false;
-				}
-				await transaction.CommitAsync(cancellationToken);
-			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaLink, AuditTargetKinds.User, media.UserID, null, new
-			{
-				signal_kind = signalKind, signal_id = signalID, case_id = caseID, media_id = media.ID, kind = media.Kind, token_id = tokenID
-			});
-			return true;
-		}
 
 		// Reads the optional fields of an upload; the failure names the field
 		public static Failure? ReadFields(IFormCollection form, out string? caption, out long matchID, out double? atS)
@@ -375,63 +280,6 @@ namespace GenOnlineService.Rest
 			}
 			return null;
 		}
-
-		// The row comes after the file, so a listed media always has its file; a file whose row failed is deleted again
-		public static async Task<CaseMedia> AddAsync(AppDbContext db, IMatchDataStore store, CaseMedia media, byte[] bytes, Database.ModerationActor actor, CancellationToken cancellationToken)
-		{
-			await store.PutAsync(media.ObjectKey, new StoredObject(bytes, media.ContentType), cancellationToken);
-			try
-			{
-				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-				if (media.SignalKind is string signalKind && media.SignalID is long signalID)
-				{
-					// the case may have closed while the file was written
-					media.CaseID = await LockedCaseOfAsync(db, media.UserID, signalKind, signalID, cancellationToken) ?? media.CaseID;
-				}
-				Database.CaseMediaStore.Add(db, media);
-				await db.SaveChangesAsync(cancellationToken);
-				await transaction.CommitAsync(cancellationToken);
-				db.ChangeTracker.Clear();
-			}
-			catch
-			{
-				await DeleteFileAsync(store, media, CancellationToken.None);
-				throw;
-			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaAdd, AuditTargetKinds.User, media.UserID, null, new
-			{
-				signal_kind = media.SignalKind, signal_id = media.SignalID, media_id = media.ID, kind = media.Kind, content_type = media.ContentType, size_bytes = media.SizeBytes,
-				match_id = media.MatchID > 0 ? media.MatchID : (long?)null, source = media.Source, external_media_id = media.ExternalMediaID, token_id = media.AddedByTokenID
-			});
-			return media;
-		}
-
-		// The row goes first: a file left behind by a failed delete is private and listed nowhere
-		public static async Task DeleteAsync(AppDbContext db, IMatchDataStore? store, CaseMedia media, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
-		{
-			await Database.CaseMediaStore.Delete(db, media.ID, cancellationToken);
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaDelete, AuditTargetKinds.User, media.UserID, null, new
-			{
-				signal_kind = media.SignalKind, signal_id = media.SignalID, media_id = media.ID, kind = media.Kind, caption = media.Caption, source = media.Source,
-				external_media_id = media.ExternalMediaID, added_by_id = media.AddedByID, token_id = tokenID
-			});
-			if (store != null)
-			{
-				await DeleteFileAsync(store, media, cancellationToken);
-			}
-		}
-
-		private static async Task DeleteFileAsync(IMatchDataStore store, CaseMedia media, CancellationToken cancellationToken)
-		{
-			try
-			{
-				await store.DeleteAsync(media.ObjectKey, cancellationToken);
-			}
-			catch (Exception ex)
-			{
-				AppLog.For(typeof(CaseMediaActions)).LogWarning("Case media {MediaID}: the file {Key} could not be deleted: {Error}", media.ID, media.ObjectKey, ex.Message);
-			}
-		}
 	}
 
 	// Staff add, read and remove the videos and screenshots of a case. A report's media is for any staff member, the other kinds need
@@ -441,15 +289,15 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class CaseMediaController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly CaseMediaService m_media;
 		private readonly IAuthorizationService m_authorization;
 		private readonly CaseMediaSettings m_settings;
 
-		public CaseMediaController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, IServiceProvider services)
+		public CaseMediaController(CaseMediaService media, IAuthorizationService authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_media = media;
 			m_authorization = authorization;
-			m_settings = services.GetService<CaseMediaSettings>() ?? CaseMediaSettings.Off;
+			m_settings = media.Settings;
 		}
 
 		// a person: a service account token reviews no signals
@@ -478,10 +326,12 @@ namespace GenOnlineService.Rest
 			return kinds;
 		}
 
-		private static IActionResult Forbidden(string? signalKind) =>
-			RestResults.Fail(Result.Forbidden(signalKind != null && CaseSignalKinds.NeedsAntiCheatReview(signalKind) ? Permissions.AnticheatReview : Permissions.ModerationKick));
+		private static Failure Forbidden(string? signalKind) =>
+			Result.Forbidden(signalKind != null && CaseSignalKinds.NeedsAntiCheatReview(signalKind) ? Permissions.AnticheatReview : Permissions.ModerationKick);
 
-		private static IActionResult TooLarge(string field, long max) => RestResults.Fail(Result.Fail(RestCodes.TooLarge, new { Field = field, Max = max }));
+		private static IActionResult TooLarge(string field, long max) => RestResults.Fail(CaseMediaActions.TooLarge(field, max));
+
+		private static IActionResult Fail<T>(Result<T> result) where T : class => RestResults.Fail(new Failure(result.Code!, result.Params!));
 
 		[EndpointSummary("Adds a video or screenshot to a signal of the player's case, or to the player only.")]
 		[EndpointDescription("A multipart/form-data body: signal_kind and signal_id name a signal of the player (leave both out for a media of the player only, at most 200), kind is screenshot or video, file is a PNG, JPEG or WebP screenshot or an MP4 or WebM video (the type is read from the file's first bytes). "
@@ -551,7 +401,7 @@ namespace GenOnlineService.Rest
 			}
 			if (!await MayWorkOnAsync(signalKind))
 			{
-				return Forbidden(signalKind);
+				return RestResults.Fail(Forbidden(signalKind));
 			}
 			string? kind = form["kind"].FirstOrDefault();
 			if (!CaseMediaKinds.IsKnown(kind))
@@ -582,54 +432,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("file");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMediaRepository.SignalState? signal = null;
-			if (signalKind != null)
-			{
-				signal = (await Database.CaseMediaStore.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID);
-				if (signal == null || signal.UserID != userID)
-				{
-					return RestResults.NotFound("signal");
-				}
-				if (await Database.CaseMediaStore.CountOf(db, signalKind, signalID, cancellationToken) >= CaseMediaRepository.MaxPerSignal)
-				{
-					return TooLarge("signal", CaseMediaRepository.MaxPerSignal);
-				}
-			}
-			else
-			{
-				if (userID <= 0 || !await Database.Users.Exists(db, userID))
-				{
-					return RestResults.NotFound("user");
-				}
-				if (await Database.CaseMediaStore.CountUnlinked(db, userID, cancellationToken) >= CaseMediaRepository.MaxUnlinkedPerPlayer)
-				{
-					return TooLarge("player", CaseMediaRepository.MaxUnlinkedPerPlayer);
-				}
-			}
-			Database.ModerationActor actor = CallerActors.Of(User);
-			CaseMedia media = new CaseMedia
-			{
-				UserID = userID,
-				SignalKind = signalKind,
-				SignalID = signalKind == null ? null : signalID,
-				Kind = type.Kind,
-				ObjectKey = $"{CaseMediaSettings.Prefix}{userID}/{Guid.NewGuid():N}.{type.Extension}",
-				ContentType = type.ContentType,
-				SizeBytes = bytes.LongLength,
-				Caption = caption,
-				MatchID = matchID,
-				AtS = atS,
-				Source = CaseMediaSources.Staff,
-				CaseID = signal?.CaseID,
-				AddedAt = DateTime.UtcNow,
-				AddedByKind = actor.Kind,
-				AddedByID = actor.UserID,
-				AddedByTokenID = ApiTokenPrincipals.TokenID(User)
-			};
-			await CaseMediaActions.AddAsync(db, store, media, bytes, actor, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { actor.UserID ?? 0 });
-			return RestResults.Created(CaseMediaActions.ViewOf(media, names));
+			var upload = new NewCaseMedia(userID, signalKind, signalID, type.Kind, type.ContentType, type.Extension, bytes, caption, matchID, atS);
+			Result<CaseMediaView> added = await m_media.AddAsync(store, upload, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken);
+			return added.Ok ? RestResults.Created(added.Data!) : Fail(added);
 		}
 
 		[EndpointSummary("Reads the file of a case video or screenshot.")]
@@ -644,18 +449,14 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			CaseMedia? media;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken))
-			{
-				media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
-			}
+			CaseMedia? media = await m_media.GetAsync(mediaID, cancellationToken);
 			if (media == null)
 			{
 				return RestResults.NotFound("media");
 			}
 			if (!await MayWorkOnAsync(media.SignalKind))
 			{
-				return Forbidden(media.SignalKind);
+				return RestResults.Fail(Forbidden(media.SignalKind));
 			}
 			IMatchDataStore? store = m_settings.Store;
 			if (store == null)
@@ -707,19 +508,13 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(invalid.Value);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
+			Result<PlayerMediaPage> read = await m_media.HistoryAsync(CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), userID, kinds, kind, page, cancellationToken);
+			if (!read.Ok)
 			{
-				return RestResults.NotFound("user");
+				return Fail(read);
 			}
-			(int total, List<PlayerMediaItem> items) = await CaseMediaActions.HistoryAsync(db, userID, kinds, kind, page.Skip, page.PerPage, cancellationToken);
-			// the list hands out the evidence, so every read is audited, as a case read is
-			await Database.Moderation.LogAction(db, CallerActors.Of(User), ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
-			{
-				list = "media", kind, page = page.Page, per_page = page.PerPage, signal_kinds = kinds, shown = items.Count, token_id = ApiTokenPrincipals.TokenID(User)
-			});
-			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			return RestResults.Ok(new PlayerMediaResponse { Media = items });
+			Paging.WriteOffsetHeaders(HttpContext, page, read.Data!.Total);
+			return RestResults.Ok(new PlayerMediaResponse { Media = read.Data.Items });
 		}
 
 		[EndpointSummary("Lists the player's open and past signals that a media can be linked to, newest first.")]
@@ -735,17 +530,8 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			List<CaseMediaActions.PlayerSignal> signals = await CaseMediaActions.SignalsOfAsync(db, userID, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, CallerActors.Of(User), ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
-			{
-				list = "signals", signal_kinds = kinds, shown = signals.Count, token_id = ApiTokenPrincipals.TokenID(User)
-			});
-			return RestResults.Ok(new PlayerSignalsResponse { Signals = signals });
+			Result<PlayerSignalsResponse> read = await m_media.SignalsAsync(CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), userID, kinds, cancellationToken);
+			return read.Ok ? RestResults.Ok(read.Data!) : Fail(read);
 		}
 
 		[EndpointSummary("Links a video or screenshot of the player only to one of the player's signals.")]
@@ -780,35 +566,10 @@ namespace GenOnlineService.Rest
 			}
 			if (!await MayWorkAsync(request.SignalKind!))
 			{
-				return Forbidden(request.SignalKind);
+				return RestResults.Fail(Forbidden(request.SignalKind));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMedia? media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
-			if (media == null)
-			{
-				return RestResults.NotFound("media");
-			}
-			if (media.SignalKind != null)
-			{
-				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
-			}
-			long signalID = request.SignalId.Value;
-			CaseMediaRepository.SignalState? signal = (await Database.CaseMediaStore.SignalStatesAsync(db, request.SignalKind!, [signalID], cancellationToken)).GetValueOrDefault(signalID);
-			if (signal == null || signal.UserID != media.UserID)
-			{
-				return RestResults.NotFound("signal");
-			}
-			if (await Database.CaseMediaStore.CountOf(db, request.SignalKind!, signalID, cancellationToken) >= CaseMediaRepository.MaxPerSignal)
-			{
-				return TooLarge("signal", CaseMediaRepository.MaxPerSignal);
-			}
-			if (!await CaseMediaActions.LinkAsync(db, media, request.SignalKind!, signalID, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken))
-			{
-				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
-			}
-			CaseMedia linked = await Database.CaseMediaStore.GetExisting(db, mediaID, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { linked.AddedByID ?? 0 });
-			return RestResults.Ok(CaseMediaActions.ViewOf(linked, names));
+			Result<CaseMediaView> linked = await m_media.LinkAsync(CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), mediaID, request.SignalKind!, request.SignalId.Value, cancellationToken);
+			return linked.Ok ? RestResults.Ok(linked.Data!) : Fail(linked);
 		}
 
 		[EndpointSummary("Removes a video or screenshot from a case, with its file.")]
@@ -822,24 +583,10 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			CaseMedia? media = await Database.CaseMediaStore.Get(db, mediaID, cancellationToken);
-			if (media == null)
-			{
-				return RestResults.NotFound("media");
-			}
-			if (!await MayWorkOnAsync(media.SignalKind))
-			{
-				return Forbidden(media.SignalKind);
-			}
-			// evidence goes for good: the one who added it takes it back, anyone else needs the right to delete sanction records
-			bool own = media.AddedByKind == AuditActorKinds.User && media.AddedByID != null && media.AddedByID == Account;
-			if (!own && !(await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.SanctionsDelete))).Succeeded)
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.SanctionsDelete));
-			}
-			await CaseMediaActions.DeleteAsync(db, m_settings.Store, media, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken);
-			return NoContent();
+			Result<Empty> deleted = await m_media.DeleteAsync(CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), mediaID,
+				async signalKind => await MayWorkOnAsync(signalKind) ? null : Forbidden(signalKind),
+				async permission => (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(permission))).Succeeded ? null : Result.Forbidden(permission), cancellationToken);
+			return deleted.Ok ? NoContent() : Fail(deleted);
 		}
 	}
 }

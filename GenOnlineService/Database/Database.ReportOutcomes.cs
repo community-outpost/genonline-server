@@ -34,12 +34,5 @@ namespace Database
 	public static class ReportOutcomeQueries
 	{
 		public const int ListLimit = 100;
-
-		// shortcut: the queries live on ReporterRepository; these forward to one shared instance for the callers that do not take it by
-		// constructor yet, delete a line when its last caller does
-		private static readonly ReporterRepository s_reporters = new();
-
-		public static Task<List<ReporterReport>> Mine(AppDbContext db, long reporterID, int limit = ListLimit, CancellationToken cancellationToken = default) => s_reporters.Mine(db, reporterID, limit, cancellationToken);
-		public static Task<List<ReporterReport>> DecidedBy(AppDbContext db, long caseID, CancellationToken cancellationToken = default) => s_reporters.DecidedBy(db, caseID, cancellationToken);
 	}
 }

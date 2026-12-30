@@ -266,7 +266,7 @@ namespace GenOnlineService
 				await using AppDbContext db = await OpenDatabase();
 				Program.g_Config ??= WebApplication.CreateBuilder(Array.Empty<string>()).Configuration;
 				S3CredentialManager.Initialize();
-				EvidenceResult result = await Database.SanctionEvidenceStore.HoldMatchScreenshots(db, S3CredentialManager.Store, sanctionID, matchID, ParseActor(parsed), DateTime.UtcNow);
+				EvidenceResult result = await new SanctionEvidenceRepository().HoldMatchScreenshots(db, S3CredentialManager.Store, sanctionID, matchID, ParseActor(parsed), DateTime.UtcNow);
 				switch (result.Outcome)
 				{
 					case EvidenceOutcome.Held:

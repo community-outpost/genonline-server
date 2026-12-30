@@ -22,7 +22,6 @@ using GenOnlineService.Realtime;
 using GenOnlineService.Rules;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
@@ -292,8 +291,6 @@ namespace GenOnlineService.Rest
 
 	public static class CaseActions
 	{
-		// shortcut: the queue is built and paged in memory, fine for hundreds of players with waiting signals; page in the database past that
-		private const int MatchesShown = 10;
 		public const int PriorCasesShown = 20;
 
 		private static readonly Dictionary<string, int> s_weights = new(StringComparer.Ordinal)
@@ -317,87 +314,7 @@ namespace GenOnlineService.Rest
 		internal static IEnumerable<Database.CaseQueueEntry> Ordered(IEnumerable<Database.CaseQueueEntry> rows, IReadOnlySet<long>? first = null) =>
 			rows.OrderByDescending(e => first?.Contains(e.UserID) == true).ThenByDescending(e => PriorityOf(e.Waiting)).ThenBy(e => e.FirstAt ?? DateTime.MaxValue).ThenBy(e => e.UserID);
 
-		private static HashSet<long> EscalatedOf(Dictionary<long, ModerationCase> claims) => claims.Values.Where(c => c.EscalatedAt != null).Select(c => c.UserID).ToHashSet();
-
-		public static async Task<(int Total, CasesResponse Response)> QueueAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, string claimed, int skip, int take, CancellationToken cancellationToken, string escalated = "all", bool senior = false)
-		{
-			Dictionary<long, Database.CaseQueueEntry> entries = await Database.Cases.Queue(db, kinds, cancellationToken);
-			long[] ids = entries.Keys.ToArray();
-			Dictionary<long, ModerationCase> claims = await Database.Cases.OpenOf(db, ids, cancellationToken);
-
-			DateTime now = DateTime.UtcNow;
-			IEnumerable<Database.CaseQueueEntry> rows = entries.Values;
-			if (claimed == "mine")
-			{
-				rows = rows.Where(e => claims.TryGetValue(e.UserID, out ModerationCase? c) && c.ClaimedByID == me);
-			}
-			else if (claimed == "unclaimed")
-			{
-				rows = rows.Where(e => !claims.TryGetValue(e.UserID, out ModerationCase? c) || !Database.Cases.IsLive(c, now));
-			}
-			HashSet<long> escalatedIDs = EscalatedOf(claims);
-			if (escalated == "only")
-			{
-				rows = rows.Where(e => escalatedIDs.Contains(e.UserID));
-			}
-			else if (escalated == "exclude")
-			{
-				rows = rows.Where(e => !escalatedIDs.Contains(e.UserID));
-			}
-			List<Database.CaseQueueEntry> ordered = Ordered(rows, senior ? escalatedIDs : null).ToList();
-			List<Database.CaseQueueEntry> page = ordered.Skip(skip).Take(take).ToList();
-			long[] pageIDs = page.Select(e => e.UserID).ToArray();
-
-			Dictionary<long, DateTime> created = await Database.Users.CreatedAtOf(db, pageIDs, cancellationToken);
-			HashSet<long> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			HashSet<long> muted = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			Dictionary<long, int> prior = await Database.Cases.ClosedCountsOf(db, pageIDs, cancellationToken);
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, pageIDs
-				.Concat(page.SelectMany(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? new[] { c.ClaimedByID ?? 0, c.EscalatedByID ?? 0 } : [])).Where(id => id > 0).ToHashSet());
-
-			return (ordered.Count, new CasesResponse
-			{
-				Cases = page.Select(e =>
-				{
-					ModerationCase? claim = claims.GetValueOrDefault(e.UserID);
-					return new CaseQueueRow
-					{
-						Player = RealtimeMembers.StaffOf(e.UserID, names),
-						AccountCreatedAt = created.GetValueOrDefault(e.UserID),
-						Banned = banned.Contains(e.UserID),
-						Muted = muted.Contains(e.UserID),
-						PriorCases = prior.GetValueOrDefault(e.UserID),
-						Waiting = e.Waiting,
-						FirstAt = e.FirstAt,
-						LastAt = e.LastAt,
-						ClaimedBy = claim?.ClaimedByID is long by ? RealtimeMembers.StaffOf(by, names) : null,
-						ClaimedAt = claim?.ClaimedAt,
-						ClaimExpired = claim?.ClaimedByID != null && !Database.Cases.IsLive(claim, now),
-						Escalation = CaseEscalation.Of(claim, names),
-						Priority = PriorityOf(e.Waiting)
-					};
-				}).ToArray()
-			});
-		}
-
-		// Only the first candidates are tried, so a call answers empty when all of them were claimed between the queue read and the claim
-		private const int ClaimNextCandidates = 50;
-
-		// claimed=mine answers the caller's own first claimed case and claims nothing
-		public static async Task<ModerationCase?> ClaimNextAsync(AppDbContext db, IReadOnlyCollection<string> kinds, long me, bool mine, CancellationToken cancellationToken, bool senior = false)
-		{
-			Dictionary<long, Database.CaseQueueEntry> entries = await Database.Cases.Queue(db, kinds, cancellationToken);
-			Dictionary<long, ModerationCase> claims = await Database.Cases.OpenOf(db, entries.Keys.ToArray(), cancellationToken);
-			if (mine)
-			{
-				return Ordered(entries.Values.Where(e => claims.TryGetValue(e.UserID, out ModerationCase? c) && c.ClaimedByID == me)).Select(e => claims[e.UserID]).FirstOrDefault();
-			}
-			DateTime now = DateTime.UtcNow;
-			HashSet<long> escalated = EscalatedOf(claims);
-			long[] candidates = Ordered(entries.Values.Where(e => (!claims.TryGetValue(e.UserID, out ModerationCase? c) || !Database.Cases.IsLive(c, now)) && (senior || !escalated.Contains(e.UserID))), senior ? escalated : null)
-				.Take(ClaimNextCandidates).Select(e => e.UserID).ToArray();
-			return await Database.Cases.ClaimNext(db, candidates, kinds, me, now, senior, cancellationToken);
-		}
+		internal static HashSet<long> EscalatedOf(Dictionary<long, ModerationCase> claims) => claims.Values.Where(c => c.EscalatedAt != null).Select(c => c.UserID).ToHashSet();
 
 		internal static Failure? ReadKinds(IReadOnlyList<string> allowed, string? kind, out List<string> kinds)
 		{
@@ -425,93 +342,6 @@ namespace GenOnlineService.Rest
 			return claimed is null or "unclaimed" or "mine" ? null : Result.Invalid("claimed");
 		}
 
-		public static async Task<CaseResponse> DetailAsync(AppDbContext db, long userID, ModerationCase? decided, IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
-		{
-			List<Database.CaseSignalRow> rows = await Database.Cases.Signals(db, userID, decided?.ID, kinds, cancellationToken);
-			ModerationCase? shown = decided ?? await Database.Cases.GetOpen(db, userID, cancellationToken);
-			List<ModerationCase> history = await Database.Cases.History(db, userID, PriorCasesShown, cancellationToken);
-
-			Dictionary<long, Database.Chat.ReportEvidence> evidence = rows.Where(r => r.Report != null).ToDictionary(r => r.ID, r => Database.Chat.ReadEvidence(r.Report!));
-			HashSet<long> people = [userID];
-			people.UnionWith(rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID));
-			people.UnionWith(evidence.Values.SelectMany(e => e.SenderIDs));
-			long[] eacIDs = rows.Where(r => r.Kind == AntiCheatReviewKinds.Eac).Select(r => r.ID).ToArray();
-			Dictionary<long, List<AnticheatEacWitness>> witnesses = await Database.AntiCheat.EacWitnessesOf(db, eacIDs, cancellationToken);
-			people.UnionWith(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId));
-			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0, c.EscalatedByID ?? 0 }).Where(id => id > 0));
-			Dictionary<Database.CaseSignalKey, List<CaseMedia>> media = await Database.CaseMediaStore.Of(db, rows.Select(r => new Database.CaseSignalKey(r.Kind, r.ID)).ToArray(), cancellationToken);
-			people.UnionWith(media.Values.SelectMany(list => list).Where(m => m.AddedByKind == AuditActorKinds.User && m.AddedByID > 0).Select(m => m.AddedByID!.Value));
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, people);
-			long[] reporterIDs = rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID).Concat(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId)).Distinct().ToArray();
-			Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, reporterIDs, cancellationToken);
-			long[] lineIDs = evidence.Values.SelectMany(e => (e.Message == null ? e.Messages.Concat(e.MatchMessages) : e.Before.Append(e.Message).Concat(e.After))).Select(m => m.ID).Distinct().ToArray();
-			Dictionary<long, string> translations = await Database.Chat.TranslationsOf(db, lineIDs, cancellationToken);
-
-			long[] ruleIDs = rows.Where(r => r.RuleMatch != null).Select(r => r.RuleMatch!.RuleID).Distinct().ToArray();
-			Dictionary<long, string> ruleNames = await RuleStore.NamesOf(db, ruleIDs, cancellationToken);
-
-			List<MatchResponse> matches = new();
-			foreach (long matchID in rows.Where(r => r.MatchID > 0).Select(r => r.MatchID!.Value).Distinct().Take(MatchesShown))
-			{
-				MatchHistory_Entry? entry = await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, matchID, cancellationToken);
-				if (entry != null)
-				{
-					Dictionary<long, (string Name, int Tag)> tags = await Database.DisplayNames.GetBulk(db, MatchResponse.UserIdsOf(entry).ToHashSet());
-					matches.Add(MatchResponse.Of(entry, tags.ToDictionary(pair => pair.Key, pair => pair.Value.Tag)));
-				}
-			}
-
-			return new CaseResponse
-			{
-				Player = RealtimeMembers.StaffOf(userID, names),
-				// the case on screen is no earlier case
-				Standing = await StandingAsync(db, userID, history.Where(c => c.ID != shown?.ID).ToList(), names, cancellationToken),
-				Case = shown == null ? null : SummaryOf(shown, names),
-				SanctionsSinceSignal = await SanctionsSinceAsync(db, userID, rows, shown, cancellationToken),
-				Signals = rows.Select(r => SignalOf(r, evidence, names, ruleNames, witnesses, scores, translations) with
-				{
-					Media = media.TryGetValue(new Database.CaseSignalKey(r.Kind, r.ID), out List<CaseMedia>? found) ? found.Select(m => CaseMediaActions.ViewOf(m, names)).ToArray() : null
-				}).ToArray(),
-				Matches = matches
-			};
-		}
-
-		private static async Task<IReadOnlyList<CaseSanction>> SanctionsSinceAsync(AppDbContext db, long userID, List<Database.CaseSignalRow> rows, ModerationCase? shown, CancellationToken cancellationToken)
-		{
-			DateTime[] times = rows.Select(r => r.At).OfType<DateTime>().ToArray();
-			if (times.Length == 0)
-			{
-				return [];
-			}
-			DateTime since = times.Min();
-			DateTime until = shown?.ClosedAt ?? DateTime.MaxValue;
-			long? own = shown?.SanctionID;
-			// the same standing rule as the reporter score, so the banner and the score agree
-			List<Sanction> standing = (await Database.Moderation.SanctionsBetween(db, userID, since, until, own, cancellationToken))
-				.Where(Database.ReporterScores.Standing).ToList();
-			HashSet<long> lifted = await Database.ReporterScores.LiftedOnAppeal(db, standing.Select(s => s.ID).ToArray(), cancellationToken);
-			return standing.Where(s => !lifted.Contains(s.ID))
-				.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason, CreatedAt = s.CreatedAt }).ToArray();
-		}
-
-		private static async Task<CaseStanding> StandingAsync(AppDbContext db, long userID, List<ModerationCase> history, Dictionary<long, (string Name, int Tag)> names, CancellationToken cancellationToken)
-		{
-			DateTime now = DateTime.UtcNow;
-			(DateTime CreatedAt, DateTime? LastSignInAt)? user = await Database.Users.SignUpAndSignInOf(db, userID, cancellationToken);
-			List<Sanction> sanctions = await Database.Moderation.SanctionsOf(db, userID, cancellationToken);
-			int openAppeals = await Database.Appeals.OpenCountOf(db, userID, cancellationToken);
-			return new CaseStanding
-			{
-				AccountCreatedAt = user?.CreatedAt ?? DateTime.UnixEpoch,
-				LastSignInAt = user?.LastSignInAt,
-				ActiveSanctions = sanctions.Where(s => s.Type != SanctionTypes.Kick && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now))
-					.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason, CreatedAt = s.CreatedAt }).ToArray(),
-				Sanctions = sanctions.Count,
-				OpenAppeals = openAppeals,
-				PriorCases = history.Select(c => SummaryOf(c, names)).ToArray()
-			};
-		}
-
 		internal static CaseSummary SummaryOf(ModerationCase c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseSummary
 		{
 			Id = c.ID,
@@ -529,7 +359,7 @@ namespace GenOnlineService.Rest
 			SanctionId = c.SanctionID
 		};
 
-		private static CaseSignal SignalOf(Database.CaseSignalRow row, Dictionary<long, Database.Chat.ReportEvidence> evidence, IReadOnlyDictionary<long, (string Name, int Tag)> names, IReadOnlyDictionary<long, string> ruleNames,
+		internal static CaseSignal SignalOf(Database.CaseSignalRow row, Dictionary<long, Database.Chat.ReportEvidence> evidence, IReadOnlyDictionary<long, (string Name, int Tag)> names, IReadOnlyDictionary<long, string> ruleNames,
 			IReadOnlyDictionary<long, List<AnticheatEacWitness>> witnesses, IReadOnlyDictionary<long, Database.ReporterScore> scores, IReadOnlyDictionary<long, string> translations)
 		{
 			CaseSignal signal = new CaseSignal { Kind = row.Kind, Id = row.ID, At = row.At, MatchId = row.MatchID, LobbyId = row.LobbyID };
@@ -597,15 +427,6 @@ namespace GenOnlineService.Rest
 			};
 		}
 
-		// A reporter who is online learns the outcome now, the others read it from their report list
-		internal static async Task TellReportersAsync(AppDbContext db, long caseID, CancellationToken cancellationToken = default)
-		{
-			foreach (Database.ReporterReport report in await Database.ReportOutcomeQueries.DecidedBy(db, caseID, cancellationToken))
-			{
-				RealtimeOut.Fire(RealtimeOut.User(report.ReporterID).ReportOutcome(ReportOutcomeEvent.Of(report)));
-			}
-		}
-
 		internal static Failure? Validate(CloseCaseRequest? request, IReadOnlyCollection<string> allowed)
 		{
 			if (request?.Signals == null || request.Signals.Count == 0 || request.Signals.Count > 500)
@@ -645,16 +466,16 @@ namespace GenOnlineService.Rest
 	[AllowSignInCookie]
 	public sealed class CasesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly CaseService m_cases;
 		private readonly IAuthorizationService m_authorization;
-		private readonly SanctionService m_sanctions;
 
-		public CasesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SanctionService sanctions)
+		public CasesController(CaseService cases, IAuthorizationService authorization)
 		{
-			m_sanctions = sanctions;
-			m_dbFactory = dbFactory;
+			m_cases = cases;
 			m_authorization = authorization;
 		}
+
+		private static IActionResult Answer<T>(Result<T> result) where T : class => result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 
 		// Claims, notices and decisions name a person, so a service account token has no kinds to review
 		private long? Account => RoleRules.AccountOf(CallerActors.Of(User));
@@ -716,13 +537,11 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(invalid.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			(int total, CasesResponse response) = await CaseActions.QueueAsync(db, kinds, Me, claimed, page.Skip, page.PerPage, HttpContext.RequestAborted, escalated, await SeniorAsync());
+			(int total, CasesResponse response) = await m_cases.ListAsync(kinds, Me, claimed, escalated, await SeniorAsync(), page.Skip, page.PerPage, HttpContext.RequestAborted);
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(response);
 		}
 
-		// Shows chat and anti-cheat evidence of a player, so every read is audited
 		[EndpointSummary("Reads what waits about one player, with its evidence, matches and the player's standing.")]
 		[ProducesResponseType<CaseResponse>(StatusCodes.Status200OK)]
 		[RequirePermission(PermissionGroups.Cases)]
@@ -734,15 +553,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			await Database.Cases.Touch(db, userID, Me, DateTime.UtcNow, HttpContext.RequestAborted);
-			CaseResponse response = await CaseActions.DetailAsync(db, userID, null, allowed, HttpContext.RequestAborted);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(Me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
-			return RestResults.Ok(response);
+			return Answer(await m_cases.WaitingAsync(Me, userID, allowed, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Reads one decided case with the signals it covered.")]
@@ -756,15 +567,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			ModerationCase? found = caseID > 0 ? await Database.Cases.Get(db, caseID, HttpContext.RequestAborted) : null;
-			if (found == null || found.Status != ModerationCaseStatuses.Closed)
-			{
-				return RestResults.NotFound("case");
-			}
-			CaseResponse response = await CaseActions.DetailAsync(db, found.UserID, found, allowed, HttpContext.RequestAborted);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(Me), ModerationActions.CaseView, AuditTargetKinds.Case, caseID, null, new { user_id = found.UserID });
-			return RestResults.Ok(response);
+			return Answer(await m_cases.DecidedAsync(Me, caseID, allowed, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Claims the waiting case of one player, or takes the claim over.")]
@@ -791,31 +594,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("body");
 			}
-			string? note = String.IsNullOrWhiteSpace(request?.Note) ? null : request!.Note!.Trim();
-			if (request?.TakeOver == true && note == null)
-			{
-				return RestResults.Invalid("note");
-			}
-			if (note != null && note.Length > ModerationManager.MaximumReasonLength)
-			{
-				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
-			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (userID <= 0 || !await Database.Users.Exists(db, userID))
-			{
-				return RestResults.NotFound("user");
-			}
-			Database.CaseClaim claim = await Database.Cases.Claim(db, userID, Me, DateTime.UtcNow, request?.TakeOver == true, note, await SeniorAsync(), HttpContext.RequestAborted);
-			if (claim.Result == Database.CaseClaimResult.Escalated)
-			{
-				return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { Me, claim.Case.ClaimedByID ?? Me, claim.Case.EscalatedByID ?? Me });
-			if (claim.Result == Database.CaseClaimResult.Held)
-			{
-				return RestResults.Fail(RestCodes.Conflict, new { What = "claim", Holder = RealtimeMembers.StaffOf(claim.Case.ClaimedByID!.Value, names).Name });
-			}
-			return RestResults.Ok(CaseActions.SummaryOf(claim.Case, names));
+			return Answer(await m_cases.ClaimAsync(Me, userID, request, await SeniorAsync(), HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Claims the most urgent unclaimed case, or with claimed=mine answers the caller's own first claimed case.")]
@@ -835,18 +614,8 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(invalid);
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			ModerationCase? next = await CaseActions.ClaimNextAsync(db, kinds, Me, claimed == "mine", HttpContext.RequestAborted, await SeniorAsync());
-			if (next == null)
-			{
-				return NoContent();
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new HashSet<long> { next.UserID, Me });
-			return RestResults.Ok(new ClaimedCaseResponse
-			{
-				Player = RealtimeMembers.StaffOf(next.UserID, names),
-				Case = new CaseSummary { Id = next.ID, Status = next.Status, OpenedAt = next.OpenedAt, ClaimedBy = RealtimeMembers.StaffOf(Me, names), ClaimedAt = next.ClaimedAt }
-			});
+			ClaimedCaseResponse? next = await m_cases.ClaimNextAsync(Me, kinds, claimed == "mine", await SeniorAsync(), HttpContext.RequestAborted);
+			return next == null ? NoContent() : RestResults.Ok(next);
 		}
 
 		[EndpointSummary("Escalates the caller's claimed case to the seniors with a note.")]
@@ -870,22 +639,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("body");
 			}
-			string note = request?.Note?.Trim() ?? "";
-			if (note.Length == 0)
-			{
-				return RestResults.Invalid("note");
-			}
-			if (note.Length > ModerationManager.MaximumReasonLength)
-			{
-				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
-			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			Database.CaseEscalateResult result = await Database.Cases.Escalate(db, userID, Me, note, DateTime.UtcNow, HttpContext.RequestAborted);
-			if (result != Database.CaseEscalateResult.Done)
-			{
-				return RestResults.Fail(RestCodes.Conflict, new { What = result == Database.CaseEscalateResult.AlreadyEscalated ? "escalation" : "claim" });
-			}
-			return await SummaryAsync(db, userID);
+			return Answer(await m_cases.EscalateAsync(Me, userID, request, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Hands an escalated case back to the staff member who escalated it, who gets a notice.")]
@@ -911,28 +665,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("body");
 			}
-			string? note = String.IsNullOrWhiteSpace(request?.Note) ? null : request!.Note!.Trim();
-			if (note != null && note.Length > ModerationManager.MaximumReasonLength)
-			{
-				return RestResults.Fail(ErrorCodes.ModerationReasonTooLong, new { Max = ModerationManager.MaximumReasonLength });
-			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (await Database.Cases.Return(db, userID, Me, note, DateTime.UtcNow, HttpContext.RequestAborted) != Database.CaseEscalateResult.Done)
-			{
-				return RestResults.NotFound("escalation");
-			}
-			return await SummaryAsync(db, userID);
-		}
-
-		private async Task<IActionResult> SummaryAsync(AppDbContext db, long userID)
-		{
-			ModerationCase? open = await Database.Cases.GetOpen(db, userID, HttpContext.RequestAborted);
-			if (open == null)
-			{
-				return RestResults.NotFound("case");
-			}
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, new[] { open.ClaimedByID ?? 0, open.EscalatedByID ?? 0 }.Where(id => id > 0).ToHashSet());
-			return RestResults.Ok(CaseActions.SummaryOf(open, names));
+			return Answer(await m_cases.ReturnAsync(Me, userID, request, HttpContext.RequestAborted));
 		}
 
 		[EndpointSummary("Releases the caller's own claim on the waiting case of one player. Another holder's claim answers conflict.")]
@@ -945,16 +678,10 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(Result.Forbidden(Permissions.ModerationKick));
 			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			if (!await Database.Cases.Release(db, userID, Me, HttpContext.RequestAborted))
-			{
-				return RestResults.Fail(RestCodes.Conflict, new { What = "claim" });
-			}
-			return NoContent();
+			Result<Empty> released = await m_cases.ReleaseAsync(Me, userID, HttpContext.RequestAborted);
+			return released.Ok ? NoContent() : RestResults.Fail(new Failure(released.Code!, released.Params!));
 		}
 
-		// Decides the listed signals at once: no action, or the sanction applied first (with its own permission and rank
-		// checks). Signals another staff member decided meanwhile are skipped; when none still waits the answer is conflict.
 		[EndpointSummary("Closes the waiting case of one player with no action or a sanction.")]
 		[ProducesResponseType<CloseCaseResponse>(StatusCodes.Status200OK)]
 		[ApiRequestBody(typeof(CloseCaseRequest))]
@@ -976,61 +703,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Invalid("body");
 			}
-			if (CaseActions.Validate(request, allowed) is Failure invalid)
-			{
-				return RestResults.Fail(invalid);
-			}
-
-			await using (AppDbContext check = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted))
-			{
-				if (userID <= 0 || !await Database.Users.Exists(check, userID))
-				{
-					return RestResults.NotFound("user");
-				}
-				ModerationCase? open = await Database.Cases.GetOpen(check, userID, HttpContext.RequestAborted);
-				if (open?.EscalatedAt != null && !await SeniorAsync())
-				{
-					return RestResults.Fail(Result.Forbidden(Permissions.ModerationEscalations));
-				}
-				// checked before the sanction, so a refused close applies nothing
-				if (open != null && Database.Cases.HeldByOther(open, Me, DateTime.UtcNow))
-				{
-					return RestResults.Fail(RestCodes.Conflict, new { What = "claim" });
-				}
-			}
-
-			long? sanctionID = null;
-			if (request!.Sanction != null)
-			{
-				CreateSanctionRequest sanction = request.Sanction with { Reason = request.Sanction.Reason ?? request.Note };
-				Result<CreateSanctionResponse> applied = await m_sanctions.CreateAsync(Me, userID, sanction, async permission => await HasAsync(permission) ? null : Result.Forbidden(permission));
-				if (!applied.Ok)
-				{
-					return RestResults.Fail(new Failure(applied.Code!, applied.Params!));
-				}
-				sanctionID = applied.Data!.SanctionId;
-			}
-
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			Database.ModerationActor actor = SanctionActions.ApiActorOf(Me);
-			string? note = String.IsNullOrWhiteSpace(request.Note) ? null : request.Note;
-			(Database.CaseCloseResult result, ModerationCase? closed, int decided) = await Database.Cases.Close(db, userID,
-				request.Signals!.Select(s => new Database.CaseSignalKey(s.Kind!, s.Id)).ToArray(), Me, actor.Kind, request.Outcome!, note, sanctionID, DateTime.UtcNow, HttpContext.RequestAborted);
-			if (result == Database.CaseCloseResult.NothingWaiting)
-			{
-				return RestResults.Fail(RestCodes.Conflict, new { What = "case" });
-			}
-
-			// a sanction that came from a report keeps pointing at it, as the appeal and evidence pages read it
-			long? report = request.Signals!.Where(s => s.Kind == CaseSignalKinds.Report).Select(s => (long?)s.Id).FirstOrDefault();
-			if (sanctionID != null && report != null)
-			{
-				await Database.Moderation.LinkReport(db, sanctionID.Value, report.Value, HttpContext.RequestAborted);
-			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
-				new { user_id = userID, outcome = request.Outcome, decided, sanction_id = sanctionID, signals = request.Signals!.Select(s => $"{s.Kind}:{s.Id}").ToArray() });
-			await CaseActions.TellReportersAsync(db, closed.ID, HttpContext.RequestAborted);
-			return RestResults.Ok(new CloseCaseResponse { CaseId = closed.ID, Decided = decided, SanctionId = sanctionID });
+			return Answer(await m_cases.CloseAsync(Me, userID, request, allowed, async permission => await HasAsync(permission) ? null : Result.Forbidden(permission), HttpContext.RequestAborted));
 		}
 	}
 }

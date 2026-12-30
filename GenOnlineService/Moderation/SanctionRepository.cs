@@ -21,13 +21,16 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// The sanctions, their device and address targets and what goes with a sanction when it is lifted or deleted
-	public sealed class SanctionRepository
+	public sealed class SanctionRepository(SanctionEvidenceRepository evidenceRows)
 	{
 		public Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
 			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID).ToListAsync(cancellationToken);
 
 		public Task<List<Sanction>> LiftedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
 			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID && s.LiftedAt != null).ToListAsync(cancellationToken);
+
+		// Null when there is no such sanction
+		public Task<string?> TypeOf(AppDbContext db, long sanctionID) => db.Sanctions.AsNoTracking().Where(s => s.ID == sanctionID).Select(s => s.Type).FirstOrDefaultAsync();
 
 		// The player's sanctions given to linked accounts in one step
 		public Task<List<Sanction>> GroupedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
@@ -348,7 +351,7 @@ namespace GenOnlineService
 
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			bool appeal = await db.Appeals.Where(a => a.SanctionID == sanctionID).ExecuteDeleteAsync() > 0;
-			(int evidence, IReadOnlyList<string> released) = await Database.SanctionEvidenceStore.ReleaseAsync(db, sanctionID);
+			(int evidence, IReadOnlyList<string> released) = await evidenceRows.ReleaseAsync(db, sanctionID);
 			int hashes = await db.IdentifierHashes.Where(h => h.SanctionID == sanctionID).ExecuteDeleteAsync();
 			int targets = await db.SanctionTargets.Where(t => t.SanctionID == sanctionID).ExecuteDeleteAsync();
 			int cases = await db.ModerationCases.Where(c => c.SanctionID == sanctionID).ExecuteUpdateAsync(set => set.SetProperty(c => c.SanctionID, (Int64?)null));

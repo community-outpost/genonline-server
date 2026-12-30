@@ -68,6 +68,7 @@ namespace GenOnlineService.Identity
 		private readonly ClanService m_clans;
 		private readonly GroupService m_groups;
 		private readonly EvasionCheck m_evasion;
+		private readonly Rest.ReporterService m_reporters;
 		// shortcut: for the clan, integration, appeal and report pages, whose actions are still static and take the factory
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
@@ -75,9 +76,10 @@ namespace GenOnlineService.Identity
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, IDbContextFactory<AppDbContext> dbFactory)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, IDbContextFactory<AppDbContext> dbFactory)
 		{
 			m_evasion = evasion;
+			m_reporters = reporters;
 			m_settings = settings;
 			m_sessions = sessions;
 			m_signIn = signIn;

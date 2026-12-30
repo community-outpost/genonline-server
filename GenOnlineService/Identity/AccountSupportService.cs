@@ -26,7 +26,8 @@ namespace GenOnlineService.Identity
 {
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
-	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access)
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
+		CaseMediaRepository caseMedia)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -236,7 +237,7 @@ namespace GenOnlineService.Identity
 
 			await users.DeletePersonalRows(db, userID, cancellationToken);
 			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
-			IReadOnlyList<string> caseMediaFiles = await Database.CaseMediaStore.DeleteOfUser(db, userID, cancellationToken);
+			IReadOnlyList<string> caseMediaFiles = await caseMedia.DeleteOfUser(db, userID, cancellationToken);
 
 			if (banned)
 			{
@@ -258,7 +259,7 @@ namespace GenOnlineService.Identity
 			await transaction.CommitAsync(cancellationToken);
 
 			// the files go only once the rows are gone for good; one that cannot be deleted is logged with its key and the erasure stands
-			await Database.CaseMediaStore.DeleteFiles(caseMediaStore, caseMediaFiles, CancellationToken.None);
+			await caseMedia.DeleteFiles(caseMediaStore, caseMediaFiles, CancellationToken.None);
 
 			// the group rows went with the erasure, the clan tag no longer shows on the name
 			GenOnlineService.ClanDirectory.Set(userID, null);

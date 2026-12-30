@@ -103,7 +103,7 @@ public class ReporterScoreProbeTests
 		await AddReport(db, reporter, player, PlayerReportStatuses.Dismissed, dismissed.ID, 11);
 		await AddReport(db, reporter, player, PlayerReportStatuses.Open, null, 12);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(1, 2), scores[reporter]);
 	}
@@ -126,7 +126,7 @@ public class ReporterScoreProbeTests
 		await AddReport(db, reporter, other, PlayerReportStatuses.Dismissed, null, null);
 		await AddReport(db, reporter, other, PlayerReportStatuses.Dismissed, null, null);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		// two matches about the player, then one match and two reports without a match about the other
 		Assert.Equal(new Database.ReporterScore(2, 5), scores[reporter]);
@@ -157,7 +157,7 @@ public class ReporterScoreProbeTests
 		await AddReport(db, reporter, player, PlayerReportStatuses.Actioned, cutCase.ID, 3);
 		await AddReport(db, reporter, player, PlayerReportStatuses.Actioned, deletedCase.ID, 4);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(2, 4), scores[reporter]);
 	}
@@ -200,7 +200,7 @@ public class ReporterScoreProbeTests
 		(long reporter, long player) = await Seed(db);
 		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.NoAction, false);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(1, 1), scores[reporter]);
 	}
@@ -215,7 +215,7 @@ public class ReporterScoreProbeTests
 		(long reporter, long player) = await Seed(db);
 		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.NoAction, true);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(0, 1), scores[reporter]);
 	}
@@ -233,7 +233,7 @@ public class ReporterScoreProbeTests
 		await AddReport(db, reporter, player, PlayerReportStatuses.Dismissed, decided.ID, 30);
 		await AddSanction(db, player);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(0, 1), scores[reporter]);
 	}
@@ -248,7 +248,7 @@ public class ReporterScoreProbeTests
 		(long reporter, long player) = await Seed(db);
 		await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.HandledElsewhere, false);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(1, 1), scores[reporter]);
 	}
@@ -266,7 +266,7 @@ public class ReporterScoreProbeTests
 			(long reporter, long player) = await Seed(db);
 			await ReportThenSanctionThenClose(db, reporter, player, ModerationCaseOutcomes.HandledElsewhere, appeal, kind, staff, sanction);
 
-			Assert.False((await Database.ReporterScores.For(db, [reporter])).ContainsKey(reporter), $"kind {kind} appeal {appeal} staff {staff} sanction {sanction}");
+			Assert.False((await ProbeServices.ReporterRows.For(db, [reporter])).ContainsKey(reporter), $"kind {kind} appeal {appeal} staff {staff} sanction {sanction}");
 		}
 	}
 
@@ -289,16 +289,16 @@ public class ReporterScoreProbeTests
 		await db.SaveChangesAsync();
 		long reportID = await db.PlayerReports.Where(r => r.ReportedUserID == player).Select(r => r.ID).SingleAsync();
 
-		CaseResponse waiting = await CaseActions.DetailAsync(db, player, null, [CaseSignalKinds.Report], default);
+		CaseResponse waiting = await ProbeServices.Cases(new ProbeFactory(probe)).DetailAsync(db, player, null, [CaseSignalKinds.Report], default);
 		Assert.Equal([elsewhere.ID], waiting.SanctionsSinceSignal.Select(s => s.Id));
 
-		(Database.CaseCloseResult result, ModerationCase? closed, _) = await Database.Cases.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, reportID)], reporter,
+		(Database.CaseCloseResult result, ModerationCase? closed, _) = await ProbeServices.CaseRows.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, reportID)], reporter,
 			AuditActorKinds.User, ModerationCaseOutcomes.HandledElsewhere, null, null, DateTime.UtcNow);
 		Assert.Equal(Database.CaseCloseResult.Closed, result);
 		Assert.Equal(ModerationCaseOutcomes.HandledElsewhere, closed!.Outcome);
 
-		Assert.Equal(new Database.ReporterScore(1, 1), (await Database.ReporterScores.For(db, [reporter]))[reporter]);
-		CaseResponse decided = await CaseActions.DetailAsync(db, player, closed, [CaseSignalKinds.Report], default);
+		Assert.Equal(new Database.ReporterScore(1, 1), (await ProbeServices.ReporterRows.For(db, [reporter]))[reporter]);
+		CaseResponse decided = await ProbeServices.Cases(new ProbeFactory(probe)).DetailAsync(db, player, closed, [CaseSignalKinds.Report], default);
 		Assert.Equal([elsewhere.ID], decided.SanctionsSinceSignal.Select(s => s.Id));
 		Assert.DoesNotContain(closed.ID, decided.Standing.PriorCases.Select(c => c.Id));
 	}
@@ -326,7 +326,7 @@ public class ReporterScoreProbeTests
 		// a player report of the same match merges with the witness report
 		await AddReport(db, reporter, player, PlayerReportStatuses.Actioned, decision.ID, 20);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(1, 1), scores[reporter]);
 	}
@@ -340,7 +340,7 @@ public class ReporterScoreProbeTests
 		await using AppDbContext db = probe.Open();
 		(long reporter, _) = await Seed(db);
 
-		Dictionary<long, Database.ReporterScore> scores = await Database.ReporterScores.For(db, [reporter]);
+		Dictionary<long, Database.ReporterScore> scores = await ProbeServices.ReporterRows.For(db, [reporter]);
 
 		Assert.Equal(new Database.ReporterScore(0, 0), scores.GetValueOrDefault(reporter));
 	}

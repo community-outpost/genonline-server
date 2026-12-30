@@ -35,6 +35,12 @@ namespace GenOnlineService
 		// Adds the case to the caller's unit of work, which the caller saves
 		public void Add(AppDbContext db, ModerationCase moderationCase) => db.ModerationCases.Add(moderationCase);
 
+		// Adds a rule match, which puts the player in the queue while it is pending; the caller saves
+		public void AddRuleMatch(AppDbContext db, AutomatedRuleMatch match) => db.AutomatedRuleMatches.Add(match);
+
+		public Task<List<string>> RuleMatchFactsOf(AppDbContext db, long userID, string trigger) =>
+			db.AutomatedRuleMatches.Where(m => m.UserID == userID && m.Trigger == trigger).Select(m => m.Facts).ToListAsync();
+
 		// the closed cases each player has had, keyed by player
 		public Task<Dictionary<long, int>> ClosedCountsOf(AppDbContext db, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default) =>
 			db.ModerationCases.AsNoTracking().Where(c => userIDs.Contains(c.UserID) && c.Status == ModerationCaseStatuses.Closed)

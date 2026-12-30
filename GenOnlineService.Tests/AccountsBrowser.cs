@@ -213,11 +213,22 @@ internal static class ProbeServices
 	}
 
 	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, new SanctionRepository(), new OffenceRepository(), new UserRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
+		new(factory, new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
 
 	public static OffenceService Offences(IDbContextFactory<AppDbContext> factory) => new(factory, new OffenceRepository(), new UserRepository());
 
-	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), new SanctionRepository());
+	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), CaseRows);
+
+	public static readonly CaseMediaRepository CaseMediaRows = new();
+	public static readonly CaseRepository CaseRows = new(CaseMediaRows);
+	public static readonly ReporterRepository ReporterRows = new();
+
+	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, CaseRows, CaseMediaRows, ReporterRows, new SanctionRepository(new SanctionEvidenceRepository()), Sanctions(factory), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
+			new GenOnlineService.Realtime.RealtimeCaseNotices());
+
+	public static GenOnlineService.Rest.CaseMediaService CaseMedia(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, CaseMediaRows, CaseRows, new SanctionRepository(new SanctionEvidenceRepository()), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());
 
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
@@ -237,5 +248,5 @@ internal static class ProbeServices
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows);
 }

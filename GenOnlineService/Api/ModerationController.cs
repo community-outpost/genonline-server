@@ -29,14 +29,14 @@ namespace GenOnlineService.Api
 
 	public sealed class ModerationController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly SanctionEvidenceService m_evidence;
 		private readonly PlayerNames m_names;
 		private readonly MessageService m_messages;
 		private readonly SanctionService m_sanctions;
 
-		public ModerationController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerNames names, MessageService messages, SanctionService sanctions) : base(authorization)
+		public ModerationController(SanctionEvidenceService evidence, IAuthorizationService authorization, PlayerNames names, MessageService messages, SanctionService sanctions) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_evidence = evidence;
 			m_names = names;
 			m_messages = messages;
 			m_sanctions = sanctions;
@@ -244,33 +244,7 @@ namespace GenOnlineService.Api
 				return ApiResults.Fail(Result.Invalid("match_id"));
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			string? type = await db.Sanctions.AsNoTracking().Where(s => s.ID == sanctionID).Select(s => s.Type).FirstOrDefaultAsync();
-			string permission = type switch
-			{
-				SanctionTypes.Ban => Permissions.ModerationBan,
-				SanctionTypes.Mute or SanctionTypes.RoomMute => Permissions.ModerationMute,
-				SanctionTypes.Warn => Permissions.ModerationWarn,
-				_ => Permissions.ModerationKick,
-			};
-			// staff who may kick get the same not_found for a sanction they may not give, so a caller without the permission learns nothing
-			if (await RequirePermissionAsync(permission) is Failure denied)
-			{
-				return await RequirePermissionAsync(Permissions.ModerationKick) == null
-					? ApiResults.Fail(Result.NotFound("sanction"))
-					: ApiResults.Fail(denied);
-			}
-
-			EvidenceResult result = await Database.SanctionEvidenceStore.HoldMatchScreenshots(db, S3CredentialManager.Store, sanctionID, matchID, SanctionActions.ApiActorOf(Me), DateTime.UtcNow);
-			return result.Outcome switch
-			{
-				EvidenceOutcome.Held => ApiResults.Answer(Result.Success(new HoldEvidenceResponse { Held = result.Held, Missing = result.Missing })),
-				EvidenceOutcome.SanctionNotFound => ApiResults.Fail(Result.NotFound("sanction")),
-				EvidenceOutcome.MatchNotFound => ApiResults.Fail(Result.NotFound("match")),
-				EvidenceOutcome.NotInMatch => ApiResults.Fail(Result.Invalid("match_id")),
-				EvidenceOutcome.HoldOver => ApiResults.Fail(Result.Invalid("sanction_id")),
-				_ => ApiResults.Fail(Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable, new { What = "match_data" })),
-			};
+			return ApiResults.Answer(await m_evidence.HoldAsync(SanctionActions.ApiActorOf(Me), sanctionID, matchID, S3CredentialManager.Store, RequirePermissionAsync));
 		}
 
 		[AllowSignInCookie]

@@ -219,7 +219,7 @@ namespace GenOnlineService.Tests
 
 			Assert.Equal(1, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7));
 			Assert.Equal(2, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Epic).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
-			List<CaseSignalRow> signals = await Database.Cases.Signals(read, 7, null, [AntiCheatReviewKinds.Epic]);
+			List<CaseSignalRow> signals = await ProbeServices.CaseRows.Signals(read, 7, null, [AntiCheatReviewKinds.Epic]);
 			Assert.Equal(["ref-1", "ref-2"], signals.OrderBy(s => s.ID).Select(s => s.EpicReferenceId));
 			Assert.Equal(1, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Epic, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
 			Assert.Equal(0, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Eac, [findings[1].ReportId], 7, 99, 5, DateTime.UtcNow));

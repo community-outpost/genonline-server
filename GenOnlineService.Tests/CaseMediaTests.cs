@@ -630,7 +630,7 @@ public class CaseMediaTests
 					ObjectKey = $"{CaseMediaSettings.Prefix}{staff.Player.ID}/{Guid.NewGuid():N}.png", ContentType = "image/png", SizeBytes = CaseMediaFileTests.Png().LongLength,
 					Source = CaseMediaSources.Staff, CaseID = null, AddedAt = DateTime.UtcNow, AddedByKind = AuditActorKinds.User, AddedByID = adminID
 				};
-				await CaseMediaActions.AddAsync(db, settings.Store!, late, CaseMediaFileTests.Png(), GenOnlineService.SanctionActions.ApiActorOf(adminID), CancellationToken.None);
+				await ProbeServices.CaseMedia(new ProbeFactory(probe)).StoreAsync(db, settings.Store!, late, CaseMediaFileTests.Png(), GenOnlineService.SanctionActions.ApiActorOf(adminID), CancellationToken.None);
 				Assert.Equal(caseID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == late.ID)).CaseID);
 			}
 		}
@@ -999,10 +999,10 @@ public class CaseMediaTests
 			await using (AppDbContext db = probe.Open())
 			{
 				// without the store nothing is deleted
-				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, null, now));
+				Assert.Equal(0, await ProbeServices.CaseMediaRows.PurgeExpired(db, null, now));
 				Assert.Equal(10, await db.CaseMedia.CountAsync());
-				Assert.Equal(4, await Database.CaseMediaStore.PurgeExpired(db, store, now));
-				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, store, now));
+				Assert.Equal(4, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now));
+				Assert.Equal(0, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now));
 			}
 			await AssertKeptAsync(probe, root, permanentBan, runningMute, expiredLately, liftedLately, escalated, notLinked);
 			await AssertGoneAsync(probe, root, expired, lifted, kick, purgedSanction);
@@ -1010,7 +1010,7 @@ public class CaseMediaTests
 			// two days later the mute that expired 89 days ago is past its 90 days
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(2)));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now.AddDays(2)));
 			}
 			await AssertGoneAsync(probe, root, expiredLately);
 			await AssertKeptAsync(probe, root, permanentBan, runningMute, liftedLately, escalated, notLinked);
@@ -1044,15 +1044,15 @@ public class CaseMediaTests
 
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(2, await Database.CaseMediaStore.PurgeExpired(db, store, now));
+				Assert.Equal(2, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now));
 			}
 			await AssertGoneAsync(probe, root, closedLongAgo, sanctionDeleted);
 			await AssertKeptAsync(probe, root, closedLately, addedLate);
 
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(2)));
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, store, now.AddDays(86)));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now.AddDays(2)));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, store, now.AddDays(86)));
 				Assert.Equal(0, await db.CaseMedia.CountAsync());
 			}
 		}
@@ -1100,19 +1100,19 @@ public class CaseMediaTests
 			// a file the store cannot delete keeps its row, so the next run tries again
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(2, await Database.CaseMediaStore.PurgeExpired(db, new FailingDeletes(disk, key => key == playerOnlyOld.ObjectKey), now));
+				Assert.Equal(2, await ProbeServices.CaseMediaRows.PurgeExpired(db, new FailingDeletes(disk, key => key == playerOnlyOld.ObjectKey), now));
 			}
 			await AssertGoneAsync(probe, root, onDismissedReport, onPurgedReport);
 			await AssertKeptAsync(probe, root, playerOnlyOld, playerOnlyNew, onOpenReport, onWaitingModule);
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, disk, now));
 			}
 			await AssertGoneAsync(probe, root, playerOnlyOld);
 			await AssertKeptAsync(probe, root, playerOnlyNew, onOpenReport, onWaitingModule);
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(2)));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, disk, now.AddDays(2)));
 			}
 			await AssertGoneAsync(probe, root, playerOnlyNew);
 
@@ -1120,12 +1120,12 @@ public class CaseMediaTests
 			await using (AppDbContext db = probe.Open())
 			{
 				long adminID = (await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID;
-				(Database.CaseCloseResult result, ModerationCase? decided, _) = await Database.Cases.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, staff.ReportID)], adminID,
+				(Database.CaseCloseResult result, ModerationCase? decided, _) = await ProbeServices.CaseRows.Close(db, player, [new Database.CaseSignalKey(CaseSignalKinds.Report, staff.ReportID)], adminID,
 					AuditActorKinds.User, ModerationCaseOutcomes.NoAction, null, null, now);
 				Assert.Equal(Database.CaseCloseResult.Closed, result);
 				Assert.Equal(decided!.ID, (await db.CaseMedia.AsNoTracking().SingleAsync(m => m.ID == onOpenReport.ID)).CaseID);
-				Assert.Equal(0, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(89)));
-				Assert.Equal(1, await Database.CaseMediaStore.PurgeExpired(db, disk, now.AddDays(91)));
+				Assert.Equal(0, await ProbeServices.CaseMediaRows.PurgeExpired(db, disk, now.AddDays(89)));
+				Assert.Equal(1, await ProbeServices.CaseMediaRows.PurgeExpired(db, disk, now.AddDays(91)));
 			}
 			await AssertGoneAsync(probe, root, onOpenReport);
 			await AssertKeptAsync(probe, root, onWaitingModule);

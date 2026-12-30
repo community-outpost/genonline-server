@@ -362,11 +362,6 @@ namespace Database
 		private static readonly GroupRepository s_groups = new();
 		private static readonly GenOnlineService.GroupChanges s_groupChanges = new(s_groups);
 
-		// shortcut: one forward to ChatLogRepository for the static case evidence, gone when Cases takes the repository by constructor
-		private static readonly ChatLogRepository s_logs = new();
-
-		public static Task<Dictionary<long, string>> TranslationsOf(AppDbContext db, IReadOnlyCollection<long> messageIDs, CancellationToken cancellationToken = default) => s_logs.TranslationsOf(db, messageIDs, cancellationToken);
-
 		public const int MaximumContentLength = 512;
 
 		// A translation can run longer than the line it translates

@@ -182,7 +182,7 @@ namespace GenOnlineService.Tests
 			Assert.Equal([(1L, "seen by one"), (2L, "seen by two")], witnesses.Select(w => (w.ReporterId, w.Details)));
 
 			Assert.Equal(2, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
-			List<CaseSignalRow> signals = await Database.Cases.Signals(read, 7, null, [AntiCheatReviewKinds.Eac]);
+			List<CaseSignalRow> signals = await ProbeServices.CaseRows.Signals(read, 7, null, [AntiCheatReviewKinds.Eac]);
 			Assert.Equal(["action_required", "integrity_violation"], signals.OrderBy(s => s.ID).Select(s => s.EacKind));
 			Assert.Equal(1, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Eac, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
 		}

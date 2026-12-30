@@ -1752,7 +1752,7 @@ namespace GenOnlineService
 
 						try
 						{
-							int evidence = await Database.SanctionEvidenceStore.PurgeExpired(db, S3CredentialManager.Store, DateTime.UtcNow);
+							int evidence = await app.Services.GetRequiredService<SanctionEvidenceRepository>().PurgeExpired(db, S3CredentialManager.Store, DateTime.UtcNow);
 							if (evidence > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {EvidenceCount} sanction evidence screenshots", evidence);
@@ -1765,7 +1765,7 @@ namespace GenOnlineService
 
 						try
 						{
-							int caseMedia = await Database.CaseMediaStore.PurgeExpired(db, scope.ServiceProvider.GetService<GenOnlineService.Rest.CaseMediaSettings>()?.Store, DateTime.UtcNow);
+							int caseMedia = await app.Services.GetRequiredService<CaseMediaRepository>().PurgeExpired(db, scope.ServiceProvider.GetService<GenOnlineService.Rest.CaseMediaSettings>()?.Store, DateTime.UtcNow);
 							if (caseMedia > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {CaseMediaCount} case videos and screenshots", caseMedia);

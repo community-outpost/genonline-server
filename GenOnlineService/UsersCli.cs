@@ -115,7 +115,7 @@ namespace GenOnlineService
 		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
 
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared);
+			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository());
 
 		private static string CliActor()
 		{

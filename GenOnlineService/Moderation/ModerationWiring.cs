@@ -28,7 +28,10 @@ namespace GenOnlineService
 		{
 			services.TryAddSingleton<UserRepository>();
 			services.TryAddSingleton<Rooms.RoomRepository>();
+			services.TryAddSingleton<Names.DisplayNameRepository>();
+			services.TryAddSingleton<ChatLogRepository>();
 			services.TryAddSingleton<ISanctionNotices, Realtime.RealtimeSanctionNotices>();
+			services.TryAddSingleton<ICaseNotices, Realtime.RealtimeCaseNotices>();
 			return services
 				.AddSingleton<SanctionRepository>()
 				.AddSingleton<SanctionEvidenceRepository>()
@@ -38,6 +41,10 @@ namespace GenOnlineService
 				.AddSingleton<OffenceRepository>()
 				.AddSingleton<OffenceService>()
 				.AddSingleton<SanctionService>()
+				.AddSingleton<SanctionEvidenceService>()
+				.AddSingleton<Rest.CaseService>()
+				.AddSingleton<Rest.CaseMediaService>()
+				.AddSingleton<Rest.ReporterService>()
 				.AddSingleton<EvasionCheck>();
 		}
 	}

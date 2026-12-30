@@ -471,7 +471,7 @@ public class EvasionCheckProbeTests
 		Assert.Equal(Rules.RuleReviewStates.Pending, review.ReviewState);
 		Assert.Contains($"possible alt of #{original},", review.Facts);
 		Assert.Contains("browser_fp, email, ip", review.Facts);
-		Assert.Contains(alt, (await Database.Cases.Queue(db, [CaseSignalKinds.RuleMatch])).Keys);
+		Assert.Contains(alt, (await ProbeServices.CaseRows.Queue(db, [CaseSignalKinds.RuleMatch])).Keys);
 	}
 
 	[ProbeTheory]

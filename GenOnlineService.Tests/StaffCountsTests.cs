@@ -41,7 +41,7 @@ public class StaffCountsTests
 		string[] kinds = [CaseSignalKinds.Report];
 		await using (AppDbContext db = probe.Open())
 		{
-			Assert.Equal((await Database.Cases.Queue(db, kinds)).Count, await Database.Cases.WaitingPlayers(db, kinds));
+			Assert.Equal((await ProbeServices.CaseRows.Queue(db, kinds)).Count, await ProbeServices.CaseRows.WaitingPlayers(db, kinds));
 			StaffLiveCounts junior = await StaffCounts.ReadAsync(db, ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, false, false), default);
 			Assert.Equal(new StaffLiveCounts { PlayersToReview = 2, UnseenNotices = 1 }, junior);
 			Assert.Equal(1, (await StaffCounts.ReadAsync(db, ProbeServices.WebChat(probe), new StaffCountsScope(warden, kinds, true, true), default)).Escalated);

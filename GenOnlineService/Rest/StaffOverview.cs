@@ -68,7 +68,7 @@ namespace GenOnlineService.Rest
 		// playersOnline and lobbiesOpen are this process's live counts, the rest comes from the database.
 		// Matches today are the ones finished since 00:00 UTC, the day of the faction numbers of /api/v1/stats/global,
 		// counted on the finished_at index rather than a scan of every match ever started.
-		public static async Task<StaffOverviewResponse> GetAsync(IDbContextFactory<AppDbContext> dbFactory, int playersOnline, int lobbiesOpen, IReadOnlyCollection<string> kinds, long me, DateTime utcNow, bool appeals, CancellationToken cancellationToken = default, bool recentSanctions = true)
+		public static async Task<StaffOverviewResponse> GetAsync(IDbContextFactory<AppDbContext> dbFactory, CaseService cases, int playersOnline, int lobbiesOpen, IReadOnlyCollection<string> kinds, long me, DateTime utcNow, bool appeals, CancellationToken cancellationToken = default, bool recentSanctions = true)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
@@ -77,7 +77,7 @@ namespace GenOnlineService.Rest
 
 			Dictionary<long, Database.CaseQueueEntry> queue = await Database.Cases.Queue(db, kinds, cancellationToken);
 			List<StaffOverviewQueue> waiting = kinds.Select(kind => new StaffOverviewQueue { Kind = kind, Waiting = queue.Values.Sum(e => e.Waiting.GetValueOrDefault(kind)) }).ToList();
-			(_, CasesResponse next) = await CaseActions.QueueAsync(db, kinds, me, "all", 0, RecentCount, cancellationToken);
+			(_, CasesResponse next) = await cases.QueueAsync(db, kinds, me, "all", 0, RecentCount, cancellationToken);
 
 			// only for staff who read players' records (PermissionGroups.PlayerRecords)
 			List<Sanction> sanctions = recentSanctions ? await Database.Moderation.Newest(db, RecentCount, cancellationToken) : [];
@@ -122,9 +122,11 @@ namespace GenOnlineService.Rest
 		private readonly StaffWebChatService m_webChat;
 		private readonly IAuthorizationService m_authorization;
 		private readonly SessionRegistry m_sessions;
+		private readonly CaseService m_cases;
 
-		public StaffOverviewController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, StaffWebChatService webChat)
+		public StaffOverviewController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions, StaffWebChatService webChat, CaseService cases)
 		{
+			m_cases = cases;
 			m_webChat = webChat;
 			m_sessions = sessions;
 			m_dbFactory = dbFactory;
@@ -142,7 +144,7 @@ namespace GenOnlineService.Rest
 			int lobbies = HttpContext.RequestServices.GetService<LobbyManager>()?.GetNumLobbies() ?? 0;
 			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
 			bool records = await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.PlayerRecords);
-			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, m_sessions.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
+			return RestResults.Ok(await StaffOverview.GetAsync(m_dbFactory, m_cases, m_sessions.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
 		}
 
 		// The waiting case kinds the caller works, as the case queue counts them: none for staff who work no cases
