@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
 
 public static class ReportOutcomes
@@ -34,17 +35,11 @@ namespace Database
 	{
 		public const int ListLimit = 100;
 
-		// The outcome stays as decided, so a later appeal, edit or escalation tells the reporter nothing about the sanction
-		private static IQueryable<ReporterReport> Project(IQueryable<PlayerReport> reports) =>
-			reports.Select(r => new ReporterReport(r.ID, r.ReporterID, r.Category, r.CreatedAt,
-				r.Status == PlayerReportStatuses.Actioned ? ReportOutcomes.ActionTaken : r.Status == PlayerReportStatuses.Dismissed ? ReportOutcomes.NoAction : ReportOutcomes.Open,
-				r.Status == PlayerReportStatuses.Open ? null : r.ResolvedAt));
+		// shortcut: the queries live on ReporterRepository; these forward to one shared instance for the callers that do not take it by
+		// constructor yet, delete a line when its last caller does
+		private static readonly ReporterRepository s_reporters = new();
 
-		public static Task<List<ReporterReport>> Mine(AppDbContext db, long reporterID, int limit = ListLimit, CancellationToken cancellationToken = default) =>
-			Project(db.PlayerReports.AsNoTracking().Where(r => r.ReporterID == reporterID)
-				.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ID).Take(limit)).ToListAsync(cancellationToken);
-
-		public static Task<List<ReporterReport>> DecidedBy(AppDbContext db, long caseID, CancellationToken cancellationToken = default) =>
-			Project(db.PlayerReports.AsNoTracking().Where(r => r.CaseID == caseID && r.Status != PlayerReportStatuses.Open).OrderBy(r => r.ID)).ToListAsync(cancellationToken);
+		public static Task<List<ReporterReport>> Mine(AppDbContext db, long reporterID, int limit = ListLimit, CancellationToken cancellationToken = default) => s_reporters.Mine(db, reporterID, limit, cancellationToken);
+		public static Task<List<ReporterReport>> DecidedBy(AppDbContext db, long caseID, CancellationToken cancellationToken = default) => s_reporters.DecidedBy(db, caseID, cancellationToken);
 	}
 }

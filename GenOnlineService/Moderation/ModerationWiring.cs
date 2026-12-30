@@ -31,6 +31,10 @@ namespace GenOnlineService
 			services.TryAddSingleton<ISanctionNotices, Realtime.RealtimeSanctionNotices>();
 			return services
 				.AddSingleton<SanctionRepository>()
+				.AddSingleton<SanctionEvidenceRepository>()
+				.AddSingleton<CaseMediaRepository>()
+				.AddSingleton<CaseRepository>()
+				.AddSingleton<ReporterRepository>()
 				.AddSingleton<OffenceRepository>()
 				.AddSingleton<OffenceService>()
 				.AddSingleton<SanctionService>()

@@ -235,16 +235,16 @@ namespace GenOnlineService.Rest
 		};
 
 		// Every media of the player on signals of the kinds, newest first, with the state of its signal and case. The rows outlive the case
-		// close, the lift of the sanction and the purge of the signal row, until CaseMediaStore.PurgeExpired deletes them 90 days after what
+		// close, the lift of the sanction and the purge of the signal row, until CaseMediaRepository.PurgeExpired deletes them 90 days after what
 		// holds them ended.
 		public static async Task<(int Total, List<PlayerMediaItem> Items)> HistoryAsync(AppDbContext db, long userID, IReadOnlyCollection<string> signalKinds, string? kind, int skip, int take, CancellationToken cancellationToken)
 		{
 			(int total, List<CaseMedia> rows) = await Database.CaseMediaStore.HistoryPage(db, userID, signalKinds, kind, skip, take, cancellationToken);
 
-			Dictionary<(string, long), Database.CaseMediaStore.SignalState> signals = new();
+			Dictionary<(string, long), CaseMediaRepository.SignalState> signals = new();
 			foreach (IGrouping<string, CaseMedia> group in rows.Where(m => m.SignalKind != null).GroupBy(m => m.SignalKind!))
 			{
-				foreach ((long id, Database.CaseMediaStore.SignalState state) in await Database.CaseMediaStore.SignalStatesAsync(db, group.Key, group.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken))
+				foreach ((long id, CaseMediaRepository.SignalState state) in await Database.CaseMediaStore.SignalStatesAsync(db, group.Key, group.Select(m => m.SignalID!.Value).Distinct().ToArray(), cancellationToken))
 				{
 					signals[(group.Key, id)] = state;
 				}
@@ -259,7 +259,7 @@ namespace GenOnlineService.Rest
 			List<PlayerMediaItem> items = new();
 			foreach (CaseMedia media in rows)
 			{
-				Database.CaseMediaStore.SignalState? signal = SignalOf(signals, media);
+				CaseMediaRepository.SignalState? signal = SignalOf(signals, media);
 				long? caseID = media.CaseID ?? signal?.CaseID;
 				CaseMediaContext context;
 				if (caseID is long id && cases.TryGetValue(id, out ModerationCase? decided))
@@ -286,7 +286,7 @@ namespace GenOnlineService.Rest
 			return (total, items);
 		}
 
-		private static Database.CaseMediaStore.SignalState? SignalOf(Dictionary<(string, long), Database.CaseMediaStore.SignalState> signals, CaseMedia media) =>
+		private static CaseMediaRepository.SignalState? SignalOf(Dictionary<(string, long), CaseMediaRepository.SignalState> signals, CaseMedia media) =>
 			media.SignalKind is string kind && media.SignalID is long id ? signals.GetValueOrDefault((kind, id)) : null;
 
 		public sealed record PlayerSignal
@@ -583,7 +583,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-			Database.CaseMediaStore.SignalState? signal = null;
+			CaseMediaRepository.SignalState? signal = null;
 			if (signalKind != null)
 			{
 				signal = (await Database.CaseMediaStore.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID);
@@ -591,9 +591,9 @@ namespace GenOnlineService.Rest
 				{
 					return RestResults.NotFound("signal");
 				}
-				if (await Database.CaseMediaStore.CountOf(db, signalKind, signalID, cancellationToken) >= Database.CaseMediaStore.MaxPerSignal)
+				if (await Database.CaseMediaStore.CountOf(db, signalKind, signalID, cancellationToken) >= CaseMediaRepository.MaxPerSignal)
 				{
-					return TooLarge("signal", Database.CaseMediaStore.MaxPerSignal);
+					return TooLarge("signal", CaseMediaRepository.MaxPerSignal);
 				}
 			}
 			else
@@ -602,9 +602,9 @@ namespace GenOnlineService.Rest
 				{
 					return RestResults.NotFound("user");
 				}
-				if (await Database.CaseMediaStore.CountUnlinked(db, userID, cancellationToken) >= Database.CaseMediaStore.MaxUnlinkedPerPlayer)
+				if (await Database.CaseMediaStore.CountUnlinked(db, userID, cancellationToken) >= CaseMediaRepository.MaxUnlinkedPerPlayer)
 				{
-					return TooLarge("player", Database.CaseMediaStore.MaxUnlinkedPerPlayer);
+					return TooLarge("player", CaseMediaRepository.MaxUnlinkedPerPlayer);
 				}
 			}
 			Database.ModerationActor actor = CallerActors.Of(User);
@@ -793,14 +793,14 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Fail(RestCodes.Conflict, new { Field = "media" }));
 			}
 			long signalID = request.SignalId.Value;
-			Database.CaseMediaStore.SignalState? signal = (await Database.CaseMediaStore.SignalStatesAsync(db, request.SignalKind!, [signalID], cancellationToken)).GetValueOrDefault(signalID);
+			CaseMediaRepository.SignalState? signal = (await Database.CaseMediaStore.SignalStatesAsync(db, request.SignalKind!, [signalID], cancellationToken)).GetValueOrDefault(signalID);
 			if (signal == null || signal.UserID != media.UserID)
 			{
 				return RestResults.NotFound("signal");
 			}
-			if (await Database.CaseMediaStore.CountOf(db, request.SignalKind!, signalID, cancellationToken) >= Database.CaseMediaStore.MaxPerSignal)
+			if (await Database.CaseMediaStore.CountOf(db, request.SignalKind!, signalID, cancellationToken) >= CaseMediaRepository.MaxPerSignal)
 			{
-				return TooLarge("signal", Database.CaseMediaStore.MaxPerSignal);
+				return TooLarge("signal", CaseMediaRepository.MaxPerSignal);
 			}
 			if (!await CaseMediaActions.LinkAsync(db, media, request.SignalKind!, signalID, CallerActors.Of(User), ApiTokenPrincipals.TokenID(User), cancellationToken))
 			{
