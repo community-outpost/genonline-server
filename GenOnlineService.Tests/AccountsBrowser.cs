@@ -212,6 +212,9 @@ internal static class ProbeServices
 		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
 	}
 
+	public static readonly GroupRepository GroupRows = new();
+	public static readonly GroupChanges GroupChanges = new(GroupRows);
+
 	public static (ClanService Clans, GroupService Groups, StaffGroupService StaffGroups) GroupServices(IDbContextFactory<AppDbContext> factory)
 	{
 		var rows = new GroupRepository();
@@ -220,9 +223,9 @@ internal static class ProbeServices
 		var textRules = new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository());
 		var locks = new GroupLocks();
 		var notices = new GenOnlineService.Realtime.RealtimeGroupNotices();
-		var clans = new ClanService(factory, rows, new UserRepository(), names, social, textRules, locks, notices);
-		var staffGroups = new StaffGroupService(factory, rows, names, locks, notices);
-		return (clans, new GroupService(factory, rows, social, textRules, clans, staffGroups, locks, notices), staffGroups);
+		var clans = new ClanService(factory, rows, GroupChanges, new UserRepository(), names, social, textRules, locks, notices);
+		var staffGroups = new StaffGroupService(factory, rows, GroupChanges, names, locks, notices);
+		return (clans, new GroupService(factory, rows, GroupChanges, social, textRules, clans, staffGroups, locks, notices), staffGroups);
 	}
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());

@@ -163,9 +163,9 @@ public class MessageServiceTests
 		long suspect = await User(db, "Suspect", 3002);
 		long friend = await User(db, "Buddy", 3003);
 		await StaffRoles.Reload(db);
-		long shared = (await Chat.CreateGroup(db, witness, "Shared", [witness, suspect, friend])).Group.ID;
-		long other = (await Chat.CreateGroup(db, suspect, "Other", [suspect, friend, witness])).Group.ID;
-		await Chat.LeaveGroup(db, other, witness);
+		long shared = (await ProbeServices.GroupChanges.CreateGroup(db, witness, "Shared", [witness, suspect, friend])).Group.ID;
+		long other = (await ProbeServices.GroupChanges.CreateGroup(db, suspect, "Other", [suspect, friend, witness])).Group.ID;
+		await ProbeServices.GroupChanges.LeaveGroup(db, other, witness);
 		await m_chat.InsertChannelMessage(db, 5, suspect, "chat", "in the room");
 		await m_chat.InsertDirectMessage(db, suspect, witness, "chat", "to you");
 		await m_chat.InsertDirectMessage(db, suspect, friend, "chat", "not to you");

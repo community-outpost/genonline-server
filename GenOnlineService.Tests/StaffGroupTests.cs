@@ -178,7 +178,7 @@ public class StaffGroupTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 
-		Database.GroupInfo created = await Database.GroupStore.CreateStaffGroup(db, 1, "Casters", ["moderator"], [4, 5]);
+		Database.GroupInfo created = await ProbeServices.GroupChanges.CreateStaffGroup(db, 1, "Casters", ["moderator"], [4, 5]);
 		long id = created.Group.ID;
 		Assert.Equal(GroupKind.Staff, created.Group.Kind);
 		Assert.Equal(["moderator"], created.LinkedRoles);
@@ -193,12 +193,12 @@ public class StaffGroupTests
 		Assert.True(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 4));
 		Assert.False(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 7));
 
-		await Database.Chat.LeaveGroup(db, id, 4);
-		Database.GroupInfo afterLeave = (await Database.Chat.LeaveGroup(db, id, 5)).Remaining!;
+		await ProbeServices.GroupChanges.LeaveGroup(db, id, 4);
+		Database.GroupInfo afterLeave = (await ProbeServices.GroupChanges.LeaveGroup(db, id, 5)).Remaining!;
 		Assert.Empty(afterLeave.MemberIDs);
 		Assert.Equal(1, afterLeave.Group.OwnerID);
 
-		await Database.GroupStore.SetRoles(db, id, ["admin", "owner"]);
+		await ProbeServices.GroupChanges.SetRoles(db, id, ["admin", "owner"]);
 		Assert.Equal(["admin", "owner"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
 		Assert.Contains("owner", (await Database.GroupStore.LoadStaffGroups(db))[id].Roles);
 
@@ -206,7 +206,7 @@ public class StaffGroupTests
 		Assert.Equal(2, await Database.GroupStore.UnlinkRole(db, "owner"));
 		Assert.Equal(["admin"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
 
-		await Database.GroupStore.Disband(db, id);
+		await ProbeServices.GroupChanges.Disband(db, id);
 		Assert.Empty(await db.ChatGroupRoles.Where(r => r.GroupID == id).ToListAsync());
 	}
 }

@@ -28,14 +28,16 @@ namespace GenOnlineService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly GroupRepository m_groups;
+		private readonly GroupChanges m_changes;
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
+		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
 		{
 			m_dbFactory = dbFactory;
 			m_groups = groups;
+			m_changes = changes;
 			m_names = names;
 			m_locks = locks;
 			m_notices = notices;
@@ -72,7 +74,7 @@ namespace GenOnlineService
 					return Result.Invalid("user_ids");
 				}
 
-				group = await Database.GroupStore.CreateStaffGroup(db, caller.Me, request.Name, roles, userIds);
+				group = await m_changes.CreateStaffGroup(db, caller.Me, request.Name, roles, userIds);
 				m_notices.RolesLinked(group.Group.ID, roles);
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, group.Group.ID, new { kind = "staff", name = request.Name, roles, user_ids = userIds });
@@ -119,7 +121,7 @@ namespace GenOnlineService
 				}
 
 				before = current;
-				await Database.GroupStore.SetRoles(db, groupID, roles);
+				await m_changes.SetRoles(db, groupID, roles);
 				m_notices.RolesLinked(groupID, roles);
 				group = (await m_groups.GetGroup(db, groupID))!;
 				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);

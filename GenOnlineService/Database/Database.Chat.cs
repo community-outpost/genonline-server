@@ -361,6 +361,7 @@ namespace Database
 
 		// shortcut: forwards for the static clan and group actions, gone when they take the repository by constructor
 		private static readonly GroupRepository s_groups = new();
+		private static readonly GenOnlineService.GroupChanges s_groupChanges = new(s_groups);
 
 		// shortcut: one forward to ChatLogRepository for the static case evidence, gone when Cases takes the repository by constructor
 		private static readonly ChatLogRepository s_logs = new();
@@ -448,7 +449,7 @@ namespace Database
 			List<long> groups = await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userId).Select(m => m.GroupID).ToListAsync(cancellationToken);
 			foreach (long groupId in groups)
 			{
-				if ((await LeaveGroupCore(db, groupId, userId, cancellationToken)).WasMember)
+				if ((await s_groupChanges.LeaveWithin(db, groupId, userId, cancellationToken)).WasMember)
 				{
 					removed++;
 				}
@@ -461,92 +462,7 @@ namespace Database
 			return removed;
 		}
 
-		public static async Task<GroupInfo> CreateGroup(AppDbContext db, long ownerId, string? name, IReadOnlyList<long> memberIds, CancellationToken cancellationToken = default)
-		{
-			if (name != null && (name.Length == 0 || name.Length > MaximumGroupNameLength))
-			{
-				throw new ArgumentOutOfRangeException(nameof(name));
-			}
-
-			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
-			List<long> members = new() { ownerId };
-			members.AddRange(memberIds.Where(id => id != ownerId).Distinct());
-
-			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-			ChatGroup group = new() { Name = name, OwnerID = ownerId, CreatedAt = now };
-			try
-			{
-				db.ChatGroups.Add(group);
-				await db.SaveChangesAsync(cancellationToken);
-
-				// one save per member keeps the ids in join order
-				foreach (long userId in members)
-				{
-					db.ChatGroupMembers.Add(new ChatGroupMember { GroupID = group.ID, UserID = userId, JoinedAt = now, Rank = userId == ownerId ? GroupRank.Owner : GroupRank.Member });
-					await db.SaveChangesAsync(cancellationToken);
-				}
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-
-			await transaction.CommitAsync(cancellationToken);
-			return new GroupInfo(group, members, members.ToDictionary(id => id, id => id == ownerId ? GroupRank.Owner : GroupRank.Member));
-		}
-
 		public static Task<GroupInfo?> GetGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_groups.GetGroup(db, groupId, cancellationToken);
-
-		public static Task AddGroupMembers(AppDbContext db, long groupId, IReadOnlyList<long> userIds, CancellationToken cancellationToken = default) => s_groups.AddGroupMembers(db, groupId, userIds, cancellationToken);
-
-		public static Task<bool> RenameGroup(AppDbContext db, long groupId, string? name, CancellationToken cancellationToken = default) => s_groups.RenameGroup(db, groupId, name, cancellationToken);
-
-		// Passes ownership on and deletes the group when nobody is left. A staff group is never deleted and never changes owner, its audience is its roles too.
-		public static async Task<GroupLeaveResult> LeaveGroup(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken = default)
-		{
-			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-			GroupLeaveResult result = await LeaveGroupCore(db, groupId, userId, cancellationToken);
-			await transaction.CommitAsync(cancellationToken);
-			return result;
-		}
-
-		private static async Task<GroupLeaveResult> LeaveGroupCore(AppDbContext db, long groupId, long userId, CancellationToken cancellationToken)
-		{
-			// one change of the members and owner of the group at a time across service copies
-			await GroupStore.LockGroup(db, groupId, cancellationToken);
-			int removed = await db.ChatGroupMembers.Where(m => m.GroupID == groupId && m.UserID == userId).ExecuteDeleteAsync(cancellationToken);
-			if (removed == 0)
-			{
-				return new GroupLeaveResult(false, await GetGroup(db, groupId, cancellationToken));
-			}
-
-			// a member who left keeps no read position, the history is theirs again only when added back
-			string key = GroupConversationKey(groupId);
-			await db.ChatReadMarkers.Where(r => r.UserID == userId && r.Conversation == key).ExecuteDeleteAsync(cancellationToken);
-
-			GroupKind kind = await db.ChatGroups.AsNoTracking().Where(g => g.ID == groupId).Select(g => g.Kind).FirstOrDefaultAsync(cancellationToken);
-			if (kind == GroupKind.Staff)
-			{
-				return new GroupLeaveResult(true, await GetGroup(db, groupId, cancellationToken));
-			}
-
-			var remaining = await db.ChatGroupMembers.AsNoTracking().Where(m => m.GroupID == groupId).OrderBy(m => m.ID).Select(m => new { m.ID, m.UserID, m.Rank }).ToListAsync(cancellationToken);
-			if (remaining.Count == 0)
-			{
-				// the stored messages stay until the normal retention purge, the invites and linked roles go with the group row
-				await db.ChatGroups.Where(g => g.ID == groupId).ExecuteDeleteAsync(cancellationToken);
-				return new GroupLeaveResult(true, null);
-			}
-
-			if (!remaining.Any(m => m.Rank == GroupRank.Owner))
-			{
-				// the oldest officer, else the oldest member
-				long newOwner = GenOnlineService.GroupRules.NextOwner(remaining.Select(m => (m.UserID, m.Rank, m.ID))) ?? remaining[0].UserID;
-				await db.ChatGroupMembers.Where(m => m.GroupID == groupId && m.UserID == newOwner).ExecuteUpdateAsync(s => s.SetProperty(m => m.Rank, GroupRank.Owner), cancellationToken);
-				await db.ChatGroups.Where(g => g.ID == groupId).ExecuteUpdateAsync(s => s.SetProperty(g => g.OwnerID, newOwner), cancellationToken);
-			}
-			return new GroupLeaveResult(true, await GetGroup(db, groupId, cancellationToken));
-		}
 
 		// The evidence with the later messages added, frozen at that time
 		internal static string EvidenceWithAfter(string snapshot, IReadOnlyList<ChatMessage> after, DateTime filledAt)

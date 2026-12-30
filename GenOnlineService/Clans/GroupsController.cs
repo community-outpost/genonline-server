@@ -22,7 +22,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace GenOnlineService.Api
 {
-
 	// The staff clan pages of /admin call the clan changes with the sign-in cookie, under the same rules as a game client
 	public sealed class GroupsController : ApiControllerBase
 	{

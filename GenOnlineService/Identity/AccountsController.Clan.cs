@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
@@ -124,15 +123,6 @@ namespace GenOnlineService.Identity
 		private GroupCaller ClanCaller(User user)
 			=> new(user.ID, new Database.ModerationActor { Kind = AuditActorKinds.User, UserID = user.ID, Name = $"user:{user.ID}", Source = ModerationSources.Api }, Manage: false);
 
-		private static async Task<long?> ClanOfAsync(AppDbContext db, long userID)
-			=> await Database.GroupStore.ClanOf(db, userID);
-
-		private async Task<long?> MyClanAsync(User user)
-		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ClanOfAsync(db, user.ID);
-		}
-
 		private static bool TryId(string? text, out long id) => Int64.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
 
 		// An empty field is null so ClanService sees it as missing
@@ -160,7 +150,7 @@ namespace GenOnlineService.Identity
 				{
 					return "gone";
 				}
-				long? clan = await MyClanAsync(user);
+				long? clan = await m_clans.ClanIdOfAsync(user.ID);
 				if (clan == null)
 				{
 					return "gone";
@@ -215,12 +205,7 @@ namespace GenOnlineService.Identity
 			{
 				return await ClanView(429, user, "toomany", typed);
 			}
-			Database.GroupInfo? clan;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				long? clanID = await ClanOfAsync(db, user.ID);
-				clan = clanID == null ? null : await Database.Chat.GetGroup(db, clanID.Value);
-			}
+			Database.GroupInfo? clan = await m_clans.ClanOfAsync(user.ID);
 			if (clan == null)
 			{
 				return LocalRedirect($"{ClanPath}?{AnswerField}=gone");
@@ -248,7 +233,7 @@ namespace GenOnlineService.Identity
 			{
 				return "gone";
 			}
-			long? clan = await MyClanAsync(user);
+			long? clan = await m_clans.ClanIdOfAsync(user.ID);
 			if (clan == null)
 			{
 				return "gone";
@@ -286,7 +271,7 @@ namespace GenOnlineService.Identity
 		[HttpPost("~" + ClanPath + "/leave")]
 		public Task<IActionResult> ClanLeave() => ClanPost(async user =>
 		{
-			long? clan = await MyClanAsync(user);
+			long? clan = await m_clans.ClanIdOfAsync(user.ID);
 			if (clan == null)
 			{
 				return "gone";
@@ -302,7 +287,7 @@ namespace GenOnlineService.Identity
 			{
 				return "confirm";
 			}
-			long? clan = await MyClanAsync(user);
+			long? clan = await m_clans.ClanIdOfAsync(user.ID);
 			if (clan == null)
 			{
 				return "gone";
@@ -372,43 +357,8 @@ namespace GenOnlineService.Identity
 		{
 			string? message = ClanMessage(code);
 			bool success = code != null && s_clanAnswers.TryGetValue(code, out (string Key, bool Success) known) && known.Success;
-			DateTime now = DateTime.UtcNow;
-
-			Database.GroupInfo? clan = null;
-			List<ClanMemberRow> members = new();
-			List<ChatGroupInvite> sent = new();
-			List<Database.GroupStore.OpenInvite> received = new();
-			List<long> invitable = new();
-			Dictionary<long, (string Name, int Tag)> names;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				long? clanID = await ClanOfAsync(db, user.ID);
-				clan = clanID == null ? null : await Database.Chat.GetGroup(db, clanID.Value);
-				List<long> everyone = new();
-				if (clan != null)
-				{
-					members = (await Database.GroupStore.MembersOf(db, clan.Group.ID))
-						.Select(m => new ClanMemberRow(m.UserID, m.Rank, m.JoinedAt)).ToList();
-					everyone.AddRange(members.Select(m => m.UserID));
-					if (GroupRules.CanInvite(clan.RankOf(user.ID)))
-					{
-						sent = await Database.GroupStore.OpenInvitesOf(db, clan.Group.ID, now);
-						everyone.AddRange(sent.Select(i => i.UserID));
-						HashSet<long> friends = await Database.Social.GetFriends(db, user.ID);
-						HashSet<long> blocked = await RealtimeHub.BlockedEitherWayAsync(db, user.ID);
-						HashSet<long> inAClan = await Database.GroupStore.UsersInAClan(db, friends);
-						HashSet<long> invited = sent.Select(i => i.UserID).ToHashSet();
-						invitable = friends.Where(f => !blocked.Contains(f) && !inAClan.Contains(f) && !invited.Contains(f)).ToList();
-						everyone.AddRange(invitable);
-					}
-				}
-				else
-				{
-					received = await Database.GroupStore.GetInvitesOf(db, user.ID, now);
-					everyone.AddRange(received.Select(r => r.Invite.InvitedBy));
-				}
-				names = await Database.DisplayNames.GetBulk(db, everyone.Distinct().ToList());
-			}
+			ClanOverview overview = await m_clans.OverviewAsync(user.ID);
+			List<ClanMemberRow> members = overview.Members.Select(m => new ClanMemberRow(m.UserID, m.Rank, m.JoinedAt)).ToList();
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.Intro(T("Clan.Intro")));
@@ -417,14 +367,14 @@ namespace GenOnlineService.Identity
 				body.Append(PortalLook.Alert(message, success));
 			}
 
-			if (clan == null)
+			if (overview.Clan == null)
 			{
-				AppendClanInvites(body, received, names);
+				AppendClanInvites(body, overview.Received, overview.Names);
 				AppendClanCreate(body, user, typed);
 			}
 			else
 			{
-				AppendClan(body, user, clan, members, sent, invitable, names, typed);
+				AppendClan(body, user, overview.Clan, members, overview.Sent, overview.Invitable, overview.Names, typed);
 			}
 
 			return await AccountDocument(status, user, T("Clan.Title"), ClanPath, body.ToString());

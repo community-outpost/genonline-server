@@ -281,7 +281,7 @@ public class ClanProfilePagesProbeTests
 		long clanID;
 		await using (AppDbContext db = probe.Open())
 		{
-			Database.GroupStore.ClanResult created = await Database.GroupStore.CreateClan(db, ownerID, "Sentinels", "SEN", "", 25);
+			Database.GroupStore.ClanResult created = await ProbeServices.GroupChanges.CreateClan(db, ownerID, "Sentinels", "SEN", "", 25);
 			clanID = created.Group!.Group.ID;
 		}
 		SocialService social = SocialServiceTests.Social(probe);
