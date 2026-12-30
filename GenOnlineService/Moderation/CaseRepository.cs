@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// The cases of the players: what waits for review, who holds it and what was decided
-	public sealed class CaseRepository(CaseMediaRepository media)
+	public sealed class CaseRepository(CaseMediaRepository media, AntiCheatRepository antiCheat)
 	{
 		public Task<Dictionary<long, ModerationCase>> ByIDs(AppDbContext db, IReadOnlyCollection<long?> caseIDs, CancellationToken cancellationToken = default) =>
 			db.ModerationCases.AsNoTracking().Where(c => caseIDs.Contains(c.ID)).ToDictionaryAsync(c => c.ID, cancellationToken);
@@ -70,7 +70,7 @@ namespace GenOnlineService
 			}
 			foreach (string kind in CaseSignalKinds.AntiCheat.Where(kinds.Contains))
 			{
-				foreach (var g in await Database.AntiCheatReviews.Rows(db, kind).Where(r => r.ReviewedAt == null)
+				foreach (var g in await antiCheat.Rows(db, kind).Where(r => r.ReviewedAt == null)
 					.GroupBy(r => r.UserID).Select(g => new { g.Key, Count = g.Count(), First = g.Min(r => r.ReportedAt), Last = g.Max(r => r.ReportedAt) })
 					.ToListAsync(cancellationToken))
 				{
@@ -99,7 +99,7 @@ namespace GenOnlineService
 			}
 			foreach (string kind in CaseSignalKinds.AntiCheat.Where(kinds.Contains))
 			{
-				players.UnionWith(await Database.AntiCheatReviews.Rows(db, kind).Where(r => r.ReviewedAt == null).Select(r => r.UserID).Distinct().ToListAsync(cancellationToken));
+				players.UnionWith(await antiCheat.Rows(db, kind).Where(r => r.ReviewedAt == null).Select(r => r.UserID).Distinct().ToListAsync(cancellationToken));
 			}
 			if (kinds.Contains(CaseSignalKinds.RuleMatch))
 			{
@@ -125,7 +125,7 @@ namespace GenOnlineService
 			}
 			foreach (string kind in CaseSignalKinds.AntiCheat.Where(kinds.Contains))
 			{
-				IQueryable<Database.AntiCheatReviewRow> rows = Database.AntiCheatReviews.Rows(db, kind).Where(r => r.UserID == userID);
+				IQueryable<Database.AntiCheatReviewRow> rows = antiCheat.Rows(db, kind).Where(r => r.UserID == userID);
 				rows = caseID is long id ? rows.Where(r => r.CaseID == id) : rows.Where(r => r.ReviewedAt == null);
 				signals.AddRange((await rows.ToListAsync(cancellationToken)).Select(r => new Database.CaseSignalRow
 				{
@@ -364,7 +364,7 @@ namespace GenOnlineService
 							.SetProperty(m => m.ReviewedBy, staffID)
 							.SetProperty(m => m.ReviewedAt, now)
 							.SetProperty(m => m.CaseID, caseID), cancellationToken),
-					_ => await Database.AntiCheatReviews.Decide(db, kind.Key, ids, userID, staffID, caseID, now, cancellationToken)
+					_ => await antiCheat.Decide(db, kind.Key, ids, userID, staffID, caseID, now, cancellationToken)
 				};
 				// the media stay listed on the player with this case after the signal rows are gone; only those of the signals this
 				// case decided, not of one decided elsewhere meanwhile
@@ -372,7 +372,7 @@ namespace GenOnlineService
 				{
 					CaseSignalKinds.Report => await db.PlayerReports.Where(r => ids.Contains(r.ID) && r.CaseID == caseID).Select(r => r.ID).ToArrayAsync(cancellationToken),
 					CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.Where(m => ids.Contains(m.ID) && m.CaseID == caseID).Select(m => m.ID).ToArrayAsync(cancellationToken),
-					_ => await Database.AntiCheatReviews.Rows(db, kind.Key).Where(r => ids.Contains(r.ReportID) && r.CaseID == caseID).Select(r => r.ReportID).ToArrayAsync(cancellationToken)
+					_ => await antiCheat.Rows(db, kind.Key).Where(r => ids.Contains(r.ReportID) && r.CaseID == caseID).Select(r => r.ReportID).ToArrayAsync(cancellationToken)
 				};
 				if (decidedIDs.Length > 0)
 				{

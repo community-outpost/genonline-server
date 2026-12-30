@@ -328,5 +328,12 @@ namespace GenOnlineService
 		public Task<Dictionary<long, int>> MemberCounts(AppDbContext db, long[] groupIds, CancellationToken cancellationToken = default) =>
 			db.ChatGroupMembers.AsNoTracking().Where(m => groupIds.Contains(m.GroupID)).GroupBy(m => m.GroupID)
 				.Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+
+		// Invites to the user and those the user sent
+		public Task<int> DeleteInvitesOf(AppDbContext db, long userId, CancellationToken cancellationToken = default) =>
+			db.ChatGroupInvites.Where(i => i.UserID == userId || i.InvitedBy == userId).ExecuteDeleteAsync(cancellationToken);
+
+		public Task<List<long>> GroupIDsOf(AppDbContext db, long userId, CancellationToken cancellationToken = default) =>
+			db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userId).Select(m => m.GroupID).ToListAsync(cancellationToken);
 	}
 }

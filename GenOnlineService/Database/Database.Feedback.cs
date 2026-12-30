@@ -125,11 +125,5 @@ namespace Database
 
 		// What the staff list filters on, where null leaves a field unfiltered and a null status hides the reports marked as spam
 		public sealed record Filter(string? Category = null, string? Game = null, string? Faction = null, string? ClientVersion = null, long? ReporterID = null, long? MatchID = null, string? Search = null, string? Status = null);
-
-		// shortcut: for the account deletion in Database.Chat, moves to FeedbackRepository with it
-		public static async Task<int> DeleteUserData(AppDbContext db, long userId, CancellationToken cancellationToken = default)
-		{
-			return await db.FeedbackReports.Where(e => e.ReporterID == userId).ExecuteDeleteAsync(cancellationToken);
-		}
 	}
 }

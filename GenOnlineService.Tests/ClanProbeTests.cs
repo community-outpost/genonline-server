@@ -176,7 +176,7 @@ public class ClanProbeTests
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
 
 		await Invites(db, clan, [12], now);
-		await Database.Chat.DeleteUserData(db, 12);
+		await ProbeServices.DataDeletion.DeleteAsync(db, 12);
 		Assert.Empty(await db.ChatGroupInvites.ToListAsync());
 	}
 
@@ -193,7 +193,7 @@ public class ClanProbeTests
 		await Invites(db, clan, [3], DateTime.UtcNow);
 		await new ChatRepository().SetReadMarker(db, 2, Database.Chat.GroupConversationKey(clan), 0);
 
-		await Database.Chat.DeleteUserData(db, 1);
+		await ProbeServices.DataDeletion.DeleteAsync(db, 1);
 		Database.GroupInfo left = (await Database.Chat.GetGroup(db, clan))!;
 		Assert.Equal([2L], left.MemberIDs);
 		Assert.Equal(2, left.Group.OwnerID);

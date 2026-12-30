@@ -23,7 +23,7 @@ namespace GenOnlineService.Identity
 {
 	// Starts the game session of a sign-in, and ends every session of a user for staff
 	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions,
-		GameSessions registrations, SessionRevocation revocation, EvasionCheck evasion)
+		GameSessions registrations, SessionRevocation revocation, EvasionCheck evasion, AntiCheatRepository antiCheat)
 	{
 		// The caller has checked the sign-in, the client and the body. A ban means the session was refused and nothing was registered
 		public async Task<(PlayBan? Ban, string Name, int Tag)> RegisterAsync(Int64 userID, EUserSessionType sessionType, RegisteredClient client, string authorizationID, AuthSessionRequest body, string ipAddress)
@@ -51,9 +51,9 @@ namespace GenOnlineService.Identity
 
 				// staff review the finding, the player is not told, and an open finding with the same text is not raised again
 				if (AntiCheatDataRules.Finding(client.Game, body.ContentHashes, body.DataArchives) is string finding
-					&& !await Database.AntiCheat.HasOpenDeviceFinding(db, userID, finding))
+					&& !await antiCheat.HasOpenDeviceFinding(db, userID, finding))
 				{
-					await Database.AntiCheat.FlagAccountForReview_SuspectProbes(db, userID, 0, finding);
+					await antiCheat.FlagAccountForReview_SuspectProbes(db, userID, 0, finding);
 				}
 			}
 			AppMetrics.RecordAuthentication("session", client.ClientID, "success");

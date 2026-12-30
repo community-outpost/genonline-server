@@ -360,7 +360,6 @@ namespace Database
 
 		// shortcut: forwards for the static clan and group actions, gone when they take the repository by constructor
 		private static readonly GroupRepository s_groups = new();
-		private static readonly GenOnlineService.GroupChanges s_groupChanges = new(s_groups);
 
 		public const int MaximumContentLength = 512;
 
@@ -420,40 +419,6 @@ namespace Database
 		{
 			ChatReportSnapshot? parsed = ParseSnapshot(snapshot);
 			return parsed != null && parsed.AfterFilledAt == null;
-		}
-
-		// Account deletion removes rows instead of anonymising: sent messages, read markers, resolved reports filed, group memberships and connection reports
-		// Open reports keep their evidence until resolved, then the normal purge removes them
-		// A group the user owned passes to its oldest officer or member, a group the user was alone in is deleted, and invites to and from the user go
-		public static async Task<int> DeleteUserData(AppDbContext db, long userId, CancellationToken cancellationToken = default)
-		{
-			string conversationWithUser = DirectConversationKey(userId);
-
-			// joins the caller's transaction (account erasure), else runs in its own
-			await using var transaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
-
-			int removed = await db.ChatMessages.Where(m => m.SenderID == userId).ExecuteDeleteAsync(cancellationToken);
-			removed += await db.ChatReadMarkers.Where(r => r.UserID == userId || r.Conversation == conversationWithUser).ExecuteDeleteAsync(cancellationToken);
-			removed += await db.PlayerReports.Where(r => r.ReporterID == userId && r.Status != PlayerReportStatuses.Open).ExecuteDeleteAsync(cancellationToken);
-			removed += await ConnectionReports.DeleteUserData(db, userId, cancellationToken);
-			removed += await MatchEvents.DeleteUserData(db, userId, cancellationToken);
-			removed += await Feedback.DeleteUserData(db, userId, cancellationToken);
-			removed += await db.ChatGroupInvites.Where(i => i.UserID == userId || i.InvitedBy == userId).ExecuteDeleteAsync(cancellationToken);
-
-			List<long> groups = await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userId).Select(m => m.GroupID).ToListAsync(cancellationToken);
-			foreach (long groupId in groups)
-			{
-				if ((await s_groupChanges.LeaveWithin(db, groupId, userId, cancellationToken)).WasMember)
-				{
-					removed++;
-				}
-			}
-
-			if (transaction != null)
-			{
-				await transaction.CommitAsync(cancellationToken);
-			}
-			return removed;
 		}
 
 		public static Task<GroupInfo?> GetGroup(AppDbContext db, long groupId, CancellationToken cancellationToken = default) => s_groups.GetGroup(db, groupId, cancellationToken);

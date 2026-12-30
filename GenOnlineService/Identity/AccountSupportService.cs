@@ -27,7 +27,7 @@ namespace GenOnlineService.Identity
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
 	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
-		CaseMediaRepository caseMedia)
+		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -236,7 +236,7 @@ namespace GenOnlineService.Identity
 			db.ChangeTracker.Clear();
 
 			await users.DeletePersonalRows(db, userID, cancellationToken);
-			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
+			await dataDeletion.DeleteAsync(db, userID, cancellationToken);
 			IReadOnlyList<string> caseMediaFiles = await caseMedia.DeleteOfUser(db, userID, cancellationToken);
 
 			if (banned)
@@ -304,16 +304,24 @@ namespace GenOnlineService.Identity
 
 	public static class AccountWiring
 	{
-		public static IServiceCollection AddAccountSupport(this IServiceCollection services) => services
-			.AddSingleton<UserRepository>()
-			.AddSingleton<Names.DisplayNameRepository>()
-			.AddSingleton<AccountSupportService>()
-			.AddSingleton<AgreementService>()
-			.AddSingleton<GameSessionService>()
-			.AddSocial()
-			.AddClans()
-			.AddModeration()
-			.AddSessionAccess();
+		public static IServiceCollection AddAccountSupport(this IServiceCollection services)
+		{
+			// the chat adds these too, and a host may have the accounts without it
+			services.TryAddSingleton<ChatRepository>();
+			services.TryAddSingleton<ReportRepository>();
+			services.TryAddSingleton<FeedbackRepository>();
+			return services
+				.AddSingleton<UserRepository>()
+				.AddSingleton<Names.DisplayNameRepository>()
+				.AddSingleton<AccountDataDeletion>()
+				.AddSingleton<AccountSupportService>()
+				.AddSingleton<AgreementService>()
+				.AddSingleton<GameSessionService>()
+				.AddSocial()
+				.AddClans()
+				.AddModeration()
+				.AddSessionAccess();
+		}
 
 		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three
 		public static IServiceCollection AddSessionAccess(this IServiceCollection services)

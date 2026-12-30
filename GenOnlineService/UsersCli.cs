@@ -114,8 +114,11 @@ namespace GenOnlineService
 		// the CLI ends stored sign-ins only; the running service sees them on its reload
 		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
 
+		private static readonly GroupRepository s_groups = new GroupRepository();
+
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository());
+			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
+			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups)));
 
 		private static string CliActor()
 		{

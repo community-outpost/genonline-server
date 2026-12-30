@@ -35,6 +35,7 @@ namespace GenOnlineService
 			return services
 				.AddSingleton<SanctionRepository>()
 				.AddSingleton<SanctionEvidenceRepository>()
+				.AddSingleton<AntiCheatRepository>()
 				.AddSingleton<CaseMediaRepository>()
 				.AddSingleton<CaseRepository>()
 				.AddSingleton<ReporterRepository>()

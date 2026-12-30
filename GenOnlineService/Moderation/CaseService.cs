@@ -27,7 +27,7 @@ namespace GenOnlineService.Rest
 {
 	// The review of players: the queue, who holds a case and how it is decided. The caller checked which signal kinds the staff member may review
 	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
-		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows)
+		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat)
 	{
 		private const int MatchesShown = 10;
 
@@ -315,7 +315,7 @@ namespace GenOnlineService.Rest
 			people.UnionWith(rows.Where(r => r.Report != null).Select(r => r.Report!.ReporterID));
 			people.UnionWith(evidence.Values.SelectMany(e => e.SenderIDs));
 			long[] eacIDs = rows.Where(r => r.Kind == AntiCheatReviewKinds.Eac).Select(r => r.ID).ToArray();
-			Dictionary<long, List<AnticheatEacWitness>> witnesses = await Database.AntiCheat.EacWitnessesOf(db, eacIDs, cancellationToken);
+			Dictionary<long, List<AnticheatEacWitness>> witnesses = await antiCheat.EacWitnessesOf(db, eacIDs, cancellationToken);
 			people.UnionWith(witnesses.Values.SelectMany(list => list).Select(w => w.ReporterId));
 			people.UnionWith(history.Append(shown).Where(c => c != null).SelectMany(c => new[] { c!.ClaimedByID ?? 0, c.ClosedByID ?? 0, c.EscalatedByID ?? 0 }).Where(id => id > 0));
 			Dictionary<Database.CaseSignalKey, List<CaseMedia>> media = await mediaRows.Of(db, rows.Select(r => new Database.CaseSignalKey(r.Kind, r.ID)).ToArray(), cancellationToken);

@@ -170,7 +170,7 @@ namespace GenOnlineService.Tests
 			foreach (EacEventReport report in new[] { first, first with { Details = "repeat" }, first with { ReporterId = 2, Details = "seen by two" }, new EacEventReport(7, 7, 50, 12, "integrity_violation", 0, 0, 9, "self", At) })
 			{
 				await using AppDbContext db = probe.Open();
-				Assert.True(await Database.AntiCheat.RecordEacEvent(db, report));
+				Assert.True(await new AntiCheatRepository().RecordEacEvent(db, report));
 			}
 
 			await using AppDbContext read = probe.Open();
@@ -181,10 +181,10 @@ namespace GenOnlineService.Tests
 			List<AnticheatEacWitness> witnesses = await read.AnticheatEacWitnesses.Where(w => w.FindingId == findings[0].ReportId).OrderBy(w => w.ReporterId).ToListAsync();
 			Assert.Equal([(1L, "seen by one"), (2L, "seen by two")], witnesses.Select(w => (w.ReporterId, w.Details)));
 
-			Assert.Equal(2, await AntiCheatReviews.Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
+			Assert.Equal(2, await new AntiCheatRepository().Rows(read, AntiCheatReviewKinds.Eac).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
 			List<CaseSignalRow> signals = await ProbeServices.CaseRows.Signals(read, 7, null, [AntiCheatReviewKinds.Eac]);
 			Assert.Equal(["action_required", "integrity_violation"], signals.OrderBy(s => s.ID).Select(s => s.EacKind));
-			Assert.Equal(1, await AntiCheatReviews.Decide(read, AntiCheatReviewKinds.Eac, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
+			Assert.Equal(1, await new AntiCheatRepository().Decide(read, AntiCheatReviewKinds.Eac, [findings[0].ReportId], 7, 99, 5, DateTime.UtcNow));
 		}
 
 		private const long Host = 7;

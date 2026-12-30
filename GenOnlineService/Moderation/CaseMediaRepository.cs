@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// The videos and screenshots of the players' signals and cases. The files live in the store the caller passes
-	public sealed class CaseMediaRepository
+	public sealed class CaseMediaRepository(AntiCheatRepository antiCheat)
 	{
 		public sealed record SignalState(long UserID, long? CaseID, bool Waiting);
 
@@ -35,7 +35,7 @@ namespace GenOnlineService
 				.Select(r => new SignalRow(r.ID, r.CreatedAt, r.Status == PlayerReportStatuses.Open, r.CaseID, r.MatchID, r.Category)).ToListAsync(cancellationToken),
 			CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == userID && m.ReviewState != GenOnlineService.Rules.RuleReviewStates.None).OrderByDescending(m => m.MatchedAt).Take(take)
 				.Select(m => new SignalRow(m.ID, m.MatchedAt, m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending, m.CaseID, null, null)).ToListAsync(cancellationToken),
-			_ => await Database.AntiCheatReviews.Rows(db, kind).Where(r => r.UserID == userID).OrderByDescending(r => r.ReportedAt).Take(take)
+			_ => await antiCheat.Rows(db, kind).Where(r => r.UserID == userID).OrderByDescending(r => r.ReportedAt).Take(take)
 				.Select(r => new SignalRow(r.ReportID, r.ReportedAt ?? DateTime.UnixEpoch, r.ReviewedAt == null, r.CaseID, r.MatchID > 0 ? r.MatchID : null, null)).ToListAsync(cancellationToken)
 		};
 
@@ -73,7 +73,7 @@ namespace GenOnlineService
 				.ToDictionaryAsync(r => r.ID, r => new SignalState(r.ReportedUserID, r.CaseID, r.Status == PlayerReportStatuses.Open), cancellationToken),
 			CaseSignalKinds.RuleMatch => await db.AutomatedRuleMatches.AsNoTracking().Where(m => ids.Contains(m.ID))
 				.ToDictionaryAsync(m => m.ID, m => new SignalState(m.UserID, m.CaseID, m.ReviewState == GenOnlineService.Rules.RuleReviewStates.Pending), cancellationToken),
-			_ => await Database.AntiCheatReviews.Rows(db, kind).Where(r => ids.Contains(r.ReportID))
+			_ => await antiCheat.Rows(db, kind).Where(r => ids.Contains(r.ReportID))
 				.ToDictionaryAsync(r => r.ReportID, r => new SignalState(r.UserID, r.CaseID, r.ReviewedAt == null), cancellationToken)
 		};
 

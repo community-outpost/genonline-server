@@ -148,7 +148,7 @@ namespace GenOnlineService.Rest
 		private async Task<MatchResponse> WithModules(AppDbContext db, MatchResponse response)
 		{
 			HashSet<long> userIDs = response.Slots.Where(s => s.UserId != null).Select(s => s.UserId!.Value).ToHashSet();
-			ILookup<long, Database.AntiCheatReviewRow> modules = (await Database.AntiCheatReviews.ModulesOfMatch(db, response.Id, userIDs, HttpContext.RequestAborted)).ToLookup(r => r.UserID);
+			ILookup<long, Database.AntiCheatReviewRow> modules = (await Database.AntiCheat.ModulesOfMatch(db, response.Id, userIDs, HttpContext.RequestAborted)).ToLookup(r => r.UserID);
 			return response with
 			{
 				Slots = response.Slots.Select(slot => slot.UserId is long userID

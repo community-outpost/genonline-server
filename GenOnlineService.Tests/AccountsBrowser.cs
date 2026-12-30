@@ -226,13 +226,13 @@ internal static class ProbeServices
 
 	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), CaseRows);
 
-	public static readonly CaseMediaRepository CaseMediaRows = new();
-	public static readonly CaseRepository CaseRows = new(CaseMediaRows);
+	public static readonly CaseMediaRepository CaseMediaRows = new(new AntiCheatRepository());
+	public static readonly CaseRepository CaseRows = new(CaseMediaRows, new AntiCheatRepository());
 	public static readonly ReporterRepository ReporterRows = new();
 
 	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, CaseRows, CaseMediaRows, ReporterRows, new SanctionRepository(new SanctionEvidenceRepository()), Sanctions(factory), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
-			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows);
+			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository());
 
 	public static readonly AppealRepository AppealRows = new();
 
@@ -253,6 +253,8 @@ internal static class ProbeServices
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
+	public static readonly AccountDataDeletion DataDeletion = new(new ChatRepository(), new ReportRepository(), FeedbackRows, GroupRows, GroupChanges);
+
 	public static (ClanService Clans, GroupService Groups, StaffGroupService StaffGroups) GroupServices(IDbContextFactory<AppDbContext> factory)
 	{
 		var rows = new GroupRepository();
@@ -268,5 +270,5 @@ internal static class ProbeServices
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows, DataDeletion);
 }
