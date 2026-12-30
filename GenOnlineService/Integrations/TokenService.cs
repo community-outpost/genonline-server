@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 
 	// Mints, rotates and revokes API tokens and keeps the service accounts, by the rules of ApiTokenAdmin. A method that takes a context adds
 	// to the caller's unit of work (the CLI, the integration pages); the others open their own and reload the token cache after a change
-	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows)
+	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Invalid(string field, string message) => new ApiTokenAdminException(message, Result.Invalid(field));
 
@@ -253,7 +253,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(ApiToken Token, string Secret) minted = await Mint(db, settings, actor, owner, name, scopes, allowedIPs, readExpiresAt, bFromHost: false);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return minted;
 		}
 
@@ -268,7 +268,7 @@ namespace GenOnlineService.Rest
 			}
 
 			(ApiToken Token, string Secret) rotated = await Rotate(db, settings, actor, old, readOverlap, readExpiresAt, bFromHost: false);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return rotated;
 		}
 
@@ -283,7 +283,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool bRevoked = await Revoke(db, actor, token, String.Empty);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return bRevoked;
 		}
 
@@ -366,7 +366,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await db.SaveChangesAsync();
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return await ViewOf(db, account);
 		}
 
@@ -392,12 +392,20 @@ namespace GenOnlineService.Rest
 			services.TryAddSingleton<ClientRegistry>();
 			return services
 				.AddRoles()
-				.AddSingleton<TokenRepository>()
-				.AddSingleton<IntegrationRepository>()
+				.AddTokenCache()
 				.AddSingleton<TokenService>()
 				.AddSingleton<IntegrationMemberService>()
 				.AddSingleton<IntegrationAdminService>()
 				.AddSingleton<IntegrationSelfService>();
+		}
+
+		// Token authentication adds these too, and a host may have only one of the two
+		public static IServiceCollection AddTokenCache(this IServiceCollection services)
+		{
+			services.TryAddSingleton<TokenRepository>();
+			services.TryAddSingleton<IntegrationRepository>();
+			services.TryAddSingleton<ApiTokenCache>();
+			return services;
 		}
 	}
 }

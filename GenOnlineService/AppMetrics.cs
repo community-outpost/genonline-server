@@ -68,6 +68,8 @@ namespace GenOnlineService
         private static readonly Counter<long> s_failoverLobbiesMoved =
             s_meter.CreateCounter<long>("genonline.failover.lobbies.moved", "{lobby}", "Lobbies a planned handover moved to the new copy");
 
+        private static volatile IReadOnlyCollection<ApiTokenCache.Entry> s_activeApiTokens = Array.Empty<ApiTokenCache.Entry>();
+
         static AppMetrics()
         {
             s_meter.CreateObservableGauge("genonline.players.online", () => Volatile.Read(ref s_onlinePlayers), "{player}", "Players currently online");
@@ -85,7 +87,7 @@ namespace GenOnlineService
             s_meter.CreateObservableGauge("genonline.failover.mirror.lag", () => Volatile.Read(ref s_failoverMirrorLag), "{entry}", "Stream entries the standby was behind at its last read");
             s_meter.CreateObservableGauge("genonline.external_publication.backlog.age", () => Volatile.Read(ref s_externalPublicationBacklogAgeSeconds), "s", "Age of the oldest unpublished match");
             s_meter.CreateObservableGauge("genonline.api_token.expires_in",
-                () => ApiTokenCache.ActiveTokens.Select(t => new Measurement<double>((t.ExpiresAt - DateTime.UtcNow).TotalSeconds,
+                () => s_activeApiTokens.Select(t => new Measurement<double>((t.ExpiresAt - DateTime.UtcNow).TotalSeconds,
                     new KeyValuePair<string, object?>("token_id", t.ID), new KeyValuePair<string, object?>("name", t.Name), new KeyValuePair<string, object?>("owner", t.OwnerLabel))),
                 "s", "Seconds until each active API token expires");
         }
@@ -94,6 +96,11 @@ namespace GenOnlineService
         {
             Volatile.Write(ref s_activeLobbies, activeLobbies);
             Volatile.Write(ref s_onlinePlayers, onlinePlayers);
+        }
+
+        public static void RecordActiveApiTokens(IReadOnlyCollection<ApiTokenCache.Entry> tokens)
+        {
+            s_activeApiTokens = tokens;
         }
 
         public static void RecordApiTokenAuthFailure(string reason)

@@ -83,6 +83,7 @@ internal sealed class AdminBrowser
 		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment());
 		services.AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		services.AddSingleton(ProbeServices.TokenCache);
 		services.AddIntegrations();
 		services.AddAccountSupport();
 		GenOnlineService.TextRules.TextRuleWiring.AddTextRules(services);

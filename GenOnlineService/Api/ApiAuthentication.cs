@@ -47,6 +47,7 @@ namespace GenOnlineService.Api
 		public static void AddApiAuthentication(this IServiceCollection services, bool signInCookie)
 		{
 			GenOnlineService.Identity.AccountWiring.AddSessionAccess(services);
+			GenOnlineService.Rest.IntegrationWiring.AddTokenCache(services);
 			AuthenticationBuilder authentication = services.AddAuthentication(options =>
 			{
 				options.DefaultScheme = SelectorScheme;
