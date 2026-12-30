@@ -27,7 +27,7 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Identity
 {
-	// Same SocialActions as the game's hub and /api/v1/me, so the game's rules and pushes apply.
+	// Same SocialService as the game's hub and /api/v1/me, so the game's rules and pushes apply.
 	// Answers travel as a fixed set of codes in the address (post-redirect-get); no typed text.
 	public sealed partial class AccountsController
 	{
@@ -68,7 +68,7 @@ namespace GenOnlineService.Identity
 		}
 
 		private (string? Message, bool Success) SocialAnswer(string? code, HashSet<string> allowed)
-			=> code != null && allowed.Contains(code) && s_socialAnswers.TryGetValue(code, out (string Key, bool Success) answer) ? (T(answer.Key, SocialActions.FriendsLimit), answer.Success) : (null, false);
+			=> code != null && allowed.Contains(code) && s_socialAnswers.TryGetValue(code, out (string Key, bool Success) answer) ? (T(answer.Key, SocialService.FriendsLimit), answer.Success) : (null, false);
 
 		private async Task<IActionResult> SocialPost(string page, Func<User, Task<string>> act)
 		{
@@ -92,12 +92,6 @@ namespace GenOnlineService.Identity
 
 		// Add and block share one limit per account.
 		private bool SocialTryConsume(User user) => m_socialLimiter.TryConsume(("social:user:" + user.ID.ToString(CultureInfo.InvariantCulture), AccountSocialLimiter.PerAccount));
-
-		private async Task<long?> FindPlayer(string? text)
-		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await SocialPlayers.FindAsync(db, text);
-		}
 
 		// A refused action is told as a page that changed, except a full friends list.
 		private static async Task<string> SocialRow(string? id, Func<long, Task<Result<Empty>>> act, string done, string refused = "gone")
@@ -130,7 +124,7 @@ namespace GenOnlineService.Identity
 			{
 				return "toomany";
 			}
-			long? target = await FindPlayer(player);
+			long? target = await m_social.FindPlayerAsync(player);
 			if (target == null)
 			{
 				return "neutral";
@@ -139,26 +133,26 @@ namespace GenOnlineService.Identity
 			{
 				return "self";
 			}
-			Result<Empty> result = await SocialActions.SendFriendRequestAsync(m_dbFactory, user.ID, target.Value);
+			Result<Empty> result = await m_social.SendFriendRequestAsync(user.ID, target.Value);
 			return result.Ok ? "sent" : result.Code == ErrorCodes.SocialFriendListFull ? "full" : "neutral";
 		});
 
 		[HttpPost("~" + FriendsPath + "/accept")]
-		public Task<IActionResult> FriendsAccept([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.AcceptFriendRequestAsync(m_dbFactory, user.ID, target), "accepted"));
+		public Task<IActionResult> FriendsAccept([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => m_social.AcceptFriendRequestAsync(user.ID, target), "accepted"));
 
 		[HttpPost("~" + FriendsPath + "/decline")]
-		public Task<IActionResult> FriendsDecline([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(m_dbFactory, user.ID, target), "declined"));
+		public Task<IActionResult> FriendsDecline([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => m_social.DeleteFriendRequestAsync(user.ID, target), "declined"));
 
 		[HttpPost("~" + FriendsPath + "/cancel")]
-		public Task<IActionResult> FriendsCancel([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.DeleteFriendRequestAsync(m_dbFactory, user.ID, target), "cancelled"));
+		public Task<IActionResult> FriendsCancel([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => m_social.DeleteFriendRequestAsync(user.ID, target), "cancelled"));
 
 		[HttpPost("~" + FriendsPath + "/remove")]
-		public Task<IActionResult> FriendsRemove([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => SocialActions.RemoveFriendAsync(m_dbFactory, user.ID, target), "removed"));
+		public Task<IActionResult> FriendsRemove([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user => SocialRow(id, target => m_social.RemoveFriendAsync(user.ID, target), "removed"));
 
 		// Shares the add limit: it takes any id, so otherwise it would answer whether a player with that id exists.
 		[HttpPost("~" + FriendsPath + "/block")]
 		public Task<IActionResult> FriendsBlock([FromForm(Name = UserField)] string? id) => SocialPost(FriendsPath, user =>
-			SocialTryConsume(user) ? SocialRow(id, target => SocialActions.BlockAsync(m_dbFactory, user.ID, target), "blocked", refused: "neutral") : Task.FromResult("toomany"));
+			SocialTryConsume(user) ? SocialRow(id, target => m_social.BlockAsync(user.ID, target), "blocked", refused: "neutral") : Task.FromResult("toomany"));
 
 		private string PresenceOf(FriendMember friend)
 		{
@@ -179,20 +173,7 @@ namespace GenOnlineService.Identity
 		private async Task<ContentResult> FriendsView(int status, User user, string? code)
 		{
 			(string? message, bool success) = SocialAnswer(code, s_friendsAnswers);
-			SocialLists lists;
-			Dictionary<long, (string Name, int Tag)> names;
-			Dictionary<long, DateTime> incomingAt;
-			Dictionary<long, DateTime> outgoingAt;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				lists = await SocialActions.ListsAsync(db, user.ID);
-				// the friends of the Friends event carry no tag
-				List<long> everyone = lists.Friends.Select(f => f.Id).Concat(lists.Incoming.Select(m => m.Id)).Concat(lists.Outgoing.Select(m => m.Id)).Distinct().ToList();
-				names = await Database.DisplayNames.GetBulk(db, everyone);
-				List<FriendRequest> requests = await Database.Social.RequestsOf(db, user.ID);
-				incomingAt = requests.Where(r => r.ToUserId == user.ID).ToDictionary(r => r.FromUserId, r => r.CreatedAt);
-				outgoingAt = requests.Where(r => r.FromUserId == user.ID).ToDictionary(r => r.ToUserId, r => r.CreatedAt);
-			}
+			(SocialLists lists, Dictionary<long, (string Name, int Tag)> names, Dictionary<long, DateTime> incomingAt, Dictionary<long, DateTime> outgoingAt) = await m_social.FriendsOverviewAsync(user.ID);
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.Intro(T("Social.Friends.Intro")));
@@ -232,7 +213,7 @@ namespace GenOnlineService.Identity
 			string friendContent = friendRows.Count == 0
 				? PortalLook.Empty("inbox", T("Social.Friends.EmptyTitle"), T("Social.Friends.EmptyBody"))
 				: PortalLook.People(friendRows) + $"<p class=\"gp-hint gp-note\">{WebUtility.HtmlEncode(T("Social.Friends.MenuNote"))}</p>";
-			body.Append(PortalLook.Card(T("Social.Friends.List.Title"), T("Social.Friends.List.Description", friendRows.Count, SocialActions.FriendsLimit), friendContent));
+			body.Append(PortalLook.Card(T("Social.Friends.List.Title"), T("Social.Friends.List.Description", friendRows.Count, SocialService.FriendsLimit), friendContent));
 
 			return await AccountDocument(status, user, T("Social.Friends.Title"), FriendsPath, body.ToString());
 		}
@@ -251,7 +232,7 @@ namespace GenOnlineService.Identity
 			{
 				return "toomany";
 			}
-			long? target = await FindPlayer(player);
+			long? target = await m_social.FindPlayerAsync(player);
 			if (target == null)
 			{
 				return "neutral";
@@ -260,24 +241,16 @@ namespace GenOnlineService.Identity
 			{
 				return "self";
 			}
-			return (await SocialActions.BlockAsync(m_dbFactory, user.ID, target.Value)).Ok ? "blocked" : "neutral";
+			return (await m_social.BlockAsync(user.ID, target.Value)).Ok ? "blocked" : "neutral";
 		});
 
 		[HttpPost("~" + BlockedPath + "/remove")]
-		public Task<IActionResult> BlockedRemove([FromForm(Name = UserField)] string? id) => SocialPost(BlockedPath, user => SocialRow(id, target => SocialActions.UnblockAsync(m_dbFactory, user.ID, target), "unblocked"));
+		public Task<IActionResult> BlockedRemove([FromForm(Name = UserField)] string? id) => SocialPost(BlockedPath, user => SocialRow(id, target => m_social.UnblockAsync(user.ID, target), "unblocked"));
 
 		private async Task<ContentResult> BlockedView(int status, User user, string? code)
 		{
 			(string? message, bool success) = SocialAnswer(code, s_blockedAnswers);
-			SocialLists lists;
-			Dictionary<long, (string Name, int Tag)> names;
-			Dictionary<long, DateTime> blockedAt;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				lists = await SocialActions.ListsAsync(db, user.ID);
-				names = await Database.DisplayNames.GetBulk(db, lists.Blocked.Select(m => m.Id).ToList());
-				blockedAt = await Database.Social.BlockedAtOf(db, user.ID);
-			}
+			(SocialLists lists, Dictionary<long, (string Name, int Tag)> names, Dictionary<long, DateTime> blockedAt) = await m_social.BlockedOverviewAsync(user.ID);
 
 			var body = new StringBuilder();
 			body.Append(PortalLook.Intro(T("Social.Blocked.Intro")));

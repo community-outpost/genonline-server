@@ -77,7 +77,7 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		// A block also ends the pair's friendship and pending requests in both users' sets, as SocialActions.BlockAsync does
+		// A block also ends the pair's friendship and pending requests in both users' sets, as SocialService.BlockAsync does
 		public void Apply(BlockChange change)
 		{
 			Interlocked.Increment(ref m_sequence);
@@ -116,7 +116,7 @@ namespace GenOnlineService.Realtime
 				for (int attempt = 0; attempt < ReloadAttempts; attempt++)
 				{
 					long before = Sequence;
-					UserSocialContainer stored = await ReadAsync(db, userID);
+					UserSocialContainer stored = await Database.Social.SetsOf(db, userID);
 					UserSocialContainer? container = m_of(userID);
 					if (container == null)
 					{
@@ -141,14 +141,6 @@ namespace GenOnlineService.Realtime
 				s_log.LogError(ex, "Reloading the cached social sets of user {UserId} failed", userID);
 			}
 		}
-
-		public static async Task<UserSocialContainer> ReadAsync(AppDbContext db, long userID) => new UserSocialContainer
-		{
-			Blocked = (await db.Blocks.AsNoTracking().Where(b => b.UserId == userID).Select(b => b.BlockedUserId).ToListAsync()).ToHashSet(),
-			Friends = (await db.Friendships.AsNoTracking().Where(f => f.UserIdLow == userID || f.UserIdHigh == userID)
-				.Select(f => f.UserIdLow == userID ? f.UserIdHigh : f.UserIdLow).ToListAsync()).ToHashSet(),
-			PendingRequests = (await db.FriendRequests.AsNoTracking().Where(r => r.ToUserId == userID).Select(r => r.FromUserId).ToListAsync()).ToHashSet()
-		};
 
 		private void Update(long userID, Action<UserSocialContainer> update)
 		{
@@ -342,8 +334,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				List<long> blockers = await db.Blocks.AsNoTracking().Where(b => b.BlockedUserId == targetID && userIDs.Contains(b.UserId)).Select(b => b.UserId).ToListAsync();
-				return blockers.ToHashSet();
+				return await Database.Social.BlockersOf(db, targetID, userIDs);
 			}
 			catch (Exception ex)
 			{
@@ -357,10 +348,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				List<long> friends = await db.Friendships.AsNoTracking()
-					.Where(f => (f.UserIdLow == userID && userIDs.Contains(f.UserIdHigh)) || (f.UserIdHigh == userID && userIDs.Contains(f.UserIdLow)))
-					.Select(f => f.UserIdLow == userID ? f.UserIdHigh : f.UserIdLow).ToListAsync();
-				return friends.ToHashSet();
+				return await Database.Social.FriendsAmong(db, userID, userIDs);
 			}
 			catch (Exception ex)
 			{
@@ -374,9 +362,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				var rows = await db.Blocks.AsNoTracking().Where(b => userIDs.Contains(b.UserId) && userIDs.Contains(b.BlockedUserId))
-					.Select(b => new { b.UserId, b.BlockedUserId }).ToListAsync();
-				return rows.Select(row => (row.UserId, row.BlockedUserId)).ToList();
+				return await Database.Social.BlocksAmong(db, userIDs);
 			}
 			catch (Exception ex)
 			{

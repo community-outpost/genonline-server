@@ -26,33 +26,95 @@ namespace GenOnlineService
 	// The friend and block lists of one user, members only for users that still exist
 	public sealed record SocialLists(IReadOnlyList<FriendMember> Friends, IReadOnlyList<Member> Incoming, IReadOnlyList<Member> Outgoing, IReadOnlyList<Member> Blocked);
 
-	public static class SocialActions
+	// The friends page: the lists, the stored name of everyone in them and when each request was sent
+	public sealed record FriendsOverview(SocialLists Lists, Dictionary<long, (string Name, int Tag)> Names, Dictionary<long, DateTime> IncomingAt, Dictionary<long, DateTime> OutgoingAt);
+
+	// The blocked players page: the lists, the stored name of each blocked player and when they were blocked
+	public sealed record BlockedOverview(SocialLists Lists, Dictionary<long, (string Name, int Tag)> Names, Dictionary<long, DateTime> BlockedAt);
+
+	// Friends, friend requests and blocks. Tells the players it changes through the realtime senders, which stay static until phase 11
+	public sealed class SocialService
 	{
 		public const int FriendsLimit = 200;
 
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly SocialRepository m_social;
+		private readonly UserRepository m_users;
+		private readonly Names.DisplayNameRepository m_names;
+		private readonly SessionRegistry m_sessions;
+
+		public SocialService(IDbContextFactory<AppDbContext> dbFactory, SocialRepository social, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions)
+		{
+			m_dbFactory = dbFactory;
+			m_social = social;
+			m_users = users;
+			m_names = names;
+			m_sessions = sessions;
+		}
+
 		// The cached sets of a user online on this copy, the database for anyone else
-		private static async Task<long[]> FriendsOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.Friends) : (await Database.Social.GetFriends(db, userID)).ToArray();
-		private static async Task<long[]> IncomingOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.PendingRequests) : (await Database.Social.GetPendingFriendsRequests(db, userID)).ToArray();
-		private static async Task<long[]> BlockedOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.Blocked) : (await Database.Social.GetBlocked(db, userID)).ToArray();
+		private async Task<long[]> FriendsOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.Friends) : (await m_social.GetFriends(db, userID)).ToArray();
+		private async Task<long[]> IncomingOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.PendingRequests) : (await m_social.GetPendingFriendsRequests(db, userID)).ToArray();
+		private async Task<long[]> BlockedOf(AppDbContext db, Int64 userID) => SocialState.Of(userID) != null ? SocialState.Snapshot(userID, c => c.Blocked) : (await m_social.GetBlocked(db, userID)).ToArray();
 
 		// Friend, request and block decisions read the database, so a change made through another copy counts at once
-		private static Task<bool> HasFriendAsync(AppDbContext db, Int64 userID, Int64 otherID) => Database.Social.AreFriends(db, userID, otherID);
-		private static Task<bool> HasIncomingAsync(AppDbContext db, Int64 userID, Int64 fromID) => Database.Social.HasFriendRequest(db, fromID, userID);
-		private static Task<bool> HasBlockedAsync(AppDbContext db, Int64 userID, Int64 otherID) => Database.Social.IsBlocked(db, userID, otherID);
+		private Task<bool> HasFriendAsync(AppDbContext db, Int64 userID, Int64 otherID) => m_social.AreFriends(db, userID, otherID);
+		private Task<bool> HasIncomingAsync(AppDbContext db, Int64 userID, Int64 fromID) => m_social.HasFriendRequest(db, fromID, userID);
+		private Task<bool> HasBlockedAsync(AppDbContext db, Int64 userID, Int64 otherID) => m_social.IsBlocked(db, userID, otherID);
 
-		public static async Task<SocialLists> ListsAsync(AppDbContext db, Int64 me)
+		public async Task<SocialLists> ListsAsync(Int64 me)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await ListsAsync(db, me);
+		}
+
+		public async Task<FriendsOverview> FriendsOverviewAsync(Int64 me)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			SocialLists lists = await ListsAsync(db, me);
+			// the friends of the Friends event carry no tag
+			List<long> everyone = lists.Friends.Select(f => f.Id).Concat(lists.Incoming.Select(m => m.Id)).Concat(lists.Outgoing.Select(m => m.Id)).Distinct().ToList();
+			Dictionary<long, (string Name, int Tag)> names = await m_names.GetBulk(db, everyone);
+			List<FriendRequest> requests = await m_social.RequestsOf(db, me);
+			return new FriendsOverview(lists, names,
+				requests.Where(r => r.ToUserId == me).ToDictionary(r => r.FromUserId, r => r.CreatedAt),
+				requests.Where(r => r.FromUserId == me).ToDictionary(r => r.ToUserId, r => r.CreatedAt));
+		}
+
+		public async Task<BlockedOverview> BlockedOverviewAsync(Int64 me)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			SocialLists lists = await ListsAsync(db, me);
+			Dictionary<long, (string Name, int Tag)> names = await m_names.GetBulk(db, lists.Blocked.Select(m => m.Id).ToList());
+			return new BlockedOverview(lists, names, await m_social.BlockedAtOf(db, me));
+		}
+
+		public async Task<int> IncomingRequestCountAsync(Int64 me)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_social.IncomingRequestCount(db, me);
+		}
+
+		// The player a form's text names, null for nobody
+		public async Task<long?> FindPlayerAsync(string? text)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await SocialPlayers.FindAsync(db, text);
+		}
+
+		private async Task<SocialLists> ListsAsync(AppDbContext db, Int64 me)
 		{
 			long[] friends = await FriendsOf(db, me);
 			long[] incoming = await IncomingOf(db, me);
 			long[] blocked = await BlockedOf(db, me);
-			HashSet<long> outgoing = await Database.Social.GetOutgoingFriendRequests(db, me);
+			HashSet<long> outgoing = await m_social.GetOutgoingFriendRequests(db, me);
 			List<long> everyone = friends.Concat(incoming).Concat(blocked).Concat(outgoing).Distinct().ToList();
-			Dictionary<long, (string Name, int Tag)> names = await Database.DisplayNames.GetBulk(db, everyone);
+			Dictionary<long, (string Name, int Tag)> names = await m_names.GetBulk(db, everyone);
 
 			// online users show their live name, users without a row no longer exist and are left out
 			Member? MemberOf(long userID)
 			{
-				SharedUserData? online = RealtimeOut.Sessions.GetSharedDataForUser(userID);
+				SharedUserData? online = m_sessions.GetSharedDataForUser(userID);
 				if (online != null)
 				{
 					return RealtimeMembers.Of(userID, online.m_strDisplayName, null, online.m_NameTag);
@@ -80,9 +142,9 @@ namespace GenOnlineService
 				blocked.Select(MemberOf).OfType<Member>().ToArray());
 		}
 
-		public static async Task<Result<Empty>> SendFriendRequestAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> SendFriendRequestAsync(Int64 me, Int64 target)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			Failure? invalid = await CheckTargetAsync(db, me, target);
 			if (invalid != null)
 			{
@@ -107,7 +169,7 @@ namespace GenOnlineService
 			// asking for a friendship lifts the caller's own block
 			if (await HasBlockedAsync(db, me, target))
 			{
-				await Database.Social.RemoveBlock(db, me, target);
+				await m_social.RemoveBlock(db, me, target);
 				await RealtimeBlocks.ChangedAsync(me, target, false);
 			}
 
@@ -117,26 +179,26 @@ namespace GenOnlineService
 				return await AcceptAsync(db, me, target);
 			}
 
-			if (await Database.Social.HasFriendRequest(db, me, target))
+			if (await m_social.HasFriendRequest(db, me, target))
 			{
 				return Result.Success();
 			}
 
-			await Database.Social.AddPendingFriendRequest(db, me, target);
+			await m_social.AddPendingFriendRequest(db, me, target);
 			SocialState.Update(target, c => c.PendingRequests.Add(me));
 			await RealtimeBlocks.SocialChangedAsync(me, target);
 			await RealtimeOut.User(target).FriendRequestReceived(new FriendRequestReceivedEvent { From = RealtimeMembers.Of(me) });
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> AcceptFriendRequestAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> AcceptFriendRequestAsync(Int64 me, Int64 target)
 		{
 			if (target == me)
 			{
 				return Result.Invalid("user_id");
 			}
 
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (!await HasIncomingAsync(db, me, target))
 			{
 				return Result.NotFound("friend_request");
@@ -144,20 +206,20 @@ namespace GenOnlineService
 			return await AcceptAsync(db, me, target);
 		}
 
-		public static async Task<Result<Empty>> DeleteFriendRequestAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> DeleteFriendRequestAsync(Int64 me, Int64 target)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (await HasIncomingAsync(db, me, target))
 			{
-				await Database.Social.RemoveFriendRequest(db, target, me);
+				await m_social.RemoveFriendRequest(db, target, me);
 				SocialState.Update(me, c => c.PendingRequests.Remove(target));
 				await RealtimeBlocks.SocialChangedAsync(me, target);
 				return Result.Success();
 			}
 
-			if (await Database.Social.HasFriendRequest(db, me, target))
+			if (await m_social.HasFriendRequest(db, me, target))
 			{
-				await Database.Social.RemoveFriendRequest(db, me, target);
+				await m_social.RemoveFriendRequest(db, me, target);
 				SocialState.Update(target, c => c.PendingRequests.Remove(me));
 				await RealtimeBlocks.SocialChangedAsync(me, target);
 				return Result.Success();
@@ -166,9 +228,9 @@ namespace GenOnlineService
 			return Result.NotFound("friend_request");
 		}
 
-		public static async Task<Result<Empty>> RemoveFriendAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> RemoveFriendAsync(Int64 me, Int64 target)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (!await HasFriendAsync(db, me, target))
 			{
 				return Result.NotFound("friend");
@@ -178,9 +240,9 @@ namespace GenOnlineService
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> BlockAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> BlockAsync(Int64 me, Int64 target)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			Failure? invalid = await CheckTargetAsync(db, me, target);
 			if (invalid != null)
 			{
@@ -201,54 +263,54 @@ namespace GenOnlineService
 			}
 
 			// the database decides, a friendship made through another copy ends too
-			if ((await Database.Social.GetFriends(db, me)).Contains(target))
+			if ((await m_social.GetFriends(db, me)).Contains(target))
 			{
 				await EndFriendshipAsync(db, me, target);
 			}
 
-			await Database.Social.RemovePendingFriendRequest(db, me, target);
+			await m_social.RemovePendingFriendRequest(db, me, target);
 			SocialState.Update(me, c => c.PendingRequests.Remove(target));
 			SocialState.Update(target, c => c.PendingRequests.Remove(me));
 
-			await Database.Social.AddBlock(db, me, target);
+			await m_social.AddBlock(db, me, target);
 			await RealtimeBlocks.ChangedAsync(me, target, true);
 			return Result.Success();
 		}
 
-		public static async Task<Result<Empty>> UnblockAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 target)
+		public async Task<Result<Empty>> UnblockAsync(Int64 me, Int64 target)
 		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			if (!await HasBlockedAsync(db, me, target))
 			{
 				await RealtimeBlocks.ChangedAsync(me, target, false);
 				return Result.Success();
 			}
 
-			await Database.Social.RemoveBlock(db, me, target);
+			await m_social.RemoveBlock(db, me, target);
 			await RealtimeBlocks.ChangedAsync(me, target, false);
 			return Result.Success();
 		}
 
-		private static async Task<Failure?> CheckTargetAsync(AppDbContext db, Int64 me, Int64 target)
+		private async Task<Failure?> CheckTargetAsync(AppDbContext db, Int64 me, Int64 target)
 		{
 			if (target <= 0 || target == me)
 			{
 				return Result.Invalid("user_id");
 			}
-			if (!await Database.Users.Exists(db, target))
+			if (!await m_users.Exists(db, target))
 			{
 				return Result.NotFound("user");
 			}
 			return null;
 		}
 
-		private static async Task<int> FriendCountAsync(AppDbContext db, Int64 userID)
+		private async Task<int> FriendCountAsync(AppDbContext db, Int64 userID)
 		{
 			// the stored count, a friendship made through another copy counts toward the limit at once
-			return await Database.Social.CountFriends(db, userID);
+			return await m_social.CountFriends(db, userID);
 		}
 
-		private static async Task<Result<Empty>> AcceptAsync(AppDbContext db, Int64 me, Int64 target)
+		private async Task<Result<Empty>> AcceptAsync(AppDbContext db, Int64 me, Int64 target)
 		{
 			// a friendship adds an entry to both lists, so both need room
 			if (await FriendCountAsync(db, me) >= FriendsLimit || await FriendCountAsync(db, target) >= FriendsLimit)
@@ -256,8 +318,8 @@ namespace GenOnlineService
 				return Result.Fail(ErrorCodes.SocialFriendListFull, new { Max = FriendsLimit });
 			}
 
-			await Database.Social.RemovePendingFriendRequest(db, me, target);
-			await Database.Social.CreateFriendship(db, me, target);
+			await m_social.RemovePendingFriendRequest(db, me, target);
+			await m_social.CreateFriendship(db, me, target);
 			SocialState.Update(me, c => { c.PendingRequests.Remove(target); c.Friends.Add(target); });
 			SocialState.Update(target, c => { c.PendingRequests.Remove(me); c.Friends.Add(me); });
 			await RealtimeBlocks.SocialChangedAsync(me, target);
@@ -268,9 +330,9 @@ namespace GenOnlineService
 			return Result.Success();
 		}
 
-		private static async Task EndFriendshipAsync(AppDbContext db, Int64 me, Int64 target)
+		private async Task EndFriendshipAsync(AppDbContext db, Int64 me, Int64 target)
 		{
-			await Database.Social.RemoveFriendship(db, me, target);
+			await m_social.RemoveFriendship(db, me, target);
 			SocialState.Update(me, c => c.Friends.Remove(target));
 			SocialState.Update(target, c => c.Friends.Remove(me));
 			await RealtimeBlocks.SocialChangedAsync(me, target);
@@ -278,5 +340,12 @@ namespace GenOnlineService
 			await RealtimeOut.User(me).FriendRemoved(new UserIdEvent { UserId = target });
 			await RealtimeOut.User(target).FriendRemoved(new UserIdEvent { UserId = me });
 		}
+	}
+
+	public static class SocialWiring
+	{
+		public static IServiceCollection AddSocial(this IServiceCollection services) => services
+			.AddSingleton<SocialRepository>()
+			.AddSingleton<SocialService>();
 	}
 }

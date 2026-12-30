@@ -20,17 +20,12 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	// Friends snapshot and presence; friend and block changes are REST (SocialActions)
+	// Friends snapshot and presence; friend and block changes are REST (SocialService)
 	public sealed partial class RealtimeHub
 	{
 		private partial async Task SendFriendsSnapshotAsync(UserSession session)
 		{
-			SocialLists lists;
-			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
-			{
-				lists = await SocialActions.ListsAsync(db, session.m_UserID);
-			}
-
+			SocialLists lists = await m_social.ListsAsync(session.m_UserID);
 			FriendsEvent snapshot = new FriendsEvent { Friends = lists.Friends, Incoming = lists.Incoming, Outgoing = lists.Outgoing, Blocked = lists.Blocked };
 			foreach (FriendsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
 			{
