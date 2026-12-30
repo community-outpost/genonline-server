@@ -29,85 +29,36 @@ namespace GenOnlineService.Playlists
 		public const string LastEnabled = "playlist.last_enabled";
 	}
 
-	public static class PlaylistStore
+	// The playlist column's application layer: rules, transactions and audit over PlaylistRepository; each call is one unit of work
+	public sealed class PlaylistService
 	{
-		public static PlaylistDraft ToDraft(PlaylistRow row, IEnumerable<PlaylistMapRow> maps) => new(row.Id, row.Name, row.Enabled, row.MinPlayers, row.DesiredPlayers, row.MinSelectedMaps,
-			row.AllowTeams, row.TeamSize, row.AllowArmySelection, row.GracePeriodMs,
-			maps.OrderBy(m => m.Position).ThenBy(m => m.Id).Select(m => new MapDraft(m.Name, m.Path, m.Custom, m.MaxPlayers, m.Enabled, m.Id)).ToList(),
-			row.Version, row.UpdatedBy, row.UpdatedAt, row.BotOpponent, row.RequireEasyAnticheat);
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly PlaylistRepository m_playlists;
 
-		public static async Task<List<PlaylistDraft>> LoadAll(AppDbContext db)
+		public PlaylistService(IDbContextFactory<AppDbContext> dbFactory, PlaylistRepository playlists)
 		{
-			List<PlaylistRow> rows = await db.Playlists.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
-			ILookup<int, PlaylistMapRow> maps = (await db.PlaylistMaps.AsNoTracking().ToListAsync()).ToLookup(m => m.PlaylistId);
-			return rows.Select(row => ToDraft(row, maps[row.Id])).ToList();
+			m_dbFactory = dbFactory;
+			m_playlists = playlists;
 		}
 
-		public static async Task<PlaylistDraft?> Load(AppDbContext db, int id)
+		public async Task<List<PlaylistDraft>> LoadAll()
 		{
-			PlaylistRow? row = await db.Playlists.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
-			return row == null ? null : ToDraft(row, await db.PlaylistMaps.AsNoTracking().Where(m => m.PlaylistId == id).ToListAsync());
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_playlists.LoadAll(db);
 		}
 
-		public static async Task EnsureSeedAsync(AppDbContext db)
+		public async Task<PlaylistDraft?> Load(int id)
 		{
-			if (await db.Playlists.AnyAsync())
-			{
-				return;
-			}
-
-			DateTime now = DateTime.UtcNow;
-			foreach (PlaylistDraft draft in PlaylistSeed.Playlists)
-			{
-				AddRows(db, draft, PlaylistSeed.Actor, now);
-			}
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// another copy seeded at the same moment
-				db.ChangeTracker.Clear();
-			}
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await m_playlists.Load(db, id);
 		}
 
-		private static void AddRows(AppDbContext db, PlaylistDraft draft, string updatedBy, DateTime now)
+		// reloads this copy and tells the others, so the change holds without a redeploy
+		public async Task Announce()
 		{
-			db.Playlists.Add(new PlaylistRow
-			{
-				Id = draft.Id,
-				Name = draft.Name,
-				Enabled = draft.Enabled,
-				MinPlayers = draft.MinPlayers,
-				DesiredPlayers = draft.DesiredPlayers,
-				MinSelectedMaps = draft.MinSelectedMaps,
-				AllowTeams = draft.AllowTeams,
-				TeamSize = draft.TeamSize,
-				AllowArmySelection = draft.AllowArmySelection,
-				GracePeriodMs = draft.GracePeriodMs,
-				BotOpponent = draft.BotOpponent,
-				RequireEasyAnticheat = draft.RequireEasyAnticheat,
-				Version = 1,
-				UpdatedBy = updatedBy,
-				UpdatedAt = now
-			});
-			for (int i = 0; i < draft.Maps.Count; i++)
-			{
-				db.PlaylistMaps.Add(MapRowOf(draft.Id, i, draft.Maps[i]));
-			}
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Playlists, DateTime.UtcNow.Ticks);
 		}
-
-		private static PlaylistMapRow MapRowOf(int playlistId, int position, MapDraft map) => new()
-		{
-			PlaylistId = playlistId,
-			Position = position,
-			Name = map.Name,
-			Path = map.Path,
-			Custom = map.Custom,
-			MaxPlayers = map.MaxPlayers,
-			Enabled = map.Enabled
-		};
 
 		// The playlist fields without the maps, so an audit row stays small
 		private static JsonNode Fields(PlaylistDraft draft)
@@ -118,10 +69,11 @@ namespace GenOnlineService.Playlists
 			return node;
 		}
 
-		public static async Task<(PlaylistDraft? Playlist, Failure? Failure)> Create(AppDbContext db, PlaylistDraft draft, Database.ModerationActor actor)
+		public async Task<(PlaylistDraft? Playlist, Failure? Failure)> Create(PlaylistDraft draft, Database.ModerationActor actor)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
-			int next = ((await db.Playlists.AsNoTracking().MaxAsync(p => (int?)p.Id)) ?? -1) + 1;
+			int next = ((await m_playlists.MaxId(db)) ?? -1) + 1;
 			PlaylistDraft created = draft with { Id = next };
 			string? field = PlaylistRules.Check(created);
 			if (field != null)
@@ -129,7 +81,7 @@ namespace GenOnlineService.Playlists
 				return (null, Result.Invalid(field));
 			}
 
-			AddRows(db, created, actor.Name, DateTime.UtcNow);
+			m_playlists.AddRows(db, created, actor.Name, DateTime.UtcNow);
 			try
 			{
 				await db.SaveChangesAsync();
@@ -142,35 +94,44 @@ namespace GenOnlineService.Playlists
 
 			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.PlaylistCreate, AuditTargetKinds.Playlist, next, null, new { playlist_id = next, after = Fields(created) });
 			await tx.CommitAsync();
-			return (await Load(db, next), null);
+			return (await m_playlists.Load(db, next), null);
 		}
 
 		// Replaces the playlist fields and leaves the maps alone
-		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> Update(AppDbContext db, int id, int? expectedVersion, Func<PlaylistDraft, PlaylistDraft> edit, Database.ModerationActor actor) =>
-			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before => (edit(before) with { Maps = before.Maps }, null, null));
+		public async Task<(PlaylistDraft? Playlist, Failure? Failure)> Update(int id, int? expectedVersion, Func<PlaylistDraft, PlaylistDraft> edit, Database.ModerationActor actor)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before => (edit(before) with { Maps = before.Maps }, null, null));
+		}
 
 		// Replaces the playlist fields and its whole map list as one version, as the portal saves a draft
-		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> Replace(AppDbContext db, int id, int? expectedVersion, Func<PlaylistDraft, (PlaylistDraft Next, Failure? Failure)> edit, Database.ModerationActor actor) =>
-			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before =>
+		public async Task<(PlaylistDraft? Playlist, Failure? Failure)> Replace(int id, int? expectedVersion, Func<PlaylistDraft, (PlaylistDraft Next, Failure? Failure)> edit, Database.ModerationActor actor)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await Change(db, id, expectedVersion, actor, ModerationActions.PlaylistUpdate, before =>
 			{
 				(PlaylistDraft next, Failure? failure) = edit(before);
 				return (next, failure, new { change = "replace" });
 			});
+		}
 
 		// Every map change goes through here, so the rules see the whole playlist after it
-		public static Task<(PlaylistDraft? Playlist, Failure? Failure)> ChangeMaps(AppDbContext db, int id, int? expectedVersion, string change, Func<List<MapDraft>, Failure?> edit, Database.ModerationActor actor) =>
-			Change(db, id, expectedVersion, actor, ModerationActions.PlaylistMapChange, before =>
+		public async Task<(PlaylistDraft? Playlist, Failure? Failure)> ChangeMaps(int id, int? expectedVersion, string change, Func<List<MapDraft>, Failure?> edit, Database.ModerationActor actor)
+		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
+			return await Change(db, id, expectedVersion, actor, ModerationActions.PlaylistMapChange, before =>
 			{
 				List<MapDraft> maps = before.Maps.ToList();
 				Failure? failure = edit(maps);
 				return (before with { Maps = maps }, failure, new { change });
 			});
+		}
 
-		private static async Task<(PlaylistDraft? Playlist, Failure? Failure)> Change(AppDbContext db, int id, int? expectedVersion, Database.ModerationActor actor, string action,
+		private async Task<(PlaylistDraft? Playlist, Failure? Failure)> Change(AppDbContext db, int id, int? expectedVersion, Database.ModerationActor actor, string action,
 			Func<PlaylistDraft, (PlaylistDraft Next, Failure? Failure, object? Detail)> apply)
 		{
 			await using var tx = await db.Database.BeginTransactionAsync();
-			PlaylistRow? row = await db.Playlists.AsTracking().FirstOrDefaultAsync(p => p.Id == id);
+			PlaylistRow? row = await m_playlists.GetTracked(db, id);
 			if (row == null)
 			{
 				return (null, Result.NotFound("playlist"));
@@ -180,8 +141,8 @@ namespace GenOnlineService.Playlists
 				return (null, Result.Fail(FlagCodes.Stale, new { row.Version }));
 			}
 
-			List<PlaylistMapRow> mapRows = await db.PlaylistMaps.AsTracking().Where(m => m.PlaylistId == id).ToListAsync();
-			PlaylistDraft before = ToDraft(row, mapRows);
+			List<PlaylistMapRow> mapRows = await m_playlists.TrackedMapsOf(db, id);
+			PlaylistDraft before = PlaylistRepository.ToDraft(row, mapRows);
 			(PlaylistDraft after, Failure? failure, object? detail) = apply(before);
 			if (failure != null)
 			{
@@ -224,10 +185,10 @@ namespace GenOnlineService.Playlists
 				}
 				else
 				{
-					db.PlaylistMaps.Add(MapRowOf(id, i, map));
+					m_playlists.AddMap(db, PlaylistRepository.MapRowOf(id, i, map));
 				}
 			}
-			db.PlaylistMaps.RemoveRange(existing.Values);
+			m_playlists.RemoveMaps(db, existing.Values);
 
 			try
 			{
@@ -248,15 +209,16 @@ namespace GenOnlineService.Playlists
 			}
 			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Playlist, id, null, details);
 			await tx.CommitAsync();
-			return (await Load(db, id), null);
+			return (await m_playlists.Load(db, id), null);
 		}
 
-				private static JsonNode? MapsOf(PlaylistDraft draft) => JsonSerializer.SerializeToNode(draft.Maps.Select(m => new { m.Id, m.Name, m.Path, m.Custom, m.MaxPlayers, m.Enabled }), ApiResults.Json);
+		private static JsonNode? MapsOf(PlaylistDraft draft) => JsonSerializer.SerializeToNode(draft.Maps.Select(m => new { m.Id, m.Name, m.Path, m.Custom, m.MaxPlayers, m.Enabled }), ApiResults.Json);
 
-		public static async Task<Failure?> Delete(AppDbContext db, int id, int? expectedVersion, Database.ModerationActor actor)
+		public async Task<Failure?> Delete(int id, int? expectedVersion, Database.ModerationActor actor)
 		{
+			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			await using var tx = await db.Database.BeginTransactionAsync();
-			PlaylistRow? row = await db.Playlists.AsTracking().FirstOrDefaultAsync(p => p.Id == id);
+			PlaylistRow? row = await m_playlists.GetTracked(db, id);
 			if (row == null)
 			{
 				return Result.NotFound("playlist");
@@ -266,15 +228,15 @@ namespace GenOnlineService.Playlists
 				return Result.Fail(FlagCodes.Stale, new { row.Version });
 			}
 			// without one the quick match would offer nothing, disabling it is the way to pause it
-			if (row.Enabled && !await db.Playlists.AnyAsync(p => p.Id != id && p.Enabled))
+			if (row.Enabled && !await m_playlists.AnyOtherEnabled(db, id))
 			{
 				return Result.Fail(PlaylistCodes.LastEnabled, new { PlaylistId = id });
 			}
 
-			List<PlaylistMapRow> mapRows = await db.PlaylistMaps.AsTracking().Where(m => m.PlaylistId == id).ToListAsync();
-			PlaylistDraft before = ToDraft(row, mapRows);
-			db.PlaylistMaps.RemoveRange(mapRows);
-			db.Playlists.Remove(row);
+			List<PlaylistMapRow> mapRows = await m_playlists.TrackedMapsOf(db, id);
+			PlaylistDraft before = PlaylistRepository.ToDraft(row, mapRows);
+			m_playlists.RemoveMaps(db, mapRows);
+			m_playlists.Remove(db, row);
 			try
 			{
 				await db.SaveChangesAsync();

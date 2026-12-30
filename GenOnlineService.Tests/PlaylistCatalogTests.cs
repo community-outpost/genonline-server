@@ -379,53 +379,55 @@ public class PlaylistStoreProbeTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
+		var rows = new PlaylistRepository();
+		var playlists = new PlaylistService(new ProbeFactory(probe), rows);
 
-		await PlaylistStore.EnsureSeedAsync(db);
-		await PlaylistStore.EnsureSeedAsync(db);
-		List<PlaylistDraft> seeded = await PlaylistStore.LoadAll(db);
+		await rows.EnsureSeedAsync(db);
+		await rows.EnsureSeedAsync(db);
+		List<PlaylistDraft> seeded = await playlists.LoadAll();
 		Assert.Equal(PlaylistSeed.Playlists.Select(p => p.Maps.Select(m => m.Path).ToArray()), seeded.Select(p => p.Maps.Select(m => m.Path).ToArray()));
 		Assert.All(seeded.SelectMany(p => p.Maps), map => Assert.NotEqual(0, map.Id));
 
 		// a rule break is refused with the field, and nothing is written
-		(PlaylistDraft? refused, Failure? failure) = await PlaylistStore.ChangeMaps(db, 0, null, "add", maps => { maps.Add(new MapDraft("Bad", "Bad.map", true, 2)); return null; }, Staff);
+		(PlaylistDraft? refused, Failure? failure) = await playlists.ChangeMaps(0, null, "add", maps => { maps.Add(new MapDraft("Bad", "Bad.map", true, 2)); return null; }, Staff);
 		Assert.Null(refused);
 		Assert.Equal("maps[41].path", PlaylistRulesTestsField(failure));
-		Assert.Equal(41, (await PlaylistStore.Load(db, 0))!.Maps.Count);
+		Assert.Equal(41, (await playlists.Load(0))!.Maps.Count);
 
-		(PlaylistDraft? added, failure) = await PlaylistStore.ChangeMaps(db, 0, null, "add", maps => { maps.Add(new MapDraft("Pit (2)", "Pit", true, 2)); return null; }, Staff);
+		(PlaylistDraft? added, failure) = await playlists.ChangeMaps(0, null, "add", maps => { maps.Add(new MapDraft("Pit (2)", "Pit", true, 2)); return null; }, Staff);
 		Assert.Null(failure);
 		Assert.Equal(42, added!.Maps.Count);
 		long firstId = added.Maps[0].Id;
 		Assert.Equal(2, added.Version);
 
 		// a stale version is refused
-		(_, failure) = await PlaylistStore.ChangeMaps(db, 0, 1, "remove", maps => { maps.RemoveAt(0); return null; }, Staff);
+		(_, failure) = await playlists.ChangeMaps(0, 1, "remove", maps => { maps.RemoveAt(0); return null; }, Staff);
 		Assert.Equal("conflict.stale", failure?.Code);
 
-		(PlaylistDraft? moved, _) = await PlaylistStore.ChangeMaps(db, 0, 2, "reorder", maps => { (maps[0], maps[1]) = (maps[1], maps[0]); return null; }, Staff);
+		(PlaylistDraft? moved, _) = await playlists.ChangeMaps(0, 2, "reorder", maps => { (maps[0], maps[1]) = (maps[1], maps[0]); return null; }, Staff);
 		Assert.Equal(firstId, moved!.Maps[1].Id);
 
 		// a draft save renames and reorders in one version, and a stale draft writes nothing
-		(_, failure) = await PlaylistStore.Replace(db, 0, 2, before => (before, null), Staff);
+		(_, failure) = await playlists.Replace(0, 2, before => (before, null), Staff);
 		Assert.Equal("conflict.stale", failure?.Code);
-		(PlaylistDraft? replaced, failure) = await PlaylistStore.Replace(db, 0, 3, before => (before with { Name = "Renamed", Maps = before.Maps.Reverse().Skip(1).ToList() }, null), Staff);
+		(PlaylistDraft? replaced, failure) = await playlists.Replace(0, 3, before => (before with { Name = "Renamed", Maps = before.Maps.Reverse().Skip(1).ToList() }, null), Staff);
 		Assert.Null(failure);
 		Assert.Equal(4, replaced!.Version);
 		Assert.Equal("Renamed", replaced.Name);
 		Assert.Equal(41, replaced.Maps.Count);
 		Assert.Equal(moved.Maps.Reverse().Skip(1).Select(m => m.Id), replaced.Maps.Select(m => m.Id));
 
-		Assert.True((await PlaylistStore.Load(db, 0))!.RequireEasyAnticheat);
-		(PlaylistDraft? open, _) = await PlaylistStore.Update(db, 0, null, p => p with { RequireEasyAnticheat = false }, Staff);
+		Assert.True((await playlists.Load(0))!.RequireEasyAnticheat);
+		(PlaylistDraft? open, _) = await playlists.Update(0, null, p => p with { RequireEasyAnticheat = false }, Staff);
 		Assert.False(open!.RequireEasyAnticheat);
-		Assert.False((await PlaylistStore.Load(db, 0))!.RequireEasyAnticheat);
+		Assert.False((await playlists.Load(0))!.RequireEasyAnticheat);
 
 		// the only enabled playlist cannot be deleted, a disabled one can
-		(PlaylistDraft? second, _) = await PlaylistStore.Update(db, 1, null, p => p with { Enabled = false }, Staff);
+		(PlaylistDraft? second, _) = await playlists.Update(1, null, p => p with { Enabled = false }, Staff);
 		Assert.False(second!.Enabled);
-		Assert.Equal(PlaylistCodes.LastEnabled, (await PlaylistStore.Delete(db, 0, null, Staff))?.Code);
-		Assert.Null(await PlaylistStore.Delete(db, 1, null, Staff));
-		Assert.Null(await PlaylistStore.Load(db, 1));
+		Assert.Equal(PlaylistCodes.LastEnabled, (await playlists.Delete(0, null, Staff))?.Code);
+		Assert.Null(await playlists.Delete(1, null, Staff));
+		Assert.Null(await playlists.Load(1));
 
 		string[] actions = await db.AuditLog.Where(e => e.TargetKind == AuditTargetKinds.Playlist).OrderBy(e => e.ID).Select(e => e.Action).ToArrayAsync();
 		Assert.Equal([ModerationActions.PlaylistMapChange, ModerationActions.PlaylistMapChange, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistUpdate, ModerationActions.PlaylistDelete], actions);

@@ -1083,6 +1083,8 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<LobbyManager>();
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
+			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();
+			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistService>();
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();

@@ -129,6 +129,6 @@ namespace GenOnlineService.Catalog
 	{
 		static partial void RegisterPlaylists() => CatalogSignals.Register(CatalogResources.Playlists, PlaylistCatalog.Reload);
 
-		static partial void AddPlaylistSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(PlaylistStore.EnsureSeedAsync);
+		static partial void AddPlaylistSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(new PlaylistRepository().EnsureSeedAsync);
 	}
 }
