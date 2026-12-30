@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Catalog;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System.Text.Json;
@@ -73,13 +72,6 @@ public abstract partial class AppDbContext
 
 namespace GenOnlineService.Catalog
 {
-	public static partial class CatalogStartup
-	{
-		static partial void RegisterChannels() => CatalogSignals.Register(CatalogResources.Channels, RoomCatalog.ReloadAsync);
-
-		static partial void AddChannelSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(ChatRoomSeed.EnsureAsync);
-	}
-
 	public static class RoomRules
 	{
 		public const int MaximumNameLength = 32;
@@ -429,37 +421,6 @@ namespace GenOnlineService.Catalog
 			}
 			return rows;
 		}
-
-		// data/rooms.json is only the import source of the first start, nothing reads it afterwards
-		public static async Task EnsureAsync(AppDbContext db)
-		{
-			if (await db.ChatRooms.AnyAsync())
-			{
-				return;
-			}
-
-			string path = Path.Combine(CatalogStartup.DataDirectory, "rooms.json");
-			List<ChatRoomRow> rows;
-			try
-			{
-				rows = FromJson(await File.ReadAllTextAsync(path));
-			}
-			catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
-			{
-				throw new InvalidDataException($"Failed to load room catalog '{path}': {ex.Message}", ex);
-			}
-
-			db.ChatRooms.AddRange(rows);
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// another copy seeded at the same moment
-				db.ChangeTracker.Clear();
-			}
-		}
 	}
 }
 
@@ -550,6 +511,9 @@ namespace GenOnlineService
 			Game = room.Game
 		}).ToArray();
 
+		// An enabled room, null for a disabled or unknown one
+		public RoomCatalogEntry? Of(long roomID) => roomID is >= 0 and <= Int32.MaxValue && RoomsByID.TryGetValue((int)roomID, out RoomCatalogEntry? room) ? room : null;
+
 		public bool TryResolveTargetRoomID(int selectedRoomID, out Int16 targetRoomID)
 		{
 			if (selectedRoomID == -1)
@@ -598,50 +562,6 @@ namespace GenOnlineService
 			}
 
 			return -1;
-		}
-	}
-
-	public static class RoomCatalog
-	{
-		private static readonly ILogger s_log = AppLog.For(typeof(RoomCatalogData));
-
-		private static RoomCatalogData? s_catalog;
-
-		internal static IReadOnlyList<RoomCatalogEntry> Rooms => Current.Rooms;
-		private static RoomCatalogData Current => Volatile.Read(ref s_catalog)
-			?? throw new InvalidOperationException("The room catalog has not been loaded.");
-
-		internal static IReadOnlyList<ChannelInfo> Channels() => Current.Channels();
-
-		// An enabled room, null for a disabled or unknown one
-		internal static RoomCatalogEntry? Of(long roomID) => roomID is >= 0 and <= Int32.MaxValue && Current.RoomsByID.TryGetValue((int)roomID, out RoomCatalogEntry? room) ? room : null;
-
-		public static bool TryResolveTargetRoomID(int selectedRoomID, out Int16 targetRoomID)
-		{
-			return Current.TryResolveTargetRoomID(selectedRoomID, out targetRoomID);
-		}
-
-		public static bool CanViewLobby(int selectedRoomID, int lobbyRoomID)
-		{
-			return Current.CanViewLobby(selectedRoomID, lobbyRoomID);
-		}
-
-		// Every copy reloads on the catalog signal and tells only its own connections about a change
-		public static async Task ReloadAsync(AppDbContext db)
-		{
-			List<ChatRoomRow> rows = await db.ChatRooms.AsNoTracking().ToListAsync();
-			if (RoomRules.Check(rows) is Failure failure)
-			{
-				s_log.LogError("The chat rooms in the database break the rule of {Field}, the catalog in memory stays", failure.Params.GetType().GetProperty("Field")?.GetValue(failure.Params));
-				return;
-			}
-
-			RoomCatalogData next = RoomCatalogData.Create(rows);
-			RoomCatalogData? previous = Interlocked.Exchange(ref s_catalog, next);
-			if (previous != null && !previous.Channels().SequenceEqual(next.Channels()))
-			{
-				await RealtimeHub.PublishChannelsAsync(next);
-			}
 		}
 	}
 }

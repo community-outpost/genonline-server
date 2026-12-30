@@ -33,7 +33,7 @@ namespace GenOnlineService.Realtime
 
 			UserSession session = Session;
 			Int16 oldChannel = session.networkRoomID;
-			if (!session.TryUpdateSessionNetworkRoom((Int16)request.ChannelId))
+			if (!session.TryUpdateSessionNetworkRoom((Int16)request.ChannelId, m_rooms.Current))
 			{
 				return Result.Fail(ErrorCodes.ChannelUnavailable);
 			}
@@ -170,7 +170,7 @@ namespace GenOnlineService.Realtime
 					break;
 				}
 			}
-			return await ChatSending.SendAsync(m_dbFactory, m_textRules.Current, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
+			return await ChatSending.SendAsync(m_dbFactory, m_rooms, m_textRules.Current, m_log, route, author, authorData.m_strDisplayName, authorData.m_NameTag, request.Type, content, ChatSending.LimitKey(author, authorData));
 		}
 
 		private partial async Task RestoreChannelAsync(UserSession session)

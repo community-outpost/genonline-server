@@ -26,13 +26,11 @@ namespace GenOnlineService.Catalog
 		{
 			RegisterMotd();
 			RegisterPlaylists();
-			RegisterChannels();
 			RegisterBroadcasts();
 
 			var seeds = new List<Func<AppDbContext, Task>>();
 			AddMotdSeed(seeds);
 			AddPlaylistSeed(seeds);
-			AddChannelSeed(seeds);
 			AddBroadcastSeed(seeds);
 			foreach (Func<AppDbContext, Task> seed in seeds)
 			{
@@ -45,10 +43,8 @@ namespace GenOnlineService.Catalog
 		static partial void RegisterMotd();
 		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds);
 		static partial void RegisterPlaylists();
-		static partial void RegisterChannels();
 		static partial void RegisterBroadcasts();
 		static partial void AddPlaylistSeed(List<Func<AppDbContext, Task>> seeds);
-		static partial void AddChannelSeed(List<Func<AppDbContext, Task>> seeds);
 		static partial void AddBroadcastSeed(List<Func<AppDbContext, Task>> seeds);
 	}
 }

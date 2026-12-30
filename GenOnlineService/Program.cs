@@ -1084,6 +1084,7 @@ namespace GenOnlineService
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
 			GenOnlineService.TextRules.TextRuleWiring.AddTextRules(builder.Services);
+			GenOnlineService.Rooms.RoomWiring.AddRooms(builder.Services);
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
 			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
 			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();
@@ -1880,6 +1881,9 @@ namespace GenOnlineService
 				GenOnlineService.Flags.FlagService flags = app.Services.GetRequiredService<GenOnlineService.Flags.FlagService>();
 				await flags.SeedAsync();
 				await flags.TopUpAsync();
+				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
+				await rooms.SeedAsync();
+				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
 				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
 				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
 			}

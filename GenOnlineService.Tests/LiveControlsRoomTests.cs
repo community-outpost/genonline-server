@@ -1,6 +1,7 @@
 using GenOnlineService.Catalog;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
+using GenOnlineService.Rooms;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using System.Reflection;
@@ -167,9 +168,9 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var factory = new OneContextFactory(probe);
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
 
-		Result<Empty> set = await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 30, Locked = true, Reason = "raid" });
+		Result<Empty> set = await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 30, Locked = true, Reason = "raid" });
 
 		Assert.True(set.Ok, set.Code);
 		ChatRoomRow row = await db.ChatRooms.AsNoTracking().SingleAsync(r => r.ID == RoomID);
@@ -183,9 +184,9 @@ public class LiveControlsRoomProbeTests
 		Assert.True(details.GetProperty("after").GetProperty("locked").GetBoolean());
 
 		// an omitted field keeps its value and a request that changes nothing writes no audit row
-		Assert.True((await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { Locked = true })).Ok);
+		Assert.True((await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { Locked = true })).Ok);
 		Assert.Equal(1, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.RoomModeration));
-		Assert.True((await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 0 })).Ok);
+		Assert.True((await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = 0 })).Ok);
 		row = await db.ChatRooms.AsNoTracking().SingleAsync(r => r.ID == RoomID);
 		Assert.Equal(0, row.SlowModeS);
 		Assert.True(row.Locked);
@@ -199,16 +200,16 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var factory = new OneContextFactory(probe);
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
 
-		Assert.Equal(ErrorCodes.NotFound, (await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), 501, new RoomModerationRequest { Locked = true })).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = RoomControls.MaximumSlowModeS + 1 })).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = -1 })).Code);
+		Assert.Equal(ErrorCodes.NotFound, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), 501, new RoomModerationRequest { Locked = true })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = RoomService.MaximumSlowModeS + 1 })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { SlowModeS = -1 })).Code);
 
 		// players in a parent room sit in its default child, so the parent takes no slow mode or lock
 		db.ChatRooms.Add(new ChatRoomRow { ID = 502, Name = "Probe child", ParentID = RoomID, IsDefault = true, Position = 0 });
 		await db.SaveChangesAsync();
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.SetAsync(factory, SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { Locked = true })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ModerateAsync(SanctionActions.ApiActorOf(42), RoomID, new RoomModerationRequest { Locked = true })).Code);
 		Assert.False(await db.AuditLog.AnyAsync(e => e.Action == ModerationActions.RoomModeration));
 	}
 
@@ -239,7 +240,7 @@ public class LiveControlsRoomProbeTests
 		RealtimeOut.Initialize(new RecordingHub(sent));
 		try
 		{
-			Result<RoomClearResponse> cleared = await RoomControls.ClearAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
+			Result<RoomClearResponse> cleared = await new RoomService(new OneContextFactory(probe), new RoomRepository()).ClearAsync(SanctionActions.ApiActorOf(moderator), RoomID, new RoomClearRequest { SinceS = 3600, Reason = "raid" });
 
 			Assert.True(cleared.Ok, cleared.Code);
 			Assert.Equal(3, cleared.Data!.Cleared);
@@ -272,14 +273,14 @@ public class LiveControlsRoomProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		await AddRoom(db);
-		var factory = new OneContextFactory(probe);
+		var rooms = new RoomService(new OneContextFactory(probe), new RoomRepository());
 		var actor = SanctionActions.ApiActorOf(42);
 
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.ClearAsync(factory, actor, RoomID, new RoomClearRequest { SinceS = 3600 })).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.ClearAsync(factory, actor, RoomID, new RoomClearRequest { Reason = "raid" })).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.ClearAsync(factory, actor, RoomID, new RoomClearRequest { SinceS = 59, Reason = "raid" })).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await RoomControls.ClearAsync(factory, actor, RoomID, new RoomClearRequest { SinceS = 31L * 86400, Reason = "raid" })).Code);
-		Assert.Equal(ErrorCodes.NotFound, (await RoomControls.ClearAsync(factory, actor, 501, new RoomClearRequest { SinceS = 3600, Reason = "raid" })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { SinceS = 3600 })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { Reason = "raid" })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { SinceS = 59, Reason = "raid" })).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await rooms.ClearAsync(actor, RoomID, new RoomClearRequest { SinceS = 31L * 86400, Reason = "raid" })).Code);
+		Assert.Equal(ErrorCodes.NotFound, (await rooms.ClearAsync(actor, 501, new RoomClearRequest { SinceS = 3600, Reason = "raid" })).Code);
 		Assert.False(await db.AuditLog.AnyAsync());
 	}
 }

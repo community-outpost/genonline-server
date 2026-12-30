@@ -774,7 +774,17 @@ namespace Database
 				.ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, now), cancellationToken);
 		}
 
-		public static IQueryable<ChatMessage> ChannelMessagesSince(AppDbContext db, long channelId, DateTime since) =>
+		public static Task<List<long>> ChannelSendersSince(AppDbContext db, long channelId, DateTime since) =>
+			ChannelMessagesSince(db, channelId, since).Select(m => m.SenderID).Distinct().ToListAsync();
+
+		// Of the newest messages a client holds, the live ones since the time from the given senders
+		public static Task<List<long>> NewestChannelMessagesSince(AppDbContext db, long channelId, int newest, DateTime since, IReadOnlyCollection<long> senderIds) =>
+			db.ChatMessages.Where(m => m.Kind == ChatMessageKinds.Channel && m.ChannelID == channelId)
+				.OrderByDescending(m => m.ID).Take(newest)
+				.Where(m => m.CreatedAt >= since && m.DeletedAt == null && senderIds.Contains(m.SenderID))
+				.Select(m => m.ID).ToListAsync();
+
+		private static IQueryable<ChatMessage> ChannelMessagesSince(AppDbContext db, long channelId, DateTime since) =>
 			db.ChatMessages.Where(m => m.Kind == ChatMessageKinds.Channel && m.ChannelID == channelId && m.CreatedAt >= since && m.DeletedAt == null);
 
 		public static async Task<ChatTombstone> TombstoneMessage(AppDbContext db, long messageId, CancellationToken cancellationToken = default)

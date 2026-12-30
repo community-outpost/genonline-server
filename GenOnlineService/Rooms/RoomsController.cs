@@ -19,9 +19,9 @@
 using GenOnlineService.Api;
 using GenOnlineService.Catalog;
 using GenOnlineService.OpenApi;
+using GenOnlineService.Rooms;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 
 namespace GenOnlineService.Rest
@@ -64,12 +64,26 @@ namespace GenOnlineService.Rest
 		public bool Enabled { get; init; }
 		public bool ShowAllMatches { get; init; }
 		public string? Game { get; init; }
+
+		public static RoomResponse Of(ChatRoomRow row) => new()
+		{
+			Id = row.ID,
+			Name = row.Name,
+			ParentId = row.ParentID,
+			IsDefault = row.IsDefault,
+			Position = row.Position,
+			Enabled = row.Enabled,
+			ShowAllMatches = row.ShowAllMatches,
+			Game = row.Game
+		};
 	}
 
 	// Depth first, the siblings in their order, the disabled rooms included
 	public sealed record RoomsResponse
 	{
 		public IReadOnlyList<RoomResponse> Rooms { get; init; } = [];
+
+		public static RoomsResponse Of(IReadOnlyList<ChatRoomRow> rows) => new() { Rooms = RoomRules.Ordered(rows).Select(RoomResponse.Of).ToArray() };
 	}
 
 	public static class RoomBodies
@@ -250,34 +264,19 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.ChannelsManage)]
 	public sealed class RoomsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly RoomService m_rooms;
 
-		public RoomsController(IDbContextFactory<AppDbContext> dbFactory)
+		public RoomsController(RoomService rooms)
 		{
-			m_dbFactory = dbFactory;
+			m_rooms = rooms;
 		}
-
-		public static RoomResponse Describe(ChatRoomRow row) => new()
-		{
-			Id = row.ID,
-			Name = row.Name,
-			ParentId = row.ParentID,
-			IsDefault = row.IsDefault,
-			Position = row.Position,
-			Enabled = row.Enabled,
-			ShowAllMatches = row.ShowAllMatches,
-			Game = row.Game
-		};
-
-		private static RoomsResponse Answer(IReadOnlyList<ChatRoomRow> rows) => new() { Rooms = RoomRules.Ordered(rows).Select(Describe).ToArray() };
 
 		[EndpointSummary("Lists the chat rooms in order, the disabled ones included.")]
 		[ProducesResponseType<RoomsResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/admin/rooms")]
 		public async Task<IActionResult> List()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return RestResults.Ok(Answer(await db.ChatRooms.AsNoTracking().ToListAsync()));
+			return RestResults.Ok(await m_rooms.ListAsync());
 		}
 
 		[EndpointSummary("Adds a chat room at the end of its siblings; the first enabled child of a room becomes its default.")]
@@ -292,9 +291,8 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(bad.Value);
 			}
 
-			return await ChangeAsync(
-				rows => RoomEdits.Add(rows, request!.Name, (int?)request.ParentId, request.IsDefault, request.ShowAllMatches, request.Game),
-				ModerationActions.RoomCreate, StatusCodes.Status201Created);
+			Result<RoomsResponse> added = await m_rooms.CreateAsync(CallerActors.Of(User), request!);
+			return added.Ok ? RestResults.Created(added.Data!) : RestResults.Fail(added.Code!, added.Params);
 		}
 
 		[EndpointSummary("Renames a chat room, enables or disables it, makes it the default of its parent or sets whether it shows the matches of every room; a room is never deleted.")]
@@ -309,9 +307,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(bad.Value);
 			}
 
-			return await ChangeAsync(
-				rows => RoomEdits.Update(rows, id, request!.Name, request.Enabled, request.IsDefault, request.ShowAllMatches, request.Game),
-				ModerationActions.RoomUpdate, StatusCodes.Status200OK);
+			return Answer(await m_rooms.UpdateAsync(CallerActors.Of(User), id, request!));
 		}
 
 		[EndpointSummary("Sets the order of the children of one room, or of the top level rooms when parent_id is null.")]
@@ -326,68 +322,9 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(bad.Value);
 			}
 
-			return await ChangeAsync(
-				rows => RoomEdits.Reorder(rows, (int?)request!.ParentId, request.Ids.Select(i => (int)i).ToArray()),
-				ModerationActions.RoomUpdate, StatusCodes.Status200OK);
+			return Answer(await m_rooms.ReorderAsync(CallerActors.Of(User), request!));
 		}
 
-		private async Task<IActionResult> ChangeAsync(Func<IReadOnlyList<ChatRoomRow>, RoomEdit> edit, string action, int status)
-		{
-			Database.ModerationActor actor = CallerActors.Of(User);
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-
-			try
-			{
-				await using var tx = await db.Database.BeginTransactionAsync();
-				List<ChatRoomRow> current = await db.ChatRooms.AsTracking().ToListAsync();
-				RoomEdit result = edit(current);
-				if (result.Failure != null)
-				{
-					return RestResults.Fail(result.Failure.Value);
-				}
-
-				IReadOnlyList<(ChatRoomRow? Before, ChatRoomRow After)> changes = RoomEdits.Changes(current, result.Rows!);
-				List<object> before = changes.Where(c => c.Before != null).Select(c => (object)Describe(c.Before!)).ToList();
-				List<object> after = changes.Select(c => (object)Describe(c.After)).ToList();
-
-				foreach ((ChatRoomRow? was, ChatRoomRow now) in changes)
-				{
-					if (was == null)
-					{
-						db.ChatRooms.Add(now);
-					}
-					else
-					{
-						ChatRoomRow row = current.First(r => r.ID == now.ID);
-						row.Name = now.Name;
-						row.IsDefault = now.IsDefault;
-						row.Position = now.Position;
-						row.Enabled = now.Enabled;
-						row.ShowAllMatches = now.ShowAllMatches;
-						row.Game = now.Game;
-					}
-				}
-
-				if (changes.Count > 0)
-				{
-					await db.SaveChangesAsync();
-					await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Room, result.ID, null, new { before, after, promoted = result.Promoted });
-				}
-				await tx.CommitAsync();
-
-				if (changes.Count > 0)
-				{
-					await CatalogSignals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
-				}
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// another staff member added a room at the same moment
-				return RestResults.Fail(RestCodes.Conflict);
-			}
-
-			List<ChatRoomRow> saved = await db.ChatRooms.AsNoTracking().ToListAsync();
-			return status == StatusCodes.Status201Created ? RestResults.Created(Answer(saved)) : RestResults.Ok(Answer(saved));
-		}
+		private static IActionResult Answer(Result<RoomsResponse> result) => result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(result.Code!, result.Params);
 	}
 }

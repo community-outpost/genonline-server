@@ -1005,9 +1005,9 @@ namespace GenOnlineService
 			return bWasInMatch;
 		}
 
-		public bool TryUpdateSessionNetworkRoom(Int16 newRoomID)
+		internal bool TryUpdateSessionNetworkRoom(Int16 newRoomID, RoomCatalogData rooms)
 		{
-			if (!RoomCatalog.TryResolveTargetRoomID(newRoomID, out Int16 targetRoomID))
+			if (!rooms.TryResolveTargetRoomID(newRoomID, out Int16 targetRoomID))
 			{
 				s_log.LogWarning("Rejected invalid network room selection {RequestedRoomId} from user {UserId}, keeping selected room {SelectedRoomId}",
 					newRoomID, m_UserID, selectedNetworkRoomID);
