@@ -177,7 +177,7 @@ namespace GenOnlineService.Identity
 				ActorKind = AuditActorKinds.User,
 				ActorID = userID,
 				Actor = $"user:{userID}",
-				Action = UserResets.PasswordResetAction,
+				Action = AccountSupportService.PasswordResetAction,
 				TargetKind = AuditTargetKinds.User,
 				TargetID = userID,
 				Source = "web",

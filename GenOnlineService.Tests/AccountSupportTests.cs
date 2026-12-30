@@ -251,7 +251,7 @@ public class AccountSupportTests
 
 		await using (AppDbContext db = probe.Open())
 		{
-			await UserResets.ResetTwoFactor(db, keeper.ID, "cli:operator", "taken over");
+			await ProbeServices.AccountSupport(probe).ResetTwoFactor(db, keeper.ID, "cli:operator", "taken over");
 		}
 		Assert.Equal(401, await UseToken(probe, keeperToken));
 

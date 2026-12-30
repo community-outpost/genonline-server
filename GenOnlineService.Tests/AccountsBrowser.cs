@@ -70,6 +70,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton<System.Diagnostics.DiagnosticSource>(diagnostics);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
 		services.AddIntegrations();
+		services.AddAccountSupport();
 		configure?.Invoke(services);
 		services.AddSingleton(accounts);
 		services.AddGenOnlineIdentity(accounts, development: true);
@@ -188,4 +189,12 @@ internal sealed class AccountsBrowser
 		Assert.True(match.Success, "the page has no antiforgery field: " + page.Body);
 		return WebUtility.HtmlDecode(match.Groups[1].Value);
 	}
+}
+
+// The services of a probe database for a test that calls them without a host
+internal static class ProbeServices
+{
+	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
+
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), Tokens(probe));
 }

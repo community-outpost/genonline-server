@@ -141,9 +141,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// False when the token is already revoked; a token inside a rotation overlap stops now
-		// Needs nothing but the caller's context, so the account erasure, which has no service yet, calls it too
-		// shortcut: static for UserResets, make it an instance method when identity takes its services (phase 7)
-		public static async Task<bool> Revoke(AppDbContext db, ApiTokenActor actor, ApiToken token, string reason)
+		public async Task<bool> Revoke(AppDbContext db, ApiTokenActor actor, ApiToken token, string reason)
 		{
 			if (reason.Length > ModerationManager.MaximumReasonLength)
 			{

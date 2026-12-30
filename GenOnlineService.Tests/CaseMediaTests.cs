@@ -871,7 +871,7 @@ public class CaseMediaTests
 
 			await using (AppDbContext db = probe.Open())
 			{
-				ErasureResult erased = await AccountErasure.Erase(db, staff.Player.ID, Operator, "request", live: false, settings.Store);
+				ErasureResult erased = await ProbeServices.AccountSupport(probe).Erase(db, staff.Player.ID, Operator, "request", live: false, settings.Store);
 				Assert.True(erased.Found);
 				Assert.False(erased.AlreadyErased);
 			}
@@ -890,7 +890,7 @@ public class CaseMediaTests
 			// erasing the staff member who added a media keeps it: it lists under the name the erased account is left with
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True((await AccountErasure.Erase(db, moderatorID, Operator, "request", live: false, settings.Store)).Found);
+				Assert.True((await ProbeServices.AccountSupport(probe).Erase(db, moderatorID, Operator, "request", live: false, settings.Store)).Found);
 			}
 			JsonElement kept = ItemOf(await staff.Admin.Get($"/api/v1/admin/players/{staff.Other.ID}/media"), ofOther).GetProperty("media");
 			Assert.Equal(moderatorID, kept.GetProperty("added_by").GetProperty("id").GetInt64());
@@ -922,7 +922,7 @@ public class CaseMediaTests
 
 			await using (AppDbContext db = probe.Open())
 			{
-				ErasureResult erased = await AccountErasure.Erase(db, staff.Player.ID, Operator, "request", live: false, new FailingDeletes(disk, key => key == stuck.ObjectKey));
+				ErasureResult erased = await ProbeServices.AccountSupport(probe).Erase(db, staff.Player.ID, Operator, "request", live: false, new FailingDeletes(disk, key => key == stuck.ObjectKey));
 				Assert.True(erased.Found);
 			}
 			await using (AppDbContext db = probe.Open())
@@ -936,7 +936,7 @@ public class CaseMediaTests
 
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True((await AccountErasure.Erase(db, staff.Other.ID, Operator, "request", live: false, caseMediaStore: null)).Found);
+				Assert.True((await ProbeServices.AccountSupport(probe).Erase(db, staff.Other.ID, Operator, "request", live: false, caseMediaStore: null)).Found);
 				Assert.False(await db.CaseMedia.AnyAsync(m => m.UserID == staff.Other.ID));
 			}
 			Assert.True(File.Exists(Path.Combine(root, withoutStore.ObjectKey)));

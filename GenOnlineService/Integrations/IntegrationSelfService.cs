@@ -93,7 +93,7 @@ namespace GenOnlineService.Rest
 			{
 				throw new ApiTokenAdminException("privileged", Result.Forbidden(Permissions.TokensManage));
 			}
-			return await TokenService.Revoke(db, ApiTokenActor.IntegrationMember(userID), token, "Revoked by a linked player on the integration page.");
+			return await tokenService.Revoke(db, ApiTokenActor.IntegrationMember(userID), token, "Revoked by a linked player on the integration page.");
 		}
 
 		public async Task<(IntegrationClientInfo Client, string? Secret)> CreateAppAsync(AppDbContext db, long integrationID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)

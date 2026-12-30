@@ -23,22 +23,27 @@ using System.Text.Json;
 
 namespace GenOnlineService.Identity
 {
-	public static class UserResets
+	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
+	// Each takes the caller's context and runs its own transaction; the staff API calls open one
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Rest.TokenService tokenService)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
+
+		public const string NoPassword = "account.no_password";
+		public const string NoTwoFactor = "account.no_two_factor";
 
 		// no look-alikes (0/O, 1/l/I), so the password can be read out to its owner
 		private const string PasswordAlphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 		private const int GeneratedLength = 20;
 
-		public static Task<string> ResetPassword(AppDbContext db, Int64 userID, string? password, int minLength, string actor, string? reason)
+		public Task<string> ResetPassword(AppDbContext db, Int64 userID, string? password, int minLength, string actor, string? reason)
 			=> ResetPassword(db, userID, password, minLength, CliActor(actor), reason, live: false);
 
-		public static Task ResetTwoFactor(AppDbContext db, Int64 userID, string actor, string? reason)
+		public Task ResetTwoFactor(AppDbContext db, Int64 userID, string actor, string? reason)
 			=> ResetTwoFactor(db, userID, CliActor(actor), reason, live: false);
 
-		public static async Task<string> ResetPassword(AppDbContext db, Int64 userID, string? password, int minLength, Database.ModerationActor actor, string? reason, bool live)
+		public async Task<string> ResetPassword(AppDbContext db, Int64 userID, string? password, int minLength, Database.ModerationActor actor, string? reason, bool live)
 		{
 			User user = await Find(db, userID);
 			if (user.Email == null)
@@ -63,7 +68,7 @@ namespace GenOnlineService.Identity
 			return chosen;
 		}
 
-		public static async Task ResetTwoFactor(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live)
+		public async Task ResetTwoFactor(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live)
 		{
 			User user = await Find(db, userID);
 			await using var transaction = await db.Database.BeginTransactionAsync();
@@ -73,23 +78,23 @@ namespace GenOnlineService.Identity
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, TwoFactorResetAction);
 			Database.Moderation.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
-			await Database.Users.DeleteRecoveryCodes(db, userID);
+			await users.DeleteRecoveryCodes(db, userID);
 			await transaction.CommitAsync();
 			await EndLive(db, userID, live, tokens, "two-factor reset");
 		}
 
-		internal static async Task<(int SignIns, int Tokens)> RevokeSignIns(AppDbContext db, Int64 userID, Database.ModerationActor actor, string action)
+		internal async Task<(int SignIns, int Tokens)> RevokeSignIns(AppDbContext db, Int64 userID, Database.ModerationActor actor, string action)
 		{
 			int signIns = await SignInRevocation.RevokeStored(db, userID);
 			await Database.GameSessionStore.DeleteUser(db, userID, null);
 
 			DateTime now = DateTime.UtcNow;
-			List<ApiToken> owned = await Database.Users.TrackedLiveTokensOf(db, userID, now);
+			List<ApiToken> owned = await users.TrackedLiveTokensOf(db, userID, now);
 			var tokenActor = new Rest.ApiTokenActor(actor.Kind, actor.UserID, actor.Name, actor.Source);
 			int tokens = 0;
 			foreach (ApiToken token in owned)
 			{
-				if (await Rest.TokenService.Revoke(db, tokenActor, token, action))
+				if (await tokenService.Revoke(db, tokenActor, token, action))
 				{
 					tokens++;
 				}
@@ -97,7 +102,7 @@ namespace GenOnlineService.Identity
 			return (signIns, tokens);
 		}
 
-		internal static async Task EndLive(AppDbContext db, Int64 userID, bool live, int tokens, string reason)
+		internal async Task EndLive(AppDbContext db, Int64 userID, bool live, int tokens, string reason)
 		{
 			if (tokens > 0)
 			{
@@ -109,8 +114,8 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		private static async Task<User> Find(AppDbContext db, Int64 userID)
-			=> await Database.Users.GetTracked(db, userID) ?? throw new InvalidOperationException($"No user with id {userID}.");
+		private async Task<User> Find(AppDbContext db, Int64 userID)
+			=> await users.GetTracked(db, userID) ?? throw new InvalidOperationException($"No user with id {userID}.");
 
 		private static void Unlock(User user)
 		{
@@ -135,5 +140,170 @@ namespace GenOnlineService.Identity
 			Source = actor.Source,
 			Details = JsonSerializer.Serialize(new { sign_ins_revoked = signInsRevoked, tokens_revoked = tokensRevoked })
 		};
+
+		// The staff API's reset: refused for a missing account and one that signs in with a provider only
+		public async Task<(string? Password, Failure? Refused)> ResetPasswordForStaff(Int64 userID, int minLength, Database.ModerationActor actor, string? reason)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			User? user = await users.Find(db, userID);
+			if (user == null)
+			{
+				return (null, Result.NotFound("user"));
+			}
+			// the CLI's own rule: without an email address the account signs in with a provider only
+			if (user.Email == null)
+			{
+				return (null, Result.Fail(NoPassword));
+			}
+
+			return (await ResetPassword(db, userID, null, minLength, actor, reason, live: true), null);
+		}
+
+		// The staff API's reset: refused for a missing account and one without two-factor sign-in
+		public async Task<Failure?> ResetTwoFactorForStaff(Int64 userID, Database.ModerationActor actor, string? reason)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			User? user = await users.Find(db, userID);
+			if (user == null)
+			{
+				return Result.NotFound("user");
+			}
+			if (!user.TwoFactorEnabled)
+			{
+				return Result.Fail(NoTwoFactor);
+			}
+
+			await ResetTwoFactor(db, userID, actor, reason, live: true);
+			return null;
+		}
+
+		// caseMediaStore holds the case videos and screenshots (CaseMediaSettings.Store); without it their rows still go and the files are logged as left behind
+		public async Task<ErasureResult> Erase(AppDbContext db, Int64 userID, Database.ModerationActor actor, string? reason, bool live, GenOnlineService.Service.IMatchDataStore? caseMediaStore, CancellationToken cancellationToken = default)
+		{
+			User? user = await users.GetTracked(db, userID, cancellationToken);
+			if (user == null)
+			{
+				return new ErasureResult(false, false, false, 0);
+			}
+			if (await db.ErasedAccounts.AnyAsync(e => e.UserID == userID, cancellationToken))
+			{
+				return new ErasureResult(true, true, false, 0);
+			}
+
+			DateTime now = DateTime.UtcNow;
+			bool banned = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).AnyAsync(s => s.UserID == userID, cancellationToken);
+			// read before the row is cleared: a ban keeps its hash
+			string? email = user.Email;
+
+			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+			// claim the erased_accounts row first: a concurrent erasure waits on its key and fails, so only one writes and audits
+			db.ErasedAccounts.Add(new ErasedAccount { UserID = userID, ErasedAt = now });
+			try
+			{
+				await db.SaveChangesAsync(cancellationToken);
+			}
+			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
+			{
+				await transaction.RollbackAsync(cancellationToken);
+				db.ChangeTracker.Clear();
+				return new ErasureResult(true, true, false, 0);
+			}
+
+			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, AccountErasure.Action);
+
+			string name = AccountErasure.TombstoneName();
+			user.Username = name;
+			user.UsernameNormalized = NameNormalizer.Normalize(name);
+			user.NameTag = await Database.DisplayNames.FreeTag(db, name, userID);
+			user.Email = null;
+			user.EmailNormalized = null;
+			user.EmailConfirmedAt = null;
+			user.PasswordHash = null;
+			user.AuthenticatorKey = null;
+			user.TwoFactorEnabled = false;
+			user.SecurityStamp = Guid.NewGuid().ToString("N");
+			user.LockoutEndAt = null;
+			user.FailedSignInCount = 0;
+			user.LastSignInAt = null;
+			user.RenamedAt = null;
+			user.NameRequiredAt = null;
+			user.State = UserStates.Deactivated;
+			user.UpdatedAt = now;
+			await db.SaveChangesAsync(cancellationToken);
+			db.ChangeTracker.Clear();
+
+			await users.DeletePersonalRows(db, userID, cancellationToken);
+			await Database.Chat.DeleteUserData(db, userID, cancellationToken);
+			IReadOnlyList<string> caseMediaFiles = await Database.CaseMediaStore.DeleteOfUser(db, userID, cancellationToken);
+
+			if (banned)
+			{
+				await HoldForBan(db, userID, email, now, cancellationToken);
+			}
+			else
+			{
+				await db.IdentifierHashes.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+				await Database.UserDevices.DeleteOf(db, userID, cancellationToken);
+			}
+			await users.DeleteIdentities(db, userID, cancellationToken);
+
+			int matches = await Database.MatchHistory.RemoveNameOf(db, userID, cancellationToken);
+
+			// no name: the staff log outlives the erasure
+			Database.Moderation.AddEntry(db, actor, AccountErasure.Action, AuditTargetKinds.User, userID, reason,
+				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now);
+			await db.SaveChangesAsync(cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+
+			// the files go only once the rows are gone for good; one that cannot be deleted is logged with its key and the erasure stands
+			await Database.CaseMediaStore.DeleteFiles(caseMediaStore, caseMediaFiles, CancellationToken.None);
+
+			// the group rows went with the erasure, the clan tag no longer shows on the name
+			GenOnlineService.ClanDirectory.Set(userID, null);
+			GenOnlineService.UndercoverDirectory.Set(userID, false);
+
+			await EndLive(db, userID, live, tokens, "account erased");
+			if (live)
+			{
+				await AccessControl.RevokeInactiveUser(db, userID, UserStates.Deactivated);
+				await StaffRoles.Reload(db);
+			}
+
+			return new ErasureResult(true, false, banned, matches);
+		}
+
+		private async Task HoldForBan(AppDbContext db, Int64 userID, string? email, DateTime now, CancellationToken cancellationToken)
+		{
+			Int64 banID = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now)
+				.Where(s => s.UserID == userID)
+				.OrderByDescending(s => s.ExpiresAt == null)
+				.ThenByDescending(s => s.ExpiresAt)
+				.FirstAsync(cancellationToken)).ID;
+
+			await db.IdentifierHashes.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
+			if (IdentifierHashes.EmailHash(email) is byte[] address)
+			{
+				db.IdentifierHashes.Add(new IdentifierHash { UserID = userID, Kind = HashedIdentifierKinds.Email, ValueHmac = address, SanctionID = banID, CreatedAt = now });
+			}
+
+			List<UserIdentity> identities = await users.IdentitiesOf(db, userID, cancellationToken);
+			foreach (UserIdentity identity in identities)
+			{
+				string kind = HashedIdentifierKinds.Provider(identity.Provider);
+				db.IdentifierHashes.Add(new IdentifierHash { UserID = userID, Kind = kind, ValueHmac = IdentifierHashes.Hash(kind, identity.ExternUid), SanctionID = banID, CreatedAt = now });
+			}
+			await db.SaveChangesAsync(cancellationToken);
+			db.ChangeTracker.Clear();
+
+			await Database.UserDevices.ClearRawValues(db, userID, cancellationToken);
+		}
+	}
+
+	public static class AccountWiring
+	{
+		public static IServiceCollection AddAccountSupport(this IServiceCollection services) => services
+			.AddSingleton<UserRepository>()
+			.AddSingleton<AccountSupportService>();
 	}
 }

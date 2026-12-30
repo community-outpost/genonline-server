@@ -108,7 +108,7 @@ public class AccountErasureTests
 		async Task EraseIt()
 		{
 			await using AppDbContext db = probe.Open();
-			ErasureResult result = await AccountErasure.Erase(db, erased, Operator, null, live: false, caseMediaStore: null);
+			ErasureResult result = await ProbeServices.AccountSupport(probe).Erase(db, erased, Operator, null, live: false, caseMediaStore: null);
 			Assert.Equal(1, result.MatchesRenamed);
 		}
 		async Task WriteIt()
@@ -179,7 +179,7 @@ public class AccountErasureTests
 		async Task EraseIt()
 		{
 			await using AppDbContext db = probe.Open();
-			Assert.False((await AccountErasure.Erase(db, erased, Operator, null, live: false, caseMediaStore: null, failure.Token)).AlreadyErased);
+			Assert.False((await ProbeServices.AccountSupport(probe).Erase(db, erased, Operator, null, live: false, caseMediaStore: null, failure.Token)).AlreadyErased);
 		}
 		ulong started = 0;
 		async Task StartIt()
