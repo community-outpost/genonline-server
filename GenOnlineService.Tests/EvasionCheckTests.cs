@@ -1,6 +1,7 @@
 using GenOnlineService.Names;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -157,7 +158,7 @@ public class EvasionCheckProbeTests
 	}
 
 	private static Task<Identity.PlayBan?> Run(ProbeDatabase probe, long user, string? ip = null, EvasionSettings? settings = null) =>
-		EvasionCheck.RunAsync(new OneContextFactory(probe), settings ?? new EvasionSettings(), user, ip, DateTime.UtcNow);
+		ProbeServices.Evasion(new OneContextFactory(probe)).RunAsync(settings ?? new EvasionSettings(), user, ip, DateTime.UtcNow);
 
 	private static Task<List<ModerationCase>> Cases(AppDbContext db, long user) => db.ModerationCases.Where(c => c.UserID == user).ToListAsync();
 
@@ -592,7 +593,7 @@ public class EvasionSignUpTests
 
 	private static async Task SignUp(ProbeDatabase probe, string name, string email)
 	{
-		var browser = new AccountsBrowser(probe, PasswordPagesTests.Enabled());
+		var browser = new AccountsBrowser(probe, PasswordPagesTests.Enabled(), services => services.AddSingleton(new EvasionSettings()));
 		PageResponse page = await browser.Get("/users/sign_up");
 		Dictionary<string, string> form = new()
 		{
@@ -615,29 +616,21 @@ public class EvasionSignUpTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		EvasionCheck.Configure(new EvasionSettings(), new ProbeFactory(probe));
-		try
+		await SignUp(probe, "Cheater", "some.one@gmail.com");
+		long original = (await PasswordPagesTests.UserByEmail(probe, "some.one@gmail.com"))!.ID;
+		await using (AppDbContext db = probe.Open())
 		{
-			await SignUp(probe, "Cheater", "some.one@gmail.com");
-			long original = (await PasswordPagesTests.UserByEmail(probe, "some.one@gmail.com"))!.ID;
-			await using (AppDbContext db = probe.Open())
-			{
-				db.Sanctions.Add(new Sanction { UserID = original, Type = SanctionTypes.Ban, Reason = "cheating", CreatedByKind = AuditActorKinds.Cli, CreatedAt = DateTime.UtcNow.AddDays(-1) });
-				await db.SaveChangesAsync();
-			}
-
-			// email 20 and browser 15 reach the review line only when this browser is scored too
-			await SignUp(probe, "Fresh", "someone@gmail.com");
-			long alt = (await PasswordPagesTests.UserByEmail(probe, "someone@gmail.com"))!.ID;
-			await using (AppDbContext db = probe.Open())
-			{
-				var review = Assert.Single(await db.AutomatedRuleMatches.Where(m => m.UserID == alt).ToListAsync());
-				Assert.Contains("browser_fp, email", review.Facts);
-			}
+			db.Sanctions.Add(new Sanction { UserID = original, Type = SanctionTypes.Ban, Reason = "cheating", CreatedByKind = AuditActorKinds.Cli, CreatedAt = DateTime.UtcNow.AddDays(-1) });
+			await db.SaveChangesAsync();
 		}
-		finally
+
+		// email 20 and browser 15 reach the review line only when this browser is scored too
+		await SignUp(probe, "Fresh", "someone@gmail.com");
+		long alt = (await PasswordPagesTests.UserByEmail(probe, "someone@gmail.com"))!.ID;
+		await using (AppDbContext db = probe.Open())
 		{
-			EvasionCheck.Configure(new EvasionSettings(), null!);
+			var review = Assert.Single(await db.AutomatedRuleMatches.Where(m => m.UserID == alt).ToListAsync());
+			Assert.Contains("browser_fp, email", review.Facts);
 		}
 	}
 }

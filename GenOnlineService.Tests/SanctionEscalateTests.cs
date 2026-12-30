@@ -91,7 +91,7 @@ public class SanctionEscalateProbeTests
 		Sanction mute = await AddSanction(db, player, moderator, SanctionTypes.Mute, DateTime.UtcNow.AddDays(1));
 		var factory = new OneContextFactory(probe);
 
-		Result<CreateSanctionResponse> escalated = await SanctionActions.EscalateAsync(factory, SanctionActions.ApiActorOf(admin), mute.ID, Week, Granting(Permissions.ModerationBan));
+		Result<CreateSanctionResponse> escalated = await ProbeServices.Sanctions(factory).EscalateAsync(SanctionActions.ApiActorOf(admin), mute.ID, Week, Granting(Permissions.ModerationBan));
 
 		Assert.True(escalated.Ok, escalated.Code);
 		long banID = escalated.Data!.SanctionId;
@@ -117,7 +117,7 @@ public class SanctionEscalateProbeTests
 		Assert.Equal(banID, details.GetProperty("ban_id").GetInt64());
 		Assert.Equal(ban.ExpiresAt!.Value, details.GetProperty("expires_at").GetDateTime(), TimeSpan.FromSeconds(1));
 
-		Result<SanctionsResponse> listed = await SanctionActions.ListAsync(factory, player, activeOnly: false);
+		Result<SanctionsResponse> listed = await ProbeServices.Sanctions(factory).ListAsync(player, activeOnly: false);
 		Assert.Equal(mute.ID, listed.Data!.Sanctions.Single(s => s.Id == banID).ReplacesId);
 		Assert.Null(listed.Data.Sanctions.Single(s => s.Id == mute.ID).ReplacesId);
 	}
@@ -133,7 +133,7 @@ public class SanctionEscalateProbeTests
 		Sanction mute = await AddSanction(db, player, admin, SanctionTypes.Mute, DateTime.UtcNow.AddDays(1));
 		await AddSanction(db, player, admin, SanctionTypes.Ban, DateTime.UtcNow.AddDays(1));
 
-		Result<CreateSanctionResponse> escalated = await SanctionActions.EscalateAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(admin), mute.ID,
+		Result<CreateSanctionResponse> escalated = await ProbeServices.Sanctions(new OneContextFactory(probe)).EscalateAsync(SanctionActions.ApiActorOf(admin), mute.ID,
 			Week with { DurationS = null, Permanent = true }, Granting(Permissions.ModerationBan));
 
 		Assert.True(escalated.Ok, escalated.Code);
@@ -162,7 +162,7 @@ public class SanctionEscalateProbeTests
 
 		async Task<string?> Refusal(long sanctionID, EscalateSanctionRequest request, long by, params string[] permissions)
 		{
-			Result<CreateSanctionResponse> result = await SanctionActions.EscalateAsync(factory, SanctionActions.ApiActorOf(by), sanctionID, request, Granting(permissions));
+			Result<CreateSanctionResponse> result = await ProbeServices.Sanctions(factory).EscalateAsync(SanctionActions.ApiActorOf(by), sanctionID, request, Granting(permissions));
 			Assert.False(result.Ok);
 			return result.Code;
 		}
@@ -209,7 +209,7 @@ public class SanctionEscalateProbeTests
 		await db.SaveChangesAsync();
 		(_, Appeal? appeal) = await Database.Appeals.Open(db, player, mute.ID, "please", DateTime.UtcNow);
 
-		Assert.True((await SanctionActions.EscalateAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(admin), mute.ID, Week, Granting(Permissions.ModerationBan))).Ok);
+		Assert.True((await ProbeServices.Sanctions(new OneContextFactory(probe)).EscalateAsync(SanctionActions.ApiActorOf(admin), mute.ID, Week, Granting(Permissions.ModerationBan))).Ok);
 		Assert.Equal(AppealOutcome.Done, await Database.Appeals.Decide(db, appeal!.ID, AppealStatuses.Lifted, "fine", null, SanctionActions.ApiActorOf(admin), DateTime.UtcNow));
 
 		Assert.Equal(new Database.ReporterScore(1, 1), (await Database.ReporterScores.For(db, [reporter]))[reporter]);

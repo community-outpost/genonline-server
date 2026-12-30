@@ -26,14 +26,14 @@ public class SanctionEffectTests
 	private sealed record Scene(IDbContextFactory<AppDbContext> Factory, AppDbContext Db, long Moderator, long Player, AccessControl Access, List<(string Group, string Method, object? Event)> Sent)
 	{
 		public Task<Result<CreateSanctionResponse>> Create(CreateSanctionRequest request, Func<string, Task<Failure?>>? permissions = null, long? by = null, long? target = null) =>
-			SanctionActions.CreateAsync(Factory, by ?? Moderator, target ?? Player, request, permissions ?? s_all);
+			ProbeServices.Sanctions(Factory).CreateAsync(by ?? Moderator, target ?? Player, request, permissions ?? s_all);
 
-		public Task<Result<Empty>> Lift(long sanctionID) => SanctionActions.LiftAsync(Factory, Moderator, sanctionID, "enough", s_all);
+		public Task<Result<Empty>> Lift(long sanctionID) => ProbeServices.Sanctions(Factory).LiftAsync(Moderator, sanctionID, "enough", s_all);
 
-		public Task<Result<Empty>> Edit(long sanctionID, EditSanctionRequest request) => SanctionActions.EditAsync(Factory, SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
+		public Task<Result<Empty>> Edit(long sanctionID, EditSanctionRequest request) => ProbeServices.Sanctions(Factory).EditAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
 
 		public Task<Result<CreateSanctionResponse>> Escalate(long sanctionID, EscalateSanctionRequest request) =>
-			SanctionActions.EscalateAsync(Factory, SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
+			ProbeServices.Sanctions(Factory).EscalateAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
 
 		public Task<List<string>> Audited() => Db.AuditLog.AsNoTracking().OrderBy(e => e.ID).Select(e => e.Action).ToListAsync();
 

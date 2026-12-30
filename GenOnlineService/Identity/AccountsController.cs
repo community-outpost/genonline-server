@@ -67,6 +67,7 @@ namespace GenOnlineService.Identity
 		private readonly SocialService m_social;
 		private readonly ClanService m_clans;
 		private readonly GroupService m_groups;
+		private readonly EvasionCheck m_evasion;
 		// shortcut: for the clan, integration, appeal and report pages, whose actions are still static and take the factory
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
@@ -74,8 +75,9 @@ namespace GenOnlineService.Identity
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, IDbContextFactory<AppDbContext> dbFactory)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, IDbContextFactory<AppDbContext> dbFactory)
 		{
+			m_evasion = evasion;
 			m_settings = settings;
 			m_sessions = sessions;
 			m_signIn = signIn;
@@ -311,7 +313,7 @@ namespace GenOnlineService.Identity
 			{
 				await m_passwords.RecordSignIn(result.User!);
 				await RecordBrowserFingerprint(result.User!, visitorId);
-				await EvasionCheck.CheckAsync(result.User!.ID);
+				await m_evasion.CheckAsync(result.User!.ID);
 				RaiseSignIn(result.User!.ID, PasswordAccounts.PasswordMethod);
 				await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: PasswordAccounts.PasswordMethod);
 				return LocalRedirect(target);
@@ -320,7 +322,7 @@ namespace GenOnlineService.Identity
 			if (result.Error == PasswordAccounts.ErrorTwoFactorRequired)
 			{
 				await RecordBrowserFingerprint(result.User!, visitorId);
-				await EvasionCheck.CheckAsync(result.User!.ID);
+				await m_evasion.CheckAsync(result.User!.ID);
 				// the right password only earns the code page: the same short-lived cookie as Identity's own two-factor sign-in (Name claim is the user id)
 				var pending = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
 				pending.AddClaim(new Claim(ClaimTypes.Name, result.User!.ID.ToString(CultureInfo.InvariantCulture)));
@@ -710,7 +712,7 @@ namespace GenOnlineService.Identity
 			await AcceptRequiredAgreements(result.User!.ID);
 			await m_passwords.RecordSignIn(result.User!);
 			await RecordBrowserFingerprint(result.User!, visitorId);
-			await EvasionCheck.CheckAsync(result.User!.ID);
+			await m_evasion.CheckAsync(result.User!.ID);
 			RaiseSignIn(result.User!.ID, PasswordAccounts.PasswordMethod);
 			await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: "password");
 			return LocalRedirect(target);

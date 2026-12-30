@@ -257,7 +257,7 @@ public class SanctionOffenceProbeTests
 		Assert.Equal(1, suggested.Data.Count);
 		Assert.Equal(7 * 86400, suggested.Data.Suggested.DurationS);
 
-		Result<CreateSanctionResponse> created = await SanctionActions.CreateAsync(factory, SanctionActions.ApiActorOf(admin), player,
+		Result<CreateSanctionResponse> created = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 86400, OffenceId = offence, Suggested = 1 }, Granting(Permissions.ModerationMute));
 
 		Assert.True(created.Ok, created.Code);
@@ -288,7 +288,7 @@ public class SanctionOffenceProbeTests
 		Sanction deleted = await AddEarlier(db, player, admin, offence, 10);
 		Assert.True(await Database.Moderation.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
 
-		Result<CreateSanctionResponse> created = await SanctionActions.CreateAsync(factory, SanctionActions.ApiActorOf(admin), player,
+		Result<CreateSanctionResponse> created = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 86400, Reason = "said X", OffenceId = offence, Suggested = 0 }, Granting(Permissions.ModerationMute));
 		Assert.True(created.Ok, created.Code);
 		Assert.Equal("said X", (await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == created.Data!.SanctionId)).Reason);
@@ -297,7 +297,7 @@ public class SanctionOffenceProbeTests
 		Assert.Equal(JsonValueKind.Null, details.GetProperty("suggested").ValueKind);
 
 		await OffenceActions.UpdateAsync(factory, SanctionActions.ApiActorOf(admin), offence, ChatAbuse with { Enabled = false }, manager);
-		Result<CreateSanctionResponse> refused = await SanctionActions.CreateAsync(factory, SanctionActions.ApiActorOf(admin), player,
+		Result<CreateSanctionResponse> refused = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Ban, Reason = "again", OffenceId = offence }, Granting(Permissions.ModerationBan));
 		Assert.Equal(ErrorCodes.InvalidArgument, refused.Code);
 		SanctionOffence disabled = await db.SanctionOffences.AsNoTracking().SingleAsync(o => o.ID == offence);

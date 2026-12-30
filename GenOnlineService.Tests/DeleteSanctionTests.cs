@@ -163,7 +163,7 @@ public class DeleteRecordProbeTests
 		db.ChangeTracker.Clear();
 
 		var store = new RecordingStore();
-		Result<Empty> deleted = await SanctionActions.DeleteAsync(new OneContextFactory(probe), Staff(admin), ban.ID, "wrong player", store, Granting(Permissions.SanctionsDelete));
+		Result<Empty> deleted = await ProbeServices.Sanctions(new OneContextFactory(probe)).DeleteAsync(Staff(admin), ban.ID, "wrong player", store, Granting(Permissions.SanctionsDelete));
 
 		Assert.True(deleted.Ok, deleted.Code);
 		Assert.Null(await db.Sanctions.AsNoTracking().FirstOrDefaultAsync(s => s.ID == ban.ID));
@@ -204,15 +204,15 @@ public class DeleteRecordProbeTests
 		Sanction mute = await AddSanction(db, player, SanctionTypes.Mute, DateTime.UtcNow.AddDays(1));
 		var factory = new OneContextFactory(probe);
 
-		Result<Empty> denied = await SanctionActions.DeleteAsync(factory, Staff(admin), mute.ID, "reason", null, Granting(Permissions.ModerationMute, Permissions.ModerationBan));
+		Result<Empty> denied = await ProbeServices.Sanctions(factory).DeleteAsync(Staff(admin), mute.ID, "reason", null, Granting(Permissions.ModerationMute, Permissions.ModerationBan));
 		Assert.False(denied.Ok);
 		Assert.Equal(ErrorCodes.Forbidden, denied.Code);
 
-		Result<Empty> noReason = await SanctionActions.DeleteAsync(factory, Staff(admin), mute.ID, "  ", null, Granting(Permissions.SanctionsDelete));
+		Result<Empty> noReason = await ProbeServices.Sanctions(factory).DeleteAsync(Staff(admin), mute.ID, "  ", null, Granting(Permissions.SanctionsDelete));
 		Assert.False(noReason.Ok);
 		Assert.Equal(ErrorCodes.InvalidArgument, noReason.Code);
 
-		Result<Empty> missing = await SanctionActions.DeleteAsync(factory, Staff(admin), mute.ID + 1000, "reason", null, Granting(Permissions.SanctionsDelete));
+		Result<Empty> missing = await ProbeServices.Sanctions(factory).DeleteAsync(Staff(admin), mute.ID + 1000, "reason", null, Granting(Permissions.SanctionsDelete));
 		Assert.False(missing.Ok);
 
 		Sanction kept = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mute.ID);
@@ -233,7 +233,7 @@ public class DeleteRecordProbeTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		Result<Empty> refused = await SanctionActions.DeleteAsync(new OneContextFactory(probe), Staff(admin), kick.ID, "reason", null, Granting(Permissions.SanctionsDelete));
+		Result<Empty> refused = await ProbeServices.Sanctions(new OneContextFactory(probe)).DeleteAsync(Staff(admin), kick.ID, "reason", null, Granting(Permissions.SanctionsDelete));
 
 		Assert.False(refused.Ok);
 		Assert.Equal(1, await db.Sanctions.CountAsync(s => s.ID == kick.ID));
@@ -253,7 +253,7 @@ public class DeleteRecordProbeTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		Result<Empty> refused = await SanctionActions.DeleteAsync(new OneContextFactory(probe), Staff(admin), ban.ID, "reason", null, Granting(Permissions.SanctionsDelete));
+		Result<Empty> refused = await ProbeServices.Sanctions(new OneContextFactory(probe)).DeleteAsync(Staff(admin), ban.ID, "reason", null, Granting(Permissions.SanctionsDelete));
 
 		Assert.False(refused.Ok);
 		Sanction kept = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID);

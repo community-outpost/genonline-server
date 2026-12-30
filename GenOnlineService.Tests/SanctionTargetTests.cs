@@ -106,7 +106,7 @@ public class SanctionTargetProbeTests
 		(_, long moderator, long cheater, long sibling, Sanction ban) = await Seed(db);
 		var factory = new OneContextFactory(probe);
 
-		Result<SanctionTargetsResponse> listed = await SanctionActions.TargetsAsync(factory, ban.ID, Granting(Permissions.ModerationBan));
+		Result<SanctionTargetsResponse> listed = await ProbeServices.Sanctions(factory).TargetsAsync(ban.ID, Granting(Permissions.ModerationBan));
 		Assert.True(listed.Ok, listed.Code);
 		Assert.Equal([DeviceKinds.MachineGuid, DeviceKinds.VolumeSerial, SanctionTargetKinds.Ip], listed.Data!.Targets.Select(t => t.Kind));
 		SanctionTargetInfo guid = listed.Data.Targets[0];
@@ -116,18 +116,18 @@ public class SanctionTargetProbeTests
 		Assert.NotNull(listed.Data.Targets[2].ExpiresAt);
 
 		// the lookup from the devices tab finds the ban through either device
-		Result<SanctionTargetsResponse> found = await SanctionActions.DeviceBansAsync(factory, [guid.Key!, Database.StaffInspection.KeyOf(Hash(2))], Granting(Permissions.ModerationBan));
+		Result<SanctionTargetsResponse> found = await ProbeServices.Sanctions(factory).DeviceBansAsync([guid.Key!, Database.StaffInspection.KeyOf(Hash(2))], Granting(Permissions.ModerationBan));
 		Assert.True(found.Ok, found.Code);
 		Assert.Equal(2, found.Data!.Targets.Count);
 		Assert.All(found.Data.Targets, t => Assert.Equal(cheater, t.Player!.Id));
 
 		foreach (SanctionTargetInfo device in found.Data.Targets)
 		{
-			Result<Empty> removed = await SanctionActions.RemoveTargetAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, device.Id, " shared family PC ", Granting(Permissions.ModerationBan));
+			Result<Empty> removed = await ProbeServices.Sanctions(factory).RemoveTargetAsync(SanctionActions.ApiActorOf(moderator), ban.ID, device.Id, " shared family PC ", Granting(Permissions.ModerationBan));
 			Assert.True(removed.Ok, removed.Code);
 		}
 
-		Assert.Null(await EvasionCheck.RunAsync(factory, new EvasionSettings(), sibling, null, DateTime.UtcNow));
+		Assert.Null(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), sibling, null, DateTime.UtcNow));
 		Assert.False(await db.Sanctions.AnyAsync(s => s.UserID == sibling && s.Type == SanctionTypes.Ban));
 		// the ban and its address block stay
 		Assert.Equal(SanctionTargetKinds.Ip, Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.ID).ToListAsync()).Kind);
@@ -143,7 +143,7 @@ public class SanctionTargetProbeTests
 			Assert.Equal(ban.ID, JsonDocument.Parse(row.Details!).RootElement.GetProperty("sanction_id").GetInt64());
 		});
 		Assert.Equal(guid.Key, JsonDocument.Parse(rows[0].Details!).RootElement.GetProperty("key").GetString());
-		Assert.Empty((await SanctionActions.DeviceBansAsync(factory, [guid.Key!], Granting(Permissions.ModerationBan))).Data!.Targets);
+		Assert.Empty((await ProbeServices.Sanctions(factory).DeviceBansAsync([guid.Key!], Granting(Permissions.ModerationBan))).Data!.Targets);
 	}
 
 	[ProbeTheory]
@@ -159,7 +159,7 @@ public class SanctionTargetProbeTests
 
 		async Task<string?> Refusal(long sanctionID, long targetID, string? reason, params string[] permissions)
 		{
-			Result<Empty> result = await SanctionActions.RemoveTargetAsync(factory, SanctionActions.ApiActorOf(moderator), sanctionID, targetID, reason, Granting(permissions));
+			Result<Empty> result = await ProbeServices.Sanctions(factory).RemoveTargetAsync(SanctionActions.ApiActorOf(moderator), sanctionID, targetID, reason, Granting(permissions));
 			Assert.False(result.Ok);
 			return result.Code;
 		}
@@ -169,9 +169,9 @@ public class SanctionTargetProbeTests
 		Assert.Equal(ErrorCodes.InvalidArgument, await Refusal(ban.ID, target, null, Permissions.ModerationBan));
 		Assert.Equal(ErrorCodes.NotFound, await Refusal(ban.ID + 1000, target, "why", Permissions.ModerationBan));
 		Assert.Equal(ErrorCodes.NotFound, await Refusal(ban.ID, target + 1000, "why", Permissions.ModerationBan));
-		Assert.Equal(ErrorCodes.Forbidden, (await SanctionActions.TargetsAsync(factory, ban.ID, Granting(Permissions.ModerationMute))).Code);
-		Assert.Equal(ErrorCodes.Forbidden, (await SanctionActions.DeviceBansAsync(factory, [Database.StaffInspection.KeyOf(Hash(1))], Granting(Permissions.ModerationMute))).Code);
-		Assert.Equal(ErrorCodes.InvalidArgument, (await SanctionActions.DeviceBansAsync(factory, ["not-hex"], Granting(Permissions.ModerationBan))).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Sanctions(factory).TargetsAsync(ban.ID, Granting(Permissions.ModerationMute))).Code);
+		Assert.Equal(ErrorCodes.Forbidden, (await ProbeServices.Sanctions(factory).DeviceBansAsync([Database.StaffInspection.KeyOf(Hash(1))], Granting(Permissions.ModerationMute))).Code);
+		Assert.Equal(ErrorCodes.InvalidArgument, (await ProbeServices.Sanctions(factory).DeviceBansAsync(["not-hex"], Granting(Permissions.ModerationBan))).Code);
 
 		// a ban of a staff member is only freed by someone who outranks them
 		var staffBan = new Sanction { UserID = admin, Type = SanctionTypes.Ban, Reason = "test", CreatedByKind = AuditActorKinds.Cli, CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1) };
@@ -185,7 +185,7 @@ public class SanctionTargetProbeTests
 
 		Assert.True(await db.SanctionTargets.AnyAsync(t => t.ID == target));
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
-		Assert.NotNull(await EvasionCheck.RunAsync(factory, new EvasionSettings(), sibling, null, DateTime.UtcNow));
+		Assert.NotNull(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), sibling, null, DateTime.UtcNow));
 	}
 }
 
@@ -259,7 +259,7 @@ public class LiftHardwareProbeTests
 		}
 		await AddDevice(db, player, DeviceKinds.VolumeSerial, 4);
 
-		Assert.NotNull(await EvasionCheck.RunAsync(new OneContextFactory(probe), new EvasionSettings(), alt, null, DateTime.UtcNow));
+		Assert.NotNull(await ProbeServices.Evasion(new OneContextFactory(probe)).RunAsync(new EvasionSettings(), alt, null, DateTime.UtcNow));
 		Sanction altBan = await db.Sanctions.AsNoTracking().SingleAsync(s => s.UserID == alt && s.Type == SanctionTypes.Ban);
 		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID && t.ValueHmac != null));
 		return (moderator, player, alt, ban, altBan);
@@ -270,13 +270,13 @@ public class LiftHardwareProbeTests
 	private static async Task AssertUnlocked(ProbeDatabase probe, AppDbContext db, long player, long alt)
 	{
 		var factory = new OneContextFactory(probe);
-		Assert.Null(await EvasionCheck.RunAsync(factory, new EvasionSettings(), player, null, DateTime.UtcNow));
+		Assert.Null(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), player, null, DateTime.UtcNow));
 		Assert.Null(await Database.Moderation.GetActivePlayBan(db, player));
 		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == player && s.Type == SanctionTypes.Ban).ToListAsync());
 		GenOnlineService.Rules.AutomatedRuleMatch review = Assert.Single(await db.AutomatedRuleMatches.AsNoTracking().Where(m => m.UserID == player).ToListAsync());
 		Assert.Equal(alt, JsonDocument.Parse(review.Facts).RootElement.GetProperty("alt_of").GetInt64());
 		Assert.NotNull(await Database.Moderation.GetActivePlayBan(db, alt));
-		Assert.Null(await EvasionCheck.RunAsync(factory, new EvasionSettings(), alt, null, DateTime.UtcNow));
+		Assert.Null(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), alt, null, DateTime.UtcNow));
 		Assert.Single(await db.Sanctions.AsNoTracking().Where(s => s.UserID == alt && s.Type == SanctionTypes.Ban && s.LiftedAt == null).ToListAsync());
 	}
 
@@ -295,7 +295,7 @@ public class LiftHardwareProbeTests
 		http.Request.Body = new MemoryStream(json);
 		http.Request.ContentLength = json.Length;
 		http.Request.ContentType = "application/json";
-		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan), GenOnlineService.Identity.AccessControl.Shared) { ControllerContext = new ControllerContext { HttpContext = http } };
+		var controller = new StaffAppealsController(new OneContextFactory(probe), new Grants(Permissions.AppealsReview, Permissions.ModerationBan), GenOnlineService.Identity.AccessControl.Shared, ProbeServices.Sanctions(new OneContextFactory(probe))) { ControllerContext = new ControllerContext { HttpContext = http } };
 		return await controller.Decide(appealID) switch
 		{
 			JsonResult result => result.StatusCode ?? 200,
@@ -348,7 +348,7 @@ public class LiftHardwareProbeTests
 		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
 		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
-		Assert.NotNull(await EvasionCheck.RunAsync(new OneContextFactory(probe), new EvasionSettings(), player, null, DateTime.UtcNow));
+		Assert.NotNull(await ProbeServices.Evasion(new OneContextFactory(probe)).RunAsync(new EvasionSettings(), player, null, DateTime.UtcNow));
 	}
 
 	[ProbeTheory]
@@ -364,7 +364,7 @@ public class LiftHardwareProbeTests
 		long other = await AddUser(db, "Stranger", 3105);
 		Sanction otherBan = await AddBan(db, other, moderator, (DeviceKinds.MachineGuid, 9));
 
-		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, " appeal accepted ", Granting(Permissions.ModerationBan), removeHardware: true);
+		Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(SanctionActions.ApiActorOf(moderator), ban.ID, " appeal accepted ", Granting(Permissions.ModerationBan), removeHardware: true);
 		Assert.True(lifted.Ok, lifted.Code);
 
 		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
@@ -375,7 +375,7 @@ public class LiftHardwareProbeTests
 		// the lifted ban keeps only its address block, which ended with it
 		Assert.Equal(SanctionTargetKinds.Ip, Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == ban.ID).ToListAsync()).Kind);
 		Assert.Single(await db.SanctionTargets.AsNoTracking().Where(t => t.SanctionID == otherBan.ID).ToListAsync());
-		Assert.Empty((await SanctionActions.DeviceBansAsync(factory, [Database.StaffInspection.KeyOf(Hash(1)), Database.StaffInspection.KeyOf(Hash(2))], Granting(Permissions.ModerationBan))).Data!.Targets);
+		Assert.Empty((await ProbeServices.Sanctions(factory).DeviceBansAsync([Database.StaffInspection.KeyOf(Hash(1)), Database.StaffInspection.KeyOf(Hash(2))], Granting(Permissions.ModerationBan))).Data!.Targets);
 
 		await AssertUnlocked(probe, db, player, alt);
 
@@ -408,7 +408,7 @@ public class LiftHardwareProbeTests
 		var factory = new OneContextFactory(probe);
 		Sanction second = await AddBan(db, player, moderator, (DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 4));
 
-		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, "appeal accepted", Granting(Permissions.ModerationBan), removeHardware: true);
+		Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(SanctionActions.ApiActorOf(moderator), ban.ID, "appeal accepted", Granting(Permissions.ModerationBan), removeHardware: true);
 		Assert.True(lifted.Ok, lifted.Code);
 
 		Assert.NotNull((await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == ban.ID)).LiftedAt);
@@ -426,7 +426,7 @@ public class LiftHardwareProbeTests
 		Assert.Equal(second.ID, (await Database.Moderation.GetActivePlayBan(db, player))!.ID);
 		long next = await AddUser(db, "NextAlt", 3106);
 		await AddDevice(db, next, DeviceKinds.MachineGuid, 1);
-		Assert.NotNull(await EvasionCheck.RunAsync(factory, new EvasionSettings(), next, null, DateTime.UtcNow));
+		Assert.NotNull(await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), next, null, DateTime.UtcNow));
 	}
 
 	[ProbeTheory]
@@ -439,12 +439,12 @@ public class LiftHardwareProbeTests
 		(long moderator, long player, _, Sanction ban, Sanction altBan) = await Seed(probe, db);
 		var factory = new OneContextFactory(probe);
 
-		Result<Empty> lifted = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), ban.ID, null, Granting(Permissions.ModerationBan));
+		Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(SanctionActions.ApiActorOf(moderator), ban.ID, null, Granting(Permissions.ModerationBan));
 		Assert.True(lifted.Ok, lifted.Code);
 
 		Assert.Equal(2, await db.SanctionTargets.CountAsync(t => t.SanctionID == altBan.ID));
 		Assert.Equal(0, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.SanctionTargetRemove));
-		Identity.PlayBan? again = await EvasionCheck.RunAsync(factory, new EvasionSettings(), player, null, DateTime.UtcNow);
+		Identity.PlayBan? again = await ProbeServices.Evasion(factory).RunAsync(new EvasionSettings(), player, null, DateTime.UtcNow);
 		Assert.NotNull(again);
 		Assert.Equal(2, await db.Sanctions.CountAsync(s => s.UserID == player && s.Type == SanctionTypes.Ban));
 	}
@@ -461,7 +461,7 @@ public class LiftHardwareProbeTests
 
 		async Task<string?> Refusal(long sanctionID, string? reason, params string[] permissions)
 		{
-			Result<Empty> result = await SanctionActions.LiftAsync(factory, SanctionActions.ApiActorOf(moderator), sanctionID, reason, Granting(permissions), removeHardware: true);
+			Result<Empty> result = await ProbeServices.Sanctions(factory).LiftAsync(SanctionActions.ApiActorOf(moderator), sanctionID, reason, Granting(permissions), removeHardware: true);
 			Assert.False(result.Ok);
 			return result.Code;
 		}

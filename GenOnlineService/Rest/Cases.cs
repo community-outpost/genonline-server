@@ -647,9 +647,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
+		private readonly SanctionService m_sanctions;
 
-		public CasesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization)
+		public CasesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SanctionService sanctions)
 		{
+			m_sanctions = sanctions;
 			m_dbFactory = dbFactory;
 			m_authorization = authorization;
 		}
@@ -1001,7 +1003,7 @@ namespace GenOnlineService.Rest
 			if (request!.Sanction != null)
 			{
 				CreateSanctionRequest sanction = request.Sanction with { Reason = request.Sanction.Reason ?? request.Note };
-				Result<CreateSanctionResponse> applied = await SanctionActions.CreateAsync(m_dbFactory, Me, userID, sanction, async permission => await HasAsync(permission) ? null : Result.Forbidden(permission));
+				Result<CreateSanctionResponse> applied = await m_sanctions.CreateAsync(Me, userID, sanction, async permission => await HasAsync(permission) ? null : Result.Forbidden(permission));
 				if (!applied.Ok)
 				{
 					return RestResults.Fail(new Failure(applied.Code!, applied.Params!));

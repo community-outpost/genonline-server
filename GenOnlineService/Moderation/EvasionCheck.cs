@@ -67,17 +67,10 @@ namespace GenOnlineService
 		};
 	}
 
-	public static class EvasionCheck
+	// settings is missing in a host that runs no checks
+	public sealed class EvasionCheck(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctions, SanctionRepository repository, EvasionSettings? settings = null)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(EvasionCheck));
-		private static EvasionSettings s_settings = new();
-		private static IDbContextFactory<AppDbContext>? s_factory;
-
-		public static void Configure(EvasionSettings settings, IDbContextFactory<AppDbContext> factory)
-		{
-			s_settings = settings;
-			s_factory = factory;
-		}
 
 		// Lowercase, no +tag, and no dots in the local part for the Google domains, which ignore them
 		public static string? NormalizeEmail(string? email)
@@ -118,11 +111,11 @@ namespace GenOnlineService
 		}
 
 		// Fails open: the sign-in goes on when the check breaks, and the failure is logged. Returns the ban it placed, if any.
-		public static async Task<PlayBan?> CheckAsync(Int64 userID, string? ip = null)
+		public async Task<PlayBan?> CheckAsync(Int64 userID, string? ip = null)
 		{
 			try
 			{
-				return s_factory == null ? null : await RunAsync(s_factory, s_settings, userID, ip, DateTime.UtcNow);
+				return settings == null ? null : await RunAsync(settings, userID, ip, DateTime.UtcNow);
 			}
 			catch (Exception ex)
 			{
@@ -145,15 +138,15 @@ namespace GenOnlineService
 
 		public const string AddressBlockReason = "new accounts from this address are blocked for now";
 
-		public static async Task<PlayBan?> RunAsync(IDbContextFactory<AppDbContext> factory, EvasionSettings settings, Int64 userID, string? ip, DateTime now)
+		public async Task<PlayBan?> RunAsync(EvasionSettings settings, Int64 userID, string? ip, DateTime now)
 		{
 			if (!settings.Enabled)
 			{
 				return null;
 			}
 
-			await using AppDbContext db = await factory.CreateDbContextAsync();
-			if (await Database.Moderation.GetActivePlayBan(db, userID) != null)
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			if (await repository.GetActivePlayBan(db, userID) != null)
 			{
 				return null;
 			}
@@ -166,7 +159,7 @@ namespace GenOnlineService
 			List<byte[]> hardware = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind)).Select(d => d.ValueHmac).ToList();
 			if (hardware.Count > 0)
 			{
-				var targeted = (await Database.Moderation.BansOnDevices(db, now, hardware, exceptOwner: userID))
+				var targeted = (await repository.BansOnDevices(db, now, hardware, exceptOwner: userID))
 					.Select(r => new { r.Target.Kind, r.Target.ValueHmac, UserID = r.Owner, ID = r.Target.SanctionID, ExpiresAt = r.BanExpiresAt }).ToList();
 				// the same hash under another kind is another identifier
 				targeted.RemoveAll(t => !mine.Any(d => d.Kind == t.Kind && d.ValueHmac.AsSpan().SequenceEqual(t.ValueHmac)));
@@ -175,11 +168,11 @@ namespace GenOnlineService
 				{
 					string matched = String.Join(", ", targeted.Where(t => t.ID == longest.ID).Select(t => t.Kind).Distinct().OrderBy(k => k, StringComparer.Ordinal));
 					// a value many accounts in good standing share is generic, and carried on it would ban them on their next sign-in
-					IQueryable<Int64> bannedNow = Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
+					IQueryable<Int64> bannedNow = repository.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
 					var generic = await Database.UserDevices.SharedByMany(db, userID, hardware, bannedNow, settings.MaxSharedOwners);
 					List<SanctionTarget> carried = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind) && !generic.Any(g => g.Kind == d.Kind && g.ValueHmac.AsSpan().SequenceEqual(d.ValueHmac)))
 						.Select(d => new SanctionTarget { Kind = d.Kind, ValueHmac = d.ValueHmac }).ToList();
-					PlayBan? placed = await BanAsync(factory, userID, new BannedAccount(longest.UserID, longest.ID, longest.ExpiresAt), $"hardware ban: {matched}", carried);
+					PlayBan? placed = await BanAsync(userID, new BannedAccount(longest.UserID, longest.ID, longest.ExpiresAt), $"hardware ban: {matched}", carried);
 					if (placed != null)
 					{
 						return placed;
@@ -193,7 +186,7 @@ namespace GenOnlineService
 			if (!String.IsNullOrEmpty(ip))
 			{
 				DateTime created = await Database.Users.CreatedAt(db, userID);
-				DateTime? until = await Database.Moderation.AddressBlockUntil(db, ip, userID, created, now);
+				DateTime? until = await repository.AddressBlockUntil(db, ip, userID, created, now);
 				if (until != null)
 				{
 					s_log.LogInformation("Refused user {UserId}: their address is blocked for new accounts until {Until}", userID, until);
@@ -204,10 +197,10 @@ namespace GenOnlineService
 		}
 
 		// Shared signals with a banned account put the account in the staff queue, they never ban it
-		private static async Task ScoreAsync(AppDbContext db, EvasionSettings settings, Int64 userID, string? ip, DateTime now, List<(string Kind, byte[] ValueHmac)> mine)
+		private async Task ScoreAsync(AppDbContext db, EvasionSettings settings, Int64 userID, string? ip, DateTime now, List<(string Kind, byte[] ValueHmac)> mine)
 		{
 			// the longest ban of an account stands for it
-			List<BannedAccount> banned = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => s.UserID != userID).ToListAsync())
+			List<BannedAccount> banned = (await repository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => s.UserID != userID).ToListAsync())
 				.GroupBy(s => s.UserID)
 				.Select(g => g.OrderByDescending(s => s.ExpiresAt == null).ThenByDescending(s => s.ExpiresAt).First())
 				.Select(s => new BannedAccount(s.UserID, s.ID, s.ExpiresAt))
@@ -291,10 +284,10 @@ namespace GenOnlineService
 
 		private static bool IsHardwareMac(string? raw) => MacAddresses.DigitsOf(raw) is string digits && !MacAddresses.IsLocallyAdministered(digits) && !MacAddresses.IsHypervisor(digits);
 
-		// SanctionActions refuses a duration that is not a whole number of minutes, so the remaining time rounds up to one.
+		// SanctionService refuses a duration that is not a whole number of minutes, so the remaining time rounds up to one.
 		internal static long WholeMinutes(double seconds) => ((long)Math.Ceiling(seconds) + 59) / 60 * 60;
 
-		private static async Task<PlayBan?> BanAsync(IDbContextFactory<AppDbContext> factory, Int64 userID, BannedAccount original, string evidence, List<SanctionTarget> targets)
+		private async Task<PlayBan?> BanAsync(Int64 userID, BannedAccount original, string evidence, List<SanctionTarget> targets)
 		{
 			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Automation, Name = "evasion", Source = ModerationSources.AutomatedRules };
 			string reason = $"ban evasion of #{original.UserID}";
@@ -302,14 +295,14 @@ namespace GenOnlineService
 				: Math.Clamp(WholeMinutes((original.ExpiresAt.Value - DateTime.UtcNow).TotalSeconds), SanctionActions.MinimumDurationS, SanctionActions.MaximumDurationS);
 
 			// targets this account's devices in turn, so the next account on one of them is banned as well
-			Result<CreateSanctionResponse> applied = await SanctionActions.ApplyAsync(factory, actor, userID, SanctionType.Ban, durationS, reason, targets);
+			Result<CreateSanctionResponse> applied = await sanctions.ApplyAsync(actor, userID, SanctionType.Ban, durationS, reason, targets);
 			if (!applied.Ok)
 			{
 				s_log.LogWarning("Evasion ban of user {UserId} was not placed: {Code}", userID, applied.Code);
 				return null;
 			}
 
-			await using AppDbContext db = await factory.CreateDbContextAsync();
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			DateTime now = DateTime.UtcNow;
 			Database.Cases.Add(db, new ModerationCase
 			{

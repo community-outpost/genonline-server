@@ -123,7 +123,7 @@ public class LinkedSanctionProbeTests
 		Accounts seeded = await Seed(db);
 		var request = new CreateLinkedSanctionsRequest { UserIds = [seeded.Player, seeded.DeviceAlt, seeded.AddressAlt], Type = SanctionType.Ban, DurationS = 7 * 86400, Reason = "alt accounts" };
 
-		Result<CreateLinkedSanctionsResponse> created = await SanctionActions.CreateLinkedAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> created = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all));
 
 		Assert.True(created.Ok, created.Code);
 		Guid group = created.Data!.GroupId;
@@ -162,8 +162,8 @@ public class LinkedSanctionProbeTests
 		await using AppDbContext db = probe.Open();
 		Accounts seeded = await Seed(db);
 		var request = new CreateLinkedSanctionsRequest { UserIds = [seeded.Player, seeded.DeviceAlt, seeded.AddressAlt], Type = SanctionType.Ban, DurationS = 7 * 86400, Reason = "alt accounts" };
-		Assert.True((await SanctionActions.CreateLinkedAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all))).Ok);
-		Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(new OneContextFactory(probe), seeded.DeviceAlt);
+		Assert.True((await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, request, Granting(s_all))).Ok);
+		Result<PortalPlayer> read = await GenOnlineService.Rest.StaffPlayerActions.GetAsync(new OneContextFactory(probe), ProbeServices.Sanctions(new OneContextFactory(probe)), new GenOnlineService.Identity.GameSessions(null), seeded.DeviceAlt);
 		Assert.True(read.Ok);
 
 		PortalSanction inspected = Assert.Single(GenOnlineService.Rest.StaffPlayerActions.ForCaller(read.Data!, canInspect: true).Sanctions);
@@ -185,7 +185,7 @@ public class LinkedSanctionProbeTests
 		Accounts seeded = await Seed(db);
 		var request = new CreateLinkedSanctionsRequest { UserIds = [seeded.DeviceAlt, seeded.AddressAlt], Type = SanctionType.Warn, Reason = "one account only" };
 
-		Result<CreateLinkedSanctionsResponse> created = await SanctionActions.CreateLinkedAsync(new OneContextFactory(probe), SanctionActions.ApiActorOf(seeded.Moderator), seeded.Player, request, Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> created = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Moderator), seeded.Player, request, Granting(s_all));
 
 		Assert.True(created.Ok, created.Code);
 		List<Sanction> warnings = await db.Sanctions.AsNoTracking().ToListAsync();
@@ -208,18 +208,18 @@ public class LinkedSanctionProbeTests
 		var factory = new OneContextFactory(probe);
 		CreateLinkedSanctionsRequest Mute(params long[] ids) => new CreateLinkedSanctionsRequest { UserIds = ids, Type = SanctionType.Mute, DurationS = 3600 };
 
-		Result<CreateLinkedSanctionsResponse> outranked = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Moderator), seeded.Player, Mute(seeded.DeviceAlt, seeded.Admin), Granting(s_all));
-		Result<CreateLinkedSanctionsResponse> unlinked = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.DeviceAlt, seeded.Stranger), Granting(s_all));
-		Result<CreateLinkedSanctionsResponse> self = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player, seeded.Admin), Granting(s_all));
-		Result<CreateLinkedSanctionsResponse> repeated = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player, seeded.Player), Granting(s_all));
-		Result<CreateLinkedSanctionsResponse> unpermitted = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player), Granting(Permissions.ModerationWarn));
-		Result<CreateLinkedSanctionsResponse> blind = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player), Granting(Permissions.ModerationMute));
-		Result<CreateLinkedSanctionsResponse> kick = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
+		Result<CreateLinkedSanctionsResponse> outranked = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Moderator), seeded.Player, Mute(seeded.DeviceAlt, seeded.Admin), Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> unlinked = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.DeviceAlt, seeded.Stranger), Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> self = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player, seeded.Admin), Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> repeated = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player, seeded.Player), Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> unpermitted = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player), Granting(Permissions.ModerationWarn));
+		Result<CreateLinkedSanctionsResponse> blind = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player, Mute(seeded.Player), Granting(Permissions.ModerationMute));
+		Result<CreateLinkedSanctionsResponse> kick = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
 			new CreateLinkedSanctionsRequest { UserIds = [seeded.Player], Type = SanctionType.Kick }, Granting(Permissions.ModerationKick));
-		Result<CreateLinkedSanctionsResponse> unreasoned = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
+		Result<CreateLinkedSanctionsResponse> unreasoned = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
 			new CreateLinkedSanctionsRequest { UserIds = [seeded.Player], Type = SanctionType.Ban }, Granting(s_all));
-		Result<CreateLinkedSanctionsResponse> tooMany = await SanctionActions.CreateLinkedAsync(factory, SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
-			Mute(Enumerable.Range(1, SanctionActions.MaximumLinkedAccounts + 1).Select(i => (long)i).ToArray()), Granting(s_all));
+		Result<CreateLinkedSanctionsResponse> tooMany = await ProbeServices.Sanctions(factory).CreateLinkedAsync(SanctionActions.ApiActorOf(seeded.Admin), seeded.Player,
+			Mute(Enumerable.Range(1, SanctionService.MaximumLinkedAccounts + 1).Select(i => (long)i).ToArray()), Granting(s_all));
 
 		Assert.Equal(ErrorCodes.ModerationTargetOutranks, outranked.Code);
 		Assert.Equal(seeded.Admin, JsonSerializer.SerializeToElement(outranked.Params).GetProperty("UserId").GetInt64());

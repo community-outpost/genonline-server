@@ -102,7 +102,7 @@ namespace GenOnlineService.Identity
 			await m_users.AddOrUpdatePasskeyAsync(user, result.Passkey);
 			// the passkey button posts no field of ours: the sign-in page's loader left the id in its cookie
 			await RecordBrowserFingerprint(user, null);
-			await EvasionCheck.CheckAsync(user.ID);
+			await m_evasion.CheckAsync(user.ID);
 			await m_passwords.RecordSignIn(user);
 			RaiseSignIn(user.ID, Passkeys.Method);
 			// the device check makes it two factors in one, so there is no code page
@@ -139,7 +139,7 @@ namespace GenOnlineService.Identity
 			await AcceptRequiredAgreements(result.User!.ID);
 			await m_passwords.RecordSignIn(result.User!);
 			await RecordBrowserFingerprint(result.User!, visitorId);
-			await EvasionCheck.CheckAsync(result.User!.ID);
+			await m_evasion.CheckAsync(result.User!.ID);
 			RaiseSignIn(result.User!.ID, Passkeys.Method);
 			await m_signIn.SignInAsync(result.User!, isPersistent: false, authenticationMethod: Passkeys.Method);
 			return LocalRedirect($"{PasskeyNewPath}?{ReturnUrlField}={Uri.EscapeDataString(target)}");

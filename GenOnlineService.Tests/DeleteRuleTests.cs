@@ -131,7 +131,7 @@ public class DeleteRuleTests
 		RuleSweeps.BeforeBatch = _ => gate.Task;
 		try
 		{
-			var environment = new RuleEnvironment(new OneContextFactory(probe), null!, null!);
+			var environment = new RuleEnvironment(new OneContextFactory(probe), null!, null!, null!);
 			Assert.True((await RuleSweeps.StartAsync(environment, db, Staff(1), id)).Ok);
 
 			Result<Empty> refused = await RuleStore.DeleteAsync(db, Staff(1), id);

@@ -212,6 +212,11 @@ internal static class ProbeServices
 		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
 	}
 
+	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory) =>
+		new(factory, new SanctionRepository(), new UserRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
+
+	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), new SanctionRepository());
+
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
