@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Rest;
-using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 using System.Text;
 
@@ -53,15 +52,16 @@ namespace GenOnlineService.Service
 
 		// The check waits this long after the expiry so a late upload that started in time can finish
 		public static readonly TimeSpan CheckGrace = TimeSpan.FromMinutes(1);
-		private const int MaxCheckAttempts = 5;
+		internal const int MaxCheckAttempts = 5;
 
-		private static readonly ConcurrentDictionary<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> s_pending = new();
+		// shortcut: static because the static upload signer adds to it, moves into MatchFileService when the signer is injected
+		internal static readonly ConcurrentDictionary<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> Pending = new();
 
-		public static int PendingCount => s_pending.Count;
+		public static int PendingCount => Pending.Count;
 
 		public static void Track(long matchID, int slot, string key, DateTime expiresAt)
 		{
-			s_pending[(matchID, slot, key)] = (expiresAt + CheckGrace, 0);
+			Pending[(matchID, slot, key)] = (expiresAt + CheckGrace, 0);
 		}
 
 		public static Failure? Validate(MatchFileReportRequest request)
@@ -163,38 +163,6 @@ namespace GenOnlineService.Service
 			return NeedsExpiryCheck(file.file_status) && IsValid(head, maxBytes) ? Uploaded(file, head!, now) : file;
 		}
 
-		// A load screen in the storage counts as uploaded even when the report of the player has not arrived, so no second copy is asked for
-		public static async Task<bool> VerifyLoadScreenAsync(IDbContextFactory<AppDbContext> dbFactory, IMatchDataStore? store, long matchID, int slot, DateTime now)
-		{
-			if (store == null)
-			{
-				return false;
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			foreach (MemberMetadataModel file in await Database.MatchHistory.GetLoadScreensToCheck(db, matchID, slot))
-			{
-				StoredObjectInfo? head;
-				try
-				{
-					head = await store.HeadAsync(file.file_key!);
-				}
-				catch (Exception)
-				{
-					continue;
-				}
-
-				MemberMetadataModel updated = ApplyStoredCheck(file, head, MaxBytes(), now);
-				if (updated.file_status == EMetadataFileStatus.FILE_STATUS_UPLOADED)
-				{
-					await Database.MatchHistory.SetFile(db, matchID, slot, updated);
-					await PublishIfVerifiedAsync(store, file.file_key!, file.file_status, updated.file_status);
-					return true;
-				}
-			}
-			return false;
-		}
-
 		// A failure report can come from an upload that reached the storage anyway, so it is checked like a file still waiting
 		internal static bool NeedsExpiryCheck(EMetadataFileStatus? status) => status == EMetadataFileStatus.FILE_STATUS_ISSUED || status == EMetadataFileStatus.FILE_STATUS_FAILED;
 
@@ -255,102 +223,9 @@ namespace GenOnlineService.Service
 			return new PublishResult(published, failed);
 		}
 
-		private static long MaxBytes()
+		internal static long MaxBytes()
 		{
 			return Program.g_Config?.GetSection("MatchData").GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
-		}
-
-		// Only a player of the match reports, only for a file issued to them, and a repeated report changes nothing
-		public static async Task<Result<MatchFileReportResponse>> ReportAsync(IDbContextFactory<AppDbContext> dbFactory, IMatchDataStore? store, long me, long matchID, MatchFileReportRequest request, DateTime now)
-		{
-			Failure? invalid = Validate(request);
-			if (invalid != null) return invalid.Value;
-
-			var seat = await MatchActions.FindSeatAsync(dbFactory, matchID, me);
-			if (seat == null) return Result.NotFound("match");
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			string key = NormalizeKey(request.Key, Program.g_Config?.GetSection("MatchData").GetValue<string>("s3_bucket_name"));
-			MemberMetadataModel? file = await Database.MatchHistory.GetFile(db, matchID, seat.Value.Slot, key);
-			if (file == null) return Result.NotFound("file");
-
-			// Only a success needs the storage, and a storage that cannot be reached leaves the file waiting for the expiry check
-			StoredObjectInfo? head = null;
-			if (request.Result == "uploaded" && file.Value.file_status != EMetadataFileStatus.FILE_STATUS_UPLOADED && store != null)
-			{
-				try
-				{
-					head = await store.HeadAsync(key);
-				}
-				catch (Exception)
-				{
-					head = null;
-				}
-			}
-
-			MemberMetadataModel updated = ApplyReport(file.Value, request, head, MaxBytes(), now);
-			if (!updated.Equals(file.Value))
-			{
-				await Database.MatchHistory.SetFile(db, matchID, seat.Value.Slot, updated);
-				if (store != null)
-				{
-					await PublishIfVerifiedAsync(store, key, file.Value.file_status, updated.file_status);
-				}
-			}
-			return Result.Success(new MatchFileReportResponse { Status = StatusOf(updated.file_status) });
-		}
-
-		// The checks that are due, one head request per file; a storage error tries again a minute later and gives up after a few attempts
-		public static async Task<int> CheckDueAsync(IDbContextFactory<AppDbContext> dbFactory, IMatchDataStore? store, DateTime now)
-		{
-			if (store == null)
-			{
-				return 0;
-			}
-
-			int settled = 0;
-			foreach (KeyValuePair<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> item in s_pending.Where(p => p.Value.Due <= now).ToList())
-			{
-				try
-				{
-					await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-					MemberMetadataModel? file = await Database.MatchHistory.GetFile(db, item.Key.MatchID, item.Key.Slot, item.Key.Key);
-					if (file != null && NeedsExpiryCheck(file.Value.file_status))
-					{
-						StoredObjectInfo? head = await store.HeadAsync(item.Key.Key);
-						MemberMetadataModel updated = ApplyExpiry(file.Value, head, MaxBytes(), now);
-						await Database.MatchHistory.SetFile(db, item.Key.MatchID, item.Key.Slot, updated);
-						await PublishIfVerifiedAsync(store, item.Key.Key, file.Value.file_status, updated.file_status);
-						settled++;
-					}
-					s_pending.TryRemove(item.Key, out _);
-				}
-				catch (Exception)
-				{
-					if (item.Value.Attempts + 1 >= MaxCheckAttempts)
-					{
-						s_pending.TryRemove(item.Key, out _);
-					}
-					else
-					{
-						s_pending[item.Key] = (now + TimeSpan.FromMinutes(1), item.Value.Attempts + 1);
-					}
-				}
-			}
-			return settled;
-		}
-
-		// After a restart the files of the last day that are still waiting or reported failed are checked again
-		public static async Task RecoverAsync(IDbContextFactory<AppDbContext> dbFactory, DateTime now)
-		{
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			foreach ((long matchID, int slot, MemberMetadataModel file) in await Database.MatchHistory.ListFilesToCheck(db, now - TimeSpan.FromDays(1)))
-			{
-				if (file.file_key != null)
-				{
-					s_pending.TryAdd((matchID, slot, file.file_key), ((file.file_expires_at ?? now) + CheckGrace, 0));
-				}
-			}
 		}
 	}
 }

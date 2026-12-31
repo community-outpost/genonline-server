@@ -18,7 +18,6 @@
 
 using System.Text.Json;
 using GenOnlineService.Api;
-using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService
@@ -136,35 +135,6 @@ namespace GenOnlineService
 				rows.Add(row);
 			}
 			return Result.Success(rows);
-		}
-
-		public static async Task<Result<Empty>> SubmitAsync(IDbContextFactory<AppDbContext> dbFactory, Int64 me, Int64 matchID, MatchEventsRequest request)
-		{
-			if (matchID <= 0) return Result.Invalid("id");
-
-			var seat = await MatchActions.FindSeatAsync(dbFactory, matchID, me);
-			if (seat == null)
-			{
-				return Result.NotFound("match");
-			}
-			if (DateTime.UtcNow - (seat.Value.FinishedAt ?? seat.Value.StartedAt) > MatchActions.ResultWindow)
-			{
-				return Result.Fail(ErrorCodes.MatchResultClosed);
-			}
-
-			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			List<long> roster = await db.MatchPlayers.AsNoTracking().Where(p => p.MatchId == matchID && p.UserId != null).Select(p => p.UserId!.Value).ToListAsync();
-
-			Result<List<MatchEvent>> rows = Validate(request, roster);
-			if (!rows.Ok)
-			{
-				return new Failure(rows.Code!, rows.Params!);
-			}
-			if (!await global::Database.MatchEvents.Append(db, matchID, me, rows.Data!))
-			{
-				return Result.Invalid("events");
-			}
-			return Result.Success();
 		}
 	}
 }

@@ -110,10 +110,5 @@ namespace Database
 		{
 			return events.Where(e => !storedSeqs.Contains(e.Seq)).ToList();
 		}
-
-		// shortcut: the rows live on MatchEventRepository; this forwards to one shared instance until MatchEventActions takes it by constructor
-		private static readonly MatchEventRepository s_events = new();
-
-		public static Task<bool> Append(AppDbContext db, long matchId, long reporterId, IReadOnlyList<MatchEvent> events, CancellationToken cancellationToken = default) => s_events.Append(db, matchId, reporterId, events, cancellationToken);
 	}
 }
