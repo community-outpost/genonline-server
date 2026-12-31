@@ -308,11 +308,12 @@ public sealed class MatchRefereeBoard(long seed)
         m_observerVotes[observer] = (now, (peers ?? []).Where(peer => peer != null && peer.Voted && !IsHealthy(peer)).Select(peer => peer.UserId).ToHashSet());
 
     // A vote removes a player gone from the service at once when every connected player reports it silent and votes, and every connected observer votes too.
+    // The voter need not hear anyone else, the service itself saw the player go.
     private long[] VotedOut(HashSet<long> active, IReadOnlySet<long> connected, IReadOnlySet<long> observers, DateTimeOffset now)
     {
         long[] voters = active.Where(connected.Contains).ToArray();
         return active.Where(target => !connected.Contains(target) && voters.Length > 0
-            && voters.All(voter => IsSilent(voter, target, active) && m_reports[voter].Peers.Any(peer => peer.UserId == target && peer.Voted))
+            && voters.All(voter => IsSilent(voter, target, [voter, target]) && m_reports[voter].Peers.Any(peer => peer.UserId == target && peer.Voted))
             && observers.All(observer => m_observerVotes.TryGetValue(observer, out var vote) && now - vote.At <= ReportLifetime && vote.Targets.Contains(target)))
             .Order().ToArray();
     }

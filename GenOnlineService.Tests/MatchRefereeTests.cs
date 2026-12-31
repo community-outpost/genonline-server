@@ -96,6 +96,24 @@ public class MatchRefereeTests
     }
 
     [Fact]
+    public void TheLastConnectedPlayerVotesOutEveryGonePlayer()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1];
+        Assert.Empty(board.Report(1, 0, [Peer(2, true), Peer(3, true)], Three, connected, Start)!);
+        Assert.Equal([2L, 3L], board.Report(1, 0, [Vote(2), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+    }
+
+    [Fact]
+    public void PlayersWhoLostEachOtherStillVoteOutAGonePlayer()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1, 2];
+        Assert.Empty(board.Report(1, 0, [Peer(2, true), Vote(3)], Three, connected, Start)!);
+        Assert.Equal([3L], board.Report(2, 0, [Peer(1, true), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+    }
+
+    [Fact]
     public void AnObserverMustVoteToo()
     {
         MatchRefereeBoard board = new(100);
