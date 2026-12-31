@@ -117,8 +117,8 @@ public class AccountErasureTests
 			await (writer switch
 			{
 				"outcome" => new MatchRepository().CommitPlayerOutcome(db, 0, (ulong)MatchID, 2, 0, 0, 0, 99, 0, 0, 0, true, false, 600),
-				"attach" => Database.MatchHistory.AttachMatchHistoryMetadata(db, (ulong)MatchID, 0, "new.rep", "replays/new.rep", EMetadataFileType.FILE_TYPE_REPLAY, DateTime.UtcNow),
-				_ => Database.MatchHistory.SetFile(db, MatchID, 0, new MemberMetadataModel { file_name = "new.rep" })
+				"attach" => new MatchFileRepository().AttachMatchHistoryMetadata(db, (ulong)MatchID, 0, "new.rep", "replays/new.rep", EMetadataFileType.FILE_TYPE_REPLAY, DateTime.UtcNow),
+				_ => new MatchFileRepository().SetFile(db, MatchID, 0, new MemberMetadataModel { file_name = "new.rep" })
 			});
 		}
 

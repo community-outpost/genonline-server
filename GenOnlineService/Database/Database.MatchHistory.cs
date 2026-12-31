@@ -408,9 +408,11 @@ namespace Database
 	// TODO_EFCORE: Consider moving to zero-serialization model
 	public static class MatchHistory
 	{
-		// shortcut: the rows live on MatchRepository; these forward to one shared instance for the lobbies, the match pages and the match
-		// actions, delete a line when its last caller takes the repository by constructor
+		// shortcut: the rows live on the match repositories; these use one shared instance of each for the lobbies, the
+		// match pages, the match actions and the uploads, delete a line when its last caller takes the repository by constructor
 		private static readonly MatchRepository s_matches = new();
+		private static readonly MatchFileRepository s_files = new();
+		private static readonly MatchPublicationRepository s_publications = new();
 
 		public static Task<ulong> CreatePlaceholderMatchHistory(AppDbContext db, GenOnlineService.Lobby lobby, MatchIdGenerator matchIds) => s_matches.CreatePlaceholderMatchHistory(db, lobby, matchIds);
 		public static Task<bool> IsDecidedByReports(AppDbContext db, long matchId, CancellationToken cancellationToken = default) => s_matches.IsDecidedByReports(db, matchId, cancellationToken);
@@ -419,6 +421,12 @@ namespace Database
 		public static Task<MatchFeedPage> GetMatchFeed(AppDbContext db, MatchFeedQuery query, CancellationToken cancellationToken = default) => s_matches.GetMatchFeed(db, query, cancellationToken);
 		public static Task<MatchHistory_Entry?> LoadMatchHistoryEntryAsync(AppDbContext db, long matchId, CancellationToken cancellationToken = default) => s_matches.LoadMatchHistoryEntryAsync(db, matchId, cancellationToken);
 		public static Task<MatchAnticheatState> LoadAnticheatStateAsync(AppDbContext db, long matchId, CancellationToken cancellationToken = default) => s_matches.LoadAnticheatStateAsync(db, matchId, cancellationToken);
+		public static Task AttachMatchHistoryMetadata(AppDbContext db, ulong matchId, int slotIndex, string fileName, string fileKey, EMetadataFileType fileType, DateTime expiresAt) => s_files.AttachMatchHistoryMetadata(db, matchId, slotIndex, fileName, fileKey, fileType, expiresAt);
+		public static Task<MemberMetadataModel?> GetFile(AppDbContext db, long matchId, int slotIndex, string fileKey, CancellationToken cancellationToken = default) => s_files.GetFile(db, matchId, slotIndex, fileKey, cancellationToken);
+		public static Task SetFile(AppDbContext db, long matchId, int slotIndex, MemberMetadataModel updated, CancellationToken cancellationToken = default) => s_files.SetFile(db, matchId, slotIndex, updated, cancellationToken);
+		public static Task<bool> IsLoadScreenUploaded(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default) => s_files.IsLoadScreenUploaded(db, matchId, slotIndex, cancellationToken);
+		public static Task<List<MemberMetadataModel>> GetLoadScreensToCheck(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default) => s_files.GetLoadScreensToCheck(db, matchId, slotIndex, cancellationToken);
+		public static Task<List<(long MatchId, int Slot, MemberMetadataModel File)>> ListFilesToCheck(AppDbContext db, DateTime startedAfter, CancellationToken cancellationToken = default) => s_files.ListFilesToCheck(db, startedAfter, cancellationToken);
 
 		private static readonly ILogger s_log = AppLog.For(typeof(MatchHistory));
 
@@ -817,7 +825,7 @@ namespace Database
 				}
 				if (external)
 				{
-					await ScheduleExternalPublication(db, lobby.MatchID, cancellationToken);
+					await s_publications.ScheduleExternalPublication(db, lobby.MatchID, cancellationToken);
 				}
 				// Only the call that finished the match rates it, so a repeated call never counts it twice
 				if (RatesLocally(lobby.Game, hasAi) && finishedNow)
@@ -863,232 +871,12 @@ namespace Database
 
 		public static bool RatesLocally(string game, bool hasAi) => !hasAi && game == ClientGames.Generals;
 
-		private static async Task ScheduleExternalPublication(
-			AppDbContext db,
-			ulong matchId,
-			CancellationToken cancellationToken)
-		{
-			// an environment without the external leaderboards keeps no backlog to publish later
-			if (matchId == 0 || !GenOnlineService.ExternalLeaderboardsClient.IsConfigured())
-				return;
-
-			bool exists = await db.MatchPublications.AnyAsync(p => p.MatchId == (long)matchId, cancellationToken);
-			if (!exists)
-			{
-				db.MatchPublications.Add(new MatchPublication
-				{
-					MatchId = (long)matchId,
-					NextAttemptAt = DateTime.UtcNow
-				});
-				await db.SaveChangesAsync(cancellationToken);
-				db.ChangeTracker.Clear();
-			}
-
-			bool publicationIsDurable = await db.Matches.AnyAsync(
-				m => m.Id == (long)matchId && m.FinishedAt != null,
-				cancellationToken);
-			publicationIsDurable &= await db.MatchPublications.AnyAsync(
-				p => p.MatchId == (long)matchId,
-				cancellationToken);
-
-			if (!publicationIsDurable)
-				throw new InvalidOperationException($"Match {matchId} could not be scheduled for external publication.");
-		}
-
-		public static async Task<List<ExternalPublicationWorkItem>> GetPendingExternalPublications(
-			AppDbContext db,
-			DateTime utcNow,
-			int maxCount,
-			CancellationToken cancellationToken)
-		{
-			List<MatchPublication> pending = await db.MatchPublications
-				.Where(p => p.PublishedAt == null && p.NextAttemptAt != null && p.NextAttemptAt <= utcNow)
-				.OrderBy(p => p.NextAttemptAt)
-				.ThenBy(p => p.MatchId)
-				.Take(maxCount)
-				.ToListAsync(cancellationToken);
-
-			return pending
-				.Select(item => new ExternalPublicationWorkItem(item.MatchId, item.Attempts + 1))
-				.ToList();
-		}
-
-		// Takes the attempt for one service instance: it moves the next attempt past the lease, so another instance that read the
-		// same pending row finds it taken. A lease that runs out without a result lets the next attempt start.
-		public static async Task<bool> ClaimExternalPublication(
-			AppDbContext db,
-			ExternalPublicationWorkItem item,
-			DateTime utcNow,
-			TimeSpan lease,
-			CancellationToken cancellationToken)
-		{
-			DateTime leaseEnd = utcNow + lease;
-			int previousAttempts = item.Attempt - 1;
-			int updated = await db.MatchPublications
-				.Where(p => p.MatchId == item.MatchId && p.PublishedAt == null && p.Attempts == previousAttempts && p.NextAttemptAt != null && p.NextAttemptAt <= utcNow)
-				.ExecuteUpdateAsync(s => s
-					.SetProperty(p => p.NextAttemptAt, leaseEnd)
-					.SetProperty(p => p.Attempts, item.Attempt), cancellationToken);
-			return updated == 1;
-		}
-
-		public static async Task<DateTime?> GetOldestUnpublishedMatchTime(
-			AppDbContext db,
-			CancellationToken cancellationToken)
-		{
-			return await (
-				from publication in db.MatchPublications.AsNoTracking()
-				join match in db.Matches.AsNoTracking() on publication.MatchId equals match.Id
-				// a match whose retries gave up has no next attempt and is no longer waiting
-				where publication.PublishedAt == null && publication.NextAttemptAt != null && match.FinishedAt != null
-				select match.FinishedAt)
-				.MinAsync(cancellationToken);
-		}
-
-		public static async Task MarkExternalPublicationSucceeded(
-			AppDbContext db,
-			ulong matchId,
-			int attempt,
-			CancellationToken cancellationToken)
-		{
-			if (matchId == 0)
-				throw new ArgumentOutOfRangeException(nameof(matchId));
-
-			int updated = await db.MatchPublications
-				.Where(p => p.MatchId == (long)matchId && p.PublishedAt == null)
-				.ExecuteUpdateAsync(s => s
-					.SetProperty(p => p.PublishedAt, DateTime.UtcNow)
-					.SetProperty(p => p.NextAttemptAt, (DateTime?)null)
-					.SetProperty(p => p.Attempts, attempt)
-					.SetProperty(p => p.LastError, (string?)null), cancellationToken);
-
-			if (updated != 1)
-				throw new InvalidOperationException($"Match {matchId} could not be acknowledged after external publication.");
-		}
-
-		public static async Task MarkExternalPublicationFailed(
-			AppDbContext db,
-			ulong matchId,
-			int attempt,
-			DateTime? nextAttemptAt,
-			string? errorMessage,
-			CancellationToken cancellationToken)
-		{
-			if (matchId == 0)
-				throw new ArgumentOutOfRangeException(nameof(matchId));
-
-			string? truncatedError = errorMessage;
-			if (!string.IsNullOrEmpty(truncatedError) && truncatedError.Length > 512)
-				truncatedError = truncatedError[..512];
-
-			int updated = await db.MatchPublications
-				.Where(p => p.MatchId == (long)matchId && p.PublishedAt == null)
-				.ExecuteUpdateAsync(s => s
-					.SetProperty(p => p.NextAttemptAt, nextAttemptAt)
-					.SetProperty(p => p.Attempts, attempt)
-					.SetProperty(p => p.LastError, truncatedError), cancellationToken);
-
-			if (updated != 1)
-				throw new InvalidOperationException($"Match {matchId} could not be rescheduled after publication failure.");
-		}
-
-		public static async Task AttachMatchHistoryMetadata(
-			AppDbContext db,
-			ulong matchId,
-			int slotIndex,
-			string fileName,
-			string fileKey,
-			EMetadataFileType fileType,
-			DateTime expiresAt)
-		{
-			if (matchId == 0 || slotIndex < 0 || slotIndex >= SlotCount)
-				return;
-
-			try
-			{
-				await using var transaction = await db.Database.BeginTransactionAsync();
-				MatchPlayer? player = await MatchRepository.LockPlayerRow(db, (long)matchId, slotIndex);
-				if (player == null)
-					return;
-
-				MatchPlayerDetails details = ReadDetails(player.Details);
-				details.metadata ??= new List<MemberMetadataModel>();
-
-				details.metadata.RemoveAll(entry => entry.file_name == fileName && entry.file_type == fileType);
-				details.metadata.Add(new MemberMetadataModel
-				{
-					file_name = fileName,
-					file_key = fileKey,
-					file_status = EMetadataFileStatus.FILE_STATUS_ISSUED,
-					file_expires_at = expiresAt,
-					file_type = fileType
-				});
-
-				player.Details = WriteDetails(details);
-				await db.SaveChangesAsync();
-				await transaction.CommitAsync();
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-		}
-
-		public static async Task<MemberMetadataModel?> GetFile(AppDbContext db, long matchId, int slotIndex, string fileKey, CancellationToken cancellationToken = default)
-		{
-			MatchPlayer? player = await db.MatchPlayers.AsNoTracking().FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
-			if (player == null)
-				return null;
-
-			List<MemberMetadataModel>? files = ReadDetails(player.Details).metadata;
-			if (files == null)
-				return null;
-
-			foreach (MemberMetadataModel file in files)
-			{
-				if (file.file_key == fileKey)
-					return file;
-			}
-			return null;
-		}
-
-		public static async Task SetFile(AppDbContext db, long matchId, int slotIndex, MemberMetadataModel updated, CancellationToken cancellationToken = default)
-		{
-			try
-			{
-				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-				MatchPlayer? player = await MatchRepository.LockPlayerRow(db, matchId, slotIndex, cancellationToken);
-				if (player == null)
-					return;
-
-				MatchPlayerDetails details = ReadDetails(player.Details);
-				int index = details.metadata?.FindIndex(file => file.file_key == updated.file_key) ?? -1;
-				if (index < 0)
-					return;
-
-				details.metadata![index] = updated;
-				player.Details = WriteDetails(details);
-				await db.SaveChangesAsync(cancellationToken);
-				await transaction.CommitAsync(cancellationToken);
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-		}
-
 		// Only a stored load screen counts, an issued one may never arrive and every issue has its own name
 		internal static bool LoadScreenUploaded(MatchPlayerDetails details)
 		{
 			return (details.metadata ?? new List<MemberMetadataModel>()).Any(file => file.file_type == EMetadataFileType.FILE_TYPE_SCREENSHOT
 				&& file.file_status == EMetadataFileStatus.FILE_STATUS_UPLOADED
 				&& file.file_name != null && file.file_name.Contains("_loadscreen_", StringComparison.Ordinal));
-		}
-
-		public static async Task<bool> IsLoadScreenUploaded(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
-		{
-			MatchPlayer? player = await db.MatchPlayers.AsNoTracking().FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
-			return player != null && LoadScreenUploaded(ReadDetails(player.Details));
 		}
 
 		// An uploaded load screen whose report has not arrived yet is still waiting, so the storage may already hold it
@@ -1099,35 +887,11 @@ namespace Database
 				&& (file.file_status == EMetadataFileStatus.FILE_STATUS_ISSUED || file.file_status == EMetadataFileStatus.FILE_STATUS_FAILED));
 		}
 
-		public static async Task<List<MemberMetadataModel>> GetLoadScreensToCheck(AppDbContext db, long matchId, int slotIndex, CancellationToken cancellationToken = default)
-		{
-			MatchPlayer? player = await db.MatchPlayers.AsNoTracking().FirstOrDefaultAsync(p => p.MatchId == matchId && p.Slot == (short)slotIndex, cancellationToken);
-			return player == null ? new List<MemberMetadataModel>() : LoadScreensToCheck(ReadDetails(player.Details)).ToList();
-		}
-
 		// A failure report can come from an upload that reached the storage anyway, so failed files are checked like waiting ones
 		internal static IEnumerable<MemberMetadataModel> FilesToCheck(MatchPlayerDetails details)
 		{
 			return (details.metadata ?? new List<MemberMetadataModel>()).Where(file => file.file_key != null
 				&& (file.file_status == EMetadataFileStatus.FILE_STATUS_ISSUED || file.file_status == EMetadataFileStatus.FILE_STATUS_FAILED));
-		}
-
-		public static async Task<List<(long MatchId, int Slot, MemberMetadataModel File)>> ListFilesToCheck(AppDbContext db, DateTime startedAfter, CancellationToken cancellationToken = default)
-		{
-			var found = new List<(long, int, MemberMetadataModel)>();
-			var players = await db.MatchPlayers.AsNoTracking()
-				// Details is jsonb on PostgreSQL, which has no LIKE and reformats the text, so the file status is checked after reading
-				.Where(p => p.Details != null)
-				.Join(db.Matches.AsNoTracking().Where(m => m.StartedAt > startedAfter), p => p.MatchId, m => m.Id, (p, m) => new { p.MatchId, p.Slot, p.Details })
-				.ToListAsync(cancellationToken);
-			foreach (var player in players)
-			{
-				foreach (MemberMetadataModel file in FilesToCheck(ReadDetails(player.Details)))
-				{
-					found.Add((player.MatchId, player.Slot, file));
-				}
-			}
-			return found;
 		}
 
 		public static async Task<List<(long UserId, int Before, int After)>> UpdateLeaderboardAndElo(AppDbContext db, GenOnlineService.Lobby lobby)

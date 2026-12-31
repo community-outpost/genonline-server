@@ -24,12 +24,16 @@ namespace GenOnlineService
 		private readonly IDbContextFactory<AppDbContext> _dbFactory;
 		private readonly ILogger<ExternalLeaderboardPublicationWorker> _logger;
 		private readonly SessionRegistry _sessions;
+		private readonly MatchRepository _matches;
+		private readonly MatchPublicationRepository _publications;
 
-		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions)
+		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions, MatchRepository matches, MatchPublicationRepository publications)
 		{
 			_dbFactory = dbFactory;
 			_logger = logger;
 			_sessions = sessions;
+			_matches = matches;
+			_publications = publications;
 		}
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,7 +85,7 @@ namespace GenOnlineService
 			List<Database.ExternalPublicationWorkItem> pending;
 			await using (AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken))
 			{
-				pending = await Database.MatchHistory.GetPendingExternalPublications(
+				pending = await _publications.GetPendingExternalPublications(
 					db,
 					DateTime.UtcNow,
 					c_MaxBatchSize,
@@ -95,7 +99,7 @@ namespace GenOnlineService
 				bool claimed;
 				await using (AppDbContext claimDb = await _dbFactory.CreateDbContextAsync(stoppingToken))
 				{
-					claimed = await Database.MatchHistory.ClaimExternalPublication(claimDb, item, DateTime.UtcNow, c_ClaimLease, stoppingToken);
+					claimed = await _publications.ClaimExternalPublication(claimDb, item, DateTime.UtcNow, c_ClaimLease, stoppingToken);
 				}
 				if (!claimed)
 				{
@@ -127,7 +131,7 @@ namespace GenOnlineService
 			try
 			{
 				await using AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken);
-				DateTime? oldest = await Database.MatchHistory.GetOldestUnpublishedMatchTime(db, stoppingToken);
+				DateTime? oldest = await _publications.GetOldestUnpublishedMatchTime(db, stoppingToken);
 				AppMetrics.RecordExternalPublicationBacklogAge(oldest is { } finishedAt ? DateTime.UtcNow - finishedAt : TimeSpan.Zero);
 			}
 			catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
@@ -146,7 +150,7 @@ namespace GenOnlineService
 				IReadOnlyDictionary<long, int> tags = new Dictionary<long, int>();
 				await using (AppDbContext loadDb = await _dbFactory.CreateDbContextAsync(stoppingToken))
 				{
-					matchEntry = await Database.MatchHistory.LoadMatchHistoryEntryAsync(
+					matchEntry = await _matches.LoadMatchHistoryEntryAsync(
 						loadDb,
 						item.MatchId,
 						stoppingToken);
@@ -165,7 +169,7 @@ namespace GenOnlineService
 				{
 					_logger.LogInformation("Match {MatchId} of game {Game} is not published to the external leaderboard, which does not rate that game", item.MatchId, matchEntry.game);
 					await using AppDbContext skipDb = await _dbFactory.CreateDbContextAsync(stoppingToken);
-					await Database.MatchHistory.MarkExternalPublicationSucceeded(skipDb, (ulong)item.MatchId, item.Attempt, stoppingToken);
+					await _publications.MarkExternalPublicationSucceeded(skipDb, (ulong)item.MatchId, item.Attempt, stoppingToken);
 					return;
 				}
 
@@ -187,7 +191,7 @@ namespace GenOnlineService
 				}
 
 				await using AppDbContext completionDb = await _dbFactory.CreateDbContextAsync(stoppingToken);
-				await Database.MatchHistory.MarkExternalPublicationSucceeded(
+				await _publications.MarkExternalPublicationSucceeded(
 					completionDb,
 					(ulong)item.MatchId,
 					item.Attempt,
@@ -346,7 +350,7 @@ namespace GenOnlineService
 				: null;
 			await using AppDbContext db = await _dbFactory.CreateDbContextAsync(stoppingToken);
 
-			await Database.MatchHistory.MarkExternalPublicationFailed(
+			await _publications.MarkExternalPublicationFailed(
 				db,
 				(ulong)item.MatchId,
 				item.Attempt,

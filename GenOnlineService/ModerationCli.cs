@@ -500,7 +500,7 @@ namespace GenOnlineService
 			if (verb == "purge" && parsed.Positional.Count == 1)
 			{
 				await using AppDbContext db = await OpenDatabase();
-				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository()).PurgeAsync(db, DateTime.UtcNow);
+				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository(), new MatchEventRepository()).PurgeAsync(db, DateTime.UtcNow);
 				Console.WriteLine($"Purged {counts.Messages} message(s), {counts.ReadMarkers} read marker(s), {counts.Reports} closed report(s) and {counts.ConnectionReports} connection report(s).");
 				return 0;
 			}

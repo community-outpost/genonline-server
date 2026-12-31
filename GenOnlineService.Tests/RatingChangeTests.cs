@@ -182,7 +182,7 @@ public class RatingChangeTests
 	}
 
 	private static ExternalLeaderboardPublicationWorker Worker(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry());
+		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry(), new MatchRepository(), new MatchPublicationRepository());
 
 	private static string Answer(params (long User, int Rating, int Matches)[] players) => JsonSerializer.Serialize(new
 	{

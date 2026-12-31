@@ -26,6 +26,9 @@ namespace GenOnlineService
 		public static IServiceCollection AddMatches(this IServiceCollection services)
 		{
 			services.TryAddSingleton<MatchRepository>();
+			services.TryAddSingleton<MatchFileRepository>();
+			services.TryAddSingleton<MatchPublicationRepository>();
+			services.TryAddSingleton<MatchEventRepository>();
 			return services;
 		}
 	}

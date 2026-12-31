@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -110,84 +111,9 @@ namespace Database
 			return events.Where(e => !storedSeqs.Contains(e.Seq)).ToList();
 		}
 
-		// False when the reporter would hold more than MaximumEvents for the match, nothing is stored then
-		public static async Task<bool> Append(AppDbContext db, long matchId, long reporterId, IReadOnlyList<MatchEvent> events, CancellationToken cancellationToken = default)
-		{
-			for (int attempt = 0; attempt < 2; attempt++)
-			{
-				List<int> stored = await db.MatchEvents.AsNoTracking()
-					.Where(e => e.MatchID == matchId && e.ReporterID == reporterId)
-					.Select(e => e.Seq)
-					.ToListAsync(cancellationToken);
+		// shortcut: the rows live on MatchEventRepository; this forwards to one shared instance until MatchEventActions takes it by constructor
+		private static readonly MatchEventRepository s_events = new();
 
-				List<MatchEvent> fresh = NewOf(events, stored);
-				if (fresh.Count == 0)
-				{
-					return true;
-				}
-				if (stored.Count + fresh.Count > MaximumEvents)
-				{
-					return false;
-				}
-
-				DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
-				foreach (MatchEvent e in fresh)
-				{
-					db.MatchEvents.Add(new MatchEvent
-					{
-						MatchID = matchId,
-						ReporterID = reporterId,
-						Seq = e.Seq,
-						Type = e.Type,
-						Frame = e.Frame,
-						SubjectUserID = e.SubjectUserID,
-						ActorUserID = e.ActorUserID,
-						Reason = e.Reason,
-						Details = e.Details,
-						CreatedAt = now
-					});
-				}
-
-				try
-				{
-					await db.SaveChangesAsync(cancellationToken);
-					return true;
-				}
-				catch (DbUpdateException ex) when (attempt == 0 && DbHelpers.IsUniqueViolation(ex))
-				{
-					// A retry of the same request stored some of the rows first, the stored seqs are read again
-				}
-				finally
-				{
-					db.ChangeTracker.Clear();
-				}
-			}
-			return true;
-		}
-
-		public static async Task<List<MatchEvent>> GetByMatch(AppDbContext db, long matchId, CancellationToken cancellationToken = default)
-		{
-			return await db.MatchEvents.AsNoTracking()
-				.Where(e => e.MatchID == matchId)
-				.OrderBy(e => e.ReporterID).ThenBy(e => e.Seq)
-				.ToListAsync(cancellationToken);
-		}
-
-		public static async Task<int> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime cutoff = utcNow - Retention;
-			return await db.MatchEvents.Where(e => e.CreatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
-		}
-
-		public static async Task<int> DeleteUserData(AppDbContext db, long userId, CancellationToken cancellationToken = default)
-		{
-			return await db.MatchEvents.Where(e => e.ReporterID == userId || e.SubjectUserID == userId || e.ActorUserID == userId).ExecuteDeleteAsync(cancellationToken);
-		}
-
-		// Both providers store microseconds, so the stored row matches what a later read returns
-		private static DateTime TruncateToMicroseconds(DateTime value)
-		{
-			return new DateTime(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
-		}
+		public static Task<bool> Append(AppDbContext db, long matchId, long reporterId, IReadOnlyList<MatchEvent> events, CancellationToken cancellationToken = default) => s_events.Append(db, matchId, reporterId, events, cancellationToken);
 	}
 }
