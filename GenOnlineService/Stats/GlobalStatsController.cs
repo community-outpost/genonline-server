@@ -60,7 +60,7 @@ namespace GenOnlineService.Rest
 		public static IReadOnlyList<FactionStat> FactionsOf(FactionStatsStructure stats)
 		{
 			return Enumerable.Range(0, FactionStatsStructure.numSides)
-				.Select(index => new FactionStat { Side = Database.FactionStats.FirstSide + index, Matches = stats.matches[index], Wins = stats.wins[index] })
+				.Select(index => new FactionStat { Side = FactionStatsRepository.FirstSide + index, Matches = stats.matches[index], Wins = stats.wins[index] })
 				.ToList();
 		}
 
@@ -101,9 +101,11 @@ namespace GenOnlineService.Rest
 		private readonly LobbyManager m_lobbyManager;
 		private readonly SessionRegistry m_sessions;
 		private readonly MatchmakingQueue m_matchmaking;
+		private readonly GlobalStatsService m_stats;
 
-		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions, MatchmakingQueue matchmaking)
+		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions, MatchmakingQueue matchmaking, GlobalStatsService stats)
 		{
+			m_stats = stats;
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
 			m_lobbyManager = lobbyManager;
@@ -127,9 +129,9 @@ namespace GenOnlineService.Rest
 			{
 				Players = m_sessions.GetNumberOfUsersOnline(),
 				Lobbies = m_lobbyManager.GetNumLobbies(),
-				Factions = GlobalStats.FactionsOf(Database.FactionStats.Current(game!)),
+				Factions = GlobalStats.FactionsOf(m_stats.Current(game!)),
 				PlayersInMatch = GlobalStats.PlayersInMatch(m_lobbyManager.GetLobbies(), game!),
-				MatchesToday = Database.FactionStats.MatchesToday(game!),
+				MatchesToday = m_stats.MatchesToday(game!),
 				QuickmatchQueue = GlobalStats.QueueOf(m_matchmaking.QueuedSessions(), MatchmakingQueue.GetPlaylists().Keys, game!)
 			});
 		}

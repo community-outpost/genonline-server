@@ -351,8 +351,8 @@ public class PlayerStatsFromMatchesTests
 		MatchSeed.Add(db, 3, MatchSeed.Origin, players: new SeedPlayer(5, Side: 3));
 		await db.SaveChangesAsync();
 
-		FactionStatsStructure generals = await Database.FactionStats.Compute(db, now, ClientGames.Generals);
-		FactionStatsStructure zeroHour = await Database.FactionStats.Compute(db, now, ClientGames.ZeroHour);
+		FactionStatsStructure generals = await ProbeServices.FactionRows.Compute(db, now, ClientGames.Generals);
+		FactionStatsStructure zeroHour = await ProbeServices.FactionRows.Compute(db, now, ClientGames.ZeroHour);
 		Assert.Equal(1, generals.matches[0]);
 		Assert.Equal(0, generals.matches[1]);
 		Assert.Equal(0, zeroHour.matches[0]);

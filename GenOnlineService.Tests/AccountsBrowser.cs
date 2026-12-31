@@ -250,6 +250,12 @@ internal static class ProbeServices
 
 	public static PlayerReadService PlayerReads(IDbContextFactory<AppDbContext> factory) => new(factory, PublicPlayers, RatingRows, StatRows);
 
+	public static readonly FactionStatsRepository FactionRows = new();
+	public static readonly StatsHistoryRepository HistoryRows = new(FactionRows);
+
+	public static GlobalStatsService GlobalStats(IDbContextFactory<AppDbContext> factory, Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null) =>
+		new(factory, FactionRows, HistoryRows, new ActivityRecorder(HistoryRows), cache ?? new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<GlobalStatsService>.Instance);
+
 	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository(), StatRows, RatingRows, LeaderboardRows);
 
 	public static MatchReadService MatchReads(IDbContextFactory<AppDbContext> factory) =>

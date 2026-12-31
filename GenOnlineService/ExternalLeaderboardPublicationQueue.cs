@@ -28,8 +28,9 @@ namespace GenOnlineService
 		private readonly MatchPublicationRepository _publications;
 		private readonly RatingRepository _ratings;
 		private readonly PlayerRatingService _currentRatings;
+		private readonly Names.DisplayNameRepository _names;
 
-		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions, MatchRepository matches, MatchPublicationRepository publications, RatingRepository ratings, PlayerRatingService currentRatings)
+		public ExternalLeaderboardPublicationWorker(IDbContextFactory<AppDbContext> dbFactory, ILogger<ExternalLeaderboardPublicationWorker> logger, SessionRegistry sessions, MatchRepository matches, MatchPublicationRepository publications, RatingRepository ratings, PlayerRatingService currentRatings, Names.DisplayNameRepository names)
 		{
 			_dbFactory = dbFactory;
 			_logger = logger;
@@ -38,6 +39,7 @@ namespace GenOnlineService
 			_publications = publications;
 			_ratings = ratings;
 			_currentRatings = currentRatings;
+			_names = names;
 		}
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -160,7 +162,7 @@ namespace GenOnlineService
 						stoppingToken);
 					if (matchEntry != null)
 					{
-						tags = (await Database.DisplayNames.GetBulk(loadDb, Rest.MatchResponse.UserIdsOf(matchEntry).ToHashSet()))
+						tags = (await _names.GetBulk(loadDb, Rest.MatchResponse.UserIdsOf(matchEntry).ToHashSet()))
 							.ToDictionary(pair => pair.Key, pair => pair.Value.Tag);
 					}
 				}

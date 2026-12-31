@@ -34,6 +34,10 @@ namespace GenOnlineService
 			services.TryAddSingleton<PlayerRatingService>();
 			services.TryAddSingleton<PlayerReadService>();
 			services.TryAddSingleton<LeaderboardService>();
+			services.TryAddSingleton<FactionStatsRepository>();
+			services.TryAddSingleton<StatsHistoryRepository>();
+			services.TryAddSingleton<ActivityRecorder>();
+			services.TryAddSingleton<GlobalStatsService>();
 			return services;
 		}
 	}

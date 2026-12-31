@@ -20,8 +20,6 @@ using GenOnlineService.OpenApi;
 using GenOnlineService.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace GenOnlineService.Rest
 {
@@ -52,22 +50,18 @@ namespace GenOnlineService.Rest
 	[AllowAnonymous]
 	public sealed class StatsHistoryController : ControllerBase
 	{
-		private static readonly TimeSpan s_cacheTime = TimeSpan.FromMinutes(5);
+		private readonly GlobalStatsService m_stats;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly IMemoryCache m_cache;
-
-		public StatsHistoryController(IDbContextFactory<AppDbContext> dbFactory, IMemoryCache cache)
+		public StatsHistoryController(GlobalStatsService stats)
 		{
-			m_dbFactory = dbFactory;
-			m_cache = cache;
+			m_stats = stats;
 		}
 
 		internal static (DateTime Since, TimeSpan Interval)? SpanOf(string range, DateTime utcNow)
 		{
 			(TimeSpan Length, TimeSpan Interval)? span = range switch
 			{
-				"day" => (TimeSpan.FromDays(1), Database.StatsHistory.Finest),
+				"day" => (TimeSpan.FromDays(1), StatsHistoryRepository.Finest),
 				"week" => (TimeSpan.FromDays(7), TimeSpan.FromHours(1)),
 				"month" => (TimeSpan.FromDays(30), TimeSpan.FromHours(1)),
 				"year" => (TimeSpan.FromDays(365), TimeSpan.FromDays(1)),
@@ -77,7 +71,7 @@ namespace GenOnlineService.Rest
 			{
 				return (DateTime.UnixEpoch, TimeSpan.FromDays(1));
 			}
-			return span == null ? null : (Database.StatsHistory.Floor(utcNow - span.Value.Length, span.Value.Interval), span.Value.Interval);
+			return span == null ? null : (StatsHistoryRepository.Floor(utcNow - span.Value.Length, span.Value.Interval), span.Value.Interval);
 		}
 
 		[EndpointSummary("Reads the average and peak player and lobby counts over time.")]
@@ -85,12 +79,12 @@ namespace GenOnlineService.Rest
 		[ApiQueryParameter("range", "string", "How far back to read, `week` by default. A point covers 5 minutes for `day`, an hour for `week` and `month` and a day otherwise.", Enum = new[] { "day", "week", "month", "year", "all" })]
 		[ProducesResponseType<ActivityHistoryResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/stats/history")]
-		public Task<IActionResult> Activity() => Answer("week", async (db, game, range, since, interval) => new ActivityHistoryResponse
+		public Task<IActionResult> Activity() => Answer("week", async (game, range, since, interval) => new ActivityHistoryResponse
 		{
 			Game = game,
 			Range = range,
 			Interval = (int)interval.TotalSeconds,
-			Points = await Database.StatsHistory.ReadActivity(db, game, since, interval)
+			Points = await m_stats.ActivityAsync(game, range, since, interval)
 		});
 
 		[EndpointSummary("Reads the matches and wins per army for each finished UTC day.")]
@@ -98,11 +92,11 @@ namespace GenOnlineService.Rest
 		[ApiQueryParameter("range", "string", "How far back to read, `month` by default.", Enum = new[] { "day", "week", "month", "year", "all" })]
 		[ProducesResponseType<FactionHistoryResponse>(StatusCodes.Status200OK)]
 		[HttpGet("~/api/v1/stats/factions/history")]
-		public Task<IActionResult> Factions() => Answer("month", async (db, game, range, since, _) => new FactionHistoryResponse
+		public Task<IActionResult> Factions() => Answer("month", async (game, range, since, _) => new FactionHistoryResponse
 		{
 			Game = game,
 			Range = range,
-			Days = (await Database.StatsHistory.ReadFactionDays(db, game, DateOnly.FromDateTime(since)))
+			Days = (await m_stats.FactionDaysAsync(game, range, since))
 				.GroupBy(d => d.Day)
 				.Select(day => new FactionHistoryDay
 				{
@@ -112,7 +106,7 @@ namespace GenOnlineService.Rest
 				.ToList()
 		});
 
-		private async Task<IActionResult> Answer<T>(string defaultRange, Func<AppDbContext, string, string, DateTime, TimeSpan, Task<T>> read) where T : class
+		private async Task<IActionResult> Answer<T>(string defaultRange, Func<string, string, DateTime, TimeSpan, Task<T>> read) where T : class
 		{
 			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this);
 			if (gameFailure != null)
@@ -126,16 +120,11 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(Result.Invalid("range"));
 			}
 
-			T? answer = await m_cache.GetOrCreateAsync((typeof(T), game, range), async entry =>
-			{
-				entry.AbsoluteExpirationRelativeToNow = s_cacheTime;
-				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				return await read(db, game!, range, since, interval);
-			});
+			T answer = await read(game!, range, since, interval);
 			// The default game follows the caller's token
 			Response.Headers.CacheControl = "public, max-age=300";
 			Response.Headers.Vary = "Authorization";
-			return RestResults.Ok(answer!);
+			return RestResults.Ok(answer);
 		}
 	}
 }
