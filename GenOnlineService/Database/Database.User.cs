@@ -329,8 +329,6 @@ namespace Database
 
 		public static Task<bool> AddressHeldByOther(AppDbContext db, string? normalizedEmail, Int64 userID, CancellationToken cancellationToken = default) => s_rows.AddressHeldByOther(db, normalizedEmail, userID, cancellationToken);
 
-		public static Task<Dictionary<long, EloData>> GetBulkELOData(AppDbContext db, List<long> userIds, string game) => s_rows.GetBulkELOData(db, userIds, game);
-
 		public static Task<User> Create(AppDbContext db, string username, Int64? userId = null) => s_rows.Create(db, username, userId);
 
 		public static Task<UserBanStatus?> GetUserBanStatus(AppDbContext db, long userId) => s_rows.GetUserBanStatus(db, userId);
@@ -367,12 +365,6 @@ namespace Database
 
 		public static Task SetFavorite_Color(AppDbContext db, long userId, int color) => s_rows.SetFavorite_Color(db, userId, color);
 
-		public static Task<EloData> GetELOData(AppDbContext db, long userId, string game) => s_rows.GetELOData(db, userId, game);
-
 		public static Task<long?> UpdateLastLoginData(AppDbContext db, long userId, string ipAddr, string client, string? country, bool isReconnect, EUserSessionType? sessionType = null, string? authorizationID = null) => s_rows.UpdateLastLoginData(db, userId, ipAddr, client, country, isReconnect, sessionType, authorizationID);
-
-		public static Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default) => s_rows.SaveELOData(db, userId, game, newEloData, cancellationToken);
-
-		public static Task<bool> SaveExternalELOData(AppDbContext db, long userId, EloData newEloData, CancellationToken cancellationToken = default) => s_rows.SaveExternalELOData(db, userId, newEloData, cancellationToken);
 	}
 }

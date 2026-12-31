@@ -115,8 +115,8 @@ public class GeneralsExternalLeaderboardTests
 		await db.SaveChangesAsync();
 		foreach (long id in new[] { Winner, Loser })
 		{
-			await PlayerRatings.Save(db, id, ClientGames.Generals, new EloData(1500, 1500, 4));
-			await Leaderboards.CreateUserEntriesIfNotExists(db, ClientGames.Generals, id);
+			await ProbeServices.RatingRows.Save(db, id, ClientGames.Generals, new EloData(1500, 1500, 4));
+			await ProbeServices.LeaderboardRows.CreateUserEntriesIfNotExists(db, ClientGames.Generals, id);
 		}
 	}
 
@@ -142,12 +142,12 @@ public class GeneralsExternalLeaderboardTests
 	}
 
 	private static Task<int> Publish(ProbeDatabase probe) =>
-		new ExternalLeaderboardPublicationWorker(new ProbeFactory(probe), NullLogger<ExternalLeaderboardPublicationWorker>.Instance, null!, new MatchRepository(), new MatchPublicationRepository()).PublishPendingMatches(CancellationToken.None);
+		new ExternalLeaderboardPublicationWorker(new ProbeFactory(probe), NullLogger<ExternalLeaderboardPublicationWorker>.Instance, null!, new MatchRepository(), new MatchPublicationRepository(), ProbeServices.RatingRows, ProbeServices.Ratings).PublishPendingMatches(CancellationToken.None);
 
 	private static async Task<EloData?> Stored(ProbeDatabase probe, long user, string game = ClientGames.Generals)
 	{
 		await using AppDbContext db = probe.Open();
-		return (await PlayerRatings.GetBulk(db, [user], game)).GetValueOrDefault(user);
+		return (await ProbeServices.RatingRows.GetBulk(db, [user], game)).GetValueOrDefault(user);
 	}
 
 	private static async Task<int[]> Wins(ProbeDatabase probe, long user)
@@ -216,7 +216,7 @@ public class GeneralsExternalLeaderboardTests
 		Assert.Equal(0, await Publish(probe));
 		await using (AppDbContext db = probe.Open())
 		{
-			await UserStats.LoadForSession(db, Winner, ClientGames.Generals);
+			await ProbeServices.Ratings.LoadForSession(db, Winner, ClientGames.Generals);
 		}
 
 		Assert.Empty(standIn.Posts);
@@ -237,11 +237,11 @@ public class GeneralsExternalLeaderboardTests
 		using var settings = new Settings(standIn, generals: true);
 		await using AppDbContext db = probe.Open();
 
-		Assert.Equal(1700, (await UserStats.LoadForSession(db, Winner, ClientGames.ZeroHour)).EloRating);
+		Assert.Equal(1700, (await ProbeServices.Ratings.LoadForSession(db, Winner, ClientGames.ZeroHour)).EloRating);
 		Assert.Equal(1500, (await Stored(probe, Winner))!.Rating);
 
 		// The session keeps the Zero Hour rating
-		Assert.Equal(1700, (await UserStats.LoadForSession(db, Winner, ClientGames.Generals)).EloRating);
+		Assert.Equal(1700, (await ProbeServices.Ratings.LoadForSession(db, Winner, ClientGames.Generals)).EloRating);
 		Assert.Equal(1300, (await Stored(probe, Winner))!.Rating);
 	}
 

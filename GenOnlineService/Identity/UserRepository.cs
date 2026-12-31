@@ -25,7 +25,7 @@ using System.Globalization;
 
 namespace GenOnlineService.Identity
 {
-	// The users, their identities, agreements, preferences and ratings; registered once and handed to whoever needs it
+	// The users, their identities, agreements and preferences; registered once and handed to whoever needs it
 	public sealed class UserRepository
 	{
 		public void Add(AppDbContext db, User user) => db.Users.Add(user);
@@ -163,23 +163,6 @@ namespace GenOnlineService.Identity
 				return Task.FromResult(false);
 			}
 			return db.Users.AsNoTracking().AnyAsync(u => u.EmailNormalized == normalizedEmail && u.ID != userID, cancellationToken);
-		}
-
-		public async Task<Dictionary<long, EloData>> GetBulkELOData(AppDbContext db, List<long> userIds, string game)
-		{
-			if (userIds == null || userIds.Count == 0)
-				return new();
-
-			// A failed read throws, because a base rating in its place would overwrite the stored one
-			Dictionary<long, EloData> results = await Database.PlayerRatings.GetBulk(db, userIds, game);
-
-			foreach (long id in userIds)
-			{
-				if (!results.ContainsKey(id))
-					results[id] = new EloData(EloConfig.BaseRating, EloConfig.BaseRating, 0);
-			}
-
-			return results;
 		}
 
 		public async Task<User> Create(AppDbContext db, string username, Int64? userId = null)
@@ -399,38 +382,6 @@ namespace GenOnlineService.Identity
 			return SetPreference(db, userId, p => p.Color = color, "SetFavorite_Color");
 		}
 
-		// The rating of the external leaderboard when it rates the game, else the stored one
-		public async Task<EloData> GetELOData(AppDbContext db, long userId, string game)
-		{
-			try
-			{
-				var apiElo = await ExternalLeaderboardsClient.GetEloFromApi(userId, game);
-				if (apiElo != null)
-				{
-					// The stored rating is the fallback when the external API is unavailable
-					await SaveELOData(db, userId, game, apiElo);
-					return apiElo;
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetELOData API call failed");
-			}
-
-			try
-			{
-				Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(db, new List<long> { userId }, game);
-				if (stored.TryGetValue(userId, out EloData? result))
-					return result;
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetELOData fallback failed");
-			}
-
-			return new EloData(EloConfig.BaseRating, EloConfig.BaseRating, 0);
-		}
-
 		// Returns the id of the session event, null when it was not written
 		public async Task<long?> UpdateLastLoginData(AppDbContext db, long userId, string ipAddr, string client, string? country, bool isReconnect, EUserSessionType? sessionType = null, string? authorizationID = null)
 		{
@@ -452,36 +403,6 @@ namespace GenOnlineService.Identity
 				s_log.LogError(ex, "UpdateLastLoginData failed");
 				return null;
 			}
-		}
-
-		public async Task SaveELOData(AppDbContext db, long userId, string game, EloData newEloData, CancellationToken cancellationToken = default)
-		{
-			try
-			{
-				await Database.PlayerRatings.Save(db, userId, game, newEloData, cancellationToken);
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				throw;
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "SaveELOData failed");
-			}
-		}
-
-		public async Task<bool> SaveExternalELOData(AppDbContext db, long userId, EloData newEloData, CancellationToken cancellationToken = default)
-		{
-			ArgumentNullException.ThrowIfNull(db);
-			ArgumentNullException.ThrowIfNull(newEloData);
-
-			if (!await db.Users.AnyAsync(u => u.ID == userId, cancellationToken))
-			{
-				return false;
-			}
-
-			await Database.PlayerRatings.Save(db, userId, ClientGames.ZeroHour, newEloData, cancellationToken);
-			return true;
 		}
 
 		// The staff name reset that left the player owing a name, null when no name is owed or a new account owes one

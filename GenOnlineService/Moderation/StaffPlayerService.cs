@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
 	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
-		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry)
+		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, RatingRepository ratingRows)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
 		{
@@ -123,7 +123,7 @@ namespace GenOnlineService.Rest
 				{
 					return Result.NotFound("user");
 				}
-				ratings = await Database.PlayerRatings.GetGames(db, userID);
+				ratings = await ratingRows.GetGames(db, userID);
 				roleRows = await Database.Moderation.GetRoles(db, userID);
 
 				lifts = (await sanctionRows.LiftedOf(db, userID, cancellationToken))

@@ -35,7 +35,7 @@ public class StandingsReadTests
 		match.Players.Add(new MatchPlayer { Slot = 0, UserId = winner, Side = 2, Team = -1, Result = MatchResults.Win });
 		match.Players.Add(new MatchPlayer { Slot = 1, UserId = loser, Side = 3, Team = -1, Result = MatchResults.Loss });
 		db.Matches.Add(match);
-		foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(lobby.TimeCreated.ToUniversalTime()))
+		foreach ((string period, DateOnly start) in LeaderboardPeriods.Of(lobby.TimeCreated.ToUniversalTime()))
 		{
 			foreach (long user in new[] { winner, loser })
 			{

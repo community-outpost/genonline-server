@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace GenOnlineService
 {
 	// Turns the reports of a match into its one result
-	public sealed class MatchResultService(MatchRepository matches, MatchPublicationRepository publications)
+	public sealed class MatchResultService(MatchRepository matches, MatchPublicationRepository publications, PlayerStatsRepository stats, RatingRepository ratings, LeaderboardRepository standings)
 	{
 		// the log category of the match queries before they moved here
 		private static readonly ILogger s_log = AppLog.For(typeof(Database.MatchHistory));
@@ -61,7 +61,7 @@ namespace GenOnlineService
 				// Only the call that finishes the match counts it, and a rolled back finish counts again on the retry
 				if (finishedNow)
 				{
-					await Database.UserStats.AddMatchStats(db, (long)lobby.MatchID, cancellationToken);
+					await stats.AddMatchStats(db, (long)lobby.MatchID, cancellationToken);
 				}
 				if (external)
 				{
@@ -296,7 +296,7 @@ namespace GenOnlineService
 		private async Task<List<(long UserId, int Before, int After)>> UpdateCurrentEloAsync(AppDbContext db, string game, List<MatchdataMemberModel> members)
 		{
 			var userIds = members.Select(m => (long)m.user_id).ToList();
-			var dictElo = await Database.Users.GetBulkELOData(db, userIds, game);
+			var dictElo = await ratings.GetBulkELOData(db, userIds, game);
 			var before = dictElo.ToDictionary(pair => pair.Key, pair => pair.Value.Rating);
 
 			// --- ELO pairwise loop (ref-safe) ---
@@ -328,7 +328,7 @@ namespace GenOnlineService
 			// The session stats hold the Zero Hour rating of the external leaderboard, so a local rating leaves them alone
 			foreach (var pair in dictElo)
 			{
-				await Database.PlayerRatings.Save(db, pair.Key, game, pair.Value);
+				await ratings.Save(db, pair.Key, game, pair.Value);
 			}
 			return dictElo.Select(pair => (pair.Key, before[pair.Key], pair.Value.Rating)).ToList();
 		}
@@ -336,7 +336,7 @@ namespace GenOnlineService
 		private async Task UpdatePeriodEloAndLeaderboardsAsync(AppDbContext db, string game, List<MatchdataMemberModel> members, DateTime matchTimeUtc)
 		{
 			var userIds = members.Select(m => (long)m.user_id).ToList();
-			var bulk = await Database.Leaderboards.GetBulkLeaderboardData(db, game, userIds, matchTimeUtc);
+			var bulk = await standings.GetBulkLeaderboardData(db, game, userIds, matchTimeUtc);
 
 			var daily = new Dictionary<long, EloData>();
 			var monthly = new Dictionary<long, EloData>();
@@ -391,7 +391,7 @@ namespace GenOnlineService
 					(LeaderboardPeriods.Year, year, yearly[userId].Rating)
 				})
 				{
-					await Database.Leaderboards.AddResult(db, game, userId, period, start, points, wins, losses);
+					await standings.AddResult(db, game, userId, period, start, points, wins, losses);
 				}
 			}
 		}

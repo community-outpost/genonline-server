@@ -61,7 +61,7 @@ public class RatingChangeTests
 		// 30 points at stake and an expected score of 0.64 for the winner
 		Assert.Equal([(winner, Change(ClientGames.Generals, 1500, 1511)), (loser, Change(ClientGames.Generals, 1400, 1389))], sent);
 		await using AppDbContext check = probe.Open();
-		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(check, [winner, loser], ClientGames.Generals);
+		Dictionary<long, EloData> stored = await ProbeServices.RatingRows.GetBulk(check, [winner, loser], ClientGames.Generals);
 		Assert.Equal((1511, 1389), (stored[winner].Rating, stored[loser].Rating));
 	}
 
@@ -109,7 +109,7 @@ public class RatingChangeTests
 		entry.lobby_type = ELobbyType.CustomGame;
 		Assert.Empty(await Recorded(() => worker.ApplyRatingsResponse(entry, Answer((winner, 1540, 32), (loser, 1370, 32)), CancellationToken.None), winner, loser));
 		await using AppDbContext check = probe.Open();
-		Assert.Equal(1540, (await Database.PlayerRatings.GetBulk(check, [winner], ClientGames.ZeroHour))[winner].Rating);
+		Assert.Equal(1540, (await ProbeServices.RatingRows.GetBulk(check, [winner], ClientGames.ZeroHour))[winner].Rating);
 	}
 
 	// The finish rolls back with the ratings, so the next finish rates the match once
@@ -177,7 +177,7 @@ public class RatingChangeTests
 
 		Assert.Empty(await Recorded(() => Worker(new FailingReadFactory(probe)).ApplyRatingsResponse(entry, Answer((winner, 1520, 31), (loser, 1385, 31)), CancellationToken.None), winner, loser));
 
-		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(db, [winner, loser], ClientGames.ZeroHour);
+		Dictionary<long, EloData> stored = await ProbeServices.RatingRows.GetBulk(db, [winner, loser], ClientGames.ZeroHour);
 		Assert.Equal((1520, 1385), (stored[winner].Rating, stored[loser].Rating));
 	}
 
@@ -186,7 +186,7 @@ public class RatingChangeTests
 	private static async Task SeedStandings(ProbeDatabase probe, Lobby lobby, params long[] users)
 	{
 		await using AppDbContext db = probe.Open();
-		foreach ((string period, DateOnly start) in Database.Leaderboards.Periods(lobby.TimeCreated.ToUniversalTime()))
+		foreach ((string period, DateOnly start) in LeaderboardPeriods.Of(lobby.TimeCreated.ToUniversalTime()))
 		{
 			db.LeaderboardEntries.AddRange(users.Select(user => new LeaderboardEntry { Game = ClientGames.Generals, Period = period, PeriodStart = start, UserId = user, Points = 1000 }));
 		}
@@ -197,12 +197,12 @@ public class RatingChangeTests
 	private static async Task<(bool Finished, int Counted, int Winner, int Loser)> State(ProbeDatabase probe, long winner, long loser)
 	{
 		await using AppDbContext db = probe.Open();
-		Dictionary<long, EloData> stored = await Database.PlayerRatings.GetBulk(db, [winner, loser], ClientGames.Generals);
+		Dictionary<long, EloData> stored = await ProbeServices.RatingRows.GetBulk(db, [winner, loser], ClientGames.Generals);
 		return (await db.Matches.AnyAsync(m => m.Id == MatchId && m.FinishedAt != null), await db.LeaderboardEntries.CountAsync(e => e.Wins + e.Losses == 1), stored[winner].Rating, stored[loser].Rating);
 	}
 
 	private static ExternalLeaderboardPublicationWorker Worker(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry(), new MatchRepository(), new MatchPublicationRepository());
+		new(factory, NullLogger<ExternalLeaderboardPublicationWorker>.Instance, new SessionRegistry(), new MatchRepository(), new MatchPublicationRepository(), ProbeServices.RatingRows, ProbeServices.Ratings);
 
 	private static string Answer(params (long User, int Rating, int Matches)[] players) => JsonSerializer.Serialize(new
 	{
@@ -241,8 +241,8 @@ public class RatingChangeTests
 		await using AppDbContext db = probe.Open();
 		long winner = (await Database.Users.Create(db, "RatedWinner")).ID;
 		long loser = (await Database.Users.Create(db, "RatedLoser")).ID;
-		await Database.PlayerRatings.Save(db, winner, game, new EloData(1500, 1500, 30));
-		await Database.PlayerRatings.Save(db, loser, game, new EloData(1400, 1400, 30));
+		await ProbeServices.RatingRows.Save(db, winner, game, new EloData(1500, 1500, 30));
+		await ProbeServices.RatingRows.Save(db, loser, game, new EloData(1400, 1400, 30));
 		string played = Database.MatchHistory.WriteDetails(new MatchPlayerDetails { duration = 600 });
 		Match match = new() { Id = MatchId, Name = "rated", MapName = "map", RosterType = "1v1", TrackStats = true, LobbyType = ELobbyType.QuickMatch, StartedAt = MatchSeed.Origin, Game = game };
 		match.Players.Add(new MatchPlayer { Slot = 0, UserId = winner, Side = 2, Team = -1, Result = MatchResults.Win, Details = played });

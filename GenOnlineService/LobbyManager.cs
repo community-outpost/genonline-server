@@ -2808,12 +2808,13 @@ public async Task FinalizeACChecks()
 		private readonly SessionRegistry m_sessions;
 		private readonly MatchmakingQueue m_matchmaking;
 		private readonly MatchResultService m_results;
+		private readonly PlayerRatingService m_ratings;
 		internal MatchmakingQueue Matchmaking => m_matchmaking;
 
 		private readonly IServiceProvider _services;
 		private readonly ILogger<LobbyManager> _logger;
 
-		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results)
+		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings)
 		{
 			_services = services;
 			_logger = logger;
@@ -2823,6 +2824,7 @@ public async Task FinalizeACChecks()
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
 			m_results = results;
+			m_ratings = ratings;
         }
 
         public async Task Cleanup()

@@ -25,6 +25,7 @@ namespace GenOnlineService
 		// The chat, the accounts and the moderation read matches too, so each adds these and a host may have any of them
 		public static IServiceCollection AddMatches(this IServiceCollection services)
 		{
+			services.AddStats();
 			services.TryAddSingleton<MatchRepository>();
 			services.TryAddSingleton<MatchFileRepository>();
 			services.TryAddSingleton<MatchPublicationRepository>();

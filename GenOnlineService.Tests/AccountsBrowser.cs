@@ -217,7 +217,7 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new StaffPlayerRepository(), new InspectionRepository(), Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(),
-			new GameSessions(null), SessionRegistry.Shared);
+			new GameSessions(null), SessionRegistry.Shared, RatingRows);
 
 	public static GenOnlineService.Rest.StaffInvestigationService Investigation(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new IdentifierRepository(), new InspectionRepository(), new SanctionRepository(new SanctionEvidenceRepository()), SessionRegistry.Shared);
@@ -242,7 +242,15 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), CaseRows, Sanctions(factory), AccessControl.Shared);
 
-	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository());
+	public static readonly PublicPlayerRepository PublicPlayers = new();
+	public static readonly LeaderboardRepository LeaderboardRows = new();
+	public static readonly RatingRepository RatingRows = new();
+	public static readonly PlayerStatsRepository StatRows = new(RatingRows);
+	public static readonly PlayerRatingService Ratings = new(RatingRows, StatRows);
+
+	public static PlayerReadService PlayerReads(IDbContextFactory<AppDbContext> factory) => new(factory, PublicPlayers, RatingRows, StatRows);
+
+	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository(), StatRows, RatingRows, LeaderboardRows);
 
 	public static MatchReadService MatchReads(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new MatchRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new AntiCheatRepository(), new InspectionRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()));

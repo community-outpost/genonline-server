@@ -514,9 +514,10 @@ public sealed partial class MatchmakingQueue
 					return;
 				}
 
+				var standings = scope.ServiceProvider.GetRequiredService<LeaderboardRepository>();
 				foreach (var player in formation.Players)
 				{
-					await Database.Leaderboards.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
+					await standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
 					await SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
 				}
 				var host = formation.Players[0];

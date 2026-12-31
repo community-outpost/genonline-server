@@ -30,7 +30,7 @@ public partial class LobbyManager
 		double latitude, double longitude, HubConnectionContext transport, string? authorizationID)
 	{
 		// Loaded before the gate, so a slow rating lookup never holds up the player's other membership calls
-		PlayerStats stats = await Database.UserStats.LoadForSession(db, userID, Identity.ClientRegistry.Find(clientID)?.Game);
+		PlayerStats stats = await m_ratings.LoadForSession(db, userID, Identity.ClientRegistry.Find(clientID)?.Game);
 		using var membership = await AcquireMembershipGateAsync(userID);
 		var previous = membershipConnections.GetSession(userID, sessionType);
 		if (!reconnect && previous != null) await DestroySessionAsync(previous);

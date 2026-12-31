@@ -100,17 +100,17 @@ namespace GenOnlineService.Rest
 			+ "`lobby_name` when the lobby is a custom game that is not friends-only (also while its match runs; never for quick match). It may ask for up to 1000 players per page.\n\n"
 			+ "Players who appear invisible are left out for every caller. The paging headers are `X-Total`, `X-Page`, `X-Per-Page`, `X-Next-Page` and `Link`.";
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly PlayerReadService m_players;
 		private readonly SessionRegistry m_sessions;
 		private readonly Func<long, Lobby?> m_lobbyOf;
 
-		public PlayerListController(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, SessionRegistry sessions) : this(dbFactory, lobbyManager.GetLobby, sessions)
+		public PlayerListController(PlayerReadService players, LobbyManager lobbyManager, SessionRegistry sessions) : this(players, lobbyManager.GetLobby, sessions)
 		{
 		}
 
-		internal PlayerListController(IDbContextFactory<AppDbContext> dbFactory, Func<long, Lobby?> lobbyOf, SessionRegistry sessions)
+		internal PlayerListController(PlayerReadService players, Func<long, Lobby?> lobbyOf, SessionRegistry sessions)
 		{
-			m_dbFactory = dbFactory;
+			m_players = players;
 			m_sessions = sessions;
 			m_lobbyOf = lobbyOf;
 		}
@@ -172,10 +172,7 @@ namespace GenOnlineService.Rest
 
 		private async Task<IActionResult> SearchAsync(string search, int? tag, OffsetPage page)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			(int total, List<Database.PublicPlayer> players) = tag == null
-				? await Database.PublicPlayers.Search(db, search, page.Skip, page.PerPage)
-				: await PlayerSearch.ByNameAndTag(db, search, tag.Value, page.Skip, page.PerPage);
+			(int total, List<Database.PublicPlayer> players) = await m_players.SearchAsync(search, tag, page.Skip, page.PerPage, HttpContext.RequestAborted);
 
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
 			return RestResults.Ok(new PlayerListResponse { Players = players.Select(player => RealtimeMembers.Of(player.ID, player.Name, null, player.NameTag)).ToArray() });
