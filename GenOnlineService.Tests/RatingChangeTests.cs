@@ -76,7 +76,7 @@ public class RatingChangeTests
 		MatchHistory_Entry entry;
 		await using (AppDbContext db = probe.Open())
 		{
-			entry = (await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
+			entry = (await new MatchRepository().LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
 		}
 		ExternalLeaderboardPublicationWorker worker = Worker(new ProbeFactory(probe));
 		string answer = Answer((winner, 1520, 31), (loser, 1385, 31));
@@ -153,7 +153,7 @@ public class RatingChangeTests
 		if (probe == null) return;
 		(long winner, long loser) = await SeedMatch(probe, ClientGames.ZeroHour);
 		await using AppDbContext db = probe.Open();
-		MatchHistory_Entry entry = (await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
+		MatchHistory_Entry entry = (await new MatchRepository().LoadMatchHistoryEntryAsync(db, MatchId, CancellationToken.None))!;
 
 		Assert.Empty(await Recorded(() => Worker(new FailingReadFactory(probe)).ApplyRatingsResponse(entry, Answer((winner, 1520, 31), (loser, 1385, 31)), CancellationToken.None), winner, loser));
 

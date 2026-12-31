@@ -199,7 +199,7 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.ChatLogService ChatLogs(ProbeDatabase probe, ChatTranslator? translator = null, LobbyManager? lobbies = null) => ChatLogs(new ProbeFactory(probe), translator, lobbies);
 
 	public static GenOnlineService.Rest.ChatLogService ChatLogs(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, ChatTranslator? translator = null, LobbyManager? lobbies = null) =>
-		new(factory, new ChatLogRepository(), new ChatRepository(), new ReportRepository(), new GenOnlineService.Rooms.RoomRepository(), new ChatTranslation(translator), lobbies);
+		new(factory, new ChatLogRepository(), new ChatRepository(), new ReportRepository(), new GenOnlineService.Rooms.RoomRepository(), new MatchRepository(), new ChatTranslation(translator), lobbies);
 
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(ProbeDatabase probe, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null) =>
 		WebChat(new ProbeFactory(probe), lobbies, rooms, translator, logs);
@@ -232,12 +232,12 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, CaseRows, CaseMediaRows, ReporterRows, new SanctionRepository(new SanctionEvidenceRepository()), Sanctions(factory), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
-			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository());
+			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository(), new MatchRepository());
 
 	public static readonly AppealRepository AppealRows = new();
 
 	public static GenOnlineService.Rest.StaffOverviewService Overview(ProbeDatabase probe) =>
-		new(new ProbeFactory(probe), Cases(new ProbeFactory(probe)), CaseRows, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), new StaffNoticeRepository(), new GenOnlineService.Names.DisplayNameRepository(), WebChat(probe));
+		new(new ProbeFactory(probe), Cases(new ProbeFactory(probe)), CaseRows, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), new StaffNoticeRepository(), new GenOnlineService.Names.DisplayNameRepository(), WebChat(probe), new MatchRepository());
 
 	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), CaseRows, Sanctions(factory), AccessControl.Shared);
@@ -270,5 +270,5 @@ internal static class ProbeServices
 
 	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows, DataDeletion);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows, DataDeletion, new MatchRepository());
 }

@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The numbers of the staff overview page and of the portal sidebar
-	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat)
+	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat, MatchRepository matchRows)
 	{
 		public const int RecentCount = 5;
 
@@ -34,7 +34,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			DateTime dayStart = DateTime.SpecifyKind(utcNow.Date, DateTimeKind.Utc);
-			int matchesToday = await Database.MatchHistory.FinishedSince(db, dayStart, cancellationToken);
+			int matchesToday = await matchRows.FinishedSince(db, dayStart, cancellationToken);
 			int openAppeals = appeals ? await appealRows.Count(db, AppealStatuses.Open, cancellationToken) : 0;
 
 			Dictionary<long, Database.CaseQueueEntry> queue = await caseRows.Queue(db, kinds, cancellationToken);

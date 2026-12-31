@@ -81,7 +81,7 @@ public class MatchGameTests
 		MatchSeed.Add(db, 2, MatchSeed.Origin.AddMinutes(1), players: new SeedPlayer(5));
 		await db.SaveChangesAsync();
 
-		MatchFeedPage page = await Database.MatchHistory.GetMatchFeed(db, new MatchFeedQuery(new MatchFeedFilter(), MatchFeedSort.Id, false, 10));
+		MatchFeedPage page = await new MatchRepository().GetMatchFeed(db, new MatchFeedQuery(new MatchFeedFilter(), MatchFeedSort.Id, false, 10));
 		Assert.Equal(new string?[] { ClientGames.Generals, null }, page.Matches.Select(m => m.game).ToArray());
 	}
 
@@ -136,7 +136,7 @@ public class MatchGameTests
 		await db.SaveChangesAsync();
 
 		async Task<long[]> Of(MatchFeedFilter filter) =>
-			(await Database.MatchHistory.GetMatchFeed(db, new MatchFeedQuery(filter, MatchFeedSort.FinishedAt, true, 20))).Matches.Select(m => m.match_id).ToArray();
+			(await new MatchRepository().GetMatchFeed(db, new MatchFeedQuery(filter, MatchFeedSort.FinishedAt, true, 20))).Matches.Select(m => m.match_id).ToArray();
 
 		Assert.Equal(new long[] { 4, 1 }, await Of(new MatchFeedFilter { Game = ClientGames.Generals }));
 		Assert.Equal(new long[] { 2 }, await Of(new MatchFeedFilter { Game = ClientGames.ZeroHour }));

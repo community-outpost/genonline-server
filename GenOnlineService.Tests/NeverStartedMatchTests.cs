@@ -73,7 +73,7 @@ public class NeverStartedMatchTests
 		await using AppDbContext db = probe.Open();
 
 		Lobby lobby = TwoPlayers();
-		long matchID = (long)await MatchHistory.CreatePlaceholderMatchHistory(db, lobby, s_matchIds);
+		long matchID = (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, lobby, s_matchIds);
 		lobby.TimeMemberLeft[Alice] = DateTime.UtcNow;
 		lobby.TimeMemberLeft[Bob] = DateTime.UtcNow.AddMilliseconds(300);
 

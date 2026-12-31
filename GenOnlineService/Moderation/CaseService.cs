@@ -27,7 +27,7 @@ namespace GenOnlineService.Rest
 {
 	// The review of players: the queue, who holds a case and how it is decided. The caller checked which signal kinds the staff member may review
 	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
-		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat)
+		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat, MatchRepository matchRows)
 	{
 		private const int MatchesShown = 10;
 
@@ -332,7 +332,7 @@ namespace GenOnlineService.Rest
 			List<MatchResponse> matches = new();
 			foreach (long matchID in rows.Where(r => r.MatchID > 0).Select(r => r.MatchID!.Value).Distinct().Take(MatchesShown))
 			{
-				MatchHistory_Entry? entry = await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, matchID, cancellationToken);
+				MatchHistory_Entry? entry = await matchRows.LoadMatchHistoryEntryAsync(db, matchID, cancellationToken);
 				if (entry != null)
 				{
 					Dictionary<long, (string Name, int Tag)> tags = await nameRows.GetBulk(db, MatchResponse.UserIdsOf(entry).ToHashSet());

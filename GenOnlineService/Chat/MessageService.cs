@@ -39,15 +39,17 @@ namespace GenOnlineService
 		private readonly ReportRepository m_reports;
 		private readonly UserRepository m_users;
 		private readonly GroupRepository m_groups;
+		private readonly MatchRepository m_matches;
 		private readonly SessionRegistry m_sessions;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, SessionRegistry sessions)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions)
 		{
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_reports = reports;
 			m_users = users;
 			m_groups = groups;
+			m_matches = matches;
 			m_sessions = sessions;
 		}
 
@@ -251,13 +253,13 @@ namespace GenOnlineService
 			}
 		}
 
-		private static async Task<bool> BothPlayedAsync(AppDbContext db, long matchID, long me, long player)
+		private async Task<bool> BothPlayedAsync(AppDbContext db, long matchID, long me, long player)
 		{
 			if (matchID <= 0)
 			{
 				return false;
 			}
-			MatchHistory_Entry? entry = await Database.MatchHistory.LoadMatchHistoryEntryAsync(db, matchID);
+			MatchHistory_Entry? entry = await m_matches.LoadMatchHistoryEntryAsync(db, matchID);
 			if (entry == null)
 			{
 				return false;
@@ -331,6 +333,7 @@ namespace GenOnlineService
 	public static class ChatWiring
 	{
 		public static IServiceCollection AddChat(this IServiceCollection services) => services
+			.AddMatches()
 			.AddSingleton<ChatRepository>()
 			.AddSingleton<ReportRepository>()
 			.AddSingleton<GroupRepository>()

@@ -56,7 +56,7 @@ public class MatchFeedTests
 		MatchFeedQuery? query = first;
 		for (int guard = 0; query != null && guard < 100; ++guard)
 		{
-			MatchFeedPage page = await Database.MatchHistory.GetMatchFeed(db, query);
+			MatchFeedPage page = await new MatchRepository().GetMatchFeed(db, query);
 			ids.AddRange(Ids(page));
 			query = page.Next is MatchFeedKey next ? query with { Boundary = next, Backward = false } : null;
 		}
@@ -76,19 +76,19 @@ public class MatchFeedTests
 		}
 		await db.SaveChangesAsync();
 
-		MatchFeedPage first = await Database.MatchHistory.GetMatchFeed(db, Newest(3));
+		MatchFeedPage first = await new MatchRepository().GetMatchFeed(db, Newest(3));
 		Assert.Equal(new long[] { 7, 6, 5 }, Ids(first));
 		Assert.Null(first.Prev);
-		MatchFeedPage second = await Database.MatchHistory.GetMatchFeed(db, Newest(3) with { Boundary = first.Next });
+		MatchFeedPage second = await new MatchRepository().GetMatchFeed(db, Newest(3) with { Boundary = first.Next });
 		Assert.Equal(new long[] { 4, 3, 2 }, Ids(second));
-		MatchFeedPage third = await Database.MatchHistory.GetMatchFeed(db, Newest(3) with { Boundary = second.Next });
+		MatchFeedPage third = await new MatchRepository().GetMatchFeed(db, Newest(3) with { Boundary = second.Next });
 		Assert.Equal(new long[] { 1 }, Ids(third));
 		Assert.Null(third.Next);
 		Assert.False(third.Partial);
 
-		MatchFeedPage back = await Database.MatchHistory.GetMatchFeed(db, Newest(3) with { Boundary = third.Prev, Backward = true });
+		MatchFeedPage back = await new MatchRepository().GetMatchFeed(db, Newest(3) with { Boundary = third.Prev, Backward = true });
 		Assert.Equal(new long[] { 4, 3, 2 }, Ids(back));
-		MatchFeedPage backAgain = await Database.MatchHistory.GetMatchFeed(db, Newest(3) with { Boundary = back.Prev, Backward = true });
+		MatchFeedPage backAgain = await new MatchRepository().GetMatchFeed(db, Newest(3) with { Boundary = back.Prev, Backward = true });
 		Assert.Equal(new long[] { 7, 6, 5 }, Ids(backAgain));
 		Assert.Null(backAgain.Prev);
 		Assert.NotNull(backAgain.Next);
@@ -129,7 +129,7 @@ public class MatchFeedTests
 		MatchSeed.Add(db, 5, t.AddMinutes(5), desynced: true, durationS: 60, players: new SeedPlayer(8));
 		await db.SaveChangesAsync();
 
-		async Task<long[]> Of(MatchFeedFilter filter) => Ids(await Database.MatchHistory.GetMatchFeed(db, Newest(20, filter)));
+		async Task<long[]> Of(MatchFeedFilter filter) => Ids(await new MatchRepository().GetMatchFeed(db, Newest(20, filter)));
 
 		Assert.Equal(new long[] { 1 }, await Of(new MatchFeedFilter { Map = "Alpine Assault" }));
 		Assert.Empty(await Of(new MatchFeedFilter { Map = "Nowhere" }));
@@ -157,7 +157,7 @@ public class MatchFeedTests
 		Assert.Equal(new long[] { 2 }, await Of(new MatchFeedFilter { Players = [5], Result = MatchResults.Loss }));
 		Assert.Equal(new long[] { 1 }, await Of(new MatchFeedFilter { Players = [6, 5], Result = MatchResults.Loss }));
 		Assert.Equal(new long[] { 2 }, await Of(new MatchFeedFilter { Players = [5], Type = ELobbyType.QuickMatch }));
-		Assert.Equal(new long[] { 4, 2, 1 }, Ids(await Database.MatchHistory.GetMatchFeed(db, new MatchFeedQuery(new MatchFeedFilter { Players = [5] }, MatchFeedSort.Id, true, 20))));
+		Assert.Equal(new long[] { 4, 2, 1 }, Ids(await new MatchRepository().GetMatchFeed(db, new MatchFeedQuery(new MatchFeedFilter { Players = [5] }, MatchFeedSort.Id, true, 20))));
 	}
 
 	[ProbeTheory]
@@ -176,7 +176,7 @@ public class MatchFeedTests
 		await db.SaveChangesAsync();
 
 		MatchFeedQuery query = Newest(1, new MatchFeedFilter { Map = "Common", DurationMax = 60 });
-		MatchFeedPage first = await Database.MatchHistory.GetMatchFeed(db, query);
+		MatchFeedPage first = await new MatchRepository().GetMatchFeed(db, query);
 		Assert.Empty(first.Matches);
 		Assert.True(first.Partial);
 		// the 50 examined Common rows run from 250 down to 200, skipping the rare 245
@@ -199,7 +199,7 @@ public class MatchFeedTests
 		MatchSeed.Add(db, 3, MatchSeed.Origin.AddMinutes(3), map: "Alpine Assault ", players: new SeedPlayer(5));
 		await db.SaveChangesAsync();
 
-		async Task<long[]> Of(MatchFeedFilter filter) => Ids(await Database.MatchHistory.GetMatchFeed(db, Newest(20, filter)));
+		async Task<long[]> Of(MatchFeedFilter filter) => Ids(await new MatchRepository().GetMatchFeed(db, Newest(20, filter)));
 		Assert.Equal(new long[] { 1 }, await Of(new MatchFeedFilter { Map = "Alpine Assault" }));
 		Assert.Equal(new long[] { 1 }, await Of(new MatchFeedFilter { Map = "Alpine Assault", Rated = true }));
 		Assert.Equal(new long[] { 1 }, await Of(new MatchFeedFilter { Map = "Alpine Assault", Players = [5] }));
@@ -217,7 +217,7 @@ public class MatchFeedTests
 		MatchSeed.Add(db, 2, MatchSeed.Origin.AddMinutes(1), players: [new SeedPlayer(5), new SeedPlayer(6)]);
 		await db.SaveChangesAsync();
 
-		Assert.Equal(new long[] { 2, 1 }, (await Database.MatchHistory.GetMatchesOfPlayer(db, 5, null, 10)).Select(m => m.match_id).ToArray());
+		Assert.Equal(new long[] { 2, 1 }, (await new MatchRepository().GetMatchesOfPlayer(db, 5, null, 10)).Select(m => m.match_id).ToArray());
 		Assert.Equal(new long[] { 2, 1 }, await WalkForward(db, Newest(1, new MatchFeedFilter { Players = [5] })));
 		Assert.Equal(new long[] { 1 }, await WalkForward(db, Newest(10, new MatchFeedFilter { Players = [5], Side = 2 })));
 		Assert.Equal(new long[] { 2, 1 }, await WalkForward(db, Newest(10, new MatchFeedFilter { Players = [5], Result = MatchResults.Win })));
@@ -246,7 +246,7 @@ public class MatchFeedTests
 			{
 				foreach (bool backward in new[] { false, true })
 				{
-					string sql = Database.MatchHistory.BuildFeedQuery(db, new MatchFeedQuery(filter, sort, true, 20, key, backward)).Rows.ToQueryString();
+					string sql = MatchRepository.BuildFeedQuery(db, new MatchFeedQuery(filter, sort, true, 20, key, backward)).Rows.ToQueryString();
 					Assert.DoesNotContain("OFFSET", sql, StringComparison.OrdinalIgnoreCase);
 					Assert.DoesNotContain("COUNT(", sql, StringComparison.OrdinalIgnoreCase);
 				}

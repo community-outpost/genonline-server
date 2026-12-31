@@ -116,7 +116,7 @@ public class AccountErasureTests
 			await using AppDbContext db = probe.Open();
 			await (writer switch
 			{
-				"outcome" => Database.MatchHistory.CommitPlayerOutcome(db, 0, (ulong)MatchID, 2, 0, 0, 0, 99, 0, 0, 0, true, false, 600),
+				"outcome" => new MatchRepository().CommitPlayerOutcome(db, 0, (ulong)MatchID, 2, 0, 0, 0, 99, 0, 0, 0, true, false, 600),
 				"attach" => Database.MatchHistory.AttachMatchHistoryMetadata(db, (ulong)MatchID, 0, "new.rep", "replays/new.rep", EMetadataFileType.FILE_TYPE_REPLAY, DateTime.UtcNow),
 				_ => Database.MatchHistory.SetFile(db, MatchID, 0, new MemberMetadataModel { file_name = "new.rep" })
 			});
@@ -185,7 +185,7 @@ public class AccountErasureTests
 		async Task StartIt()
 		{
 			await using AppDbContext db = probe.Open();
-			started = await Database.MatchHistory.CreatePlaceholderMatchHistory(db, lobby, new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+			started = await new MatchRepository().CreatePlaceholderMatchHistory(db, lobby, new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
 		}
 
 		await using AppDbContext holder = probe.Open();

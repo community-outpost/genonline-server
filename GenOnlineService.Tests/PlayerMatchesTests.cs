@@ -47,9 +47,9 @@ public class PlayerMatchesProbeTests
 		db.ChangeTracker.Clear();
 
 		// 3 is another player's and 4 is still running
-		Assert.Equal(new long[] { 2, 1 }, (await Database.MatchHistory.GetMatchesOfPlayer(db, Player, null, 10)).Select(m => m.match_id).ToArray());
-		Assert.Equal(new long[] { 2 }, (await Database.MatchHistory.GetMatchesOfPlayer(db, Player, null, 1)).Select(m => m.match_id).ToArray());
-		Assert.Equal(new long[] { 1 }, (await Database.MatchHistory.GetMatchesOfPlayer(db, Player, 2, 10)).Select(m => m.match_id).ToArray());
-		Assert.Empty(await Database.MatchHistory.GetMatchesOfPlayer(db, Player, 1, 10));
+		Assert.Equal(new long[] { 2, 1 }, (await new MatchRepository().GetMatchesOfPlayer(db, Player, null, 10)).Select(m => m.match_id).ToArray());
+		Assert.Equal(new long[] { 2 }, (await new MatchRepository().GetMatchesOfPlayer(db, Player, null, 1)).Select(m => m.match_id).ToArray());
+		Assert.Equal(new long[] { 1 }, (await new MatchRepository().GetMatchesOfPlayer(db, Player, 2, 10)).Select(m => m.match_id).ToArray());
+		Assert.Empty(await new MatchRepository().GetMatchesOfPlayer(db, Player, 1, 10));
 	}
 }

@@ -34,17 +34,19 @@ namespace GenOnlineService.Rest
 		private readonly ChatRepository m_messages;
 		private readonly ReportRepository m_reports;
 		private readonly RoomRepository m_rooms;
+		private readonly MatchRepository m_matches;
 		private readonly ChatTranslation m_translation;
 		private readonly LobbyManager? m_lobbies;
 
 		// without a lobby manager a recent lobby is listed without its name
-		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, ChatTranslation translation, LobbyManager? lobbies = null)
+		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, MatchRepository matches, ChatTranslation translation, LobbyManager? lobbies = null)
 		{
 			m_dbFactory = dbFactory;
 			m_logs = logs;
 			m_messages = messages;
 			m_reports = reports;
 			m_rooms = rooms;
+			m_matches = matches;
 			m_translation = translation;
 			m_lobbies = lobbies;
 		}
@@ -203,7 +205,7 @@ namespace GenOnlineService.Rest
 			List<(string Kind, long ID, DateTime LastAt)> recent = await m_logs.GetRecentConversations(db, RecentScanned, RecentConversations, cancellationToken);
 
 			List<long> matchIDs = recent.Where(c => c.Kind == ChatMessageKinds.Match).Select(c => c.ID).ToList();
-			Dictionary<long, (string Name, string Map, long? Host)> matches = await Database.MatchHistory.SummariesOf(db, matchIDs, cancellationToken);
+			Dictionary<long, (string Name, string Map, long? Host)> matches = await m_matches.SummariesOf(db, matchIDs, cancellationToken);
 			// a past lobby keeps no name, only a live one has it
 			List<(string Name, string Map, long? Host)> about = recent.Select(c => c.Kind == ChatMessageKinds.Match
 				? matches.GetValueOrDefault(c.ID, ("", "", null))
