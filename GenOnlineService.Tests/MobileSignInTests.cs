@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Concurrent;
@@ -67,9 +68,18 @@ public sealed class MobileSignInTests : IAsyncLifetime
 	private readonly object? m_previousHub = s_hub.GetValue(null);
 	private readonly LobbyManager m_previousLobbies = SessionRegistry.Shared.Lobbies;
 	private readonly LobbyManager m_previousQueueLobbies = MatchmakingQueue.Shared.Lobbies;
+	private readonly IConfiguration? m_previousConfig = Program.g_Config;
 	private long m_userID;
 
-	public Task InitializeAsync() => Task.CompletedTask;
+	// A release build reads the TURN settings when a session ends
+	public Task InitializeAsync()
+	{
+		Program.g_Config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			["TURN:key"] = "test", ["TURN:token"] = "test"
+		}).Build();
+		return Task.CompletedTask;
+	}
 
 	// The session registry is shared by the process, and the next probe database gives out the same user ids
 	public async Task DisposeAsync()
@@ -82,6 +92,7 @@ public sealed class MobileSignInTests : IAsyncLifetime
 		SessionRegistry.Shared.Lobbies = m_previousLobbies;
 		MatchmakingQueue.Shared.Lobbies = m_previousQueueLobbies;
 		s_hub.SetValue(null, m_previousHub);
+		Program.g_Config = m_previousConfig;
 	}
 
 	// The service as it runs: its own permission check, session registry and lobby manager
