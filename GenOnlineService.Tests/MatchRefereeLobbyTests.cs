@@ -223,6 +223,234 @@ public class MatchRefereeLobbyTests : IDisposable
         Assert.Empty(Removed(lobby));
     }
 
+    // Two players remove the third one while an observer watches.
+    private async Task<Lobby> RemoveWatchedPlayerAsync(int observerVersion = 1)
+    {
+        Lobby lobby = await StartAsync(1, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
+        MatchRefereeCapabilities.Set(m_sockets[98109], observerVersion);
+        Disconnect(98103);
+        for (int second = 0; second <= Budget; second++)
+        {
+            if (Removed(lobby).Count == 0)
+                Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103)));
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98109));
+            Tick();
+        }
+        Assert.Equal([98103L], Removed(lobby));
+        return lobby;
+    }
+
+    [Fact]
+    public async Task AnObserverHearsARemovalUntilItDroppedThePlayer()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        MatchRefereeNotice notice = Assert.Single(delivery!.Notices);
+        Assert.Equal(98109, notice.Session.m_UserID);
+        Assert.Equal((long)MatchID, notice.Event.MatchId);
+        Assert.Equal([98103L], notice.Event.Removed);
+        Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102)));
+    }
+
+    [Fact]
+    public async Task AnObserverThatLosesOnlyThePlayersKeepsItsOwnTimers()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        Assert.Null(await ReportAsync(lobby, 98109, Silent(98101), Silent(98102)));
+        Assert.Equal([98103L], Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverHearsARemovalAfterARestart()
+    {
+        Lobby restored = Restore(RoundTrip(await RemoveWatchedPlayerAsync()));
+        Connect(restored, 98109, 1);
+        MatchRefereeDelivery? delivery = await ReportAsync(restored, 98109, Ok(98101), Ok(98102), Silent(98103));
+        Assert.Equal([98103L], Assert.Single(delivery!.Notices).Event.Removed);
+    }
+
+    [Fact]
+    public async Task OnlyACurrentObserverOfTheMatchHearsARemoval()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync();
+        RealtimeConnection old = m_sockets[98109];
+        Connect(lobby, 98109, 1);
+        ReportMatchHealthRequest request = new() { MatchId = (long)MatchID, Frame = m_frame, Peers = [Silent(98103)] };
+        Assert.Null(await lobby.ReportMatchHealthAsync(m_sessions[98109], old, request));
+        Lobby other = Restore(Live((98110, 0)));
+        Connect(other, 98110, 1);
+        Assert.Null(await ReportAsync(lobby, 98110, Silent(98103)));
+    }
+
+    [Fact]
+    public async Task AnObserverWithoutARefereeVersionHearsNothing()
+    {
+        Lobby lobby = await RemoveWatchedPlayerAsync(observerVersion: 0);
+        Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103)));
+    }
+
+    private Task<Lobby> StartWatchedAsync() => StartAsync(2, (98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide));
+
+    private static MatchPeerHealth OnBridge(Lobby lobby, long self, long peer, bool ready = false) =>
+        new() { UserId = peer, BridgeAttempt = Bridges(lobby).AttemptFor(self, peer), RouteReady = ready };
+
+    private static bool MayRelay(Lobby lobby, long from, long to, RealtimeConnection source) =>
+        (bool)typeof(Lobby).GetMethod("BridgeAuthorizedLocked", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(lobby, [(long)MatchID, from, to, Bridges(lobby).AttemptFor(from, to), source, null, null])!;
+
+    [Theory]
+    [InlineData(98109, 98103)]
+    [InlineData(98103, 98109)]
+    public async Task AnObserverAndAPlayerThatLoseEachOtherGetABridge(long reporter, long lost)
+    {
+        Lobby lobby = await StartWatchedAsync();
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, reporter, Ok(98101), Ok(98102), Silent(lost));
+        int attempt = Bridges(lobby).AttemptFor(98103, 98109);
+        Assert.True(attempt > 0);
+        foreach (long user in new[] { reporter, lost })
+            Assert.Equal(attempt, Assert.Single(EventFor(delivery, user)!.Bridges!).Attempt);
+        Assert.Contains((98109L, "StartSignalling"), m_events);
+        Assert.Contains((98103L, "StartSignalling"), m_events);
+        Assert.True(MayRelay(lobby, 98103, 98109, m_sockets[98103]));
+        Assert.True(MayRelay(lobby, 98109, 98103, m_sockets[98109]));
+
+        // Reports of the others keep the bridge open.
+        await ReportAsync(lobby, 98101, Ok(98102), Ok(98103), Ok(98109));
+        Assert.Equal(attempt, Bridges(lobby).AttemptFor(98103, 98109));
+    }
+
+    [Fact]
+    public async Task ABridgeToAnObserverClosesOnceBothHaveARoute()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), OnBridge(lobby, 98109, 98103, ready: true));
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), OnBridge(lobby, 98103, 98109, ready: true));
+        Assert.Empty(Bridges(lobby).Open);
+        Assert.Empty(EventFor(delivery, 98109)!.Bridges!);
+        Assert.Empty(EventFor(delivery, 98103)!.Bridges!);
+    }
+
+    [Fact]
+    public async Task AnObserverThatMissedABridgeChangeHearsItAgain()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Silent(98109));
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Ok(98103));
+        Assert.Single(EventFor(delivery, 98109)!.Bridges!);
+        Assert.Null(await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), OnBridge(lobby, 98109, 98103)));
+    }
+
+    [Fact]
+    public async Task ABridgedObserverHasNoSayInARemoval()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        for (int second = 0; second <= 120; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+            await ReportAsync(lobby, 98102, Ok(98101), Ok(98103), Ok(98109));
+            await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Ok(98109));
+            Tick();
+        }
+        Assert.True(Bridges(lobby).IsOpen(98103, 98109));
+        await SendBridgedAsync(lobby, 98103, 98109, Proof(98103, 2, 700));
+        Assert.Null(VerifiedFrame(lobby, 98103, 98109));
+        Assert.Empty(Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverDoesNotChangeWhenPlayersGetABridge()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        await ReportAsync(lobby, 98101, Silent(98102), Silent(98103), Ok(98109));
+        Assert.Empty(Bridges(lobby).Open);
+        Lobby duel = await StartAsync(2, (98101, 0), (98102, 1), (98109, ObserverSide));
+        await ReportAsync(duel, 98101, Silent(98102), Silent(98109));
+        Assert.True(Bridges(duel).IsOpen(98101, 98102));
+    }
+
+    [Theory]
+    [InlineData("left")]
+    [InlineData("version")]
+    [InlineData("player version")]
+    [InlineData("offline")]
+    public async Task OnlyASeatedCurrentObserverGetsABridge(string kind)
+    {
+        Lobby lobby = await StartWatchedAsync();
+        if (kind == "left")
+        {
+            LobbyLive live = Live((98101, 0), (98102, 1), (98103, 2));
+            live.EverMembers!.Add(98109);
+            lobby = Restore(live);
+            foreach (long user in new[] { 98101L, 98102L, 98103L }) Connect(lobby, user, 2);
+            await lobby.InitializeMatchRefereeAsync();
+        }
+        if (kind == "version") MatchRefereeCapabilities.Set(m_sockets[98109], 1);
+        if (kind == "player version")
+        {
+            lobby = Restore(Live((98101, 0), (98102, 1), (98103, 2), (98109, ObserverSide)));
+            foreach (long user in new[] { 98101L, 98102L, 98103L }) Connect(lobby, user, user == 98101 ? 0 : 2);
+            Connect(lobby, 98109, 2);
+            await lobby.InitializeMatchRefereeAsync();
+        }
+        if (kind == "offline") Disconnect(98109);
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        await ReportAsync(lobby, 98103, Ok(98101), Ok(98102), Silent(98109));
+        Assert.Empty(Bridges(lobby).Open);
+    }
+
+    [Fact]
+    public async Task ARemovalClosesTheBridgeOfTheObserver()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        Assert.True(Bridges(lobby).IsOpen(98103, 98109));
+        Disconnect(98103);
+        for (int second = 0; second <= Budget; second++)
+        {
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98109));
+            Tick();
+        }
+        Assert.Equal([98103L], Removed(lobby));
+        MatchRefereeDelivery? delivery = await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103));
+        Assert.Equal([98103L], EventFor(delivery, 98109)!.Removed);
+        Assert.Empty(EventFor(delivery, 98109)!.Bridges!);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task AVoteNeedsTheSeatedObserverWhileItIsConnected(bool observerVotes, bool observerGone, bool removed)
+    {
+        Lobby lobby = await StartWatchedAsync();
+        MatchPeerHealth vote = Silent(98103) with { Voted = true };
+        Disconnect(98103);
+        if (observerGone) Disconnect(98109);
+        await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), observerVotes ? vote : Silent(98103));
+        await ReportAsync(lobby, 98101, Ok(98102), vote, Ok(98109));
+        await ReportAsync(lobby, 98102, Ok(98101), vote, Ok(98109));
+        Assert.Equal(removed ? [98103L] : [], Removed(lobby));
+    }
+
+    [Fact]
+    public async Task AnObserverAloneCannotVoteAPlayerOut()
+    {
+        Lobby lobby = await StartWatchedAsync();
+        Disconnect(98103);
+        for (int second = 0; second < 30; second++)
+        {
+            await ReportAsync(lobby, 98109, Ok(98101), Ok(98102), Silent(98103) with { Voted = true });
+            await ReportAsync(lobby, 98101, Ok(98102), Silent(98103), Ok(98109));
+            await ReportAsync(lobby, 98102, Ok(98101), Silent(98103), Ok(98109));
+            Tick();
+        }
+        Assert.Empty(Removed(lobby));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

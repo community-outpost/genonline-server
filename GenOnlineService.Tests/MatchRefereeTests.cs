@@ -38,6 +38,108 @@ public class MatchRefereeTests
         Assert.Equal(new long[] { 3 }, board.Report(1, 0, [Peer(2), Peer(3, true)], Three, connected, Start.AddSeconds(46)));
     }
 
+    private static MatchPeerHealth Vote(long id, bool silent = true) => Peer(id, silent) with { Voted = true };
+
+    [Fact]
+    public void AVoteOfEveryoneElseRemovesAGonePlayerAtOnce()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1, 2];
+        Assert.Empty(board.Report(1, 0, [Peer(2), Vote(3)], Three, connected, Start)!);
+        Assert.Equal([3L], board.Report(2, 0, [Peer(1), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+        Assert.Single(board.Decisions);
+    }
+
+    [Fact]
+    public void AVoteInATwoPlayerMatchRemovesTheGoneOpponentAtOnce()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> two = [1, 2];
+        Assert.Equal([2L], board.Report(1, 0, [Vote(2)], two, new HashSet<long> { 1 }, Start)!);
+    }
+
+    [Theory]
+    [InlineData("one vote missing")]
+    [InlineData("still connected")]
+    [InlineData("still heard by one")]
+    [InlineData("old vote")]
+    [InlineData("vote without silence")]
+    public void AnIncompleteVoteKeepsTheLossBudget(string kind)
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = kind == "still connected" ? [1, 2, 3] : [1, 2];
+        for (int second = 0; second < 30; second++)
+        {
+            DateTimeOffset now = Start.AddSeconds(second);
+            bool speaks = kind != "old vote" || second == 0;
+            if (speaks) board.Report(1, 0, [Peer(2), Vote(3, kind != "vote without silence")], Three, connected, now);
+            if (kind == "old vote" && second < 6) continue;
+            MatchPeerHealth other = kind switch
+            {
+                "one vote missing" => Peer(3, true),
+                "still heard by one" => Vote(3, false),
+                _ => Vote(3)
+            };
+            board.Report(2, 0, [Peer(1), other], Three, connected, now);
+        }
+        Assert.Empty(board.Removed);
+    }
+
+    [Fact]
+    public void AVoteRemovesEveryGonePlayerItNames()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> four = [1, 2, 3, 4];
+        HashSet<long> connected = [1, 2];
+        board.Report(1, 0, [Peer(2), Vote(3), Vote(4)], four, connected, Start);
+        Assert.Equal([3L, 4L], board.Report(2, 0, [Peer(1), Vote(3), Vote(4)], four, connected, Start)!);
+    }
+
+    [Fact]
+    public void TheLastConnectedPlayerVotesOutEveryGonePlayer()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1];
+        Assert.Empty(board.Report(1, 0, [Peer(2, true), Peer(3, true)], Three, connected, Start)!);
+        Assert.Equal([2L, 3L], board.Report(1, 0, [Vote(2), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+    }
+
+    [Fact]
+    public void PlayersWhoLostEachOtherStillVoteOutAGonePlayer()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1, 2];
+        Assert.Empty(board.Report(1, 0, [Peer(2, true), Vote(3)], Three, connected, Start)!);
+        Assert.Equal([3L], board.Report(2, 0, [Peer(1, true), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+    }
+
+    [Fact]
+    public void AnObserverMustVoteToo()
+    {
+        MatchRefereeBoard board = new(100);
+        HashSet<long> connected = [1, 2];
+        HashSet<long> observers = [9];
+        IReadOnlyList<long> Both(int second)
+        {
+            board.Report(1, 0, [Peer(2), Vote(3)], Three, connected, Start.AddSeconds(second), observers: observers);
+            return board.Report(2, 0, [Peer(1), Vote(3)], Three, connected, Start.AddSeconds(second), observers: observers)!;
+        }
+        Assert.Empty(Both(0));
+        board.ObserverVotes(9, [Peer(1), Peer(2), Peer(3, true)], Start.AddSeconds(1));
+        Assert.Empty(Both(1));
+        board.ObserverVotes(9, [Peer(1), Peer(2), Vote(3)], Start.AddSeconds(2));
+        Assert.Equal([3L], Both(2));
+    }
+
+    [Fact]
+    public void AVoteAfterARestoreWaitsForTheReportsOfEveryPlayer()
+    {
+        MatchRefereeBoard board = MatchRefereeBoard.Restore(100, [], [], Start);
+        HashSet<long> connected = [1, 2];
+        Assert.Empty(board.Report(1, 0, [Peer(2), Vote(3)], Three, connected, Start)!);
+        Assert.Equal([3L], board.Report(2, 0, [Peer(1), Vote(3)], Three, connected, Start.AddSeconds(1))!);
+    }
+
     [Fact]
     public void ResumedGameplayCancelsPendingRemoval()
     {
