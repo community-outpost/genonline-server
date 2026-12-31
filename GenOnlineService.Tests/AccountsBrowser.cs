@@ -242,6 +242,8 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.AppealService Appeals(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, AppealRows, new SanctionRepository(new SanctionEvidenceRepository()), CaseRows, Sanctions(factory), AccessControl.Shared);
 
+	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository());
+
 	public static readonly FeedbackRepository FeedbackRows = new();
 	public static readonly FeedbackRateLimiter FeedbackLimiter = new();
 

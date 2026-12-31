@@ -16,25 +16,25 @@ public class NeverStartedMatchTests
 	[Fact]
 	public void AMatchThatEndedAtOnceWithoutADurationNeverStarted()
 	{
-		Assert.True(MatchHistory.NeverStarted(Members(Player(5), Player(6)), TimeSpan.FromMilliseconds(300)));
+		Assert.True(MatchOutcomes.NeverStarted(Members(Player(5), Player(6)), TimeSpan.FromMilliseconds(300)));
 	}
 
 	[Fact]
 	public void AnySavedDurationMeansTheGameRan()
 	{
-		Assert.False(MatchHistory.NeverStarted(Members(Player(5, duration: 2), Player(6)), TimeSpan.FromMilliseconds(300)));
+		Assert.False(MatchOutcomes.NeverStarted(Members(Player(5, duration: 2), Player(6)), TimeSpan.FromMilliseconds(300)));
 	}
 
 	[Fact]
 	public void AMatchThatLastedLongerThanTheWindowIsDecidedNormally()
 	{
-		Assert.False(MatchHistory.NeverStarted(Members(Player(5), Player(6)), MatchHistory.NeverStartedWindow));
+		Assert.False(MatchOutcomes.NeverStarted(Members(Player(5), Player(6)), MatchOutcomes.NeverStartedWindow));
 	}
 
 	[Fact]
 	public void AnObserverDurationDoesNotCount()
 	{
-		Assert.True(MatchHistory.NeverStarted(Members(Player(5), Player(6), Player(7, duration: 30, side: Constants.OBSERVER_SIDE_VALUE)), TimeSpan.FromSeconds(1)));
+		Assert.True(MatchOutcomes.NeverStarted(Members(Player(5), Player(6), Player(7, duration: 30, side: Constants.OBSERVER_SIDE_VALUE)), TimeSpan.FromSeconds(1)));
 	}
 
 	private const long Alice = 5;
@@ -77,7 +77,7 @@ public class NeverStartedMatchTests
 		lobby.TimeMemberLeft[Alice] = DateTime.UtcNow;
 		lobby.TimeMemberLeft[Bob] = DateTime.UtcNow.AddMilliseconds(300);
 
-		await MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+		await ProbeServices.Results.FinishAsync(db, lobby);
 
 		Assert.All(await db.MatchPlayers.Where(p => p.MatchId == matchID).Select(p => p.Result).ToListAsync(), Assert.Null);
 		Assert.NotNull(await db.Matches.Where(m => m.Id == matchID).Select(m => m.FinishedAt).SingleAsync());

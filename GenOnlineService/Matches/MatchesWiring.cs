@@ -29,6 +29,7 @@ namespace GenOnlineService
 			services.TryAddSingleton<MatchFileRepository>();
 			services.TryAddSingleton<MatchPublicationRepository>();
 			services.TryAddSingleton<MatchEventRepository>();
+			services.TryAddSingleton<MatchResultService>();
 			return services;
 		}
 	}

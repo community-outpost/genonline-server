@@ -178,5 +178,14 @@ namespace Database
 
 			return results;
 		}
+
+		// The new points of a player in one period, and the match added to its wins or losses
+		public static Task<int> AddResult(AppDbContext db, string game, long userId, string period, DateOnly start, int points, int wins, int losses) =>
+			db.LeaderboardEntries
+				.Where(x => x.Game == game && x.UserId == userId && x.Period == period && x.PeriodStart == start)
+				.ExecuteUpdateAsync(s => s
+					.SetProperty(x => x.Points, points)
+					.SetProperty(x => x.Wins, x => x.Wins + wins)
+					.SetProperty(x => x.Losses, x => x.Losses + losses));
 	}
 }

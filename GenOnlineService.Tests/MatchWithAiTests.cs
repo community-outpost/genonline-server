@@ -67,8 +67,8 @@ public class MatchWithAiTests
 	[InlineData("generals", true, false, false)]
 	public void AMatchWithAiReachesNoLadderOrRating(string game, bool hasAi, bool published, bool rated)
 	{
-		Assert.Equal(published, MatchHistory.PublishesExternally(game, hasAi));
-		Assert.Equal(rated, MatchHistory.RatesLocally(game, hasAi));
+		Assert.Equal(published, MatchOutcomes.PublishesExternally(game, hasAi));
+		Assert.Equal(rated, MatchOutcomes.RatesLocally(game, hasAi));
 	}
 
 	[ProbeTheory]
@@ -128,39 +128,78 @@ public class MatchWithAiTests
 	[Fact]
 	public void WithoutAiTheTimestampsDecide()
 	{
-		Assert.Null(MatchHistory.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob)), Reported((Alice, false), (Bob, false))));
+		Assert.Null(MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob)), Reported((Alice, false), (Bob, false))));
 	}
 
 	[Fact]
 	public void HumansWhoAllLostToTheOnlyAiSideGiveItTheWin()
 	{
-		Assert.Equal([2, 3], MatchHistory.WinnersAgainstAi(Members(H(0, Alice, team: 0), H(1, Bob, team: 0), A(2, team: 1), A(3, team: 1)), Reported((Alice, false), (Bob, false)))!.Order());
+		Assert.Equal([2, 3], MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice, team: 0), H(1, Bob, team: 0), A(2, team: 1), A(3, team: 1)), Reported((Alice, false), (Bob, false)))!.Order());
 		// opposing humans who both lost were beaten by the AI too
-		Assert.Equal([2], MatchHistory.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob), A(2)), Reported((Alice, false), (Bob, false)))!);
+		Assert.Equal([2], MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob), A(2)), Reported((Alice, false), (Bob, false)))!);
 	}
 
 	[Fact]
 	public void HumansOnOneSideNeverWinWithoutAReportedWin()
 	{
 		var members = Members(H(0, Alice, team: 0), H(1, Bob, team: 0), A(2, team: 1));
-		Assert.Empty(MatchHistory.WinnersAgainstAi(members, Reported())!);
-		Assert.Empty(MatchHistory.WinnersAgainstAi(members, Reported((Alice, false)))!);
+		Assert.Empty(MatchOutcomes.WinnersAgainstAi(members, Reported())!);
+		Assert.Empty(MatchOutcomes.WinnersAgainstAi(members, Reported((Alice, false)))!);
 	}
 
 	[Fact]
 	public void NobodyWinsWhenTheWinningAiCannotBeTold()
 	{
 		// two AI sides, and an AI that only played on the humans' own team
-		Assert.Empty(MatchHistory.WinnersAgainstAi(Members(H(0, Alice), A(1), A(2)), Reported((Alice, false)))!);
-		Assert.Empty(MatchHistory.WinnersAgainstAi(Members(H(0, Alice, team: 0), H(1, Bob, team: 0), A(2, team: 0)), Reported((Alice, false), (Bob, false)))!);
+		Assert.Empty(MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice), A(1), A(2)), Reported((Alice, false)))!);
+		Assert.Empty(MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice, team: 0), H(1, Bob, team: 0), A(2, team: 0)), Reported((Alice, false), (Bob, false)))!);
 	}
 
 	[Fact]
 	public void OpposingHumansWithAMissingReportStillCompareTimestamps()
 	{
-		Assert.Null(MatchHistory.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob), A(2)), Reported((Alice, false))));
+		Assert.Null(MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob), A(2)), Reported((Alice, false))));
 		// an observer is no player: the one human left shares a side with nobody
-		Assert.Empty(MatchHistory.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob, side: Constants.OBSERVER_SIDE_VALUE), A(2)), Reported())!);
+		Assert.Empty(MatchOutcomes.WinnersAgainstAi(Members(H(0, Alice), H(1, Bob, side: Constants.OBSERVER_SIDE_VALUE), A(2)), Reported())!);
+	}
+
+	// Without a report that names a winner, who left last decides; a player who conceded or a desync overrules that
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task WithoutAReportedWinTheLastToLeaveWins(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		DateTime at = DateTime.UtcNow;
+
+		async Task<string> Decide(Action<Lobby> happened, Func<ulong, Task>? reported = null, params LobbyMemberLive[] players)
+		{
+			Lobby lobby = LobbyOf(null, players.Length > 0 ? players : [Human(0, Alice), Human(1, Bob)]);
+			ulong matchID = await Start(db, lobby);
+			if (reported != null) await reported(matchID);
+			happened(lobby);
+			await ProbeServices.Results.DetermineLobbyWinnerIfNotPresent(db, lobby);
+			return String.Join(' ', await db.MatchPlayers.Where(p => p.MatchId == (long)matchID).OrderBy(p => p.Slot).Select(p => p.Result).ToListAsync());
+		}
+
+		Assert.Equal("loss win", await Decide(lobby => { lobby.TimeMemberLeft[Alice] = at; lobby.TimeMemberLeft[Bob] = at.AddSeconds(5); }));
+		// the drop during the game counts, not when the player was removed from the lobby
+		Assert.Equal("loss win", await Decide(lobby =>
+		{
+			lobby.TimePlayerAbandonedIngame[Alice] = at;
+			lobby.TimeMemberLeft[Alice] = at.AddMinutes(9);
+			lobby.TimeMemberLeft[Bob] = at.AddSeconds(5);
+		}));
+		Assert.Equal("win loss", await Decide(lobby => { lobby.RecordPlayerOutcome(Bob, false); lobby.TimeMemberLeft[Bob] = at.AddSeconds(5); }));
+		Assert.Equal("loss loss", await Decide(_ => { }));
+		Assert.Equal("loss loss", await Decide(lobby => lobby.TimeMemberLeft[Bob] = at, async matchID =>
+		{
+			await new MatchRepository().CommitPlayerOutcome(db, 0, matchID, 2, 0, 0, 0, 0, 0, 0, 0, true, true, 60);
+			await new MatchRepository().CommitPlayerOutcome(db, 1, matchID, 3, 0, 0, 0, 0, 0, 0, 0, false, true, 60);
+		}));
+		Assert.Equal("win loss win loss", await Decide(lobby => { lobby.TimeMemberLeft[Alice] = at.AddSeconds(5); lobby.TimeMemberLeft[Bob] = at; }, null,
+			Human(0, Alice, team: 0), Human(1, Bob, team: 1), Human(2, 900001, team: 0), Human(3, 900002, team: 1)));
 	}
 
 	[ProbeTheory]
@@ -178,7 +217,7 @@ public class MatchWithAiTests
 		lobby.TimeMemberLeft[Alice] = DateTime.UtcNow.AddMinutes(-5);
 		lobby.TimeMemberLeft[Bob] = DateTime.UtcNow;
 
-		await MatchHistory.DetermineLobbyWinnerIfNotPresent(db, lobby);
+		await ProbeServices.Results.DetermineLobbyWinnerIfNotPresent(db, lobby);
 
 		Dictionary<short, string?> results = await db.MatchPlayers.Where(p => p.MatchId == matchID).ToDictionaryAsync(p => p.Slot, p => p.Result);
 		Assert.Equal(MatchResults.Loss, results[0]);
@@ -198,7 +237,7 @@ public class MatchWithAiTests
 		long matchID = (long)await Start(db, lobby);
 		await new MatchRepository().UpdateMatchHistorySetWinFlag(db, (ulong)matchID, 0, true);
 
-		await MatchHistory.DetermineLobbyWinnerIfNotPresent(db, lobby);
+		await ProbeServices.Results.DetermineLobbyWinnerIfNotPresent(db, lobby);
 
 		Dictionary<short, string?> results = await db.MatchPlayers.Where(p => p.MatchId == matchID).ToDictionaryAsync(p => p.Slot, p => p.Result);
 		Assert.Equal((MatchResults.Win, MatchResults.Win, MatchResults.Loss), (results[0], results[1], results[2]));

@@ -97,7 +97,7 @@ public class EarlyPublicationTests
 		new MatchdataMemberModel { user_id = 100, team = team, won = won, side = side, desynced = desynced };
 
 	private static bool Decided(params MatchdataMemberModel[] slots) =>
-		Database.MatchHistory.IsDecidedByReports(slots.Select((m, i) => (i, m)).ToDictionary(p => p.i, p => p.m));
+		MatchOutcomes.IsDecidedByReports(slots.Select((m, i) => (i, m)).ToDictionary(p => p.i, p => p.m));
 
 	// Reports that leave the winner open are settled by who left first, which only the lobby's deletion knows
 	[Fact]

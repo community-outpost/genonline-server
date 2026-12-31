@@ -165,7 +165,7 @@ namespace GenOnlineService
 					throw new InvalidOperationException($"MatchHistory entry not found for match ID {item.MatchId}.");
 
 				// A match of a game that the external leaderboard no longer rates is dropped
-				if (!Database.MatchHistory.PublishesExternally(matchEntry.game, hasAi: false))
+				if (!MatchOutcomes.PublishesExternally(matchEntry.game, hasAi: false))
 				{
 					_logger.LogInformation("Match {MatchId} of game {Game} is not published to the external leaderboard, which does not rate that game", item.MatchId, matchEntry.game);
 					await using AppDbContext skipDb = await _dbFactory.CreateDbContextAsync(stoppingToken);

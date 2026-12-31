@@ -49,12 +49,12 @@ public class StandingsReadTests
 			.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
 			.AddInterceptors(new FailingStandingsRead()).Options))
 		{
-			await Assert.ThrowsAnyAsync<Exception>(() => Database.MatchHistory.FinalizeAndScheduleExternalPublication(failing, lobby));
+			await Assert.ThrowsAnyAsync<Exception>(() => ProbeServices.Results.FinishAsync(failing, lobby));
 		}
 		Assert.All(await Standings(), entry => Assert.Equal((1700, 30, 10), (entry.Points, entry.Wins, entry.Losses)));
 
 		// The same update with a working read counts the match, so the check above saw a real update
-		await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, lobby);
+		await ProbeServices.Results.FinishAsync(db, lobby);
 		Assert.All(await Standings(), entry => Assert.Equal(entry.UserId == winner ? (true, 31, 10) : (false, 30, 11), (entry.Points > 1700, entry.Wins, entry.Losses)));
 
 		async Task<List<LeaderboardEntry>> Standings()

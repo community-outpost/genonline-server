@@ -223,7 +223,7 @@ public class PlayerStatsFromMatchesTests
 	private static async Task Finish(ProbeDatabase probe, long matchId)
 	{
 		await using AppDbContext db = probe.Open();
-		await Database.MatchHistory.FinalizeAndScheduleExternalPublication(db, FinishedLobby(matchId));
+		await ProbeServices.Results.FinishAsync(db, FinishedLobby(matchId));
 	}
 
 	[ProbeTheory]
