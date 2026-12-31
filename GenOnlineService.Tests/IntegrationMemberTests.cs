@@ -69,6 +69,8 @@ public class IntegrationMemberRouteTests
 	}
 }
 
+// Reloads the process-wide client registry from its own database, so it never runs beside tests that sign in
+[Collection(AdminAreaCollection.Name)]
 public class IntegrationMemberProbeTests
 {
 	private sealed class OneContextFactory(ProbeDatabase probe) : IDbContextFactory<AppDbContext>
