@@ -29,7 +29,7 @@ namespace GenOnlineService.Tests
 		private const int TableReadsLeft = 87;
 
 		// The columns already split into repository, service and API: their controllers reach the database only through the service
-		private static readonly string[] s_layeredColumns = ["Flags", "Playlists", "Integrations", "Social", "TextRules", "Rooms", "Chat", "Clans"];
+		private static readonly string[] s_layeredColumns = ["Flags", "Playlists", "Integrations", "Social", "TextRules", "Rooms", "Chat", "Clans", "Matches"];
 
 		private static (string Service, string[] Sources) ServiceSources()
 		{

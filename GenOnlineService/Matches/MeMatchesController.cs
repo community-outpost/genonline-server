@@ -23,7 +23,6 @@ using GenOnlineService.OpenApi;
 using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
@@ -138,11 +137,11 @@ namespace GenOnlineService.Rest
 
 		private static readonly MatchFeedFilter s_noFilter = new MatchFeedFilter();
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly MatchReadService m_matches;
 
-		public MeMatchesController(IDbContextFactory<AppDbContext> dbFactory)
+		public MeMatchesController(MatchReadService matches)
 		{
-			m_dbFactory = dbFactory;
+			m_matches = matches;
 		}
 
 		[EndpointSummary("Lists the finished matches of the caller, newest finished first.")]
@@ -177,9 +176,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(MatchFeedCodes.InvalidCursor);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(HttpContext.RequestAborted);
-			MatchFeedPage page = await Database.MatchHistory.GetMatchFeed(db, query, HttpContext.RequestAborted);
-			IReadOnlyDictionary<long, int> tags = await MatchesController.TagsOf(db, page.Matches.SelectMany(MatchResponse.UserIdsOf));
+			(MatchFeedPage page, IReadOnlyDictionary<long, int> tags) = (await m_matches.FeedAsync(query, null, HttpContext.RequestAborted))!;
 			return RestResults.Ok(new MyMatchesResponse
 			{
 				Matches = page.Matches.Select(entry => MyMatchResponse.Of(entry, tags, me)).ToArray(),

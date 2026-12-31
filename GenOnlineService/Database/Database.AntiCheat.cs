@@ -521,6 +521,5 @@ namespace Database
 		public static Task FlagAccountForReview_SuspectProbes(AppDbContext db, Int64 userId, ulong matchId, string reason) => s_antiCheat.FlagAccountForReview_SuspectProbes(db, userId, matchId, reason);
 		public static Task<bool> FlagAccountForReview_IllegalRequest(AppDbContext db, AnticheatIllegalRequest report) => s_antiCheat.FlagAccountForReview_IllegalRequest(db, report);
 		public static Task<bool> RecordEacEvent(AppDbContext db, EacEventReport report) => s_antiCheat.RecordEacEvent(db, report);
-		public static Task<List<AntiCheatReviewRow>> ModulesOfMatch(AppDbContext db, long matchID, IReadOnlyCollection<long> userIDs, CancellationToken cancellationToken = default) => s_antiCheat.ModulesOfMatch(db, matchID, userIDs, cancellationToken);
 	}
 }

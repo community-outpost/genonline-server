@@ -28,7 +28,7 @@ public class MatchSessionTests
 		public Task<bool> ExtendAsync(MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken) => Task.FromResult(true);
 	}
 
-	private static async Task<long> AddUser(AppDbContext db, string name)
+	internal static async Task<long> AddUser(AppDbContext db, string name)
 	{
 		var user = new User { Username = name, UsernameNormalized = NameNormalizer.Normalize(name), NameTag = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
 		db.Users.Add(user);
@@ -38,7 +38,7 @@ public class MatchSessionTests
 	}
 
 	// A game client sign-in as the service writes it: machine, registration, then the session event of the connection
-	private static async Task<long> StartSession(AppDbContext db, long userID, string authorization, string address, string guid = Guid)
+	internal static async Task<long> StartSession(AppDbContext db, long userID, string authorization, string address, string guid = Guid)
 	{
 		long? machine = await UserDevices.RegisterUserDevice(db, userID, guid, Mac, Volume, address);
 		db.Set<OpenIddictEntityFrameworkCoreAuthorization>().Add(new OpenIddictEntityFrameworkCoreAuthorization { Id = authorization, Subject = userID.ToString(), Status = "valid", Type = "permanent", CreationDate = DateTime.UtcNow });
@@ -190,7 +190,7 @@ public class MatchSessionTests
 		MatchAnticheatState state = await new MatchRepository().LoadAnticheatStateAsync(db, required);
 		Assert.True(state.RequireAnticheat);
 
-		MatchResponse response = MatchesController.WithAnticheat(new MatchResponse { Slots = [new MatchSlot { UserId = second }, new MatchSlot(), new MatchSlot { UserId = first }] }, state);
+		MatchResponse response = MatchReadService.WithAnticheat(new MatchResponse { Slots = [new MatchSlot { UserId = second }, new MatchSlot(), new MatchSlot { UserId = first }] }, state);
 		Assert.True(response.RequireAnticheat);
 		Assert.Equal(("genonline_zerohour", (uint?)1, (int?)3), (response.Slots[2].ClientId, response.Slots[2].ExeCrc, response.Slots[2].AnticheatId));
 		Assert.Null(response.Slots[0].AnticheatId);

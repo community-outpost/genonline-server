@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace GenOnlineService.Tests;
@@ -43,12 +44,12 @@ public class MatchesLegacyHttpTests
 			Task.FromResult(permissions.Select(PermissionPolicies.For).Contains(policyName) ? AuthorizationResult.Success() : AuthorizationResult.Failed());
 	}
 
-	internal static MatchesController Controller(ProbeDatabase probe, string path, string query)
+	internal static MatchesController Controller(ProbeDatabase probe, string path, string query, params string[] permissions)
 	{
-		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1")], "test")) };
+		DefaultHttpContext http = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider(), User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "1")], "test")) };
 		http.Request.Path = path;
 		http.Request.QueryString = new QueryString(query);
-		return new MatchesController(new OneContextFactory(probe), new Grants(Permissions.MatchHistoryRead)) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return new MatchesController(ProbeServices.MatchReads(new OneContextFactory(probe)), new Grants(permissions.Length == 0 ? [Permissions.MatchHistoryRead] : permissions)) { ControllerContext = new ControllerContext { HttpContext = http } };
 	}
 
 	internal static (int Status, JsonElement Body) Read(IActionResult result) => result switch

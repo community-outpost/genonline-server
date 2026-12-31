@@ -583,11 +583,6 @@ namespace Database
 
 		// The whole keyed hash in hex, the device key the investigation search takes; never the raw value
 		public static string KeyOf(byte[] valueHmac) => Convert.ToHexString(valueHmac).ToLowerInvariant();
-
-		// shortcut: the queries live on InspectionRepository; this forwards for the match page, gone when the matches take repositories
-		private static readonly InspectionRepository s_inspection = new();
-
-		public static Task<Dictionary<long, MatchSession>> GetMatchSessions(AppDbContext db, long matchID, CancellationToken cancellationToken = default) => s_inspection.GetMatchSessions(db, matchID, cancellationToken);
 	}
 
 	// Devices are kept 90 days after they were last seen, or for as long as a ban on their account lasts (to find ban

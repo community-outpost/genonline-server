@@ -171,8 +171,8 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 
 			// a player named by text: every account of that name, or of that name and tag; a name of nobody lists nothing
-			List<long>? actors = query!.Actor == null ? null : await Database.StaffMatchLists.PlayersNamed(db, query.Actor);
-			List<long>? targets = query.Target == null ? null : await Database.StaffMatchLists.PlayersNamed(db, query.Target);
+			List<long>? actors = query!.Actor == null ? null : await Database.Users.PlayersNamed(db, query.Actor);
+			List<long>? targets = query.Target == null ? null : await Database.Users.PlayersNamed(db, query.Target);
 			int limit = page is OffsetPage wanted ? wanted.Skip + wanted.PerPage + 1 : query.PerPage;
 			List<AuditLogEntry> rows = actors is { Count: 0 } || targets is { Count: 0 } ? []
 				: await Database.Moderation.GetAuditEvents(db, query.ActorID, query.TargetID, query.Action, query.AfterID, limit, query.TargetKind,

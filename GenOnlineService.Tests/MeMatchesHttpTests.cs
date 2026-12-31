@@ -41,7 +41,7 @@ public class MeMatchesHttpTests
 	{
 		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, me.ToString())], "test")) };
 		http.Request.QueryString = new QueryString(query);
-		return Read(await new MeMatchesController(new OneContextFactory(probe)) { ControllerContext = new ControllerContext { HttpContext = http } }.List());
+		return Read(await new MeMatchesController(ProbeServices.MatchReads(new OneContextFactory(probe))) { ControllerContext = new ControllerContext { HttpContext = http } }.List());
 	}
 
 	internal static void Seed(AppDbContext db, long me, long other)
