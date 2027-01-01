@@ -272,11 +272,12 @@ html.dark {
   color: var(--go-color-text-muted);
 }
 
+/* a notice has two or three lines, so a row grows with its text and one line keeps the 32px */
 .dark .go-admin-menu [role="menuitem"] {
   gap: 10px;
-  height: var(--go-space-8);
-  min-height: 0;
-  padding: 0 10px;
+  height: auto;
+  min-height: var(--go-space-8);
+  padding: 6px 10px;
   border-radius: var(--go-radius-md);
   color: var(--go-color-text-secondary);
   font-size: var(--go-font-size-sm);
@@ -321,9 +322,10 @@ html.dark {
   }
 }
 
+/* the Inbox group has no label whose padding would keep it off the top bar and the next group */
 .dark [data-sidebar="content"] {
-  gap: 2px;
-  padding: 0 var(--go-space-2);
+  gap: var(--go-space-1);
+  padding: var(--go-space-2);
 }
 
 .dark [data-sidebar="footer"] {
