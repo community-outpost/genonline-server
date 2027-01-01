@@ -220,15 +220,22 @@ namespace GenOnlineService
 				.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewedAt, now), cancellationToken);
 		}
 
-		// A sign-in finding (match 0) that still waits gets no second row, but the automated rules see every one
+		// A sign-in finding (match 0) that still waits gets no second row, but the automated rules see every one.
+		// The player is locked from the check to the insert, so two sign-ins at once leave one row.
 		public async Task FlagAccountForReview_SuspectProbes(AppDbContext db, Int64 userId, ulong matchId, string reason)
 		{
 			try
 			{
-				if (matchId == 0 && await HasOpenDeviceFinding(db, userId, reason))
+				await using var transaction = matchId == 0 ? await db.Database.BeginTransactionAsync() : null;
+				if (transaction != null)
 				{
-					RaiseReport(userId, 0, AntiCheatReviewKinds.Devices);
-					return;
+					await CaseRepository.LockPlayer(db, userId, default);
+					if (await HasOpenDeviceFinding(db, userId, reason))
+					{
+						await transaction.CommitAsync();
+						RaiseReport(userId, 0, AntiCheatReviewKinds.Devices);
+						return;
+					}
 				}
 
 				db.AnticheatProbeReports.Add(new AnticheatProbeReport
@@ -240,6 +247,10 @@ namespace GenOnlineService
 				});
 
 				await db.SaveChangesAsync();
+				if (transaction != null)
+				{
+					await transaction.CommitAsync();
+				}
 				AppMetrics.RecordSecurityAction("anticheat_probe_review", "success");
 				RaiseReport(userId, (long)matchId, matchId == 0 ? AntiCheatReviewKinds.Devices : AntiCheatReviewKinds.Probes);
 			}

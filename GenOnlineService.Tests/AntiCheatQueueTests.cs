@@ -33,6 +33,43 @@ public class AntiCheatQueueTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TwoSignInsAtOnceLeaveOneFinding(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext holder = probe.Open();
+		var player = new User { Username = "Player", UsernameNormalized = "player", NameTag = 1 };
+		holder.Users.Add(player);
+		await holder.SaveChangesAsync();
+
+		// both sign-ins wait for the player, so neither has stored its finding when the other starts
+		await using var held = await holder.Database.BeginTransactionAsync();
+		await CaseRepository.LockPlayer(holder, player.ID, default);
+		await using AppDbContext first = probe.Open();
+		await using AppDbContext second = probe.Open();
+		Task signIns = Task.WhenAll(
+			Queue.FlagAccountForReview_SuspectProbes(first, player.ID, 0, HwidReason),
+			Queue.FlagAccountForReview_SuspectProbes(second, player.ID, 0, HwidReason));
+		await using AppDbContext watcher = probe.Open();
+		await UntilWaitingOnALock(watcher, 2);
+		await held.CommitAsync();
+		await signIns;
+
+		Assert.Equal(1, await watcher.AnticheatProbeReports.CountAsync());
+	}
+
+	private static async Task UntilWaitingOnALock(AppDbContext db, int connections)
+	{
+		DateTime end = DateTime.UtcNow.AddSeconds(30);
+		while (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() < connections)
+		{
+			Assert.True(DateTime.UtcNow < end, "the connections did not wait on a lock in time");
+			await Task.Delay(50);
+		}
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AMatchFindingIsKeptEveryTime(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
@@ -116,11 +153,7 @@ public class AntiCheatQueueTests
 		await using AppDbContext sweeper = probe.Open();
 		Task<int> sweep = Queue.CloseAllowedModules(sweeper, now);
 		await using AppDbContext watcher = probe.Open();
-		for (int i = 0; i < 200 && !sweep.IsCompleted; i++)
-		{
-			if (await watcher.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() > 0) break;
-			await Task.Delay(50);
-		}
+		await UntilWaitingOnALock(watcher, 1);
 		await claim.CommitAsync();
 
 		Assert.Equal(0, await sweep);
