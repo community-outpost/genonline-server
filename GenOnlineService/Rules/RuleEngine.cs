@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.EntityFrameworkCore;
 using System.Text;
 
 namespace GenOnlineService.Rules
@@ -44,39 +43,31 @@ namespace GenOnlineService.Rules
 	}
 
 	// A staff change reloads this copy at once and the others through CatalogSignals; the reconcile tick catches a missed signal
-	public static class RuleEngine
+	public sealed class RuleEngine(RuleRepository repository)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(RuleEngine));
 
-		private static RuleSet s_current = RuleSet.Empty;
+		private RuleSet m_current = RuleSet.Empty;
 
-		public static RuleSet Current => Volatile.Read(ref s_current);
+		public RuleSet Current => Volatile.Read(ref m_current);
 
-		public static async Task ReloadAsync(AppDbContext db)
+		public async Task ReloadAsync(AppDbContext db)
 		{
-			var rows = await db.AutomatedRules.AsNoTracking()
-				.Where(r => r.Enabled && r.ArchivedAt == null)
-				.OrderBy(r => r.ID)
-				.Select(r => new { r.ID, r.CurrentVersion, r.Mode })
-				.ToListAsync();
+			List<(Int64 ID, int Version, string Mode)> rows = await repository.LiveAsync(db);
 			var stamp = new StringBuilder();
-			foreach (var row in rows)
+			foreach ((Int64 ID, int Version, string Mode) row in rows)
 			{
-				stamp.Append(row.ID).Append(':').Append(row.CurrentVersion).Append(':').Append(row.Mode).Append(';');
+				stamp.Append(row.ID).Append(':').Append(row.Version).Append(':').Append(row.Mode).Append(';');
 			}
 			if (stamp.ToString() == Current.Stamp)
 			{
 				return;
 			}
 
-			List<long> ids = rows.Select(r => r.ID).ToList();
-			var documents = await db.AutomatedRuleVersions.AsNoTracking()
-				.Where(v => ids.Contains(v.RuleID))
-				.Join(db.AutomatedRules.AsNoTracking(), v => new { v.RuleID, v.Number }, r => new { RuleID = r.ID, Number = r.CurrentVersion }, (v, r) => new { v.RuleID, v.Document })
-				.ToDictionaryAsync(v => v.RuleID, v => v.Document);
+			Dictionary<long, string> documents = await repository.CurrentDocumentsOf(db, rows.Select(r => r.ID).ToList());
 
 			var compiled = new List<CompiledRule>();
-			foreach (var row in rows)
+			foreach ((Int64 ID, int Version, string Mode) row in rows)
 			{
 				if (!documents.TryGetValue(row.ID, out string? json))
 				{
@@ -84,20 +75,20 @@ namespace GenOnlineService.Rules
 				}
 				try
 				{
-					compiled.Add(CompiledRule.Compile(row.ID, row.CurrentVersion, row.Mode, RuleDocuments.Deserialize(json)));
+					compiled.Add(CompiledRule.Compile(row.ID, row.Version, row.Mode, RuleDocuments.Deserialize(json)));
 				}
 				catch (Exception ex)
 				{
 					// one rule that cannot compile stays off, the others still run
-					s_log.LogError(ex, "Automated rule {RuleId} version {Version} did not compile", row.ID, row.CurrentVersion);
+					s_log.LogError(ex, "Automated rule {RuleId} version {Version} did not compile", row.ID, row.Version);
 				}
 			}
 			Install(new RuleSet(stamp.ToString(), compiled));
 		}
 
-		public static void Install(RuleSet set)
+		private void Install(RuleSet set)
 		{
-			Volatile.Write(ref s_current, set);
+			Volatile.Write(ref m_current, set);
 			s_log.LogInformation("{Count} automated rules are live", set.Rules.Count);
 		}
 	}

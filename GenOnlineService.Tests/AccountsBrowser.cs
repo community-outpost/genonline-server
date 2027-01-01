@@ -31,6 +31,8 @@ using Xunit;
 
 namespace GenOnlineService.Tests;
 
+internal sealed record RuleParts(GenOnlineService.Rules.RuleEngine Engine, GenOnlineService.Rules.RuleEvents Events, GenOnlineService.Rules.RuleService Service, GenOnlineService.Rules.RuleRunner Runner, GenOnlineService.Rules.RulePreview Preview, GenOnlineService.Rules.RuleSweeps Sweeps);
+
 internal sealed class ProbeFactory : IDbContextFactory<AppDbContext>
 {
 	private readonly ProbeDatabase m_probe;
@@ -202,6 +204,8 @@ internal static class ProbeServices
 	public static readonly GameSessions GameSessions = new(null);
 	public static readonly ClientRegistry Clients = new(null); // knows no client
 	public static readonly AuditRepository Audit = new();
+	public static readonly GenOnlineService.Rules.RuleRepository RuleRows = new();
+	public static readonly GenOnlineService.Rules.RuleEvents RuleEvents = new(new GenOnlineService.Rules.RuleEngine(RuleRows)); // no rule is ever live
 	public static readonly ApiTokenCache TokenCache = new(new TokenRepository(), new IntegrationRepository());
 	public static readonly SanctionRepository SanctionRows = new(new SanctionEvidenceRepository());
 	public static readonly GenOnlineService.Names.DisplayNameRepository NameRows = new();
@@ -219,7 +223,7 @@ internal static class ProbeServices
 	internal static Lobby LobbyOf(GenOnlineService.Failover.LobbyLive live, LobbyRecords? records = null) => Lobby.FromLive(live, ProbeServices.Sessions, LobbyClients, records ?? NoRecords);
 	public static readonly UserRepository UserRows = new(NameRows, SanctionRows);
 	public static readonly AccessControl Access = new(new SessionRevocation(null, GameSessions, Control, Clients), GameSessions, UserRows, Sessions);
-	public static readonly DeviceRepository DeviceRows = new(new AntiCheatRepository());
+	public static readonly DeviceRepository DeviceRows = new(new AntiCheatRepository(ProbeServices.RuleEvents));
 
 	public static GenOnlineService.Rest.ChatLogService ChatLogs(ProbeDatabase probe, ChatTranslator? translator = null, LobbyManager? lobbies = null) => ChatLogs(new ProbeFactory(probe), translator, lobbies);
 
@@ -235,7 +239,7 @@ internal static class ProbeServices
 		return new(factory, Audit, LiveNames, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), Sending(factory, rooms, translator), ProbeServices.Sessions, new GenOnlineService.Realtime.RealtimeMessageNotices(), SanctionRows, TextRules(factory), lobbies);
 	}
 
-	public static GenOnlineService.TextRules.TextRuleService TextRules(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory) => new(factory, new GenOnlineService.TextRules.TextRuleRepository(Audit), Broadcasts);
+	public static GenOnlineService.TextRules.TextRuleService TextRules(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory) => new(factory, new GenOnlineService.TextRules.TextRuleRepository(Audit), Broadcasts, new GenOnlineService.Rules.RuleTextEvents(RuleEvents));
 
 	public static GenOnlineService.Realtime.ChatSending Sending(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, GenOnlineService.Rooms.RoomService rooms, ChatTranslator? translator = null)
 	{
@@ -260,13 +264,13 @@ internal static class ProbeServices
 
 	public static EvasionCheck Evasion(IDbContextFactory<AppDbContext> factory) => new(factory, Sanctions(factory), SanctionRows, CaseRows, UserRows, DeviceRows);
 
-	public static readonly CaseMediaRepository CaseMediaRows = new(new AntiCheatRepository());
-	public static readonly CaseRepository CaseRows = new(CaseMediaRows, new AntiCheatRepository());
+	public static readonly CaseMediaRepository CaseMediaRows = new(new AntiCheatRepository(ProbeServices.RuleEvents));
+	public static readonly CaseRepository CaseRows = new(CaseMediaRows, new AntiCheatRepository(ProbeServices.RuleEvents));
 	public static readonly ReporterRepository ReporterRows = new();
 
 	public static GenOnlineService.Rest.CaseService Cases(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, Audit, CaseRows, CaseMediaRows, ReporterRows, SanctionRows, Sanctions(factory), UserRows, new GenOnlineService.Names.DisplayNameRepository(), new ChatLogRepository(),
-			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository(), new MatchRepository());
+			new GenOnlineService.Realtime.RealtimeCaseNotices(), AppealRows, new AntiCheatRepository(ProbeServices.RuleEvents), new MatchRepository(), RuleRows);
 
 	public static readonly AppealRepository AppealRows = new();
 
@@ -293,7 +297,19 @@ internal static class ProbeServices
 	public static readonly MatchResultService Results = new MatchResultService(new MatchRepository(), new MatchPublicationRepository(), StatRows, RatingRows, LeaderboardRows);
 
 	public static MatchReadService MatchReads(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, Audit, new MatchRepository(), UserRows, new GenOnlineService.Names.DisplayNameRepository(), new AntiCheatRepository(), new InspectionRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()));
+		new(factory, Audit, new MatchRepository(), UserRows, new GenOnlineService.Names.DisplayNameRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), new InspectionRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()));
+
+	// The rules on their own live set, so a test that makes one live reaches no other test
+	public static RuleParts Rules(IDbContextFactory<AppDbContext> factory, int breaker = 20)
+	{
+		var engine = new GenOnlineService.Rules.RuleEngine(RuleRows);
+		var events = new GenOnlineService.Rules.RuleEvents(engine);
+		var board = new GenOnlineService.Rules.RuleSweepBoard();
+		var sources = new GenOnlineService.Rules.RuleFactSources(null!, null!);
+		var service = new GenOnlineService.Rules.RuleService(factory, Audit, Signals, RuleRows, board);
+		var runner = new GenOnlineService.Rules.RuleRunner(factory, events, engine, RuleRows, service, sources, Sanctions(factory), SanctionRows, RoleRows, new GenOnlineService.Rules.RuleLimits(TimeSpan.FromMinutes(10), breaker));
+		return new RuleParts(engine, events, service, runner, new GenOnlineService.Rules.RulePreview(factory, RuleRows, sources), new GenOnlineService.Rules.RuleSweeps(factory, Audit, RuleRows, board, runner) { Serving = () => true });
+	}
 
 	public static readonly FeedbackRepository FeedbackRows = new();
 	public static readonly FeedbackRateLimiter FeedbackLimiter = new();
@@ -304,7 +320,7 @@ internal static class ProbeServices
 		new(factory, Audit, CaseMediaRows, CaseRows, SanctionRows, UserRows, new GenOnlineService.Names.DisplayNameRepository());
 
 	// The records of lobbies that write nothing
-	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
+	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
 
 	public static readonly GenOnlineService.Catalog.CatalogSignals Signals = new(null!);
 	public static readonly GenOnlineService.Playlists.PlaylistCatalog Playlists = new(new GenOnlineService.Playlists.PlaylistRepository());

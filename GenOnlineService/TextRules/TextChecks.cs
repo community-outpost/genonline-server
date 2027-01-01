@@ -30,12 +30,14 @@ namespace GenOnlineService.TextRules
 		private readonly TextMatcher m_text = new();
 		private readonly TextMatcher m_arabizi = new();
 		private readonly List<TextTermInfo> m_literals = [];
+		private readonly Rules.RuleTextEvents? m_events;
 
 		private readonly Lazy<ChatFilterList> m_chatFilter;
 		private readonly Lazy<byte[]> m_chatFilterJson;
 
-		public TextRuleSet(IEnumerable<TextTermInfo> terms, IEnumerable<TextTermInfo> exceptions, string revision, TextDecisionTable? table = null)
+		public TextRuleSet(IEnumerable<TextTermInfo> terms, IEnumerable<TextTermInfo> exceptions, string revision, TextDecisionTable? table = null, Rules.RuleTextEvents? events = null)
 		{
+			m_events = events;
 			m_chatFilter = new Lazy<ChatFilterList>(() => ChatFilterList.Of(this));
 			m_chatFilterJson = new Lazy<byte[]>(() => ChatFilter.ToJson());
 			Terms = terms.ToList();
@@ -89,7 +91,7 @@ namespace GenOnlineService.TextRules
 			(List<TextHit> distinct, List<TextReading> readings) = Find(kind, text);
 			TextRuleFacts facts = TextRuleFacts.Of(kind, distinct);
 			TextRuleDecision decision = Table.Decide(facts);
-			Rules.RuleTextEvents.Raise(kind, decision, facts, userID);
+			m_events?.Raise(kind, decision, facts, userID);
 			return new TextCheck(kind, decision.Outcome, decision.Rule, distinct, readings, facts, decision.Message);
 		}
 

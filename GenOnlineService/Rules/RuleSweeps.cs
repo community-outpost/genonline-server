@@ -28,15 +28,15 @@ namespace GenOnlineService.Rules
 	public sealed record RulePreviewResult(int Scanned, int Matched, bool Complete, bool TimedOut, IReadOnlyList<RulePreviewHit> Players);
 
 	// Reads players in id order up to a row and a time limit, writes nothing and takes no action
-	public static class RulePreview
+	public sealed class RulePreview(IDbContextFactory<AppDbContext> dbFactory, RuleRepository repository, RuleFactSources sources)
 	{
 		public const int BatchSize = 200;
 
-		public static int MaximumPlayers { get; set; } = 5000;
-		public static TimeSpan MaximumDuration { get; set; } = TimeSpan.FromSeconds(10);
-		public static int PageSize { get; set; } = 25;
+		public const int MaximumPlayers = 5000;
+		public const int PageSize = 25;
+		public static readonly TimeSpan MaximumDuration = TimeSpan.FromSeconds(10);
 
-		public static async Task<RulePreviewResult> RunAsync(RuleEnvironment environment, RuleDocument document, CancellationToken cancellationToken = default)
+		public async Task<RulePreviewResult> RunAsync(RuleDocument document, CancellationToken cancellationToken = default)
 		{
 			CompiledRule rule = CompiledRule.Compile(0, 0, RuleModes.Watch, document);
 			string trigger = rule.Trigger;
@@ -45,11 +45,11 @@ namespace GenOnlineService.Rules
 			int scanned = 0;
 			int matched = 0;
 			long after = 0;
-			await using AppDbContext db = await environment.Factory.CreateDbContextAsync(cancellationToken);
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			DateTime now = DateTime.UtcNow;
 			while (true)
 			{
-				List<long> ids = await db.Users.AsNoTracking().Where(u => u.ID > after).OrderBy(u => u.ID).Select(u => u.ID).Take(BatchSize).ToListAsync(cancellationToken);
+				List<long> ids = await repository.PlayersAfter(db, after, BatchSize, cancellationToken);
 				if (ids.Count == 0)
 				{
 					return new RulePreviewResult(scanned, matched, Complete: true, TimedOut: false, hits);
@@ -64,7 +64,7 @@ namespace GenOnlineService.Rules
 					{
 						return new RulePreviewResult(scanned, matched, Complete: false, TimedOut: false, hits);
 					}
-					var facts = new RuleFacts(db, environment, RuleEvent.Of(trigger, id), now);
+					var facts = new RuleFacts(db, sources, RuleEvent.Of(trigger, id), now);
 					RuleResult result = await rule.RunAsync(facts);
 					scanned++;
 					if (result.Actions.Count > 0)
@@ -106,33 +106,46 @@ namespace GenOnlineService.Rules
 		internal CancellationTokenSource Cancel { get; } = new();
 	}
 
+	// The sweeps this copy runs, apart from the code that runs them so deleting a rule can ask too
+	public sealed class RuleSweepBoard
+	{
+		private readonly ConcurrentDictionary<Int64, RuleSweepProgress> m_sweeps = new();
+
+		// The rules whose sweep is starting, claimed before any await so two starts never both pass
+		private readonly ConcurrentDictionary<Int64, byte> m_starting = new();
+
+		// True while this copy runs or starts a sweep of the rule
+		public bool IsActive(Int64 ruleID) => m_starting.ContainsKey(ruleID) || Get(ruleID)?.State == RuleSweepStates.Running;
+
+		public RuleSweepProgress? Get(Int64 ruleID) => m_sweeps.TryGetValue(ruleID, out RuleSweepProgress? progress) ? progress : null;
+
+		internal bool TryClaim(Int64 ruleID) => m_starting.TryAdd(ruleID, 0);
+
+		internal void Release(Int64 ruleID) => m_starting.TryRemove(ruleID, out _);
+
+		internal void Put(RuleSweepProgress progress) => m_sweeps[progress.RuleID] = progress;
+	}
+
 	// Runs only on the copy that holds the realtime lease, in batches, and can be cancelled; its progress lives on that copy
-	public static class RuleSweeps
+	public sealed class RuleSweeps(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, RuleRepository repository, RuleSweepBoard board, RuleRunner runner)
 	{
 		public const int BatchSize = 100;
 
 		private static readonly ILogger s_log = AppLog.For(typeof(RuleSweeps));
-		private static readonly ConcurrentDictionary<Int64, RuleSweepProgress> s_sweeps = new();
 
-		// The rules whose sweep is starting, claimed before any await so two starts never both pass
-		private static readonly ConcurrentDictionary<Int64, byte> s_starting = new();
+		internal Func<bool> Serving { get; set; } = () => RealtimeFailover.Serving;
 
-		internal static Func<bool> Serving { get; set; } = () => RealtimeFailover.Serving;
+		internal Func<int, Task>? BeforeBatch { get; set; }
 
-		internal static Func<int, Task>? BeforeBatch { get; set; }
+		public RuleSweepProgress? Get(Int64 ruleID) => board.Get(ruleID);
 
-		// True while this copy runs or starts a sweep of the rule
-		public static bool IsActive(Int64 ruleID) => s_starting.ContainsKey(ruleID) || Get(ruleID)?.State == RuleSweepStates.Running;
-
-		public static RuleSweepProgress? Get(Int64 ruleID) => s_sweeps.TryGetValue(ruleID, out RuleSweepProgress? progress) ? progress : null;
-
-		public static async Task<Result<RuleSweepProgress>> StartAsync(RuleEnvironment environment, AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		public async Task<Result<RuleSweepProgress>> StartAsync(Database.ModerationActor actor, Int64 ruleID)
 		{
 			if (!Serving())
 			{
 				return Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
 			}
-			if (!s_starting.TryAdd(ruleID, 0))
+			if (!board.TryClaim(ruleID))
 			{
 				return Result.Fail(GenOnlineService.Rest.RestCodes.Conflict, new { What = "sweep" });
 			}
@@ -142,38 +155,39 @@ namespace GenOnlineService.Rules
 				{
 					return Result.Fail(GenOnlineService.Rest.RestCodes.Conflict, new { What = "sweep" });
 				}
-				return await StartClaimedAsync(environment, audit, db, actor, ruleID);
+				return await StartClaimedAsync(actor, ruleID);
 			}
 			finally
 			{
-				s_starting.TryRemove(ruleID, out _);
+				board.Release(ruleID);
 			}
 		}
 
-		private static async Task<Result<RuleSweepProgress>> StartClaimedAsync(RuleEnvironment environment, AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		private async Task<Result<RuleSweepProgress>> StartClaimedAsync(Database.ModerationActor actor, Int64 ruleID)
 		{
-			AutomatedRule? rule = await RuleStore.GetAsync(db, ruleID);
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			AutomatedRule? rule = await repository.GetAsync(db, ruleID);
 			if (rule == null || rule.ArchivedAt != null)
 			{
 				return Result.NotFound("rule");
 			}
-			AutomatedRuleVersion version = (await RuleStore.GetVersionAsync(db, ruleID, rule.CurrentVersion))!;
+			AutomatedRuleVersion version = (await repository.GetVersionAsync(db, ruleID, rule.CurrentVersion))!;
 			CompiledRule compiled = CompiledRule.Compile(rule.ID, rule.CurrentVersion, rule.Mode, RuleDocuments.Deserialize(version.Document));
 			var progress = new RuleSweepProgress
 			{
 				RuleID = ruleID,
 				RuleVersion = rule.CurrentVersion,
-				Total = await db.Users.CountAsync(),
+				Total = await repository.PlayerCount(db),
 				StartedBy = actor.Name,
 				StartedAt = DateTime.UtcNow
 			};
 			await audit.AddAuditEntry(db, actor, RuleAudit.SweepStart, RuleAudit.TargetKind, ruleID, null, new { version = rule.CurrentVersion, mode = rule.Mode, players = progress.Total });
-			s_sweeps[ruleID] = progress;
-			_ = Task.Run(() => RunAsync(environment, compiled, progress));
+			board.Put(progress);
+			_ = Task.Run(() => RunAsync(compiled, progress));
 			return Result.Success(progress);
 		}
 
-		public static async Task<Result<RuleSweepProgress>> CancelAsync(AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		public async Task<Result<RuleSweepProgress>> CancelAsync(Database.ModerationActor actor, Int64 ruleID)
 		{
 			if (Get(ruleID) is not RuleSweepProgress progress)
 			{
@@ -181,13 +195,14 @@ namespace GenOnlineService.Rules
 			}
 			if (progress.State == RuleSweepStates.Running)
 			{
+				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 				progress.Cancel.Cancel();
 				await audit.AddAuditEntry(db, actor, RuleAudit.SweepCancel, RuleAudit.TargetKind, ruleID, null, new { scanned = progress.Scanned, matched = progress.Matched });
 			}
 			return Result.Success(progress);
 		}
 
-		internal static async Task WaitAsync(Int64 ruleID, TimeSpan timeout)
+		internal async Task WaitAsync(Int64 ruleID, TimeSpan timeout)
 		{
 			DateTime until = DateTime.UtcNow + timeout;
 			while (Get(ruleID)?.State == RuleSweepStates.Running && DateTime.UtcNow < until)
@@ -196,7 +211,7 @@ namespace GenOnlineService.Rules
 			}
 		}
 
-		private static async Task RunAsync(RuleEnvironment environment, CompiledRule rule, RuleSweepProgress progress)
+		private async Task RunAsync(CompiledRule rule, RuleSweepProgress progress)
 		{
 			CancellationToken cancel = progress.Cancel.Token;
 			string final = RuleSweepStates.Completed;
@@ -216,9 +231,9 @@ namespace GenOnlineService.Rules
 						return;
 					}
 					List<long> ids;
-					await using (AppDbContext db = await environment.Factory.CreateDbContextAsync(cancel))
+					await using (AppDbContext db = await dbFactory.CreateDbContextAsync(cancel))
 					{
-						ids = await db.Users.AsNoTracking().Where(u => u.ID > after).OrderBy(u => u.ID).Select(u => u.ID).Take(BatchSize).ToListAsync(cancel);
+						ids = await repository.PlayersAfter(db, after, BatchSize, cancel);
 					}
 					if (ids.Count == 0)
 					{
@@ -227,7 +242,7 @@ namespace GenOnlineService.Rules
 					foreach (long id in ids)
 					{
 						cancel.ThrowIfCancellationRequested();
-						progress.Matched += (await RuleRunner.ProcessAsync(environment, RuleEvent.Of(RuleTriggers.Sweep, id), [rule], cancel)).Count;
+						progress.Matched += (await runner.ProcessAsync(RuleEvent.Of(RuleTriggers.Sweep, id), [rule], cancel)).Count;
 						progress.Scanned++;
 					}
 					after = ids[^1];

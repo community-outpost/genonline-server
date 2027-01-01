@@ -58,6 +58,7 @@ namespace GenOnlineService.Identity
 		private readonly SignUpLimiter m_signUpLimiter;
 		private readonly SessionRevocation m_revocation;
 		private readonly ClientRegistry m_clients;
+		private readonly Rules.RuleEvents m_ruleEvents;
 		private readonly AccessControl m_access;
 		private readonly IAntiforgery m_antiforgery;
 		private readonly IDataProtectionProvider m_protection;
@@ -76,8 +77,9 @@ namespace GenOnlineService.Identity
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
 			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, PlayerPresence presence,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
-			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals, ClientRegistry clients)
+			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals, ClientRegistry clients, Rules.RuleEvents ruleEvents)
 		{
+			m_ruleEvents = ruleEvents;
 			m_clients = clients;
 			m_evasion = evasion;
 			m_reporters = reporters;
@@ -1230,7 +1232,7 @@ namespace GenOnlineService.Identity
 		// The automated rules check a sign-in after it happened, it never waits for them
 		private void RaiseSignIn(Int64 userID, string method)
 		{
-			GenOnlineService.Rules.RuleRunner.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.SignIn, userID,
+			m_ruleEvents.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.SignIn, userID,
 				IPHelpers.NormalizeIP(HttpContext.Connection.RemoteIpAddress?.ToString()), (GenOnlineService.Rules.RuleEventFields.Provider, method)));
 		}
 	}

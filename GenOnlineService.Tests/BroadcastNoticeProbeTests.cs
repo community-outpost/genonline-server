@@ -133,7 +133,7 @@ public class BroadcastNoticeProbeTests
 
 	private static Func<AppDbContext, Task> Motd() => new MotdUpdates(ProbeServices.Broadcasts).ReloadAsync;
 
-	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(ProbeServices.Audit), ProbeServices.Broadcasts);
+	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(ProbeServices.Audit), ProbeServices.Broadcasts, new GenOnlineService.Rules.RuleTextEvents(ProbeServices.RuleEvents));
 
 	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 

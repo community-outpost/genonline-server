@@ -41,7 +41,6 @@ namespace GenOnlineService.Catalog
 			services.TryAddSingleton<PlaylistRepository>();
 			services.TryAddSingleton<PlaylistCatalog>();
 			services.TryAddSingleton<PlaylistService>();
-			services.TryAddSingleton<RuleStore>();
 			return services;
 		}
 	}
