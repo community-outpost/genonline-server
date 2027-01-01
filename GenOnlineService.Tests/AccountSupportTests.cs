@@ -52,7 +52,7 @@ public class AccountSupportTests
 	private static async Task ReloadRoles(ProbeDatabase probe)
 	{
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 	}
 
 	private static async Task<User> Stored(ProbeDatabase probe, long id)

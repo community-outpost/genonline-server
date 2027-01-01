@@ -148,6 +148,18 @@ public class StaffGroupTests
 	}
 
 	[Fact]
+	public void ALinkChangedByItsActionIsWhatTheNextReloadComparesWith()
+	{
+		var links = new StaffGroupLinks();
+		links.Note(1, ["admin"]);
+		Dictionary<long, HashSet<string>> first = new() { [1] = ["moderator"] };
+		Assert.Same(first, links.Replace(first));
+
+		links.Note(1, ["admin", "caster"]);
+		Assert.Equal(["admin", "caster"], links.Replace(new() { [1] = ["admin", "caster"] })[1].Order());
+	}
+
+	[Fact]
 	public void OnlyKnownRolesMayBeLinked()
 	{
 		Assert.True(StaffGroupService.AreKnownRoles(["owner", "admin", "moderator", "caster"]));

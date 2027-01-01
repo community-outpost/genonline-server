@@ -224,7 +224,7 @@ public class LiveControlsRoomProbeTests
 		long moderator = await AddUser(db, "Warden", 2001, StaffRoles.Moderator);
 		long admin = await AddUser(db, "Chief", 2002, StaffRoles.Admin);
 		long player = await AddUser(db, "Raider", 2003);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 
 		List<long> recent = [];
 		for (int i = 0; i < 3; i++)

@@ -194,7 +194,7 @@ namespace GenOnlineService.Tests
 			long player = await AddUser(db, "Player", 1002);
 			db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 			await db.SaveChangesAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 
 			Result<CreateSanctionResponse> withContext = await ProbeServices.Sanctions(new OneContextFactory(probe)).CreateAsync(admin, player,
 				new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 3600, Reason = "toxic", Context = new SanctionContext { MatchId = "77" } }, _ => Task.FromResult<Failure?>(null));
@@ -226,7 +226,7 @@ namespace GenOnlineService.Tests
 			long player = await AddUser(db, "Player", 1002);
 			db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 			await db.SaveChangesAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 
 			byte[] guid = Enumerable.Repeat((byte)7, Device.ValueHmacLength).ToArray();
 			db.Devices.Add(new Device { UserID = player, Kind = DeviceKinds.MachineGuid, ValueHmac = guid, FirstSeenAt = DateTime.UtcNow, LastSeenAt = DateTime.UtcNow });

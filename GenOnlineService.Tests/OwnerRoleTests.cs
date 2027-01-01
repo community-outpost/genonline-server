@@ -93,7 +93,7 @@ public class OwnerRoleProbeTests
 		await using (AppDbContext db = probe.Open())
 		{
 			await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		return (browser, await browser.Csrf());
 	}

@@ -38,7 +38,7 @@ public class StaffToolEffectTests
 		await suspect.SignUp("Suspect", "suspect@example.org");
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		long chief = await IdOf(probe, "chief@example.org");
 		long player = await IdOf(probe, "suspect@example.org");

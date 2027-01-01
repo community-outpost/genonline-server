@@ -18,6 +18,7 @@
 
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Globalization;
 
 namespace GenOnlineService
@@ -119,7 +120,8 @@ namespace GenOnlineService
 
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
 			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
-			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository()), new MatchRepository());
+			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository()), new MatchRepository(),
+			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(new SessionRegistry(), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance));
 
 		private static string CliActor()
 		{

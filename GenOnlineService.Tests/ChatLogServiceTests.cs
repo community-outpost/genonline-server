@@ -126,7 +126,7 @@ public class ChatLogServiceTests
 		(AdminBrowser admin, long chief) = await Person(probe, "Chief", StaffRoles.Admin);
 		(AdminBrowser moderator, _) = await Person(probe, "Warden", StaffRoles.Moderator);
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		long line = (await Store(db, Line(ChatMessageKinds.Channel, chief, "bonjour")))[0];
 
 		const string chat = "/api/v1/admin/chat";

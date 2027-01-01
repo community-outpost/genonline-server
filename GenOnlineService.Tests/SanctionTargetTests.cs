@@ -77,7 +77,7 @@ public class SanctionTargetProbeTests
 		db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 		db.UserRoles.Add(new UserRole { UserID = moderator, Role = StaffRoles.Moderator, GrantedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 
 		var ban = new Sanction { UserID = cheater, Type = SanctionTypes.Ban, Reason = "cheating", CreatedByKind = AuditActorKinds.User, CreatedByID = admin, CreatedAt = DateTime.UtcNow.AddDays(-1), ExpiresAt = DateTime.UtcNow.AddDays(30) };
 		db.Sanctions.Add(ban);
@@ -246,7 +246,7 @@ public class LiftHardwareProbeTests
 		long moderator = await AddUser(db, "Warden", 3102, StaffRoles.Moderator);
 		long player = await AddUser(db, "Wronged", 3103);
 		long alt = await AddUser(db, "Alt", 3104);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 
 		Sanction ban = await AddBan(db, player, admin, (DeviceKinds.MachineGuid, 1), (DeviceKinds.VolumeSerial, 2));
 		db.SanctionTargets.Add(new SanctionTarget { SanctionID = ban.ID, Kind = SanctionTargetKinds.Ip, Ip = "203.0.113.9", ExpiresAt = DateTime.UtcNow.AddDays(3), CreatedAt = ban.CreatedAt });

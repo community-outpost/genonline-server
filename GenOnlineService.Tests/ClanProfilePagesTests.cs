@@ -173,7 +173,7 @@ public class ClanProfilePagesProbeTests
 		// the role cache may hold the roles of another probe database, where these low user ids are staff
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		PageResponse closed = await founder.Get(AccountsController.ClanPath);
@@ -187,7 +187,7 @@ public class ClanProfilePagesProbeTests
 		{
 			db.UserRoles.Add(new UserRole { UserID = founderID, Role = StaffRoles.Moderator, Source = AuthoritySources.Local, GrantedAt = DateTime.UtcNow, GrantedBy = "test" });
 			await db.SaveChangesAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		PageResponse tooNew = await Act(founder, "create", ("name", "Night Raiders"), ("tag", "NR"), ("description", "We raid at night"));
 		Assert.Equal(422, tooNew.Status);

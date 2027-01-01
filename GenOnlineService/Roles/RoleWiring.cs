@@ -29,6 +29,9 @@ namespace GenOnlineService
 			services.TryAddSingleton<UserRepository>();
 			services.TryAddSingleton<GroupRepository>();
 			services.TryAddSingleton<RoleRepository>();
+			services.TryAddSingleton<Realtime.StaffGroupLinks>();
+			services.TryAddSingleton<IRoleNotices, Realtime.RealtimeRoleNotices>();
+			services.TryAddSingleton<StaffRoleReload>();
 			services.TryAddSingleton<Rest.RoleService>();
 			return services;
 		}

@@ -36,7 +36,7 @@ public class StaffAreaAccessTests
 		await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 		db.StoredRolePermissions.AddRange(permissions.Select(p => new StoredRolePermission { Role = Role, Permission = p }));
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 	}
 
 	private static async Task<AdminBrowser> SoloAsync(ProbeDatabase probe)
@@ -87,7 +87,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -122,7 +122,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -148,7 +148,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -185,7 +185,7 @@ public class StaffAreaAccessTests
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 			await db.UserRoles.Where(r => r.Role == Role || r.UserID == moderator.ID).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -202,7 +202,7 @@ public class StaffAreaAccessTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		async Task<List<AuditLogEntry>> Reorders()
@@ -251,7 +251,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -297,7 +297,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == Role || r.Name == "newcomer").ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 }

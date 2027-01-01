@@ -20,7 +20,7 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	public sealed class RealtimeGroupNotices : IGroupNotices
+	public sealed class RealtimeGroupNotices(StaffGroupLinks links) : IGroupNotices
 	{
 		public Task CreatedAsync(IEnumerable<long> users, Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
 			RealtimeOut.Users(users).GroupCreate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
@@ -39,6 +39,6 @@ namespace GenOnlineService.Realtime
 
 		public void ClanChanged(long userID, ClanRef? clan) => RealtimeNames.PublishClan(userID, clan);
 
-		public void RolesLinked(long groupID, IReadOnlyCollection<string> roles) => StaffGroupAudience.NoteLinked(groupID, roles);
+		public void RolesLinked(long groupID, IReadOnlyCollection<string> roles) => links.Note(groupID, roles);
 	}
 }

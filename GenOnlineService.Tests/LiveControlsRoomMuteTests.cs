@@ -70,7 +70,7 @@ public class LiveControlsRoomMuteProbeTests
 		await db.SaveChangesAsync();
 		long moderator = await LiveControlsRoomProbeTests.AddUser(db, "Warden", 3001, StaffRoles.Moderator);
 		long player = await LiveControlsRoomProbeTests.AddUser(db, "Flooder", 3002);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (moderator, player);
 	}
 

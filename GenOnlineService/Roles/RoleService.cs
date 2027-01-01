@@ -25,7 +25,7 @@ namespace GenOnlineService.Rest
 	public sealed record RoleCaller(Database.ModerationActor Actor, IReadOnlySet<string> TokenPermissions);
 
 	// The role definitions and who holds them. Every change follows the rank rule (RoleRules.Check, RoleDefinitionRules), is audited and applies at once
-	public sealed class RoleService(IDbContextFactory<AppDbContext> dbFactory, RoleRepository rows, UserRepository users, GroupRepository groups)
+	public sealed class RoleService(IDbContextFactory<AppDbContext> dbFactory, RoleRepository rows, UserRepository users, GroupRepository groups, StaffRoleReload reload)
 	{
 		public async Task<Result<RolesResponse>> RolesOfAsync(long userID)
 		{
@@ -60,7 +60,7 @@ namespace GenOnlineService.Rest
 				await rows.Revoke(db, userID, role, AuthoritySources.Local, String.Empty, actor);
 			}
 
-			await StaffRoles.Reload(db);
+			await reload.RunAsync(db);
 			return Result.Success(await HeldAsync(db, userID));
 		}
 
@@ -84,7 +84,7 @@ namespace GenOnlineService.Rest
 
 			if (await rows.Grant(db, userID, name, AuthoritySources.Local, String.Empty, actor))
 			{
-				await StaffRoles.Reload(db);
+				await reload.RunAsync(db);
 			}
 			return Result.Success(await HeldAsync(db, userID));
 		}
@@ -116,7 +116,7 @@ namespace GenOnlineService.Rest
 
 			if (await rows.Revoke(db, userID, name, AuthoritySources.Local, String.Empty, actor))
 			{
-				await StaffRoles.Reload(db);
+				await reload.RunAsync(db);
 			}
 			return Result.Success();
 		}
@@ -166,7 +166,7 @@ namespace GenOnlineService.Rest
 				return Result.Fail(RestCodes.Conflict);
 			}
 
-			await StaffRoles.Reload(db);
+			await reload.RunAsync(db);
 			RoleCatalog after = await rows.LoadCatalogAsync(db);
 			return Result.Success(Describe(after.Roles[name], callerPosition, new Dictionary<string, int>()));
 		}
@@ -228,7 +228,7 @@ namespace GenOnlineService.Rest
 				return Result.Fail(RestCodes.Conflict);
 			}
 
-			await StaffRoles.Reload(db);
+			await reload.RunAsync(db);
 			RoleCatalog after = await rows.LoadCatalogAsync(db);
 			return Result.Success(Describe(after.Roles[existing.Name], callerPosition, await rows.MemberCountsAsync(db)));
 		}
@@ -257,7 +257,7 @@ namespace GenOnlineService.Rest
 				{
 					return Result.Fail(RestCodes.Conflict);
 				}
-				await StaffRoles.Reload(db);
+				await reload.RunAsync(db);
 				catalog = await rows.LoadCatalogAsync(db);
 			}
 			return Result.Success(await ListAsync(db, catalog, callerPosition));
@@ -282,7 +282,7 @@ namespace GenOnlineService.Rest
 
 			// the staff groups the role was linked to lose it, the reload then takes its holders out of their audience
 			await groups.UnlinkRole(db, existing.Name);
-			await StaffRoles.Reload(db);
+			await reload.RunAsync(db);
 			return Result.Success();
 		}
 

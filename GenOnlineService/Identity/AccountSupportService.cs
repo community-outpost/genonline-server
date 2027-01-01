@@ -27,7 +27,7 @@ namespace GenOnlineService.Identity
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
 	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
-		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion, MatchRepository matchRows)
+		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion, MatchRepository matchRows, StaffRoleReload roles)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -269,7 +269,7 @@ namespace GenOnlineService.Identity
 			if (live)
 			{
 				await access.RevokeInactiveUser(db, userID, UserStates.Deactivated);
-				await StaffRoles.Reload(db);
+				await roles.RunAsync(db);
 			}
 
 			return new ErasureResult(true, false, banned, matches);

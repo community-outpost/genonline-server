@@ -51,7 +51,7 @@ public class SanctionEffectTests
 		await using AppDbContext db = probe.Open();
 		long moderator = await LiveControlsRoomProbeTests.AddUser(db, "Warden", 3101, StaffRoles.Moderator);
 		long player = await LiveControlsRoomProbeTests.AddUser(db, "Flooder", 3102);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		List<(string, string, object?)> sent = new();
 		AccessControl before = AccessControl.Shared;
 		var access = new AccessControl(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), new SessionRegistry());

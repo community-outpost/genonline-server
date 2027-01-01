@@ -188,7 +188,7 @@ public class SanctionOffenceProbeTests
 		long player = await AddUser(db, "Player", 1003);
 		db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (admin, player);
 	}
 

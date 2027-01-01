@@ -34,6 +34,7 @@ namespace GenOnlineService
 			services.TryAddSingleton<TextRules.TextRuleService>();
 			services.AddBroadcasts();
 			services.TryAddSingleton<Names.INameNotices, Realtime.RealtimeNameNotices>();
+			services.TryAddSingleton<Realtime.StaffGroupLinks>();
 			services.TryAddSingleton<IGroupNotices, Realtime.RealtimeGroupNotices>();
 			return services
 				.AddSingleton<GroupLocks>()
