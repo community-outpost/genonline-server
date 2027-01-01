@@ -155,12 +155,6 @@ html.dark {
   height: 28px;
 }
 
-@media (min-width: 48rem) {
-  .go-admin-trigger {
-    display: none;
-  }
-}
-
 .go-admin-search-slot {
   display: flex;
   flex: 1;
@@ -347,6 +341,17 @@ html.dark {
   font-size: var(--go-font-size-xs);
   font-weight: var(--go-font-weight-semibold);
   color: var(--go-color-text-muted);
+}
+
+/* the collapsed sidebar fades its labels out but leaves them over the last item of the group above, where they take its clicks */
+.dark [data-collapsible="icon"] [data-sidebar="group-label"] {
+  display: none;
+}
+
+/* the component clips the collapsed items, so a short window could not reach the last ones */
+.dark [data-collapsible="icon"] [data-sidebar="content"] {
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .dark [data-sidebar="menu"] {
