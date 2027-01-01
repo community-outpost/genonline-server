@@ -35,6 +35,7 @@ namespace GenOnlineService
 	// Friends, friend requests and blocks. The lists of a connected player are read from the realtime side, which stays static until the hub is converted
 	public sealed class SocialService
 	{
+		private readonly PlayerCards m_cards;
 		private readonly StaffRoleMap m_staffRoles;
 		public const int FriendsLimit = 200;
 
@@ -47,8 +48,9 @@ namespace GenOnlineService
 		private readonly RealtimePresence m_presence;
 		private readonly ISocialNotices m_notices;
 
-		public SocialService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, SocialRepository social, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions, SocialSets sets, RealtimePresence presence, ISocialNotices notices)
+		public SocialService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, SocialRepository social, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions, SocialSets sets, RealtimePresence presence, ISocialNotices notices)
 		{
+			m_cards = cards;
 			m_staffRoles = staffRoles;
 			m_dbFactory = dbFactory;
 			m_social = social;
@@ -125,9 +127,9 @@ namespace GenOnlineService
 				SharedUserData? online = m_sessions.GetSharedDataForUser(userID);
 				if (online != null)
 				{
-					return RealtimeMembers.Of(userID, online.m_strDisplayName, null, online.m_NameTag);
+					return m_cards.Of(userID, online.m_strDisplayName, null, online.m_NameTag);
 				}
-				return names.TryGetValue(userID, out (string Name, int Tag) stored) ? RealtimeMembers.Of(userID, stored.Name, null, stored.Tag) : null;
+				return names.TryGetValue(userID, out (string Name, int Tag) stored) ? m_cards.Of(userID, stored.Name, null, stored.Tag) : null;
 			}
 
 			List<FriendMember> friendList = new();

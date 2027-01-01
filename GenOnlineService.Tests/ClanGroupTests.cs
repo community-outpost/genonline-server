@@ -103,7 +103,7 @@ public class ClanGroupTests
 		Database.GroupInfo clan = Clan();
 		clan.Group.Description = "We play 2v2";
 		clan.Group.MemberLimit = 40;
-		Group wire = RealtimeHub.ToWireGroup(clan, new Dictionary<long, (string Name, int Tag)>
+		Group wire = RealtimeHub.ToWireGroup(ProbeServices.Cards, clan, new Dictionary<long, (string Name, int Tag)>
 		{
 			[Owner] = ("Alice", 1), [Officer] = ("Bob", 2), [Member] = ("Cy", 3), [Other] = ("Di", 4)
 		});
@@ -122,7 +122,7 @@ public class ClanGroupTests
 	public void AFriendGroupChatOnTheWireKeepsItsOldFieldsAndOmitsTheClanOnes()
 	{
 		Database.GroupInfo chat = Group(GroupKind.Chat, (Owner, GroupRank.Owner), (Member, GroupRank.Member));
-		JsonElement json = Json(RealtimeHub.ToWireGroup(chat, new Dictionary<long, (string Name, int Tag)> { [Owner] = ("Alice", 1), [Member] = ("Cy", 3) }));
+		JsonElement json = Json(RealtimeHub.ToWireGroup(ProbeServices.Cards, chat, new Dictionary<long, (string Name, int Tag)> { [Owner] = ("Alice", 1), [Member] = ("Cy", 3) }));
 
 		Assert.Equal("chat", json.GetProperty("kind").GetString());
 		Assert.Equal(GroupRules.DefaultGroupMaxMembers, json.GetProperty("member_limit").GetInt32());
@@ -137,38 +137,38 @@ public class ClanGroupTests
 	[Fact]
 	public void AMemberCarriesItsClanOnlyWhenItHasOne()
 	{
-		ClanDirectory.Replace([new Database.GroupStore.ClanMembership(101, 7, "ABC")]);
+		ProbeServices.ClanTags.Replace([new Database.GroupStore.ClanMembership(101, 7, "ABC")]);
 		try
 		{
-			JsonElement inClan = Json(RealtimeMembers.Of(101, new Dictionary<long, (string Name, int Tag)> { [101] = ("Alice", 1) }));
+			JsonElement inClan = Json(ProbeServices.Cards.Of(101, new Dictionary<long, (string Name, int Tag)> { [101] = ("Alice", 1) }));
 			Assert.Equal(7, inClan.GetProperty("clan").GetProperty("id").GetInt64());
 			Assert.Equal("ABC", inClan.GetProperty("clan").GetProperty("tag").GetString());
 
-			JsonElement alone = Json(RealtimeMembers.Of(102, new Dictionary<long, (string Name, int Tag)> { [102] = ("Bob", 2) }));
+			JsonElement alone = Json(ProbeServices.Cards.Of(102, new Dictionary<long, (string Name, int Tag)> { [102] = ("Bob", 2) }));
 			Assert.False(alone.TryGetProperty("clan", out _));
 		}
 		finally
 		{
-			ClanDirectory.Replace([]);
+			ProbeServices.ClanTags.Replace([]);
 		}
 	}
 
 	[Fact]
 	public void TheDirectoryReplacesItsRowsAndAChangeAppliesAtOnce()
 	{
-		ClanDirectory.Replace([new Database.GroupStore.ClanMembership(201, 1, "AAA"), new Database.GroupStore.ClanMembership(202, 1, "AAA")]);
+		ProbeServices.ClanTags.Replace([new Database.GroupStore.ClanMembership(201, 1, "AAA"), new Database.GroupStore.ClanMembership(202, 1, "AAA")]);
 		try
 		{
-			Assert.Equal("AAA", ClanDirectory.Of(201)?.Tag);
-			ClanDirectory.Set(201, null);
-			Assert.Null(ClanDirectory.Of(201));
-			ClanDirectory.Replace([new Database.GroupStore.ClanMembership(203, 2, "BBB")]);
-			Assert.Null(ClanDirectory.Of(202));
-			Assert.Equal([203L], ClanDirectory.MembersOf(2));
+			Assert.Equal("AAA", ProbeServices.ClanTags.Of(201)?.Tag);
+			ProbeServices.ClanTags.Set(201, null);
+			Assert.Null(ProbeServices.ClanTags.Of(201));
+			ProbeServices.ClanTags.Replace([new Database.GroupStore.ClanMembership(203, 2, "BBB")]);
+			Assert.Null(ProbeServices.ClanTags.Of(202));
+			Assert.Equal([203L], ProbeServices.ClanTags.MembersOf(2));
 		}
 		finally
 		{
-			ClanDirectory.Replace([]);
+			ProbeServices.ClanTags.Replace([]);
 		}
 	}
 
@@ -177,7 +177,7 @@ public class ClanGroupTests
 	{
 		DateTime expires = new(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
 		ChatGroupInvite invite = new() { GroupID = 7, UserID = 5, InvitedBy = Officer, CreatedAt = expires.AddDays(-7), ExpiresAt = expires };
-		GroupInvite wire = RealtimeHub.ToWireInvite(invite, Clan().Group, new Dictionary<long, (string Name, int Tag)> { [Officer] = ("Bob", 2) });
+		GroupInvite wire = RealtimeHub.ToWireInvite(ProbeServices.Cards, invite, Clan().Group, new Dictionary<long, (string Name, int Tag)> { [Officer] = ("Bob", 2) });
 
 		JsonElement json = Json(new GroupInviteCreateEvent { Invite = wire });
 		JsonElement inner = json.GetProperty("invite");

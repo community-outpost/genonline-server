@@ -173,7 +173,7 @@ namespace GenOnlineService
 			}
 		}
 
-		private static readonly RoleRepository s_roles = new RoleRepository(StaffRoles.Shared);
+		private static readonly RoleRepository s_roles = new RoleRepository(new StaffRoleMap());
 
 		public static Task<int> RunRoles(string[] args) => Run(async () =>
 		{

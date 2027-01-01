@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// Finds the players new to the inbox since the last check
-	public sealed class StaffAlertService(IDbContextFactory<AppDbContext> dbFactory, StaffAlertRepository alerts, CaseRepository caseRows, DisplayNameRepository nameRows)
+	public sealed class StaffAlertService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffAlertRepository alerts, CaseRepository caseRows, DisplayNameRepository nameRows)
 	{
 		private static readonly string[] s_kinds = [CaseSignalKinds.Report, .. CaseSignalKinds.AntiCheat, CaseSignalKinds.RuleMatch];
 
@@ -43,7 +43,7 @@ namespace GenOnlineService
 				return null;
 			}
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, fresh.Take(StaffAlerts.Named).Select(e => e.UserID).ToHashSet());
-			return new StaffAlert(fresh.Count, fresh.Take(StaffAlerts.Named).Select(e => RealtimeMembers.Of(e.UserID, names)).Select(m => m.Tag == null ? m.Name : m.Name + "#" + m.Tag).ToArray());
+			return new StaffAlert(fresh.Count, fresh.Take(StaffAlerts.Named).Select(e => cards.Of(e.UserID, names)).Select(m => m.Tag == null ? m.Name : m.Name + "#" + m.Tag).ToArray());
 		}
 	}
 }

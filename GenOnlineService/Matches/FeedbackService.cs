@@ -25,7 +25,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// Takes the feedback of players within the limits and lets staff read and review it
-	public sealed class FeedbackService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, FeedbackRepository repository, FeedbackRateLimiter limiter)
+	public sealed class FeedbackService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, Names.LiveNames liveNames, FeedbackRepository repository, FeedbackRateLimiter limiter)
 	{
 		public async Task<Result<FeedbackResponse>> SubmitAsync(Int64 me, FeedbackRequest request)
 		{
@@ -97,7 +97,7 @@ namespace GenOnlineService
 			return reports.Select(r => new StaffFeedbackReport
 			{
 				Id = r.ID,
-				Reporter = RealtimeMembers.StaffOf(r.ReporterID, names),
+				Reporter = cards.StaffOf(r.ReporterID, names),
 				Category = r.Category,
 				Faction = r.Faction,
 				Description = r.Description,
@@ -111,7 +111,7 @@ namespace GenOnlineService
 				Frame = r.Frame,
 				CreatedAt = r.CreatedAt,
 				Status = r.Status,
-				ReviewedBy = r.ReviewedBy is long reviewer ? RealtimeMembers.StaffOf(reviewer, names) : null,
+				ReviewedBy = r.ReviewedBy is long reviewer ? cards.StaffOf(reviewer, names) : null,
 				ReviewedAt = r.ReviewedAt,
 				SenderScore = FeedbackSenderScoreView.Of(scores.GetValueOrDefault(r.ReporterID))
 			}).ToArray();

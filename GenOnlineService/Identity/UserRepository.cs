@@ -423,9 +423,13 @@ namespace GenOnlineService.Identity
 
 	public static class UserWiring
 	{
-		// The users and their devices with the repositories those read; every module that uses them adds these
+		// The users and their devices with the repositories those read, their roles and their cards; every module that uses them adds these
 		public static IServiceCollection AddUsers(this IServiceCollection services)
 		{
+			services.TryAddSingleton<StaffRoleMap>();
+			services.TryAddSingleton<ClanDirectory>();
+			services.TryAddSingleton<UndercoverDirectory>();
+			services.TryAddSingleton<PlayerCards>();
 			services.TryAddSingleton<DisplayNameRepository>();
 			services.TryAddSingleton<SanctionEvidenceRepository>();
 			services.TryAddSingleton<SanctionRepository>();

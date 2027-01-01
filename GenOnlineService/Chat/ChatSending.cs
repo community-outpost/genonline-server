@@ -30,6 +30,7 @@ namespace GenOnlineService.Realtime
 	// The rules of sending chat, shared by the realtime hub and the staff web chat
 	public sealed class ChatSending
 	{
+		private readonly PlayerCards m_cards;
 		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -45,8 +46,9 @@ namespace GenOnlineService.Realtime
 		private readonly SanctionRepository m_sanctions;
 		private readonly Identity.UserRepository m_users;
 
-		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
+		public ChatSending(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, TextRules.TextRuleService textRules, ChatTranslation translation, IChatDelivery delivery, SanctionRepository sanctions, Identity.UserRepository users, DiscordBot? discord = null)
 		{
+			m_cards = cards;
 			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_users = users;
@@ -193,7 +195,7 @@ namespace GenOnlineService.Realtime
 				Id = messageID,
 				ChannelId = RealtimeHub.ConversationIDOf(stored, author),
 				Type = type,
-				Author = RealtimeMembers.Of(author, displayName, null, nameTag),
+				Author = m_cards.Of(author, displayName, null, nameTag),
 				Content = content,
 				Mentions = ChatMentions.OrNull(mentions),
 				CreatedAt = stored.CreatedAt

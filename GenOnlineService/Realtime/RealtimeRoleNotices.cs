@@ -52,7 +52,7 @@ namespace GenOnlineService.Realtime
 		}
 	}
 
-	public sealed class RealtimeRoleNotices(SessionRegistry sessions, Names.LiveNames liveNames, GroupRepository groups, StaffGroupLinks links, ILogger<RealtimeRoleNotices> log) : IRoleNotices
+	public sealed class RealtimeRoleNotices(PlayerCards cards, SessionRegistry sessions, Names.LiveNames liveNames, GroupRepository groups, StaffGroupLinks links, ILogger<RealtimeRoleNotices> log) : IRoleNotices
 	{
 		public async Task ChangedAsync(AppDbContext db, RolesChange change)
 		{
@@ -137,7 +137,7 @@ namespace GenOnlineService.Realtime
 			}
 			if (gained.Count > 0 && await groups.GetGroup(db, change.GroupID) is Database.GroupInfo group)
 			{
-				Group wire = RealtimeHub.ToWireGroup(group, await liveNames.OfAsync(db, group.MemberIDs));
+				Group wire = RealtimeHub.ToWireGroup(cards, group, await liveNames.OfAsync(db, group.MemberIDs));
 				foreach (UserSession session in gained)
 				{
 					RealtimeOut.Fire(RealtimeOut.Session(sessions, session).GroupCreate(new GroupEvent { Group = wire }));

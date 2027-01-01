@@ -172,7 +172,7 @@ public class MatchChatTests
 	public void AStoredMatchLineIsOnTheMatchConversation()
 	{
 		ChatMessage row = new() { ID = 5, Kind = ChatMessageKinds.Match, MatchID = 42, LobbyID = 3, SenderID = 1, Type = ChatMessageTypes.Chat, Content = "gg", CreatedAt = s_start };
-		Message wire = RealtimeHub.ToWire(row, 2, new Dictionary<long, (string Name, int Tag)> { [1] = ("A", 1) });
+		Message wire = RealtimeHub.ToWire(ProbeServices.Cards, row, 2, new Dictionary<long, (string Name, int Tag)> { [1] = ("A", 1) });
 		Assert.Equal("match:42", wire.ChannelId);
 		Assert.Equal("gg", wire.Content);
 	}

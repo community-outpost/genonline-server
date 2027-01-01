@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The decisions of each staff member over a period
-	public sealed class ModeratorStatsService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ModeratorStatsRepository stats)
+	public sealed class ModeratorStatsService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, Names.LiveNames liveNames, ModeratorStatsRepository stats)
 	{
 		public async Task<ModeratorStatsResponse> GetAsync(DateTime start, DateTime end, CancellationToken cancellationToken)
 		{
@@ -35,7 +35,7 @@ namespace GenOnlineService.Rest
 				To = end,
 				Staff = rows.Select(r => new ModeratorStatsRow
 				{
-					Staff = RealtimeMembers.StaffOf(r.StaffID, names),
+					Staff = cards.StaffOf(r.StaffID, names),
 					CasesDecided = r.CasesDecided,
 					CasesNoAction = r.CasesNoAction,
 					Sanctions = r.SanctionsByType,

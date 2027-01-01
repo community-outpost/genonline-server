@@ -24,12 +24,16 @@ namespace GenOnlineService
 	// Reads the clan tags and the hidden profiles again on the reconcile tick
 	public sealed class MemberDirectories
 	{
+		private readonly ClanDirectory m_clans;
+		private readonly UndercoverDirectory m_undercover;
 		private readonly GroupRepository m_groups;
 		private readonly UserRepository m_users;
 		private readonly INameNotices m_notices;
 
-		public MemberDirectories(GroupRepository groups, UserRepository users, INameNotices notices)
+		public MemberDirectories(ClanDirectory clans, UndercoverDirectory undercover, GroupRepository groups, UserRepository users, INameNotices notices)
 		{
+			m_clans = clans;
+			m_undercover = undercover;
 			m_groups = groups;
 			m_users = users;
 			m_notices = notices;
@@ -39,8 +43,8 @@ namespace GenOnlineService
 		// A change made on this copy is already in the directories and is not announced twice.
 		public async Task ReloadAsync(AppDbContext db)
 		{
-			Announce(ClanDirectory.Replace(await m_groups.LoadClanMemberships(db)));
-			Announce(UndercoverDirectory.Replace(await m_users.UndercoverUsers(db)));
+			Announce(m_clans.Replace(await m_groups.LoadClanMemberships(db)));
+			Announce(m_undercover.Replace(await m_users.UndercoverUsers(db)));
 		}
 
 		private void Announce(IReadOnlyList<long> changed)

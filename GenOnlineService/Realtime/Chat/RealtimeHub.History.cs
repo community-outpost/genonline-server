@@ -116,7 +116,7 @@ namespace GenOnlineService.Realtime
 
 			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, page.Messages.Select(m => m.SenderID));
 			await SendStoredTranslationsAsync(request.ChannelId, page.Messages);
-			return Result.Success(new HistoryData { Messages = page.Messages.Select(m => ToWire(m, me, names)).ToArray(), HasMore = page.HasMore });
+			return Result.Success(new HistoryData { Messages = page.Messages.Select(m => ToWire(m_cards, m, me, names)).ToArray(), HasMore = page.HasMore });
 		}
 
 		public async Task<Result<Empty>> MarkRead(MarkReadRequest request)
@@ -188,7 +188,7 @@ namespace GenOnlineService.Realtime
 			int size = 0;
 			foreach (ChatMessage row in page.Messages)
 			{
-				Message message = ToWire(row, me, names);
+				Message message = ToWire(m_cards, row, me, names);
 				int messageSize = JsonSerializer.SerializeToUtf8Bytes(message, s_wireJson).Length + 1;
 				if (chunk.Count > 0 && size + messageSize > HistoryEventBudget)
 				{
@@ -262,23 +262,23 @@ namespace GenOnlineService.Realtime
 			// users without a row no longer exist and are left out
 			List<(DateTime Activity, ConversationInfo Info)> entries = direct
 				.Where(c => names.ContainsKey(c.OtherUserID))
-				.Select(c => (c.Last.CreatedAt, ToWireDirect(c, me, names)))
+				.Select(c => (c.Last.CreatedAt, ToWireDirect(m_cards, c, me, names)))
 				.ToList();
-			entries.AddRange(EmptyFriendConversations(friendsSince, direct.Select(c => c.OtherUserID).ToHashSet(), blocked, names));
+			entries.AddRange(EmptyFriendConversations(m_cards, friendsSince, direct.Select(c => c.OtherUserID).ToHashSet(), blocked, names));
 
 			Dictionary<long, Database.GroupInfo> groupsByID = groups.ToDictionary(g => g.Group.ID);
 			foreach (Database.GroupConversation c in groupConversations)
 			{
 				DateTime activity = c.Last?.CreatedAt ?? groupsByID[c.GroupID].Group.CreatedAt;
-				entries.Add((activity, new ConversationInfo { ChannelId = Database.Chat.GroupConversationKey(c.GroupID), Unread = c.Unread, Last = c.Last == null ? null : ToWire(c.Last, me, names) }));
+				entries.Add((activity, new ConversationInfo { ChannelId = Database.Chat.GroupConversationKey(c.GroupID), Unread = c.Unread, Last = c.Last == null ? null : ToWire(m_cards, c.Last, me, names) }));
 			}
 
 			ConversationInfo[] list = entries.OrderByDescending(e => e.Activity).Select(e => e.Info).ToArray();
 			ConversationsEvent snapshot = new ConversationsEvent
 			{
 				Conversations = list,
-				Groups = groups.Select(g => ToWireGroup(g, names)).ToArray(),
-				Invites = invites.Select(i => ToWireInvite(i.Invite, i.Group, names)).ToArray()
+				Groups = groups.Select(g => ToWireGroup(m_cards, g, names)).ToArray(),
+				Invites = invites.Select(i => ToWireInvite(m_cards, i.Invite, i.Group, names)).ToArray()
 			};
 			foreach (ConversationsEvent part in SnapshotChunks.Split(snapshot, m_sessions.GetWebSocketForSession(session)?.JoinsSnapshotParts ?? false))
 			{
@@ -290,16 +290,16 @@ namespace GenOnlineService.Realtime
 		internal static IEnumerable<long> PeopleOf(IEnumerable<Database.DirectConversation> direct) => direct.SelectMany(c => new[] { c.OtherUserID, c.Last.SenderID });
 
 		// A friend without a listed conversation gets an empty one dated by the start of the friendship, so every friend appears in Conversations
-		internal static IEnumerable<(DateTime Activity, ConversationInfo Info)> EmptyFriendConversations(IReadOnlyDictionary<long, DateTime> friendsSince, IReadOnlySet<long> listed, IReadOnlySet<long> blocked, IReadOnlyDictionary<long, (string Name, int Tag)> names)
+		internal static IEnumerable<(DateTime Activity, ConversationInfo Info)> EmptyFriendConversations(PlayerCards cards, IReadOnlyDictionary<long, DateTime> friendsSince, IReadOnlySet<long> listed, IReadOnlySet<long> blocked, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
 			return friendsSince
 				.Where(f => !listed.Contains(f.Key) && !blocked.Contains(f.Key) && names.ContainsKey(f.Key))
-				.Select(f => (f.Value, new ConversationInfo { ChannelId = Database.Chat.DirectConversationKey(f.Key), Unread = 0, Last = null, Peer = RealtimeMembers.Of(f.Key, names), Since = f.Value }));
+				.Select(f => (f.Value, new ConversationInfo { ChannelId = Database.Chat.DirectConversationKey(f.Key), Unread = 0, Last = null, Peer = cards.Of(f.Key, names), Since = f.Value }));
 		}
 
-		internal static ConversationInfo ToWireDirect(Database.DirectConversation c, Int64 me, IReadOnlyDictionary<long, (string Name, int Tag)> names)
+		internal static ConversationInfo ToWireDirect(PlayerCards cards, Database.DirectConversation c, Int64 me, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
-			return new ConversationInfo { ChannelId = Database.Chat.DirectConversationKey(c.OtherUserID), Unread = c.Unread, Last = ToWire(c.Last, me, names), Peer = RealtimeMembers.Of(c.OtherUserID, names) };
+			return new ConversationInfo { ChannelId = Database.Chat.DirectConversationKey(c.OtherUserID), Unread = c.Unread, Last = ToWire(cards, c.Last, me, names), Peer = cards.Of(c.OtherUserID, names) };
 		}
 
 		// blocked: users blocked either way with me. Lists conversations with friends and no block either way, plus staff conversations whatever the friendship or block.
@@ -310,7 +310,7 @@ namespace GenOnlineService.Realtime
 			return await chat.GetDirectConversations(db, me, DirectConversationsMax, other => staffRoles.IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
 		}
 
-		internal static Group ToWireGroup(Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names)
+		internal static Group ToWireGroup(PlayerCards cards, Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
 			IReadOnlyList<long> officers = group.OfficerIDs;
 			return new Group
@@ -324,22 +324,22 @@ namespace GenOnlineService.Realtime
 				Officers = officers.Count == 0 ? null : officers,
 				MemberLimit = GroupRules.MemberLimitOf(group.Group),
 				Roles = group.Group.Kind == GroupKind.Staff && group.LinkedRoles.Count > 0 ? group.LinkedRoles : null,
-				Members = group.MemberIDs.Select(id => RealtimeMembers.Of(id, names)).ToArray(),
+				Members = group.MemberIDs.Select(id => cards.Of(id, names)).ToArray(),
 				CreatedAt = group.Group.CreatedAt
 			};
 		}
 
-		internal static GroupInvite ToWireInvite(ChatGroupInvite invite, ChatGroup group, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new()
+		internal static GroupInvite ToWireInvite(PlayerCards cards, ChatGroupInvite invite, ChatGroup group, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new()
 		{
 			GroupId = group.ID,
 			Name = group.Name ?? String.Empty,
 			Tag = group.Tag ?? String.Empty,
-			InvitedBy = RealtimeMembers.Of(invite.InvitedBy, names),
+			InvitedBy = cards.Of(invite.InvitedBy, names),
 			ExpiresAt = invite.ExpiresAt
 		};
 
 		// A stored row as the viewer sees it, a deleted row becomes a tombstone without author and content
-		internal static Message ToWire(ChatMessage row, Int64 viewer, IReadOnlyDictionary<long, (string Name, int Tag)> names)
+		internal static Message ToWire(PlayerCards cards, ChatMessage row, Int64 viewer, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
 			string id = row.ID.ToString(CultureInfo.InvariantCulture);
 			string channelID = ConversationIDOf(row, viewer);
@@ -353,7 +353,7 @@ namespace GenOnlineService.Realtime
 				Id = id,
 				ChannelId = channelID,
 				Type = WireType(row.Type),
-				Author = RealtimeMembers.Of(row.SenderID, names),
+				Author = cards.Of(row.SenderID, names),
 				Content = row.Content,
 				Mentions = ChatMentions.OrNull(Database.Chat.DecodeMentions(row.Mentions)),
 				CreatedAt = row.CreatedAt

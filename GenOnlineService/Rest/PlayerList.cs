@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 	public static class OnlinePlayers
 	{
 		// One member per connected user; with several sessions the game session names the client, then the launcher, then chat
-		public static IEnumerable<Member> Members(SessionRegistry registry)
+		public static IEnumerable<Member> Members(PlayerCards cards, SessionRegistry registry)
 		{
 			EUserSessionType[] priority = [EUserSessionType.GameClient, EUserSessionType.GameLauncher, EUserSessionType.ChatClient];
 			var sessions = registry.GetUserDataCache();
@@ -45,7 +45,7 @@ namespace GenOnlineService.Rest
 					SharedUserData? shared = registry.GetSharedDataForUser(userID);
 					if (shared != null && shared.PresenceStatus != PresenceStatus.Invisible && seen.Add(userID))
 					{
-						yield return RealtimeMembers.Of(userID, shared.m_strDisplayName, RealtimeMembers.ClientOf(sessionType), shared.m_NameTag);
+						yield return cards.Of(userID, shared.m_strDisplayName, PlayerCards.ClientOf(sessionType), shared.m_NameTag);
 					}
 				}
 			}
@@ -100,16 +100,18 @@ namespace GenOnlineService.Rest
 			+ "`lobby_name` when the lobby is a custom game that is not friends-only (also while its match runs; never for quick match). It may ask for up to 1000 players per page.\n\n"
 			+ "Players who appear invisible are left out for every caller. The paging headers are `X-Total`, `X-Page`, `X-Per-Page`, `X-Next-Page` and `Link`.";
 
+		private readonly PlayerCards m_cards;
 		private readonly PlayerReadService m_players;
 		private readonly SessionRegistry m_sessions;
 		private readonly Func<long, Lobby?> m_lobbyOf;
 
-		public PlayerListController(PlayerReadService players, LobbyManager lobbyManager, SessionRegistry sessions) : this(players, lobbyManager.GetLobby, sessions)
+		public PlayerListController(PlayerCards cards, PlayerReadService players, LobbyManager lobbyManager, SessionRegistry sessions) : this(cards, players, lobbyManager.GetLobby, sessions)
 		{
 		}
 
-		internal PlayerListController(PlayerReadService players, Func<long, Lobby?> lobbyOf, SessionRegistry sessions)
+		internal PlayerListController(PlayerCards cards, PlayerReadService players, Func<long, Lobby?> lobbyOf, SessionRegistry sessions)
 		{
+			m_cards = cards;
 			m_players = players;
 			m_sessions = sessions;
 			m_lobbyOf = lobbyOf;
@@ -150,7 +152,7 @@ namespace GenOnlineService.Rest
 		private IActionResult ListOnline(string? search, int? tag, OffsetPage page, bool withToken)
 		{
 			string? prefix = search == null ? null : NameNormalizer.Normalize(search);
-			List<Member> online = OnlinePlayers.Members(m_sessions)
+			List<Member> online = OnlinePlayers.Members(m_cards, m_sessions)
 				.Where(member => prefix == null || (tag == null
 					? NameNormalizer.Normalize(member.Name).StartsWith(prefix, StringComparison.Ordinal)
 					: NameNormalizer.Normalize(member.Name) == prefix && member.Tag == Database.DisplayNames.FormatTag(tag.Value)))
@@ -175,7 +177,7 @@ namespace GenOnlineService.Rest
 			(int total, List<Database.PublicPlayer> players) = await m_players.SearchAsync(search, tag, page.Skip, page.PerPage, HttpContext.RequestAborted);
 
 			Paging.WriteOffsetHeaders(HttpContext, page, total);
-			return RestResults.Ok(new PlayerListResponse { Players = players.Select(player => RealtimeMembers.Of(player.ID, player.Name, null, player.NameTag)).ToArray() });
+			return RestResults.Ok(new PlayerListResponse { Players = players.Select(player => m_cards.Of(player.ID, player.Name, null, player.NameTag)).ToArray() });
 		}
 	}
 }

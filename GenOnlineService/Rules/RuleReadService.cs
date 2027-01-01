@@ -31,7 +31,7 @@ namespace GenOnlineService.Rules
 		public static long? UserIDOf(string? actor) =>
 			actor != null && actor.StartsWith(UserPrefix, StringComparison.Ordinal) && Int64.TryParse(actor.AsSpan(UserPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) ? id : null;
 
-		public static async Task<Dictionary<string, Member>> OfAsync(AppDbContext db, Names.LiveNames liveNames, IEnumerable<string?> actors)
+		public static async Task<Dictionary<string, Member>> OfAsync(PlayerCards cards, AppDbContext db, Names.LiveNames liveNames, IEnumerable<string?> actors)
 		{
 			Dictionary<string, long> ids = actors.Distinct().Select(a => (Actor: a, ID: UserIDOf(a))).Where(a => a.ID != null).ToDictionary(a => a.Actor!, a => a.ID!.Value, StringComparer.Ordinal);
 			if (ids.Count == 0)
@@ -39,12 +39,12 @@ namespace GenOnlineService.Rules
 				return new Dictionary<string, Member>(StringComparer.Ordinal);
 			}
 			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, ids.Values.Distinct());
-			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => RealtimeMembers.StaffOf(a.Value, names), StringComparer.Ordinal);
+			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => cards.StaffOf(a.Value, names), StringComparer.Ordinal);
 		}
 	}
 
 	// The rules and their matches as the staff pages show them
-	public sealed class RuleReadService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, RuleRepository repository, RulePreview preview)
+	public sealed class RuleReadService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, AuditRepository audit, Names.LiveNames liveNames, RuleRepository repository, RulePreview preview)
 	{
 		public async Task<RuleListResponse> ListAsync(bool archived)
 		{
@@ -63,7 +63,7 @@ namespace GenOnlineService.Rules
 			List<long> ids = rules.Select(r => r.ID).ToList();
 			Dictionary<long, string> triggers = (await repository.CurrentDocumentsOf(db, ids)).ToDictionary(d => d.Key, d => RuleDocuments.TriggerOf(RuleDocuments.Deserialize(d.Value)));
 			Dictionary<long, DateTime> lastMatches = await repository.LastMatchesOf(db, ids);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, liveNames, rules.SelectMany(r => new[] { r.CreatedBy, r.UpdatedBy }));
+			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(cards, db, liveNames, rules.SelectMany(r => new[] { r.CreatedBy, r.UpdatedBy }));
 			return rules.Select(r => RuleView.Of(r, triggers.GetValueOrDefault(r.ID, ""), lastMatches.TryGetValue(r.ID, out DateTime last) ? last : null, players)).ToList();
 		}
 
@@ -78,7 +78,7 @@ namespace GenOnlineService.Rules
 			AutomatedRuleVersion current = (await repository.GetVersionAsync(db, id, rule.CurrentVersion))!;
 			RuleDocument document = RuleDocuments.Deserialize(current.Document);
 			List<AutomatedRuleVersion> versions = await repository.VersionsAsync(db, id);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, liveNames, versions.Select(v => v.CreatedBy).Append(rule.CreatedBy).Append(rule.UpdatedBy));
+			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(cards, db, liveNames, versions.Select(v => v.CreatedBy).Append(rule.CreatedBy).Append(rule.UpdatedBy));
 			return new RuleDetailResponse
 			{
 				Rule = RuleView.Of(rule, RuleDocuments.TriggerOf(document), (await repository.LastMatchesOf(db, [id])).TryGetValue(id, out DateTime last) ? last : null, players),
@@ -91,7 +91,7 @@ namespace GenOnlineService.Rules
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			AutomatedRuleVersion? version = await repository.GetVersionAsync(db, id, number);
-			return version == null ? null : RuleVersionView.Of(version, document: true, await RuleActorPlayers.OfAsync(db, liveNames, [version.CreatedBy]));
+			return version == null ? null : RuleVersionView.Of(version, document: true, await RuleActorPlayers.OfAsync(cards, db, liveNames, [version.CreatedBy]));
 		}
 
 		// Who the document would match now, or the saved rule when there is none. Writes only the audit row.
@@ -122,7 +122,7 @@ namespace GenOnlineService.Rules
 				Matched = result.Matched,
 				Complete = result.Complete,
 				TimedOut = result.TimedOut,
-				Players = result.Players.Select(p => new RulePreviewPlayer { Player = RealtimeMembers.StaffOf(p.UserID, names), Actions = p.Actions, Facts = JsonDocument.Parse(p.Facts).RootElement.Clone() }).ToList()
+				Players = result.Players.Select(p => new RulePreviewPlayer { Player = cards.StaffOf(p.UserID, names), Actions = p.Actions, Facts = JsonDocument.Parse(p.Facts).RootElement.Clone() }).ToList()
 			});
 		}
 
@@ -145,7 +145,7 @@ namespace GenOnlineService.Rules
 				RuleId = m.RuleID,
 				RuleName = rules.GetValueOrDefault(m.RuleID, ""),
 				RuleVersion = m.RuleVersion,
-				Player = RealtimeMembers.StaffOf(m.UserID, names),
+				Player = cards.StaffOf(m.UserID, names),
 				Trigger = m.Trigger,
 				MatchedAt = m.MatchedAt,
 				Mode = m.Mode,

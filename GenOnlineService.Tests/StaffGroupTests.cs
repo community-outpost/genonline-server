@@ -172,14 +172,14 @@ public class StaffGroupTests
 	public void AStaffGroupOnTheWireListsItsExplicitMembersAndItsRoles()
 	{
 		Database.GroupInfo staff = Staff(["admin", "moderator"], Explicit);
-		Group wire = RealtimeHub.ToWireGroup(staff, new Dictionary<long, (string Name, int Tag)> { [Explicit] = ("Dee", 4) });
+		Group wire = RealtimeHub.ToWireGroup(ProbeServices.Cards, staff, new Dictionary<long, (string Name, int Tag)> { [Explicit] = ("Dee", 4) });
 
 		Assert.Equal(GroupKind.Staff, wire.Kind);
 		Assert.Equal([Explicit], wire.Members.Select(m => m.Id).ToArray());
 		Assert.Equal(["admin", "moderator"], wire.Roles);
 		Assert.Equal(GroupRules.StaffGroupMaxMembers, wire.MemberLimit);
 		Assert.Null(wire.Officers);
-		Assert.Null(RealtimeHub.ToWireGroup(Staff([], Explicit), new Dictionary<long, (string Name, int Tag)>()).Roles);
+		Assert.Null(RealtimeHub.ToWireGroup(ProbeServices.Cards, Staff([], Explicit), new Dictionary<long, (string Name, int Tag)>()).Roles);
 	}
 
 	[ProbeTheory]

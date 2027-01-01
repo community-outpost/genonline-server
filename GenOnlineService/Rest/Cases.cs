@@ -66,8 +66,8 @@ namespace GenOnlineService.Rest
 		public Member? By { get; init; }
 		public string Note { get; init; } = "";
 
-		public static CaseEscalation? Of(ModerationCase? c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => c?.EscalatedAt is DateTime at
-			? new CaseEscalation { At = at, By = c.EscalatedByID is long by ? RealtimeMembers.StaffOf(by, names) : null, Note = c.EscalationNote ?? "" }
+		public static CaseEscalation? Of(PlayerCards cards, ModerationCase? c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => c?.EscalatedAt is DateTime at
+			? new CaseEscalation { At = at, By = c.EscalatedByID is long by ? cards.StaffOf(by, names) : null, Note = c.EscalationNote ?? "" }
 			: null;
 	}
 
@@ -342,24 +342,24 @@ namespace GenOnlineService.Rest
 			return claimed is null or "unclaimed" or "mine" ? null : Result.Invalid("claimed");
 		}
 
-		internal static CaseSummary SummaryOf(ModerationCase c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseSummary
+		internal static CaseSummary SummaryOf(PlayerCards cards, ModerationCase c, IReadOnlyDictionary<long, (string Name, int Tag)> names) => new CaseSummary
 		{
 			Id = c.ID,
 			Status = c.Status,
 			OpenedAt = c.OpenedAt,
-			ClaimedBy = c.ClaimedByID is long claimer ? RealtimeMembers.StaffOf(claimer, names) : null,
+			ClaimedBy = c.ClaimedByID is long claimer ? cards.StaffOf(claimer, names) : null,
 			ClaimedAt = c.ClaimedAt,
 			LastActiveAt = c.Status == ModerationCaseStatuses.Open ? c.LastActiveAt ?? c.ClaimedAt : null,
 			ClaimExpired = c.Status == ModerationCaseStatuses.Open && c.ClaimedByID != null && !Database.Cases.IsLive(c, DateTime.UtcNow),
-			Escalation = CaseEscalation.Of(c, names),
+			Escalation = CaseEscalation.Of(cards, c, names),
 			ClosedAt = c.ClosedAt,
-			ClosedBy = c.ClosedByID is long closer ? RealtimeMembers.StaffOf(closer, names) : null,
+			ClosedBy = c.ClosedByID is long closer ? cards.StaffOf(closer, names) : null,
 			Outcome = c.Outcome,
 			Note = c.Note,
 			SanctionId = c.SanctionID
 		};
 
-		internal static CaseSignal SignalOf(Database.CaseSignalRow row, Dictionary<long, Database.Chat.ReportEvidence> evidence, IReadOnlyDictionary<long, (string Name, int Tag)> names, IReadOnlyDictionary<long, string> ruleNames,
+		internal static CaseSignal SignalOf(PlayerCards cards, Database.CaseSignalRow row, Dictionary<long, Database.Chat.ReportEvidence> evidence, IReadOnlyDictionary<long, (string Name, int Tag)> names, IReadOnlyDictionary<long, string> ruleNames,
 			IReadOnlyDictionary<long, List<AnticheatEacWitness>> witnesses, IReadOnlyDictionary<long, Database.ReporterScore> scores, IReadOnlyDictionary<long, string> translations)
 		{
 			CaseSignal signal = new CaseSignal { Kind = row.Kind, Id = row.ID, At = row.At, MatchId = row.MatchID, LobbyId = row.LobbyID };
@@ -368,14 +368,14 @@ namespace GenOnlineService.Rest
 				Database.Chat.ReportEvidence found = evidence[row.ID];
 				CaseMessage Line(Database.Chat.ReportEvidenceMessage m, string part) => new CaseMessage
 				{
-					Id = m.ID, Author = RealtimeMembers.StaffOf(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope, Translation = translations.GetValueOrDefault(m.ID)
+					Id = m.ID, Author = cards.StaffOf(m.SenderID, names), Content = m.Content, At = m.CreatedAt, Deleted = m.DeletedAt != null, Part = part, Scope = m.Scope, Translation = translations.GetValueOrDefault(m.ID)
 				};
 				List<CaseMessage> conversation = found.Message == null
 					? [.. found.Messages.Select(m => Line(m, "recent")), .. found.MatchMessages.Select(m => Line(m, "match"))]
 					: [.. found.Before.Select(m => Line(m, "before")), Line(found.Message, "message"), .. found.After.Select(m => Line(m, "after"))];
 				return signal with
 				{
-					Reporter = RealtimeMembers.StaffOf(report.ReporterID, names),
+					Reporter = cards.StaffOf(report.ReporterID, names),
 					ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(report.ReporterID)),
 					Category = report.Category,
 					Reason = report.Reason,
@@ -418,7 +418,7 @@ namespace GenOnlineService.Rest
 				SelfReported = row.SelfReported,
 				Witnesses = row.Kind == AntiCheatReviewKinds.Eac ? witnesses.GetValueOrDefault(row.ID, []).Select(w => new CaseEacWitness
 				{
-					Reporter = RealtimeMembers.StaffOf(w.ReporterId, names), ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(w.ReporterId)), At = w.CreatedAt, Action = w.Action, ReasonCode = w.ReasonCode, ViolationType = w.ViolationType, Details = w.Details
+					Reporter = cards.StaffOf(w.ReporterId, names), ReporterScore = ReporterScoreView.Of(scores.GetValueOrDefault(w.ReporterId)), At = w.CreatedAt, Action = w.Action, ReasonCode = w.ReasonCode, ViolationType = w.ViolationType, Details = w.Details
 				}).ToArray() : null,
 				EpicReferenceId = row.EpicReferenceId,
 				EpicAction = row.EpicAction,

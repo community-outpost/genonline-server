@@ -159,8 +159,8 @@ namespace GenOnlineService.Realtime
 
 		// A member who is not online here, such as one of a restored lobby before it reconnects, shows the name the lobby stored
 		private static Member MemberOf(LobbyMember member) => member.Sessions.GetSharedDataForUser(member.UserID) == null
-			? RealtimeMembers.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
-			: RealtimeMembers.Of(member.Sessions, member.UserID);
+			? member.Records.Cards.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
+			: member.Records.Cards.Of(member.Sessions, member.UserID);
 
 		public static Slot SlotOf(LobbyMember member)
 		{
@@ -224,7 +224,7 @@ namespace GenOnlineService.Realtime
 			{
 				Id = lobby.LobbyID,
 				Name = lobby.Name,
-				Host = RealtimeMembers.Of(lobby.Sessions, lobby.Owner),
+				Host = lobby.Records.Cards.Of(lobby.Sessions, lobby.Owner),
 				State = StageOf(lobby.State),
 				Map = new LobbySummaryMap { Name = lobby.MapName, Official = lobby.IsMapOfficial, Path = lobby.MapPathWire },
 				Players = lobby.NumCurrentPlayers,

@@ -20,19 +20,19 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	public sealed class RealtimeGroupNotices(StaffGroupLinks links, Names.INameNotices members) : IGroupNotices
+	public sealed class RealtimeGroupNotices(ClanDirectory clans, PlayerCards cards, StaffGroupLinks links, Names.INameNotices members) : IGroupNotices
 	{
 		public Task CreatedAsync(IEnumerable<long> users, Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
-			RealtimeOut.Users(users).GroupCreate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			RealtimeOut.Users(users).GroupCreate(new GroupEvent { Group = RealtimeHub.ToWireGroup(cards, group, names) });
 
 		public Task UpdatedAsync(IEnumerable<long> users, Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
-			RealtimeOut.Users(users).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(group, names) });
+			RealtimeOut.Users(users).GroupUpdate(new GroupEvent { Group = RealtimeHub.ToWireGroup(cards, group, names) });
 
 		public Task RemovedAsync(IEnumerable<long> users, long groupID, GroupRemovedReason reason) =>
 			RealtimeOut.Users(users).GroupRemoved(new GroupRemovedEvent { GroupId = groupID, Reason = reason });
 
 		public Task InvitedAsync(ChatGroupInvite invite, ChatGroup group, IReadOnlyDictionary<long, (string Name, int Tag)> names) =>
-			RealtimeOut.User(invite.UserID).GroupInviteCreate(new GroupInviteCreateEvent { Invite = RealtimeHub.ToWireInvite(invite, group, names) });
+			RealtimeOut.User(invite.UserID).GroupInviteCreate(new GroupInviteCreateEvent { Invite = RealtimeHub.ToWireInvite(cards, invite, group, names) });
 
 		public Task InviteRemovedAsync(IEnumerable<long> users, long groupID, GroupInviteRemovedReason reason) =>
 			RealtimeOut.Users(users).GroupInviteRemove(new GroupInviteRemoveEvent { GroupId = groupID, Reason = reason });
@@ -40,7 +40,7 @@ namespace GenOnlineService.Realtime
 		// The clan is part of the member, so it refreshes for everyone who sees the name
 		public void ClanChanged(long userID, ClanRef? clan)
 		{
-			ClanDirectory.Set(userID, clan);
+			clans.Set(userID, clan);
 			members.MemberChanged(userID);
 		}
 

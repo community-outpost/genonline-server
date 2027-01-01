@@ -90,7 +90,7 @@ namespace GenOnlineService.Realtime
 			{
 				UserId = userID,
 				Online = own.Count > 0,
-				Clients = own.Select(s => RealtimeMembers.ClientOf(s.GetSessionType())).Distinct().OrderBy(c => c).ToArray(),
+				Clients = own.Select(s => PlayerCards.ClientOf(s.GetSessionType())).Distinct().OrderBy(c => c).ToArray(),
 				Activity = activity,
 				ChannelId = channelID
 			};

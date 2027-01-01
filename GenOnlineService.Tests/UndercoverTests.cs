@@ -12,75 +12,75 @@ public class UndercoverTests
 	[Fact]
 	public void AnUndercoverPlayerShowsNoClanToPlayersThemselfIncluded()
 	{
-		ClanDirectory.Set(9_100_001, Clan(1));
-		UndercoverDirectory.Set(9_100_001, true);
+		ProbeServices.ClanTags.Set(9_100_001, Clan(1));
+		ProbeServices.Undercover.Set(9_100_001, true);
 		try
 		{
-			Assert.Null(RealtimeMembers.Of(9_100_001, "A", null, 1).Clan);
-			Assert.Empty(RealtimeMembers.Of(9_100_001, "A", null, 1).Badges);
-			Assert.Null(RealtimeMembers.DisplayTagsOf(9_100_001).Clan);
+			Assert.Null(ProbeServices.Cards.Of(9_100_001, "A", null, 1).Clan);
+			Assert.Empty(ProbeServices.Cards.Of(9_100_001, "A", null, 1).Badges);
+			Assert.Null(ProbeServices.Cards.DisplayTagsOf(9_100_001).Clan);
 			// Ready sends the own member through the same builder
-			Assert.Null(RealtimeMembers.Of(ProbeServices.Sessions, 9_100_001).Clan);
+			Assert.Null(ProbeServices.Cards.Of(ProbeServices.Sessions, 9_100_001).Clan);
 		}
 		finally
 		{
-			UndercoverDirectory.Set(9_100_001, false);
-			ClanDirectory.Set(9_100_001, null);
+			ProbeServices.Undercover.Set(9_100_001, false);
+			ProbeServices.ClanTags.Set(9_100_001, null);
 		}
 	}
 
 	[Fact]
 	public void TurningItOffShowsTheClanAgain()
 	{
-		ClanDirectory.Set(9_100_002, Clan(2));
-		UndercoverDirectory.Set(9_100_002, true);
-		UndercoverDirectory.Set(9_100_002, false);
+		ProbeServices.ClanTags.Set(9_100_002, Clan(2));
+		ProbeServices.Undercover.Set(9_100_002, true);
+		ProbeServices.Undercover.Set(9_100_002, false);
 		try
 		{
-			Assert.Equal("ABC", RealtimeMembers.Of(9_100_002, "A", null, 1).Clan?.Tag);
+			Assert.Equal("ABC", ProbeServices.Cards.Of(9_100_002, "A", null, 1).Clan?.Tag);
 		}
 		finally
 		{
-			ClanDirectory.Set(9_100_002, null);
+			ProbeServices.ClanTags.Set(9_100_002, null);
 		}
 	}
 
 	[Fact]
 	public void StaffToolsKeepTheRealClan()
 	{
-		ClanDirectory.Set(9_100_003, Clan(3));
-		UndercoverDirectory.Set(9_100_003, true);
+		ProbeServices.ClanTags.Set(9_100_003, Clan(3));
+		ProbeServices.Undercover.Set(9_100_003, true);
 		try
 		{
 			Dictionary<long, (string Name, int Tag)> names = new() { [9_100_003] = ("A", 1) };
-			Assert.Equal("ABC", RealtimeMembers.StaffOf(9_100_003, names).Clan?.Tag);
-			Assert.Equal("ABC", RealtimeMembers.DisplayTagsOf(9_100_003, real: true).Clan?.Tag);
-			Assert.Null(RealtimeMembers.Of(9_100_003, names).Clan);
+			Assert.Equal("ABC", ProbeServices.Cards.StaffOf(9_100_003, names).Clan?.Tag);
+			Assert.Equal("ABC", ProbeServices.Cards.DisplayTagsOf(9_100_003, real: true).Clan?.Tag);
+			Assert.Null(ProbeServices.Cards.Of(9_100_003, names).Clan);
 		}
 		finally
 		{
-			UndercoverDirectory.Set(9_100_003, false);
-			ClanDirectory.Set(9_100_003, null);
+			ProbeServices.Undercover.Set(9_100_003, false);
+			ProbeServices.ClanTags.Set(9_100_003, null);
 		}
 	}
 
 	[Fact]
 	public void AReloadReportsOnlyTheUsersWhoseChoiceChanged()
 	{
-		UndercoverDirectory.Set(9_100_004, true);
-		UndercoverDirectory.Set(9_100_005, true);
+		ProbeServices.Undercover.Set(9_100_004, true);
+		ProbeServices.Undercover.Set(9_100_005, true);
 		try
 		{
-			IReadOnlyList<long> changed = UndercoverDirectory.Replace(UndercoverDirectory.Is(9_100_004) ? new long[] { 9_100_004, 9_100_006 } : []);
+			IReadOnlyList<long> changed = ProbeServices.Undercover.Replace(ProbeServices.Undercover.Is(9_100_004) ? new long[] { 9_100_004, 9_100_006 } : []);
 			Assert.Contains(9_100_005L, changed);
 			Assert.Contains(9_100_006L, changed);
 			Assert.DoesNotContain(9_100_004L, changed);
-			Assert.False(UndercoverDirectory.Is(9_100_005));
-			Assert.True(UndercoverDirectory.Is(9_100_006));
+			Assert.False(ProbeServices.Undercover.Is(9_100_005));
+			Assert.True(ProbeServices.Undercover.Is(9_100_006));
 		}
 		finally
 		{
-			UndercoverDirectory.Replace([]);
+			ProbeServices.Undercover.Replace([]);
 		}
 	}
 

@@ -21,7 +21,8 @@ using GenOnlineService.Realtime;
 
 namespace GenOnlineService
 {
-	public static class RealtimeMembers
+	// Builds the member players and staff see for a user: the name, the role badges and the clan
+	public sealed class PlayerCards(ClanDirectory clans, UndercoverDirectory undercover, StaffRoleMap staffRoles)
 	{
 		public static ClientType ClientOf(EUserSessionType sessionType) => sessionType switch
 		{
@@ -31,7 +32,7 @@ namespace GenOnlineService
 		};
 
 		// displayName and nameTag as the caller looked them up
-		public static Member Of(Int64 userID, string displayName, ClientType? client = null, int? nameTag = null, bool real = false)
+		public Member Of(Int64 userID, string displayName, ClientType? client = null, int? nameTag = null, bool real = false)
 		{
 			(IReadOnlyList<string> badges, ClanRef? clan) = DisplayTagsOf(userID, real);
 			return new Member
@@ -46,27 +47,27 @@ namespace GenOnlineService
 		}
 
 		// A player online on this copy, under the name of the session
-		public static Member Of(SessionRegistry sessions, Int64 userID, ClientType? client = null)
+		public Member Of(SessionRegistry sessions, Int64 userID, ClientType? client = null)
 		{
 			SharedUserData? online = sessions.GetSharedDataForUser(userID);
 			return Of(userID, online?.m_strDisplayName ?? String.Empty, client, online?.m_NameTag);
 		}
 
-		public static Member Of(SessionRegistry sessions, UserSession session) =>
+		public Member Of(SessionRegistry sessions, UserSession session) =>
 			Of(sessions, session.m_UserID, ClientOf(session.GetSessionType())) with { Status = VisibleStatusOf(sessions, session.m_UserID) };
 
 		// The one place that decides the badges and the clan players see for a user: an undercover user shows neither, to everyone including themself.
 		// Staff tools ask for the real ones so moderation is never blind.
-		public static (IReadOnlyList<string> Badges, ClanRef? Clan) DisplayTagsOf(Int64 userID, bool real = false) =>
-			!real && UndercoverDirectory.Is(userID) ? ([], null) : (RealtimeBadges.For(userID), ClanDirectory.Of(userID));
+		public (IReadOnlyList<string> Badges, ClanRef? Clan) DisplayTagsOf(Int64 userID, bool real = false) =>
+			!real && undercover.Is(userID) ? ([], null) : (RealtimeBadges.ForRoles(staffRoles.RolesOf(userID), staffRoles.Catalog), clans.Of(userID));
 
 		// The member of a staff tool, with the real clan and badges
-		public static Member StaffOf(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: true);
+		public Member StaffOf(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: true);
 
-		public static Member Of(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: false);
+		public Member Of(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names) => Named(userID, names, real: false);
 
 		// A user who no longer exists has no name
-		private static Member Named(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names, bool real) =>
+		private Member Named(Int64 userID, IReadOnlyDictionary<long, (string Name, int Tag)> names, bool real) =>
 			names.TryGetValue(userID, out (string Name, int Tag) stored) ? Of(userID, stored.Name, null, stored.Tag, real) : Of(userID, String.Empty, real: real);
 
 		public static PresenceStatus? VisibleStatusOf(SessionRegistry sessions, Int64 userID)

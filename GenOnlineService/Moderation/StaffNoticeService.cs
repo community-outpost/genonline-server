@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// A staff member's own notices
-	public sealed class StaffNoticeService(IDbContextFactory<AppDbContext> dbFactory, StaffNoticeRepository notices, DisplayNameRepository nameRows)
+	public sealed class StaffNoticeService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffNoticeRepository notices, DisplayNameRepository nameRows)
 	{
 		public async Task<StaffNoticesResponse> ListAsync(long me, CancellationToken cancellationToken)
 		{
@@ -37,9 +37,9 @@ namespace GenOnlineService.Rest
 				{
 					Id = n.ID,
 					Kind = n.Kind,
-					Player = RealtimeMembers.StaffOf(n.PlayerID, names),
+					Player = cards.StaffOf(n.PlayerID, names),
 					CaseId = n.CaseID,
-					Actor = n.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null,
+					Actor = n.ActorID is long actor ? cards.StaffOf(actor, names) : null,
 					Note = n.Note,
 					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
 					Seen = n.SeenAt != null

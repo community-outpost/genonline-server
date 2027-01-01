@@ -94,47 +94,6 @@ namespace GenOnlineService.Flags
 		public const string NoChanges = "flag.no_changes";
 	}
 
-	// Keys service code reads; staff cannot archive them
-	public static class ServiceFlags
-	{
-		private static readonly HashSet<string> s_used = new(StringComparer.Ordinal);
-
-		public static IReadOnlyCollection<string> Used
-		{
-			get
-			{
-				lock (s_used)
-				{
-					return s_used.ToArray();
-				}
-			}
-		}
-
-		public static void Register(string key)
-		{
-			lock (s_used)
-			{
-				s_used.Add(key);
-			}
-		}
-
-		internal static void Unregister(string key)
-		{
-			lock (s_used)
-			{
-				s_used.Remove(key);
-			}
-		}
-
-		public static bool IsUsed(string key)
-		{
-			lock (s_used)
-			{
-				return s_used.Contains(key);
-			}
-		}
-	}
-
 	public sealed record DraftFlag(FlagDefinition Flag, bool Archived, int Version, string UpdatedBy, DateTime UpdatedAt);
 
 	// before or after is null when the flag was added or removed
@@ -163,16 +122,20 @@ namespace GenOnlineService.Flags
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly FlagRepository m_flags;
+		private readonly FlagCatalog m_catalog;
 		private readonly Catalog.CatalogSignals m_signals;
 
-		public FlagService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, FlagRepository flags, Catalog.CatalogSignals signals)
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, FlagRepository flags, FlagCatalog catalog, Catalog.CatalogSignals signals)
 		{
 			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_flags = flags;
+			m_catalog = catalog;
 		}
+
+		public bool IsUsedByService(string key) => m_catalog.IsUsed(key);
 
 		public static string Serialize(FlagDefinition flag) => JsonSerializer.Serialize(flag, s_json);
 
@@ -264,7 +227,7 @@ namespace GenOnlineService.Flags
 			return await Change(db, key, expectedVersion, actor, FlagActions.Update, row =>
 			{
 				FlagDefinition before = Deserialize(row.Definition);
-				if (before.Scope == FlagScopes.Service && flag.Scope != FlagScopes.Service && ServiceFlags.IsUsed(key))
+				if (before.Scope == FlagScopes.Service && flag.Scope != FlagScopes.Service && m_catalog.IsUsed(key))
 				{
 					return Result.Fail(FlagCodes.InUse, new { Key = key });
 				}
@@ -278,7 +241,7 @@ namespace GenOnlineService.Flags
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await Change(db, key, expectedVersion, actor, FlagActions.Archive, row =>
 			{
-				if (ServiceFlags.IsUsed(key))
+				if (m_catalog.IsUsed(key))
 				{
 					return Result.Fail(FlagCodes.InUse, new { Key = key });
 				}
@@ -517,7 +480,7 @@ namespace GenOnlineService.Flags
 		{
 			DateTime now = DateTime.UtcNow;
 			Dictionary<string, FlagDefinition> wanted = flags.ToDictionary(f => f.Key, StringComparer.Ordinal);
-			string? missing = ServiceFlags.Used.Where(k => !wanted.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+			string? missing = m_catalog.Used.Where(k => !wanted.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
 			if (missing != null)
 			{
 				return Result.Fail(FlagCodes.InUse, new { Key = missing });

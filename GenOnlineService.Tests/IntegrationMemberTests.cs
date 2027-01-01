@@ -83,6 +83,7 @@ public class IntegrationMemberProbeTests
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new OneContextFactory(probe));
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		services.AddIntegrations();
 		services.AddOpenIddictCore();
 		return services.BuildServiceProvider();
@@ -458,6 +459,7 @@ public class IntegrationGrantRouteTests
 		var collection = new ServiceCollection();
 		collection.AddLogging();
 		collection.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		collection.AddSingleton(ProbeServices.StaffRoleMap);
 		collection.AddIntegrations();
 		collection.AddOpenIddictCore();
 		await using ServiceProvider services = collection.BuildServiceProvider();

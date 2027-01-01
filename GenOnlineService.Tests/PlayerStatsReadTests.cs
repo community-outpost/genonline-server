@@ -60,7 +60,7 @@ public class PlayerStatsReadTests
 	{
 		var http = new DefaultHttpContext();
 		http.Request.QueryString = new QueryString("?game=zerohour");
-		var controller = new PlayersController(ProbeServices.PlayerReads(new ProbeFactory(probe)), null!, ProbeServices.Clients) { ControllerContext = new ControllerContext { HttpContext = http } };
+		var controller = new PlayersController(ProbeServices.Cards, ProbeServices.PlayerReads(new ProbeFactory(probe)), null!, ProbeServices.Clients) { ControllerContext = new ControllerContext { HttpContext = http } };
 		return await controller.GetStats(userID);
 	}
 

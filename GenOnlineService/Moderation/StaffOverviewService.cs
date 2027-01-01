@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The numbers of the staff overview page and of the portal sidebar
-	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat, MatchRepository matchRows)
+	public sealed class StaffOverviewService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, CaseService cases, CaseRepository caseRows, AppealRepository appealRows, SanctionRepository sanctionRows, StaffNoticeRepository noticeRows, DisplayNameRepository nameRows, StaffWebChatService webChat, MatchRepository matchRows)
 	{
 		public const int RecentCount = 5;
 
@@ -62,12 +62,12 @@ namespace GenOnlineService.Rest
 				{
 					Id = s.ID,
 					Type = s.Type,
-					Player = RealtimeMembers.StaffOf(s.UserID, names),
+					Player = cards.StaffOf(s.UserID, names),
 					Reason = String.IsNullOrEmpty(s.Reason) ? null : s.Reason,
 					CreatedAt = s.CreatedAt,
 					ExpiresAt = s.Type is SanctionTypes.Kick or SanctionTypes.Warn ? null : s.ExpiresAt,
 					LiftedAt = s.LiftedAt,
-					CreatedBy = s.CreatedByID is long creator ? RealtimeMembers.StaffOf(creator, names) : null,
+					CreatedBy = s.CreatedByID is long creator ? cards.StaffOf(creator, names) : null,
 					// a kick or a warning ends as it starts, so it is never active
 					Active = s.Type is not (SanctionTypes.Kick or SanctionTypes.Warn) && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > utcNow)
 				}).ToList()

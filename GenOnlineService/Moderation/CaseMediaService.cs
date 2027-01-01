@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record PlayerMediaPage(int Total, IReadOnlyList<PlayerMediaItem> Items);
 
 	// The videos and screenshots of cases and players. The caller checked that the staff member may work the signal kinds it passes
-	public sealed class CaseMediaService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, CaseMediaRepository mediaRows, CaseRepository caseRows, SanctionRepository sanctionRows, UserRepository userRows,
+	public sealed class CaseMediaService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, AuditRepository audit, CaseMediaRepository mediaRows, CaseRepository caseRows, SanctionRepository sanctionRows, UserRepository userRows,
 		Names.DisplayNameRepository nameRows, CaseMediaSettings? settings = null)
 	{
 		public CaseMediaSettings Settings { get; } = settings ?? CaseMediaSettings.Off;
@@ -77,7 +77,7 @@ namespace GenOnlineService.Rest
 			};
 			await StoreAsync(db, store, media, upload.Bytes, actor, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new HashSet<long> { actor.UserID ?? 0 });
-			return Result.Success(CaseMediaActions.ViewOf(media, names));
+			return Result.Success(CaseMediaActions.ViewOf(cards, media, names));
 		}
 
 		// The player's signal, unless it is not theirs or holds as many media as it may
@@ -155,7 +155,7 @@ namespace GenOnlineService.Rest
 			}
 			CaseMedia linked = await mediaRows.GetExisting(db, mediaID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new HashSet<long> { linked.AddedByID ?? 0 });
-			return Result.Success(CaseMediaActions.ViewOf(linked, names));
+			return Result.Success(CaseMediaActions.ViewOf(cards, linked, names));
 		}
 
 		// mayWork answers for the signal kind of the media, null for a media of the player only
@@ -228,7 +228,7 @@ namespace GenOnlineService.Rest
 				{
 					context = new CaseMediaContext { Status = media.SignalKind == null ? "unlinked" : signal == null ? "unknown" : signal.Waiting ? "waiting" : "reviewed" };
 				}
-				items.Add(new PlayerMediaItem { Media = CaseMediaActions.ViewOf(media, names), Case = context });
+				items.Add(new PlayerMediaItem { Media = CaseMediaActions.ViewOf(cards, media, names), Case = context });
 			}
 			return (total, items);
 		}

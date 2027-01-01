@@ -26,11 +26,13 @@ namespace GenOnlineService.Rest
 	// The list of players (PlayerListController) and the stats batch (PlayerStatsBatchController) are the player routes a token may call
 	public sealed class PlayersController : ApiControllerBase
 	{
+		private readonly PlayerCards m_cards;
 		private readonly PlayerReadService m_players;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public PlayersController(PlayerReadService players, IAuthorizationService authorization, Identity.ClientRegistry clients) : base(authorization)
+		public PlayersController(PlayerCards cards, PlayerReadService players, IAuthorizationService authorization, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_cards = cards;
 			m_clients = clients;
 			m_players = players;
 		}
@@ -52,7 +54,7 @@ namespace GenOnlineService.Rest
 				Id = player.ID,
 				Name = player.Name,
 				Tag = PlayerTags.Of(player.NameTag),
-				Badges = RealtimeMembers.DisplayTagsOf(userID).Badges,
+				Badges = m_cards.DisplayTagsOf(userID).Badges,
 				CreatedAt = player.CreatedAt,
 				EloRating = elo.Rating,
 				MonthlyEloRating = elo.MonthlyRating,

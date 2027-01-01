@@ -38,6 +38,5 @@ public class CatalogSignalsTests
 
 		Assert.Equal(3, catalog.Current.Revision);
 		Assert.False(catalog.Get("test.catalog_flag", true));
-		ServiceFlags.Unregister("test.catalog_flag");
 	}
 }

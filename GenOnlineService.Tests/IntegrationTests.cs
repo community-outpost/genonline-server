@@ -80,6 +80,7 @@ public class IntegrationProbeTests
 		services.AddLogging();
 		services.AddSingleton(ProbeServices.Sessions);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new OneContextFactory(probe));
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		services.AddIntegrations();
 		services.AddOpenIddictCore();
 		return services.BuildServiceProvider();

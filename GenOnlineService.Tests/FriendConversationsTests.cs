@@ -14,7 +14,7 @@ namespace GenOnlineService.Tests
 			Dictionary<long, (string Name, int Tag)> names = new() { [2] = ("two", 0), [3] = ("three", 7), [4] = ("four", 0) };
 
 			// 2 already has a conversation, 4 is blocked, 5 no longer exists
-			var entries = RealtimeHub.EmptyFriendConversations(friends, new HashSet<long> { 2 }, new HashSet<long> { 4 }, names).ToList();
+			var entries = RealtimeHub.EmptyFriendConversations(ProbeServices.Cards, friends, new HashSet<long> { 2 }, new HashSet<long> { 4 }, names).ToList();
 
 			var entry = Assert.Single(entries);
 			Assert.Equal(Since.AddDays(1), entry.Activity);
