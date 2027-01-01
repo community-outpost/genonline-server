@@ -32,6 +32,8 @@ export function attach(element, dotNetRef) {
     const tool = shortcuts[event.key.toLowerCase()];
     if (tool && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       event.preventDefault();
+      // the sidebar listens for Ctrl+B on the document and would collapse
+      event.stopPropagation();
       dotNetRef.invokeMethodAsync("ToolFromKeyboard", tool);
     }
   });
