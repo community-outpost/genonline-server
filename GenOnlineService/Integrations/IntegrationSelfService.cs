@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
 	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The methods without a context reload the
 	// token or client cache; the others leave that to the caller
-	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin, Identity.UserRepository users, SanctionRepository sanctions)
+	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin, Identity.UserRepository users, SanctionRepository sanctions, ClientRegistry registry)
 	{
 		// the field names the rule that refused, for the message the profile page shows
 		private static ApiTokenAdminException Refused(string field) => new ApiTokenAdminException(field, Result.Invalid(field));
@@ -223,7 +223,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(IntegrationClientInfo, string?) created = await CreateAppAsync(db, integrationID, userID, clientID, name, bConfidential, redirectUris);
-			await ClientRegistry.Reload(db);
+			await registry.Reload(db);
 			return created;
 		}
 
@@ -231,7 +231,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(IntegrationClientInfo, string?) updated = await UpdateAppAsync(db, integrationID, userID, clientID, name, redirectUris, bEnabled, bRotateSecret);
-			await ClientRegistry.Reload(db);
+			await registry.Reload(db);
 			return updated;
 		}
 	}

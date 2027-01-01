@@ -35,12 +35,6 @@ namespace GenOnlineService
 				: EUserSessionType.None;
 		}
 
-		// Empty unless the token's client is registered and enabled
-		public static string ClientID(ClaimsPrincipal user)
-		{
-			return Identity.ClientRegistry.FindEnabled(user.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value)?.ClientID ?? String.Empty;
-		}
-
 		public static string? AuthorizationID(ClaimsPrincipal user) => user.FindFirst(SessionTokenHandler.AuthorizationIDClaim)?.Value;
 	}
 }

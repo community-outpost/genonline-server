@@ -32,8 +32,9 @@ namespace GenOnlineService
 		private readonly MatchIdGenerator m_matchIds;
 
 		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files, AccessControl access,
-			Func<IEnumerable<Rest.ILinkedAccountProvider>> linkedAccounts)
+			Func<IEnumerable<Rest.ILinkedAccountProvider>> linkedAccounts, ClientRegistry clients)
 		{
+			Clients = clients;
 			m_dbFactory = dbFactory;
 			m_matches = matches;
 			m_antiCheat = antiCheat;
@@ -53,6 +54,7 @@ namespace GenOnlineService
 		internal SocialSets Sets { get; }
 		internal Service.MatchFileService Files { get; }
 		internal AccessControl Access { get; }
+		internal ClientRegistry Clients { get; }
 
 		// Asked for on use, because a provider needs the lobby manager, which needs these records
 		internal Func<IEnumerable<Rest.ILinkedAccountProvider>> LinkedAccounts { get; }

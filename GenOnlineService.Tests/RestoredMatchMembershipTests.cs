@@ -33,20 +33,20 @@ namespace GenOnlineService.Tests
 		private readonly ConcurrentDictionary<long, UserSession> m_sessions = ProbeServices.Sessions.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
 		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
-		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
+		private readonly LobbyManager m_previousSessionLobbies = ProbeServices.Sessions.Lobbies;
+		private readonly LobbyManager m_previousQueueLobbies = ProbeServices.Queue.Lobbies;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
-		private readonly PlaylistSnapshot m_previousPlaylists = PlaylistCatalog.Current;
+		private readonly PlaylistSnapshot m_previousPlaylists = ProbeServices.Playlists.Current;
 		private readonly Action<long> m_previousPresence = ProbeServices.Queue.PublishPresence;
 		private readonly List<IDisposable> m_shared = new();
 
 		public RestoredMatchMembershipTests()
 		{
-			ServiceLocator.Services = new ServiceCollection().AddSingleton(m_lobbies).BuildServiceProvider();
 			ProbeServices.Sessions.Lobbies = m_lobbies;
 			ProbeServices.Queue.Lobbies = m_lobbies;
 			s_Hub.SetValue(null, m_hub);
-			PlaylistCatalog.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
+			ProbeServices.Playlists.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
 			ProbeServices.Queue.PublishPresence = _ => { };
 		}
 
@@ -56,9 +56,10 @@ namespace GenOnlineService.Tests
 			ProbeServices.Queue.DropAllLocal();
 			ProbeServices.Queue.HoldFormation = false;
 			ProbeServices.Queue.PublishPresence = m_previousPresence;
-			PlaylistCatalog.Install(m_previousPlaylists);
+			ProbeServices.Playlists.Install(m_previousPlaylists);
 			m_shared.ForEach(shared => shared.Dispose());
-			ServiceLocator.Services = m_previousServices;
+			ProbeServices.Sessions.Lobbies = m_previousSessionLobbies;
+			ProbeServices.Queue.Lobbies = m_previousQueueLobbies;
 			s_Hub.SetValue(null, m_previousHub);
 			foreach (long userID in new[] { Host, Guest })
 			{
@@ -221,7 +222,7 @@ namespace GenOnlineService.Tests
 
 		private static void RestoreTicket(long userID, long graceMs)
 		{
-			Playlist playlist = PlaylistCatalog.Current.Playlists[0];
+			Playlist playlist = ProbeServices.Playlists.Current.Playlists[0];
 			ProbeServices.Queue.RestoreQueue(new QueueLive
 			{
 				Tickets = [new QueueTicketLive { UserId = userID, PlaylistId = playlist.PlaylistID, MapIndexes = Enumerable.Range(0, playlist.Maps.Count).ToList(), QueuedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }]

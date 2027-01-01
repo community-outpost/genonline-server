@@ -244,9 +244,11 @@ namespace GenOnlineService.Rules
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
+		private readonly RuleStore m_store;
 
-		public RulesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames)
+		public RulesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, RuleStore store)
 		{
+			m_store = store;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
 		}
@@ -294,7 +296,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> Create([FromBody] JsonElement body)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<AutomatedRule> created = await RuleStore.CreateAsync(db, CallerActors.Of(User), Text(body, "name"), Text(body, "description"), Text(body, "mode"), Flag(body, "enabled"), DocumentOf(body), Text(body, "comment"));
+			Result<AutomatedRule> created = await m_store.CreateAsync(db, CallerActors.Of(User), Text(body, "name"), Text(body, "description"), Text(body, "mode"), Flag(body, "enabled"), DocumentOf(body), Text(body, "comment"));
 			if (!created.Ok)
 			{
 				return RestResults.Fail(new Failure(created.Code!, created.Params!));
@@ -310,7 +312,7 @@ namespace GenOnlineService.Rules
 		{
 			int? baseVersion = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("base_version", out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : null;
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<AutomatedRuleVersion> saved = await RuleStore.SaveVersionAsync(db, CallerActors.Of(User), id, DocumentOf(body), Text(body, "comment"), baseVersion);
+			Result<AutomatedRuleVersion> saved = await m_store.SaveVersionAsync(db, CallerActors.Of(User), id, DocumentOf(body), Text(body, "comment"), baseVersion);
 			if (!saved.Ok)
 			{
 				return RestResults.Fail(new Failure(saved.Code!, saved.Params!));
@@ -325,7 +327,7 @@ namespace GenOnlineService.Rules
 		{
 			body ??= new RuleUpdateRequest();
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.UpdateAsync(db, CallerActors.Of(User), id, body.Name, body.Description, body.Mode, body.Enabled));
+			return await ViewResultAsync(db, await m_store.UpdateAsync(db, CallerActors.Of(User), id, body.Name, body.Description, body.Mode, body.Enabled));
 		}
 
 		[EndpointSummary("Archives a rule, so it never runs and leaves the list.")]
@@ -334,7 +336,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> Archive(long id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.ArchiveAsync(db, CallerActors.Of(User), id, archive: true));
+			return await ViewResultAsync(db, await m_store.ArchiveAsync(db, CallerActors.Of(User), id, archive: true));
 		}
 
 		[EndpointSummary("Restores an archived rule as it was.")]
@@ -343,7 +345,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> Restore(long id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.ArchiveAsync(db, CallerActors.Of(User), id, archive: false));
+			return await ViewResultAsync(db, await m_store.ArchiveAsync(db, CallerActors.Of(User), id, archive: false));
 		}
 
 		[EndpointSummary("Deletes a rule for good with its versions and recorded matches.")]
@@ -353,7 +355,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> Delete(long id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return ApiResults.NoContent(await RuleStore.DeleteAsync(db, CallerActors.Of(User), id));
+			return ApiResults.NoContent(await m_store.DeleteAsync(db, CallerActors.Of(User), id));
 		}
 
 		[EndpointSummary("Checks a rule document without saving it and lists every problem.")]

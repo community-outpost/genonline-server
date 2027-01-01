@@ -412,7 +412,7 @@ public class StaffWebChatTests
 
 	private static List<string> Texts(PageResponse response) => Json(response).GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("line").GetProperty("text").GetString()!).ToList();
 
-	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online);
+	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 	private static async Task<RoomService> LoadedRooms(ProbeDatabase probe)
 	{

@@ -115,7 +115,7 @@ namespace GenOnlineService
 		// the CLI ends stored sign-ins only; the running service sees them on its reload
 		private static readonly SessionRegistry s_sessions = new SessionRegistry(); // no player is connected to this process
 		private static readonly GameSessions s_gameSessions = new GameSessions(null);
-		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, s_gameSessions, new Realtime.RealtimeControl(s_sessions));
+		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, s_gameSessions, new Realtime.RealtimeControl(s_sessions), new ClientRegistry(null));
 
 		private static readonly GroupRepository s_groups = new GroupRepository();
 		private static readonly UserRepository s_users = new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository()));

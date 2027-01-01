@@ -93,7 +93,7 @@ public class DeleteRuleTests
 		long doomed = await AddRule(db, "Doomed", versions: 3, matches: 4);
 		long kept = await AddRule(db, "Kept", versions: 2, matches: 1);
 
-		Result<Empty> deleted = await RuleStore.DeleteAsync(db, Staff(1), doomed);
+		Result<Empty> deleted = await new RuleStore(ProbeServices.Signals).DeleteAsync(db, Staff(1), doomed);
 
 		Assert.True(deleted.Ok, deleted.Code);
 		Assert.Null(await RuleStore.GetAsync(db, doomed));
@@ -111,7 +111,7 @@ public class DeleteRuleTests
 		Assert.Equal(3, details.GetProperty("versions").GetInt32());
 		Assert.Equal(4, details.GetProperty("matches").GetInt32());
 
-		Assert.False((await RuleStore.DeleteAsync(db, Staff(1), doomed)).Ok);
+		Assert.False((await new RuleStore(ProbeServices.Signals).DeleteAsync(db, Staff(1), doomed)).Ok);
 	}
 
 	[ProbeTheory]
@@ -131,10 +131,10 @@ public class DeleteRuleTests
 		RuleSweeps.BeforeBatch = _ => gate.Task;
 		try
 		{
-			var environment = new RuleEnvironment(new OneContextFactory(probe), null!, null!, null!, null!, null!);
+			var environment = new RuleEnvironment(new OneContextFactory(probe), null!, null!, null!, null!, null!, null!);
 			Assert.True((await RuleSweeps.StartAsync(environment, db, Staff(1), id)).Ok);
 
-			Result<Empty> refused = await RuleStore.DeleteAsync(db, Staff(1), id);
+			Result<Empty> refused = await new RuleStore(ProbeServices.Signals).DeleteAsync(db, Staff(1), id);
 			Assert.False(refused.Ok);
 			Assert.Equal(RestCodes.Conflict, refused.Code);
 			Assert.NotNull(await RuleStore.GetAsync(db, id));
@@ -142,7 +142,7 @@ public class DeleteRuleTests
 
 			gate.SetResult();
 			await RuleSweeps.WaitAsync(id, TimeSpan.FromSeconds(10));
-			Assert.True((await RuleStore.DeleteAsync(db, Staff(1), id)).Ok);
+			Assert.True((await new RuleStore(ProbeServices.Signals).DeleteAsync(db, Staff(1), id)).Ok);
 		}
 		finally
 		{

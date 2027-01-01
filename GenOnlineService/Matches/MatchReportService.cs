@@ -27,7 +27,7 @@ namespace GenOnlineService
 {
 	// What a player reports about a match: the result and what the game saw happen. Who may report comes from the stored roster
 	public sealed class MatchReportService(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbies, SessionRegistry sessions, MatchRepository matches,
-		MatchFileRepository files, MatchEventRepository events, MatchFileService uploads)
+		MatchFileRepository files, MatchEventRepository events, MatchFileService uploads, Flags.FlagCatalog flags)
 	{
 		// Answers kept so a repeated result with the same body gets the same upload targets
 		private readonly ConcurrentDictionary<(long MatchID, long UserID), (string Body, MatchResultResponse Answer, DateTime At)> m_answers = new();
@@ -96,8 +96,8 @@ namespace GenOnlineService
 			DateTime? urlExpiry = S3CredentialManager.UrlExpiry();
 			MatchResultResponse answer = await MatchActions.BuildAnswerAsync(
 				(fileType, screenshotType) => uploads.IssueAsync(fileType, screenshotType, matchID, me, slotIndexInLobby, lobbyCreationTime),
-				MatchActions.WantsStatsURL(GenOnlineService.Flags.FlagCatalog.Get(MatchActions.StatsUploadFlag, true), request),
-				GenOnlineService.Flags.FlagCatalog.Get(MatchActions.ReplayUploadFlag, true),
+				MatchActions.WantsStatsURL(flags.Get(MatchActions.StatsUploadFlag, true), request),
+				flags.Get(MatchActions.ReplayUploadFlag, true),
 				urlExpiry,
 				!loadScreenUploaded);
 

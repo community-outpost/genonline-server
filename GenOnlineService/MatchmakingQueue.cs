@@ -193,13 +193,15 @@ public sealed partial class MatchmakingQueue
 	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 	private readonly LeaderboardRepository m_standings;
 	private readonly SocialSets m_sets;
+	private readonly GenOnlineService.Playlists.PlaylistCatalog m_playlists;
 
-	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings, SocialSets sets)
+	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, LeaderboardRepository standings, SocialSets sets, GenOnlineService.Playlists.PlaylistCatalog playlists)
 	{
 		m_clients = clients;
 		m_dbFactory = dbFactory;
 		m_standings = standings;
 		m_sets = sets;
+		m_playlists = playlists;
 		PublishPresence = clients.PresenceChanged;
 	}
 	
@@ -1112,7 +1114,7 @@ public sealed partial class MatchmakingQueue
 			}
 
 			// TODO_QUICKMATCH: What if the playlist is null? is this even possible since we validated before creating the bucket
-			if (Playlists.TryGetValue(PlaylistID, out Playlist? playlist))
+			if (m_queue.Playlists.TryGetValue(PlaylistID, out Playlist? playlist))
 			{
 				// nobody left? clean ourselves up rather than lingering as a ghost bucket
 				if (CurrentMemberCount() == 0 && !bWaitingOnLobbyJoins && !bHasStartedCountdown)
@@ -1451,9 +1453,9 @@ public sealed partial class MatchmakingQueue
 	private ConcurrentDictionary<UInt16, ConcurrentBag<MatchmakingBucket>> m_dictMatchmakingBuckets = new();
 
 	// The playlists staff set up, read from the catalog snapshot
-	private static IReadOnlyDictionary<UInt16, Playlist> Playlists => GenOnlineService.Playlists.PlaylistCatalog.Current.Playlists;
+	private IReadOnlyDictionary<UInt16, Playlist> Playlists => m_playlists.Current.Playlists;
 
-	public static IReadOnlyDictionary<UInt16, Playlist> GetPlaylists() { return Playlists; }
+	public IReadOnlyDictionary<UInt16, Playlist> GetPlaylists() { return Playlists; }
 
 	// A queue entry holds map indexes of the playlist as it was, so a changed playlist sends its queued players back to the start
 	internal async Task CancelQueuedAsync(IReadOnlySet<UInt16> playlistIDs)

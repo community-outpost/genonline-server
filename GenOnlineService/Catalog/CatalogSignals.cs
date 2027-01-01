@@ -36,29 +36,35 @@ namespace GenOnlineService.Catalog
 	public sealed record CatalogChange(string Resource, long Version);
 
 	// The reconcile tick catches Redis messages a copy missed.
-	public static class CatalogSignals
+	public sealed class CatalogSignals
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(CatalogSignals));
 		private static readonly RedisChannel s_channel = RedisChannel.Literal("realtime.catalog");
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
-		private static readonly ConcurrentDictionary<string, Func<AppDbContext, Task>> s_reloaders = new(StringComparer.Ordinal);
+		private readonly ConcurrentDictionary<string, Func<AppDbContext, Task>> m_reloaders = new(StringComparer.Ordinal);
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 
-		private static ISubscriber? s_subscriber;
+		private ISubscriber? m_subscriber;
 
-		public static void Register(string resource, Func<AppDbContext, Task> reload) => s_reloaders[resource] = reload;
+		public CatalogSignals(IDbContextFactory<AppDbContext> dbFactory)
+		{
+			m_dbFactory = dbFactory;
+		}
 
-		internal static async Task StartAsync(ISubscriber subscriber)
+		public void Register(string resource, Func<AppDbContext, Task> reload) => m_reloaders[resource] = reload;
+
+		internal async Task StartAsync(ISubscriber subscriber)
 		{
 			ChannelMessageQueue queue = await subscriber.SubscribeAsync(s_channel);
 			queue.OnMessage(message => HandleAsync(message.Message));
-			Volatile.Write(ref s_subscriber, subscriber);
+			Volatile.Write(ref m_subscriber, subscriber);
 		}
 
-		public static async Task ChangedAsync(AppDbContext db, string resource, long version)
+		public async Task ChangedAsync(AppDbContext db, string resource, long version)
 		{
 			await ReloadAsync(db, resource);
 
-			ISubscriber? subscriber = Volatile.Read(ref s_subscriber);
+			ISubscriber? subscriber = Volatile.Read(ref m_subscriber);
 			if (subscriber == null)
 			{
 				return;
@@ -73,33 +79,32 @@ namespace GenOnlineService.Catalog
 			}
 		}
 
-		public static async Task ReloadAllAsync(AppDbContext db)
+		public async Task ReloadAllAsync(AppDbContext db)
 		{
-			foreach (string resource in s_reloaders.Keys)
+			foreach (string resource in m_reloaders.Keys)
 			{
 				await ReloadAsync(db, resource);
 			}
 		}
 
-		private static async Task ReloadAsync(AppDbContext db, string resource)
+		private async Task ReloadAsync(AppDbContext db, string resource)
 		{
-			if (s_reloaders.TryGetValue(resource, out Func<AppDbContext, Task>? reload))
+			if (m_reloaders.TryGetValue(resource, out Func<AppDbContext, Task>? reload))
 			{
 				await reload(db);
 			}
 		}
 
-		private static async Task HandleAsync(RedisValue payload)
+		private async Task HandleAsync(RedisValue payload)
 		{
 			try
 			{
 				CatalogChange? change = JsonSerializer.Deserialize<CatalogChange>(payload.ToString(), s_json);
-				if (change == null || ServiceLocator.Services == null)
+				if (change == null)
 				{
 					return;
 				}
-				IDbContextFactory<AppDbContext> factory = ServiceLocator.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await using AppDbContext db = await factory.CreateDbContextAsync();
+				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 				await ReloadAsync(db, change.Resource);
 			}
 			catch (Exception ex)

@@ -326,7 +326,7 @@ public class MotdImageProbeTests
 			await Database.Upstream.SetSetting(db, SettingKeys.Motd, "\"Hello\"", "test");
 		}
 
-		(int status, JsonElement body) = Read(await new ApplicationSettingsController(new OneContextFactory(probe)).Get());
+		(int status, JsonElement body) = Read(await new ApplicationSettingsController(new OneContextFactory(probe), ProbeServices.Signals).Get());
 		Assert.Equal(200, status);
 		JsonProperty only = Assert.Single(body.EnumerateObject());
 		Assert.Equal("motd", only.Name);

@@ -205,11 +205,9 @@ internal static class PlaylistDraftExtensions
 }
 
 [Collection(PlaylistCatalogCollection.Name)]
-public class PlaylistSnapshotTests : IDisposable
+public class PlaylistSnapshotTests
 {
-	public PlaylistSnapshotTests() => PlaylistCatalog.Install(PlaylistSnapshot.Empty);
-
-	public void Dispose() => PlaylistCatalog.Install(PlaylistSnapshot.Empty);
+	private readonly PlaylistCatalog m_catalog = new(new PlaylistRepository());
 
 	private static MapDraft Map(string path, int players = 2, bool enabled = true, bool custom = true) => new(path + " (" + players + ")", path, custom, players, enabled);
 
@@ -226,9 +224,9 @@ public class PlaylistSnapshotTests : IDisposable
 	[Fact]
 	public void ADisabledMapIsNotOfferedAndTheIndexesCountTheEnabledOnes()
 	{
-		PlaylistCatalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B", enabled: false), Map("C"))]));
+		m_catalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B", enabled: false), Map("C"))]));
 
-		var maps = MatchActions.Playlists().Playlists.Single().Maps;
+		var maps = MatchActions.Playlists(m_catalog.Current).Playlists.Single().Maps;
 
 		Assert.Equal([(0, "A"), (1, "C")], maps.Select(map => (map.Index, map.Path)).ToArray());
 	}
@@ -244,9 +242,9 @@ public class PlaylistSnapshotTests : IDisposable
 	[Fact]
 	public void TheOfferedPlaylistsKeepTheirApiShape()
 	{
-		PlaylistCatalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists));
+		m_catalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists));
 
-		JsonElement body = JsonSerializer.SerializeToElement(MatchActions.Playlists(), ApiResults.Json);
+		JsonElement body = JsonSerializer.SerializeToElement(MatchActions.Playlists(m_catalog.Current), ApiResults.Json);
 		JsonElement ffa = body.GetProperty("playlists")[1];
 
 		Assert.Equal(2, body.GetProperty("playlists").GetArrayLength());
@@ -263,15 +261,15 @@ public class PlaylistSnapshotTests : IDisposable
 	[Fact]
 	public void EveryEditChangesTheBodyTheETagHashes()
 	{
-		PlaylistCatalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B"))]));
-		string before = JsonSerializer.Serialize(MatchActions.Playlists(), ApiResults.Json);
+		m_catalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B"))]));
+		string before = JsonSerializer.Serialize(MatchActions.Playlists(m_catalog.Current), ApiResults.Json);
 
-		PlaylistCatalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B", enabled: false))]));
-		string disabled = JsonSerializer.Serialize(MatchActions.Playlists(), ApiResults.Json);
-		PlaylistCatalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("B"), Map("A"))]));
-		string reordered = JsonSerializer.Serialize(MatchActions.Playlists(), ApiResults.Json);
-		PlaylistCatalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B")) with { Name = "Renamed" }]));
-		string renamed = JsonSerializer.Serialize(MatchActions.Playlists(), ApiResults.Json);
+		m_catalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B", enabled: false))]));
+		string disabled = JsonSerializer.Serialize(MatchActions.Playlists(m_catalog.Current), ApiResults.Json);
+		m_catalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("B"), Map("A"))]));
+		string reordered = JsonSerializer.Serialize(MatchActions.Playlists(m_catalog.Current), ApiResults.Json);
+		m_catalog.Install(PlaylistSnapshot.From([Duel(1, true, Map("A"), Map("B")) with { Name = "Renamed" }]));
+		string renamed = JsonSerializer.Serialize(MatchActions.Playlists(m_catalog.Current), ApiResults.Json);
 
 		Assert.Equal(4, new[] { before, disabled, reordered, renamed }.Distinct().Count());
 	}
@@ -279,9 +277,9 @@ public class PlaylistSnapshotTests : IDisposable
 	[Fact]
 	public void InstallingTheSameContentChangesNothing()
 	{
-		PlaylistCatalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists));
+		m_catalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists));
 
-		Assert.Empty(PlaylistCatalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists)));
+		Assert.Empty(m_catalog.Install(PlaylistSnapshot.From(PlaylistSeed.Playlists)));
 	}
 
 	[Fact]
@@ -380,7 +378,7 @@ public class PlaylistStoreProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		var rows = new PlaylistRepository();
-		var playlists = new PlaylistService(new ProbeFactory(probe), rows);
+		var playlists = new PlaylistService(new ProbeFactory(probe), rows, ProbeServices.Signals);
 
 		await rows.EnsureSeedAsync(db);
 		await rows.EnsureSeedAsync(db);

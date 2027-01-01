@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 
@@ -384,13 +386,18 @@ namespace GenOnlineService.Rest
 
 	public static class IntegrationWiring
 	{
-		public static IServiceCollection AddIntegrations(this IServiceCollection services) => services
-			.AddRoles()
-			.AddSingleton<TokenRepository>()
-			.AddSingleton<IntegrationRepository>()
-			.AddSingleton<TokenService>()
-			.AddSingleton<IntegrationMemberService>()
-			.AddSingleton<IntegrationAdminService>()
-			.AddSingleton<IntegrationSelfService>();
+		public static IServiceCollection AddIntegrations(this IServiceCollection services)
+		{
+			// the sign-in adds the registry too, and a host may have the integrations without it
+			services.TryAddSingleton<ClientRegistry>();
+			return services
+				.AddRoles()
+				.AddSingleton<TokenRepository>()
+				.AddSingleton<IntegrationRepository>()
+				.AddSingleton<TokenService>()
+				.AddSingleton<IntegrationMemberService>()
+				.AddSingleton<IntegrationAdminService>()
+				.AddSingleton<IntegrationSelfService>();
+		}
 	}
 }

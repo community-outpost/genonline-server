@@ -23,8 +23,15 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rules
 {
 	// Each change and its audit row are one save, then every copy reloads the rules
-	public static class RuleStore
+	public sealed class RuleStore
 	{
+		private readonly CatalogSignals m_signals;
+
+		public RuleStore(CatalogSignals signals)
+		{
+			m_signals = signals;
+		}
+
 		public static async Task<Dictionary<long, string>> NamesOf(AppDbContext db, IReadOnlyCollection<long> ruleIDs, CancellationToken cancellationToken = default) =>
 			ruleIDs.Count == 0 ? [] : await db.AutomatedRules.AsNoTracking().Where(r => ruleIDs.Contains(r.ID)).ToDictionaryAsync(r => r.ID, r => r.Name, cancellationToken);
 
@@ -44,7 +51,7 @@ namespace GenOnlineService.Rules
 		public static Failure Refused(IEnumerable<RuleProblem> problems) =>
 			Result.Fail(ErrorCodes.InvalidArgument, new { Field = "document", Problems = problems.Select(p => new { p.Path, p.Reason }).ToList() });
 
-		public static async Task<Result<AutomatedRule>> CreateAsync(AppDbContext db, Database.ModerationActor actor, string? name, string? description, string? mode, bool? enabled, string? documentJson, string? comment)
+		public async Task<Result<AutomatedRule>> CreateAsync(AppDbContext db, Database.ModerationActor actor, string? name, string? description, string? mode, bool? enabled, string? documentJson, string? comment)
 		{
 			if (CleanName(name) is not string cleanName)
 			{
@@ -97,7 +104,7 @@ namespace GenOnlineService.Rules
 		}
 
 		// Each save is the next immutable version. A base version that is not the current one means another change won.
-		public static async Task<Result<AutomatedRuleVersion>> SaveVersionAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? documentJson, string? comment, int? baseVersion)
+		public async Task<Result<AutomatedRuleVersion>> SaveVersionAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? documentJson, string? comment, int? baseVersion)
 		{
 			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
 			if (rule == null)
@@ -141,7 +148,7 @@ namespace GenOnlineService.Rules
 			return Result.Success(version);
 		}
 
-		public static async Task<Result<AutomatedRule>> UpdateAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? name, string? description, string? mode, bool? enabled)
+		public async Task<Result<AutomatedRule>> UpdateAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, string? name, string? description, string? mode, bool? enabled)
 		{
 			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
 			if (rule == null)
@@ -180,7 +187,7 @@ namespace GenOnlineService.Rules
 			return await ChangeAsync(db, actor, rule, RuleAudit.Update, new { from = before, to = Details(rule) });
 		}
 
-		public static async Task<Result<AutomatedRule>> ArchiveAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, bool archive)
+		public async Task<Result<AutomatedRule>> ArchiveAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, bool archive)
 		{
 			AutomatedRule? rule = await db.AutomatedRules.AsTracking().FirstOrDefaultAsync(r => r.ID == id);
 			if (rule == null)
@@ -192,7 +199,7 @@ namespace GenOnlineService.Rules
 		}
 
 		// Removes the rule with its versions and recorded matches, refused while a sweep of it runs on this copy
-		public static async Task<Result<Empty>> DeleteAsync(AppDbContext db, Database.ModerationActor actor, Int64 id)
+		public async Task<Result<Empty>> DeleteAsync(AppDbContext db, Database.ModerationActor actor, Int64 id)
 		{
 			AutomatedRule? rule = await GetAsync(db, id);
 			if (rule == null)
@@ -217,7 +224,7 @@ namespace GenOnlineService.Rules
 		}
 
 		// The circuit breaker: an Enforce rule that acted too often falls back to Flag, once, with an audit row
-		public static async Task<bool> TripAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, int actions, int limit)
+		public async Task<bool> TripAsync(AppDbContext db, Database.ModerationActor actor, Int64 id, int actions, int limit)
 		{
 			DateTime now = DateTime.UtcNow;
 			int changed = await db.AutomatedRules.Where(r => r.ID == id && r.Mode == RuleModes.Enforce)
@@ -232,7 +239,7 @@ namespace GenOnlineService.Rules
 			return true;
 		}
 
-		private static async Task<Result<AutomatedRule>> ChangeAsync(AppDbContext db, Database.ModerationActor actor, AutomatedRule rule, string action, object details)
+		private async Task<Result<AutomatedRule>> ChangeAsync(AppDbContext db, Database.ModerationActor actor, AutomatedRule rule, string action, object details)
 		{
 			Touch(rule, actor, DateTime.UtcNow);
 			await using (var transaction = await db.Database.BeginTransactionAsync())
@@ -246,7 +253,7 @@ namespace GenOnlineService.Rules
 			return Result.Success(rule);
 		}
 
-		public static Task SignalAsync(AppDbContext db) => CatalogSignals.ChangedAsync(db, CatalogResources.Rules, DateTime.UtcNow.Ticks);
+		private Task SignalAsync(AppDbContext db) => m_signals.ChangedAsync(db, CatalogResources.Rules, DateTime.UtcNow.Ticks);
 
 		private static AutomatedRuleVersion VersionOf(Int64 id, int number, RuleDocument document, Database.ModerationActor actor, string? comment, DateTime now) => new AutomatedRuleVersion
 		{

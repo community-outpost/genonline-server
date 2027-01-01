@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
@@ -28,7 +29,7 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TokensManage)]
 	public sealed class ServiceAccountsController : ApiTokenAdminControllerBase
 	{
-		public ServiceAccountsController(TokenService tokens, IConfiguration configuration) : base(tokens, configuration)
+		public ServiceAccountsController(TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(tokens, configuration, clients)
 		{
 		}
 

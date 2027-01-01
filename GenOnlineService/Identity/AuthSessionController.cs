@@ -48,9 +48,11 @@ namespace GenOnlineService.Identity
 		private readonly IOpenIddictTokenManager m_tokens;
 		private readonly GameSessions m_registrations;
 		private readonly SignInRevocation m_signIns;
+		private readonly ClientRegistry m_clients;
 
-		public AuthSessionController(GameSessionService gameSessions, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, GameSessions registrations, SignInRevocation signIns)
+		public AuthSessionController(GameSessionService gameSessions, IOpenIddictAuthorizationManager authorizations, IOpenIddictTokenManager tokens, GameSessions registrations, SignInRevocation signIns, ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_registrations = registrations;
 			m_signIns = signIns;
 			m_gameSessions = gameSessions;
@@ -68,7 +70,7 @@ namespace GenOnlineService.Identity
 		{
 			Int64 userID = TokenHelper.GetUserID(this);
 			EUserSessionType sessionType = TokenHelper.GetSessionType(this);
-			RegisteredClient? client = ClientRegistry.FindEnabled(TokenHelper.GetClientID(this));
+			RegisteredClient? client = m_clients.FindEnabled(User.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value);
 			string authorizationID = User.FindFirst(SessionTokenHandler.AuthorizationIDClaim)?.Value ?? String.Empty;
 
 			if (userID <= 0 || sessionType == EUserSessionType.None || client == null || client.SessionType != sessionType || authorizationID.Length == 0)
@@ -129,7 +131,7 @@ namespace GenOnlineService.Identity
 		[Authorize(Roles = "GameClient")]
 		public IActionResult ContentTables()
 		{
-			RegisteredClient? client = ClientRegistry.FindEnabled(TokenHelper.GetClientID(this));
+			RegisteredClient? client = m_clients.FindEnabled(User.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value);
 			return Ok(new { tables = client == null ? Array.Empty<string>() : AntiCheatDataRules.Tables(client.Game) });
 		}
 

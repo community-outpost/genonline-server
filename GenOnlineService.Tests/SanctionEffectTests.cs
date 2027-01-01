@@ -53,7 +53,7 @@ public class SanctionEffectTests
 		long player = await LiveControlsRoomProbeTests.AddUser(db, "Flooder", 3102);
 		await ProbeServices.Roles.RunAsync(db);
 		List<(string, string, object?)> sent = new();
-		var access = new AccessControl(new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control), ProbeServices.GameSessions, ProbeServices.UserRows, new SessionRegistry());
+		var access = new AccessControl(new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, ProbeServices.Clients), ProbeServices.GameSessions, ProbeServices.UserRows, new SessionRegistry());
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
 		{

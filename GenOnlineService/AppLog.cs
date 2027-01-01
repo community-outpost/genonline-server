@@ -16,7 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -24,6 +23,9 @@ namespace GenOnlineService
 {
     public static class AppLog
     {
+        // Set once the host is built, and until then every line is dropped
+        internal static ILoggerFactory? Factory { get; set; }
+
         public static ILogger For(string category) => new DeferredLogger(category);
 
         public static ILogger For(Type category)
@@ -36,7 +38,7 @@ namespace GenOnlineService
             return For(typeof(T));
         }
 
-        // static fields can initialize before ServiceLocator.Services is set, so resolve on first use
+        // static fields can initialize before Factory is set, so resolve on first use
         private sealed class DeferredLogger : ILogger
         {
             private readonly string _category;
@@ -56,7 +58,7 @@ namespace GenOnlineService
                         return _logger;
                     }
 
-                    ILoggerFactory? factory = ServiceLocator.Services?.GetService<ILoggerFactory>();
+                    ILoggerFactory? factory = Factory;
                     return factory == null ? NullLogger.Instance : (_logger = factory.CreateLogger(_category));
                 }
             }

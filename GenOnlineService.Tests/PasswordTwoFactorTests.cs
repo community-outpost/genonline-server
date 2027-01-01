@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using Microsoft.Extensions.DependencyInjection;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
@@ -158,7 +159,7 @@ public class PasswordTwoFactorTests
 		Assert.Equal(302, (await PasswordPagesTests.SignIn(moderator, "revalidated@example.org", "the right password")).Status);
 		await using (AppDbContext db = probe.Open())
 		{
-			await ClientRegistry.Reload(db);
+			await moderator.Services.GetRequiredService<ClientRegistry>().Reload(db);
 		}
 		for (int request = 0; request < 2; request++)
 		{

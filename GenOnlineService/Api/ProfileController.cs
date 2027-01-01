@@ -35,9 +35,11 @@ namespace GenOnlineService.Api
 		private readonly GenOnlineService.Service.MatchFileService m_matchFiles;
 		private readonly MatchChat m_matchChat;
 		private readonly FeedbackService m_feedback;
+		private readonly GenOnlineService.Playlists.PlaylistCatalog m_playlists;
 
-		public ProfileController(MatchReportService reports, GenOnlineService.Service.MatchFileService matchFiles, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat, FeedbackService feedback) : base(authorization)
+		public ProfileController(MatchReportService reports, GenOnlineService.Service.MatchFileService matchFiles, IAuthorizationService authorization, PlayerNames names, MatchChat matchChat, FeedbackService feedback, GenOnlineService.Playlists.PlaylistCatalog playlists) : base(authorization)
 		{
+			m_playlists = playlists;
 			m_feedback = feedback;
 			m_names = names;
 			m_reports = reports;
@@ -140,7 +142,7 @@ namespace GenOnlineService.Api
 		[HttpGet("~/api/v1/matchmaking/playlists")]
 		public IActionResult GetPlaylists()
 		{
-			byte[] body = JsonSerializer.SerializeToUtf8Bytes(MatchActions.Playlists(), ApiResults.Json);
+			byte[] body = JsonSerializer.SerializeToUtf8Bytes(MatchActions.Playlists(m_playlists.Current), ApiResults.Json);
 			string etag = "\"" + Convert.ToHexString(SHA256.HashData(body), 0, 16).ToLowerInvariant() + "\"";
 			Response.Headers[HeaderNames.ETag] = etag;
 			Response.Headers[HeaderNames.CacheControl] = "no-cache";

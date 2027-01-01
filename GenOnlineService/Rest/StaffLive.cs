@@ -218,7 +218,7 @@ namespace GenOnlineService.Rest
 				Lease = lease,
 				PlayersOnline = playersOnline,
 				LobbiesOpen = lobbiesOpen,
-				Queues = MatchmakingQueue.GetPlaylists().OrderBy(p => p.Key).Select(p => new StaffRealtimeQueue
+				Queues = matchmaking.GetPlaylists().OrderBy(p => p.Key).Select(p => new StaffRealtimeQueue
 				{
 					PlaylistId = p.Key,
 					Name = p.Value.Name,

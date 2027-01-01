@@ -831,7 +831,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			if (request.MapIndexes == null) return Result.Invalid("map_indexes");
-			if (request.PlaylistId < 0 || request.PlaylistId > UInt16.MaxValue || !MatchmakingQueue.GetPlaylists().ContainsKey((UInt16)request.PlaylistId))
+			if (request.PlaylistId < 0 || request.PlaylistId > UInt16.MaxValue || !m_matchmaking.GetPlaylists().ContainsKey((UInt16)request.PlaylistId))
 			{
 				return Result.Fail(ErrorCodes.MatchmakingInvalidPlaylist, new { PlaylistId = request.PlaylistId });
 			}
@@ -842,7 +842,7 @@ namespace GenOnlineService.Realtime
 				return Result.Fail(ErrorCodes.SessionNotRegistered);
 			}
 			bool botRunner = StaffRoles.HasPermission(UserID, Permissions.BotsRun);
-			global::Playlist queued = MatchmakingQueue.GetPlaylists()[(UInt16)request.PlaylistId];
+			global::Playlist queued = m_matchmaking.GetPlaylists()[(UInt16)request.PlaylistId];
 			bool botPlaylist = queued.BotOpponent;
 			// a bot runner queues for bot matches only
 			if (botRunner && !botPlaylist)
@@ -862,7 +862,7 @@ namespace GenOnlineService.Realtime
 			{
 				MatchmakingQueue.ERegisterResult.Accepted => Result.Success(),
 				MatchmakingQueue.ERegisterResult.TooFewMaps => Result.Fail(ErrorCodes.MatchmakingTooFewMaps,
-					new { Min = MatchmakingQueue.GetPlaylists().TryGetValue(playlistID, out global::Playlist? playlist) ? MatchmakingQueue.MinSelectedMapsOf(playlist) : 1 }),
+					new { Min = m_matchmaking.GetPlaylists().TryGetValue(playlistID, out global::Playlist? playlist) ? MatchmakingQueue.MinSelectedMapsOf(playlist) : 1 }),
 				MatchmakingQueue.ERegisterResult.AlreadyQueued => Result.Fail(ErrorCodes.MatchmakingAlreadyQueued),
 				MatchmakingQueue.ERegisterResult.StatsUnavailable => Result.Fail(ErrorCodes.MatchmakingStatsUnavailable),
 				MatchmakingQueue.ERegisterResult.SessionUnavailable => Result.NotFound("session"),

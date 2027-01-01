@@ -174,7 +174,7 @@ public class StatsHistoryTests
 
 		StatsHistoryController Controller(string query)
 		{
-			var controller = new StatsHistoryController(ProbeServices.GlobalStats(new Factory(probe), cache)) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+			var controller = new StatsHistoryController(ProbeServices.GlobalStats(new Factory(probe), cache), ProbeServices.Clients) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 			controller.Request.QueryString = new QueryString(query);
 			return controller;
 		}

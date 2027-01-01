@@ -83,13 +83,13 @@ namespace GenOnlineService.Rest
 		};
 
 		// The game named in the query, else the game of the calling client, else Zero Hour
-		public static (string? Game, Failure? Failure) ReadCallerGame(ControllerBase controller)
+		public static (string? Game, Failure? Failure) ReadCallerGame(ControllerBase controller, GenOnlineService.Identity.ClientRegistry clients)
 		{
 			if (controller.Request.Query.ContainsKey("game"))
 			{
 				return ReadGame(controller.Request.Query);
 			}
-			return (ClientGames.RatedOf(GenOnlineService.Identity.ClientRegistry.Find(TokenHelper.GetClientID(controller))?.Game ?? ClientGames.ZeroHour), null);
+			return (ClientGames.RatedOf(clients.Find(clients.CallerID(controller.User))?.Game ?? ClientGames.ZeroHour), null);
 		}
 	}
 

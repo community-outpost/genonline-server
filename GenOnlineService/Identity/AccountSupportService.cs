@@ -331,6 +331,7 @@ namespace GenOnlineService.Identity
 			UserWiring.AddUsers(services);
 			services.TryAddSingleton<GameSessions>();
 			services.TryAddSingleton<Realtime.RealtimeControl>();
+			services.TryAddSingleton<ClientRegistry>();
 			services.TryAddSingleton<SessionRevocation>();
 			services.TryAddSingleton<SignInRevocation>();
 			services.TryAddSingleton<AccessControl>();

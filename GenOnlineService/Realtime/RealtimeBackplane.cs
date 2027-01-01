@@ -160,7 +160,7 @@ namespace GenOnlineService.Realtime
 
 		public bool IsShared => Volatile.Read(ref m_subscriber) != null;
 
-		public async Task StartAsync(RealtimeBackplaneSettings settings, SocialSets sets)
+		public async Task StartAsync(RealtimeBackplaneSettings settings, SocialSets sets, GenOnlineService.Catalog.CatalogSignals signals)
 		{
 			if (!settings.UsesRedis)
 			{
@@ -190,7 +190,7 @@ namespace GenOnlineService.Realtime
 
 			await RealtimeFanout.StartAsync(subscriber);
 			await sets.StartAsync(subscriber);
-			await GenOnlineService.Catalog.CatalogSignals.StartAsync(subscriber);
+			await signals.StartAsync(subscriber);
 
 			Volatile.Write(ref m_subscriber, subscriber);
 			s_log.LogInformation("Realtime backplane redis started on copy {CopyId}", s_copyID);

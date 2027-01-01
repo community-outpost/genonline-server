@@ -109,23 +109,24 @@ namespace GenOnlineService.Flags
 	}
 
 	// Reloaded at startup, on publish, on a backplane message and on the reconcile tick (safety net)
-	public static class FlagCatalog
+	public sealed class FlagCatalog
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(FlagCatalog));
 
-		private static volatile FlagSnapshot s_current = FlagSnapshot.Empty;
+		private readonly FlagRepository m_flags;
+		private volatile FlagSnapshot m_current = FlagSnapshot.Empty;
 
-		public static FlagSnapshot Current => s_current;
-
-		// shortcut: the catalog is still a static cache, so it builds its own stateless repository; it takes one by constructor once it is a singleton
-		private static readonly FlagRepository s_flags = new();
-
-		public static event Action<int>? Changed;
-
-		public static async Task Reload(AppDbContext db)
+		public FlagCatalog(FlagRepository flags)
 		{
-			int latest = await s_flags.LatestRevisionNumber(db);
-			if (latest == s_current.Revision)
+			m_flags = flags;
+		}
+
+		public FlagSnapshot Current => m_current;
+
+		public async Task Reload(AppDbContext db)
+		{
+			int latest = await m_flags.LatestRevisionNumber(db);
+			if (latest == m_current.Revision)
 			{
 				return;
 			}
@@ -133,33 +134,25 @@ namespace GenOnlineService.Flags
 			FlagSnapshot next = FlagSnapshot.Empty;
 			if (latest > 0)
 			{
-				string document = await s_flags.RevisionDocument(db, latest);
+				string document = await m_flags.RevisionDocument(db, latest);
 				next = FlagSnapshot.Parse(latest, document);
 			}
 			Install(next);
 		}
 
-		public static void Install(FlagSnapshot snapshot)
+		public void Install(FlagSnapshot snapshot)
 		{
-			s_current = snapshot;
+			m_current = snapshot;
 			s_log.LogInformation("Flags revision {Revision} is live with {Count} flags", snapshot.Revision, snapshot.Flags.Count);
-			try
-			{
-				Changed?.Invoke(snapshot.Revision);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "A flags change handler failed");
-			}
 		}
 
-		public static T Get<T>(string key, T fallback) => Get(key, fallback, new JsonObject());
+		public T Get<T>(string key, T fallback) => Get(key, fallback, new JsonObject());
 
 		// The context is the user's own, so role, client, country and percentage rules apply
-		public static T Get<T>(string key, T fallback, JsonObject context)
+		public T Get<T>(string key, T fallback, JsonObject context)
 		{
 			ServiceFlags.Register(key);
-			if (!s_current.Flags.TryGetValue(key, out JsonObject? flag) || !FlagSnapshot.IsEnabled(flag))
+			if (!m_current.Flags.TryGetValue(key, out JsonObject? flag) || !FlagSnapshot.IsEnabled(flag))
 			{
 				return fallback;
 			}

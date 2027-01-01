@@ -51,7 +51,7 @@ namespace GenOnlineService.Rest
 		private readonly object m_cacheLock = new object();
 		private readonly Dictionary<string, (string Source, IReadOnlyList<ReplayGeneration> Entries)> m_cache = new(StringComparer.Ordinal);
 
-		public ReplayGenerations(IConfiguration config) : this(config, id => ClientRegistry.FindEnabled(id))
+		public ReplayGenerations(IConfiguration config, ClientRegistry clients) : this(config, clients.FindEnabled)
 		{
 		}
 

@@ -34,9 +34,11 @@ namespace GenOnlineService.Playlists
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlaylistRepository m_playlists;
+		private readonly Catalog.CatalogSignals m_signals;
 
-		public PlaylistService(IDbContextFactory<AppDbContext> dbFactory, PlaylistRepository playlists)
+		public PlaylistService(IDbContextFactory<AppDbContext> dbFactory, PlaylistRepository playlists, Catalog.CatalogSignals signals)
 		{
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_playlists = playlists;
 		}
@@ -57,7 +59,7 @@ namespace GenOnlineService.Playlists
 		public async Task Announce()
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Playlists, DateTime.UtcNow.Ticks);
+			await m_signals.ChangedAsync(db, Catalog.CatalogResources.Playlists, DateTime.UtcNow.Ticks);
 		}
 
 		// The playlist fields without the maps, so an audit row stays small
