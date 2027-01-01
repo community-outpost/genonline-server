@@ -7,7 +7,7 @@ namespace GenOnlineService.Tests
 {
 	public class LobbyEditRulesTests
 	{
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, bool trackStats = false) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, bool trackStats = false) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,

@@ -24,7 +24,7 @@ public class MatchWithAiTests
 	private static LobbyMemberLive Ai(int slot, EPlayerType difficulty, int team = -1, int side = 5) =>
 		new LobbyMemberLive { SlotIndex = slot, SlotState = (int)difficulty, Side = side, Team = team, Color = 4, StartPosition = 2 };
 
-	private static Lobby LobbyOf(LobbyCountsLive? atStart = null, params LobbyMemberLive[] taken) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(LobbyCountsLive? atStart = null, params LobbyMemberLive[] taken) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = Alice,

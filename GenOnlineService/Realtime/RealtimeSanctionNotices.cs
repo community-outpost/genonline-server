@@ -23,9 +23,9 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Realtime
 {
 	// A test host has no lobbies to tell
-	public sealed class RealtimeSanctionNotices(IDbContextFactory<AppDbContext> dbFactory, LobbyManager? lobbies = null) : ISanctionNotices
+	public sealed class RealtimeSanctionNotices(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions, LobbyManager? lobbies = null) : ISanctionNotices
 	{
-		public bool IsConnectedHere(long userID) => RealtimeOut.Sessions.GetSharedDataForUser(userID) != null;
+		public bool IsConnectedHere(long userID) => sessions.GetSharedDataForUser(userID) != null;
 
 		public bool MayBeConnectedElsewhere => RealtimeControl.IsShared;
 
@@ -41,6 +41,6 @@ namespace GenOnlineService.Realtime
 		}
 
 		public Task PostAsync(SanctionPlace place, long staff, long target, SanctionType type, long? durationS, bool lobbyLines) =>
-			SanctionNotice.PostAsync(dbFactory, lobbyLines ? lobbies : null, place, staff, target, type, durationS);
+			SanctionNotice.PostAsync(dbFactory, sessions, lobbyLines ? lobbies : null, place, staff, target, type, durationS);
 	}
 }

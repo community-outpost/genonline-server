@@ -280,7 +280,7 @@ namespace GenOnlineService.Realtime
 				Groups = groups.Select(g => ToWireGroup(g, names)).ToArray(),
 				Invites = invites.Select(i => ToWireInvite(i.Invite, i.Group, names)).ToArray()
 			};
-			foreach (ConversationsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
+			foreach (ConversationsEvent part in SnapshotChunks.Split(snapshot, m_sessions.GetWebSocketForSession(session)?.JoinsSnapshotParts ?? false))
 			{
 				await Clients.Caller.Conversations(part);
 			}

@@ -65,7 +65,7 @@ public class MatchSessionTests
 				UserId = index == 0 ? first : index == 1 ? second : -1
 			}).ToList()
 		};
-		return (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+		return (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, ProbeServices.LobbyOf(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
 	}
 
 	[ProbeTheory]

@@ -92,7 +92,7 @@ public class MatchRefereeLobbyTests : IDisposable
 
     private Lobby Restore(LobbyLive live)
     {
-        Lobby lobby = Lobby.FromLive(live);
+        Lobby lobby = ProbeServices.LobbyOf(live);
         lobby.Clock = m_clock;
         lobby.GameClientOf = member => InGameDepartureTests.Recorder.For(member.UserID, m_events);
         return lobby;

@@ -412,7 +412,7 @@ public class StaffWebChatTests
 
 	private static List<string> Texts(PageResponse response) => Json(response).GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("line").GetProperty("text").GetString()!).ToList();
 
-	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
+	private static RoomService RoomsOf(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online);
 
 	private static async Task<RoomService> LoadedRooms(ProbeDatabase probe)
 	{
@@ -992,8 +992,8 @@ public class StaffWebChatTests
 		(_, long plain) = await Person(probe, "Plain");
 		await ProbeServices.Roles.RunAsync(db);
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
-		Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(new LobbyLive
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		Assert.True(lobbies.AdoptRestoredLobby(ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 97120,
 			Owner = plain,
@@ -1045,7 +1045,7 @@ public class StaffWebChatTests
 		await s_messages.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "in the lobby");
 		DateTime started = DateTime.UtcNow;
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		LobbyLive Live(ELobbyState state) => new LobbyLive
 		{
 			Id = 97110,
@@ -1062,7 +1062,7 @@ public class StaffWebChatTests
 				Side = -1
 			}).ToList()
 		};
-		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(Live(state)), 60_000));
+		void Match(ELobbyState state) => Assert.True(lobbies.AdoptRestoredLobby(ProbeServices.LobbyOf(Live(state)), 60_000));
 		Match(ELobbyState.INGAME);
 
 		StaffWebChatService webChat = ProbeServices.WebChat(probe, lobbies, rooms);
@@ -1155,7 +1155,7 @@ public class StaffWebChatTests
 				Assert.DoesNotContain("(held)", await History());
 				// once this copy took the lobby over, an older state of the mirror does not count
 				Stored(ELobbyState.INGAME);
-				Assert.True(lobbies.AdoptRestoredLobby(Lobby.FromLive(Live(ELobbyState.COMPLETE) with { Id = 97111 }), 60_000));
+				Assert.True(lobbies.AdoptRestoredLobby(ProbeServices.LobbyOf(Live(ELobbyState.COMPLETE) with { Id = 97111 }), 60_000));
 				Assert.Equal((null, To(warden) + ";" + To(rival)), await Send(direct));
 				Assert.DoesNotContain("(held)", await History());
 			}

@@ -78,7 +78,7 @@ public class PlayerListTests
 
 	private static UserSession GameSessionOf(long userID) => SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 
-	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = id,
 		Owner = member,
@@ -559,7 +559,7 @@ public class PlayerListTests
 		public Host(params Lobby[] lobbies)
 		{
 			IConfiguration configuration = new ConfigurationBuilder().Build();
-			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared));
+			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 			var held = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobbyManager)!;
 			foreach (Lobby lobby in lobbies)
 			{

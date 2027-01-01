@@ -17,7 +17,7 @@ public class StandingsReadTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		Lobby lobby = Lobby.FromLive(new LobbyLive
+		Lobby lobby = ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 10,

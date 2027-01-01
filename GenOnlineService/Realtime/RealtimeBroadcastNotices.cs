@@ -27,10 +27,12 @@ namespace GenOnlineService.Realtime
 		private static readonly ILogger s_log = AppLog.For(typeof(RealtimeBroadcastNotices));
 
 		private readonly SessionRegistry m_sessions;
+		private readonly RoomMembers m_members;
 
-		public RealtimeBroadcastNotices(SessionRegistry sessions)
+		public RealtimeBroadcastNotices(SessionRegistry sessions, RoomMembers members)
 		{
 			m_sessions = sessions;
+			m_members = members;
 		}
 
 		// Staff text travels as a notice parameter; clients render it as an announcement
@@ -50,9 +52,9 @@ namespace GenOnlineService.Realtime
 			try
 			{
 				MotdUpdateEvent update = MotdUpdates.Build(template, m_sessions.GetNumberOfUsersOnline());
-				foreach (UserSession session in RealtimeAudience.AllSessions())
+				foreach (UserSession session in m_sessions.AllSessions())
 				{
-					if (RealtimeAudience.ConnectionOf(session) != null)
+					if (m_sessions.ConnectionOf(session) != null)
 					{
 						RealtimeOut.Fire(RealtimeOut.Session(session).MotdUpdate(update));
 					}
@@ -68,7 +70,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				foreach (UserSession session in RealtimeAudience.AllSessions())
+				foreach (UserSession session in m_sessions.AllSessions())
 				{
 					RealtimeOut.Fire(RealtimeOut.Session(session).ChatFilterUpdate(new ChatFilterUpdateEvent { Revision = revision }));
 				}
@@ -79,6 +81,6 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		public Task RoomsChangedAsync(RoomCatalogData catalog) => RealtimeHub.PublishChannelsAsync(catalog);
+		public Task RoomsChangedAsync(RoomCatalogData catalog) => m_members.PublishRoomsAsync(catalog);
 	}
 }

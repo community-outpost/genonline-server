@@ -49,7 +49,7 @@ public class SocialNoticeProbeTests
 				_ => -1
 			});
 			string Who(long id) => id == me ? "me" : id == other ? "other" : "?";
-			(int, int, int) Lists(long user) => (SocialState.Snapshot(user, c => c.Friends).Length, SocialState.Snapshot(user, c => c.PendingRequests).Length, SocialState.Snapshot(user, c => c.Blocked).Length);
+			(int, int, int) Lists(long user) => (ProbeServices.SocialSets.Snapshot(user, c => c.Friends).Length, ProbeServices.SocialSets.Snapshot(user, c => c.PendingRequests).Length, ProbeServices.SocialSets.Snapshot(user, c => c.Blocked).Length);
 
 			Assert.False((await social.AcceptFriendRequestAsync(me, other)).Ok);
 			Assert.False((await social.RemoveFriendAsync(me, other)).Ok);

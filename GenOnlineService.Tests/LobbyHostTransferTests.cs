@@ -14,7 +14,7 @@ namespace GenOnlineService.Tests
 		private static Lobby NewLobby(ELobbyState state = ELobbyState.GAME_SETUP, ELobbyType type = ELobbyType.CustomGame)
 		{
 			EPlayerType[] states = { EPlayerType.SLOT_PLAYER, EPlayerType.SLOT_PLAYER, EPlayerType.SLOT_PLAYER, EPlayerType.SLOT_BRUTAL_AI, EPlayerType.SLOT_OPEN, EPlayerType.SLOT_CLOSED, EPlayerType.SLOT_CLOSED, EPlayerType.SLOT_CLOSED };
-			return Lobby.FromLive(new LobbyLive
+			return ProbeServices.LobbyOf(new LobbyLive
 			{
 				Id = 10,
 				Owner = Host,

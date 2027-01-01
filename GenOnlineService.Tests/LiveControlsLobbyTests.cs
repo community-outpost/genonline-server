@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 					UserId = index == 0 ? Host : index == 1 ? Guest : -1
 				}).ToList()
 			};
-			return Lobby.FromLive(live);
+			return ProbeServices.LobbyOf(live);
 		}
 
 		private static KickLobbyMemberCommand StaffKick(Lobby lobby, long target) => new(lobby.LobbyID, Staff, target, Staff: true);

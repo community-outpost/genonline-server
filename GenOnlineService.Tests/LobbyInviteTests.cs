@@ -27,7 +27,7 @@ namespace GenOnlineService.Tests
 					UserId = index == 0 ? Host : index == 1 ? Guest : -1
 				}).ToList()
 			};
-			return Lobby.FromLive(easyAnticheat ? live with { Build = new LiveBuild { AnticheatId = (int)EKnownAnticheatID.EASY_ANTICHEAT } } : live);
+			return ProbeServices.LobbyOf(easyAnticheat ? live with { Build = new LiveBuild { AnticheatId = (int)EKnownAnticheatID.EASY_ANTICHEAT } } : live);
 		}
 
 		private static JoinLobbyCommand JoinAs(Lobby lobby, long userID, string? password = null, GameBuild? build = null) =>
@@ -116,7 +116,7 @@ namespace GenOnlineService.Tests
 			Assert.Equal(new long[] { Friend }, live.Invites.Select(invite => invite.UserId));
 
 			LobbyLive parsed = System.Text.Json.JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!;
-			Lobby restored = Lobby.FromLive(parsed);
+			Lobby restored = ProbeServices.LobbyOf(parsed);
 			Assert.Equal(lobby.Invites[Friend].Id, restored.Invites[Friend].Id);
 			Assert.Equal(LobbyMembershipStatus.Success, restored.ValidateJoin(JoinAs(restored, Friend)));
 			Assert.Equal(LobbyMembershipStatus.PasswordMismatch, restored.ValidateJoin(JoinAs(restored, 4)));
@@ -129,7 +129,7 @@ namespace GenOnlineService.Tests
 			string json = LiveJson.Data(await lobby.RunExclusiveAsync(() => Task.FromResult(lobby.CaptureLiveLocked())));
 			Assert.Contains("\"invites\":[]", json);
 			LobbyLive old = System.Text.Json.JsonSerializer.Deserialize<LobbyLive>(json.Replace("\"invites\":[],", "").Replace(",\"invites\":[]", ""), LiveJson.Options)!;
-			Assert.Empty(Lobby.FromLive(old).Invites);
+			Assert.Empty(ProbeServices.LobbyOf(old).Invites);
 		}
 	}
 }

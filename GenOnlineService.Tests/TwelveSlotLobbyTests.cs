@@ -12,7 +12,7 @@ namespace GenOnlineService.Tests
 		private const long Host = 1;
 		private const long Guest = 2;
 
-		private static Lobby Created(int maxPlayers) => new(SessionRegistry.Shared, new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared), null!, 10, new UserSession(Host, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0), "Lobby", ELobbyState.GAME_SETUP,
+		private static Lobby Created(int maxPlayers) => new(SessionRegistry.Shared, ProbeServices.LobbyClients, null!, 10, new UserSession(Host, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0), "Lobby", ELobbyState.GAME_SETUP,
 			"Map", "maps/Map.map", false, 10000, false, true, false, "", false, 1, 0, true, 300, new GameBuild("zh", 1, 2, EKnownAnticheatID.NONE), maxPlayers, ELobbyType.CustomGame);
 
 		private static LobbyLive LiveOf(int slotCount, EPlayerType rest = EPlayerType.SLOT_OPEN) => new()
@@ -90,14 +90,14 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void AnyoneCanJoinATwelveSlotLobby()
 		{
-			Lobby lobby = Lobby.FromLive(LiveOf(12));
+			Lobby lobby = ProbeServices.LobbyOf(LiveOf(12));
 			Assert.Equal(LobbyMembershipStatus.Success, lobby.ValidateJoin(new JoinLobbyCommand(10, Guest, EUserSessionType.GameClient, 0, true, null, lobby.Build)));
 		}
 
 		[Fact]
 		public async Task FullTwelveSlotLobbyRefusesTheJoin()
 		{
-			Lobby lobby = Lobby.FromLive(LiveOf(12, EPlayerType.SLOT_CLOSED));
+			Lobby lobby = ProbeServices.LobbyOf(LiveOf(12, EPlayerType.SLOT_CLOSED));
 			UserSession guest = new(Guest, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
 			Assert.Equal(LobbyMembershipStatus.NoOpenSlot, await lobby.AddCreatorAsync(guest, "Guest", 0, 0, new UserLobbyPreferences()));
 		}
@@ -116,13 +116,13 @@ namespace GenOnlineService.Tests
 		[InlineData(12)]
 		public void LiveRecordWithEightOrTwelveSlotsLoads(int count)
 		{
-			Assert.Equal(count, Lobby.FromLive(LiveOf(count)).SlotCount);
+			Assert.Equal(count, ProbeServices.LobbyOf(LiveOf(count)).SlotCount);
 		}
 
 		[Fact]
 		public void LiveRecordWithOtherSlotCountsIsRejected()
 		{
-			Assert.Throws<FormatException>(() => Lobby.FromLive(LiveOf(9)));
+			Assert.Throws<FormatException>(() => ProbeServices.LobbyOf(LiveOf(9)));
 		}
 
 		[Fact]

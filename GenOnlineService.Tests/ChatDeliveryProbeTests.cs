@@ -42,7 +42,7 @@ public class ChatDeliveryProbeTests
 		RealtimeOut.Initialize(new Excluding(new LiveControlsRoomProbeTests.RecordingHub(sent)));
 		try
 		{
-			var rooms = new GenOnlineService.Rooms.RoomService(new ProbeFactory(probe), new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), new RealtimeBroadcastNotices(SessionRegistry.Shared));
+			var rooms = new GenOnlineService.Rooms.RoomService(new ProbeFactory(probe), new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online);
 			await rooms.ReloadAsync(db);
 			ChatSending sending = ProbeServices.Sending(new ProbeFactory(probe), rooms);
 			sent.Clear();

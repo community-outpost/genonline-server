@@ -9,7 +9,7 @@ public class StaleMatchIdTests
 	[Fact]
 	public async Task AStartWithoutAMatchClearsThePreviousMatch()
 	{
-		Lobby lobby = Lobby.FromLive(new LobbyLive
+		Lobby lobby = ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 5,

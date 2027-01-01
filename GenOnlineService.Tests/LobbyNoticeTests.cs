@@ -35,7 +35,7 @@ public class LobbyNoticeTests
 		RealtimeOut.Initialize(new GroupRecordingHub(new LiveControlsRoomProbeTests.RecordingHub(sent), sent));
 		try
 		{
-			Lobby lobby = Lobby.FromLive(new LobbyLive
+			Lobby lobby = ProbeServices.LobbyOf(new LobbyLive
 			{
 				Id = LobbyID,
 				Owner = Host,

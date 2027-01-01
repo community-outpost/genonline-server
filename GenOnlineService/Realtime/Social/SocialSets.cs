@@ -53,6 +53,40 @@ namespace GenOnlineService.Realtime
 		// The sets of a user with a session on this copy
 		internal UserSocialContainer? OfSession(long userID) => m_sessions.GetSharedDataForUser(userID)?.GetSocialContainer();
 
+		// Of the online users only: false and empty for anyone else
+		internal bool HasFriend(long userID, long otherID) => Read(userID, c => c.Friends.Contains(otherID));
+
+		// True when either user blocked the other
+		internal bool BlockedEitherWay(long userA, long userB) => Read(userA, c => c.Blocked.Contains(userB)) || Read(userB, c => c.Blocked.Contains(userA));
+
+		internal long[] Snapshot(long userID, Func<UserSocialContainer, HashSet<long>> set)
+		{
+			UserSocialContainer? container = OfSession(userID);
+			if (container == null)
+			{
+				return Array.Empty<long>();
+			}
+
+			lock (container)
+			{
+				return set(container).ToArray();
+			}
+		}
+
+		private bool Read(long userID, Func<UserSocialContainer, bool> read)
+		{
+			UserSocialContainer? container = OfSession(userID);
+			if (container == null)
+			{
+				return false;
+			}
+
+			lock (container)
+			{
+				return read(container);
+			}
+		}
+
 		// The host's sets, null while those of a host without a session here load, after which the lobby is listed again
 		internal UserSocialContainer? OfHost(Lobby lobby, LobbyManager lobbies) => m_hosts.For(lobby, lobbies);
 
