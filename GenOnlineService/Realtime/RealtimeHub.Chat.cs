@@ -111,42 +111,8 @@ namespace GenOnlineService.Realtime
 						}
 					}
 
-					List<UserSession> memberSessions = new();
-					List<Int64> memberIDs = new();
-					foreach (LobbyMember? member in lobby.Members.ToArray())
-					{
-						if (member != null && member.IsHuman())
-						{
-							memberIDs.Add(member.UserID);
-						}
-						UserSession? memberSession = member != null && member.IsHuman() ? m_sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
-						if (memberSession != null)
-						{
-							memberSessions.Add(memberSession);
-						}
-					}
-
-					Int64? matchID = lobby.MatchID == 0 ? null : (Int64)lobby.MatchID;
-					Func<Message, Task> send;
-					if (RealtimeFanout.IsShared)
-					{
-						long[] skipped = await m_sending.BlockedOfAsync(author);
-						send = message => RealtimeFanout.SendAsync(RealtimeGroups.Lobby(targetID), message, skipped);
-					}
-					else
-					{
-						List<string> excluded = BlockedConnections(author, memberSessions);
-						send = message => RealtimeOut.GroupExcept(RealtimeGroups.Lobby(targetID), excluded).MessageCreate(message);
-					}
-					// lobby lines are translated for the staff among the members only
-					route = new ChatRoute(kind, targetID, (db, mentions) => m_chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions),
-						message =>
-						{
-							// lets members who leave later still report what they received
-							LobbyChatAudience.Record(targetID, memberIDs);
-							return send(message);
-						},
-						() => memberIDs, TranslationAudience: memberIDs);
+					List<Int64> memberIDs = lobby.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m!.UserID).ToList();
+					route = await m_sending.LobbyAsync(targetID, lobby.MatchID == 0 ? null : (Int64)lobby.MatchID, author, storedType, content, memberIDs);
 					break;
 				}
 				case "dm":

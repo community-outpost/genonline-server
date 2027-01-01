@@ -89,7 +89,7 @@ namespace GenOnlineService
 
 		// The clock of the handover signalling grace and the game connection StartSignalling goes to, replaced by tests
 		internal TimeProvider Clock { get; set; } = TimeProvider.System;
-		internal Func<LobbyMember, IRealtimeClient> GameClientOf { get; set; } = RealtimeLobbies.GameOf;
+		internal Func<LobbyMember, IRealtimeClient> GameClientOf { get; set; }
 
 		public Int64 LobbyID { get; private set; } = -1;
 		public Int64 Owner { get; private set; } = -1;
@@ -141,7 +141,7 @@ namespace GenOnlineService
 		// call back into RunExclusiveAsync on this same lobby, or it will deadlock - callers that are
 		// already inside a callback (e.g. DoHostMigration, called from RemoveMemberAsync's callback) must
 		// mutate state directly instead. Sending a websocket message from inside a callback is safe:
-		// RealtimeOut.Fire only starts the send without awaiting it (a non-blocking
+		// m_clients.Send only starts the send without awaiting it (a non-blocking
 		// TryWrite) - it never performs real network I/O itself, so it cannot block while the gate is
 		// held.
 		private readonly SemaphoreSlim m_LobbyGate = new SemaphoreSlim(1, 1);
@@ -362,7 +362,7 @@ namespace GenOnlineService
 			m_ContentRound = new ContentRound { Deadline = now + ContentProbe.TimeoutMs, Asked = asked };
 			foreach ((UserSession session, string probeID) in targets)
 			{
-				RealtimeOut.Fire(RealtimeOut.Session(session).ContentProbeRequest(new ContentProbeRequestEvent { ProbeId = probeID, Nonce = nonce, Selector = selector }));
+				m_clients.Send(m_clients.Of(session).ContentProbeRequest(new ContentProbeRequestEvent { ProbeId = probeID, Nonce = nonce, Selector = selector }));
 			}
 		}
 
@@ -501,14 +501,14 @@ namespace GenOnlineService
 		{
 			s_log.LogInformation("Lobby {LobbyId}: start cancelled ({Reason})", LobbyID, reason);
 			ResetStartLocked(reason.ToString());
-			RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).CountdownCancelled(new CountdownCancelledEvent { LobbyId = LobbyID, Reason = reason, Missing = missing }));
+			m_clients.Send(m_clients.Everyone(LobbyID).CountdownCancelled(new CountdownCancelledEvent { LobbyId = LobbyID, Reason = reason, Missing = missing }));
 		}
 
 		private void FailStartMeshCheckLocked(List<MeshPair> missing)
 		{
 			s_log.LogInformation("Lobby {LobbyId}: start refused, mesh check incomplete", LobbyID);
 			ResetStartLocked("mesh_incomplete");
-			RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).CountdownCancelled(new CountdownCancelledEvent { LobbyId = LobbyID, Reason = CountdownCancelReason.MeshIncomplete, Missing = ToUserIDs(missing) }));
+			m_clients.Send(m_clients.Everyone(LobbyID).CountdownCancelled(new CountdownCancelledEvent { LobbyId = LobbyID, Reason = CountdownCancelReason.MeshIncomplete, Missing = ToUserIDs(missing) }));
 		}
 
 		private void BeginCountdownLocked()
@@ -518,7 +518,7 @@ namespace GenOnlineService
 			MarkLiveDirty();
 			m_TimeNextFullMeshSnapshotRequest = Environment.TickCount64 + FullMeshCheckSettings.SnapshotIntervalMs;
 			s_log.LogInformation("Lobby {LobbyId}: mesh check complete, countdown started", LobbyID);
-			RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).CountdownStarted(new CountdownStartedEvent { LobbyId = LobbyID, DurationS = (StartCountdownMs + 999) / 1000 }));
+			m_clients.Send(m_clients.Everyone(LobbyID).CountdownStarted(new CountdownStartedEvent { LobbyId = LobbyID, DurationS = (StartCountdownMs + 999) / 1000 }));
 		}
 
 		private static IReadOnlyList<Int64> ToUserIDs(IEnumerable<MeshPair> missing) => missing
@@ -582,7 +582,7 @@ namespace GenOnlineService
 			{
 				if (lobbyMember.GetSession().TryGetTarget(out UserSession? sess) && sess != null)
 				{
-					RealtimeOut.Fire(RealtimeOut.Session(sess).GameStart(new GameStartEvent
+					m_clients.Send(m_clients.Of(sess).GameStart(new GameStartEvent
 					{
 						LobbyId = LobbyID,
 						MatchId = (long)MatchID,
@@ -665,7 +665,7 @@ namespace GenOnlineService
 				return;
 			}
 			if (m_MeshHost == null || Owner != m_MeshHost.Session.m_UserID || !IsCurrentMeshParticipant(m_MeshHost)) return;
-			RealtimeOut.Fire(RealtimeOut.Session(m_MeshHost.Session).MeshCheckResult(new MeshCheckResultEvent
+			m_clients.Send(m_clients.Of(m_MeshHost.Session).MeshCheckResult(new MeshCheckResultEvent
 			{
 				MeshCheckId = FullMeshCheckID,
 				Attempt = FullMeshCheckAttempt,
@@ -721,7 +721,7 @@ namespace GenOnlineService
 
 		private void SendFullMeshConnectivityCheckRequestToMembers()
 		{
-			RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).MeshCheckRequest(new MeshCheckRequestEvent { MeshCheckId = FullMeshCheckID, Attempt = FullMeshCheckAttempt }));
+			m_clients.Send(m_clients.Everyone(LobbyID).MeshCheckRequest(new MeshCheckRequestEvent { MeshCheckId = FullMeshCheckID, Attempt = FullMeshCheckAttempt }));
 		}
 
 		// Re-issues signalling between the pairs that failed to connect. This is the same handshake a player
@@ -757,7 +757,7 @@ namespace GenOnlineService
 		private void SendStartSignallingToMember(LobbyMember recipient, LobbyMember peer, PeerStepValues values)
 		{
 			ForgetConnection(recipient.UserID, peer.UserID);
-			RealtimeOut.Fire(GameClientOf(recipient).StartSignalling(StartSignallingFor(peer, values)));
+			m_clients.Send(GameClientOf(recipient).StartSignalling(StartSignallingFor(peer, values)));
 		}
 
 		private readonly PeerPairs m_PeerPairs = new();
@@ -807,8 +807,8 @@ namespace GenOnlineService
 			MarkLiveDirty();
 			PeerStepValues values = PairValuesLocked(source, target, transportsSource, transportsTarget);
 			ForgetConnection(sourceUserID, targetUserID);
-			RealtimeOut.Fire(caller.StartSignalling(StartSignallingFor(target, values) with { BridgeAttempt = bridgeAttempt }));
-			RealtimeOut.Fire(RealtimeOut.UserGame(targetUserID).StartSignalling(StartSignallingFor(source, values) with { BridgeAttempt = bridgeAttempt }));
+			m_clients.Send(caller.StartSignalling(StartSignallingFor(target, values) with { BridgeAttempt = bridgeAttempt }));
+			m_clients.Send(m_clients.Game(targetUserID).StartSignalling(StartSignallingFor(source, values) with { BridgeAttempt = bridgeAttempt }));
 			return Task.CompletedTask;
 		});
 
@@ -1075,7 +1075,7 @@ namespace GenOnlineService
 		public Task NotifyMemberMiddlewareIDResolved(Int64 userID)
 		{
 			// Iterates Members, so it must run under the lobby gate. Everything called from inside
-			// (GetMemberFromUserID, SendStartSignallingToMember, RealtimeOut.Fire, DirtyRetransmit)
+			// (GetMemberFromUserID, SendStartSignallingToMember, m_clients.Send, DirtyRetransmit)
 			// is non-blocking and never re-enters the gate.
 			return RunExclusiveAsync(() =>
 			{
@@ -1091,7 +1091,7 @@ namespace GenOnlineService
 					{
 						// the peer already started this attempt with an empty middleware id, so the pair restarts with one more attempt
 						RestartPairLocked(member, resolvedMember, false);
-						RealtimeOut.Fire(RealtimeLobbies.GameOf(member).AnticheatRegister(AnticheatPeerFor(resolvedMember)!));
+						m_clients.Send(GameClientOf(member).AnticheatRegister(AnticheatPeerFor(resolvedMember)!));
 					}
 				}
 
@@ -1522,12 +1522,14 @@ namespace GenOnlineService
 		[JsonIgnore]
 		private double m_dHostLongitude = 0;
 
-		public Lobby(SessionRegistry sessions, Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
+		public Lobby(SessionRegistry sessions, ILobbyClients clients, Int64 lobby_id, UserSession owner, string name, ELobbyState state, string map_name, string map_path, bool vanilla_teams, UInt32 starting_cash, bool limit_superweapons,
 			bool track_stats, bool passworded, string password, bool map_official, int rng_seed, Int16 network_room, bool allow_observers, UInt16 max_cam_height, GameBuild build,
 			int max_players, ELobbyType lobbyType, bool requireEasyAnticheat = false)
 		{
 			LobbyID = lobby_id;
 			m_sessions = sessions;
+			m_clients = clients;
+			GameClientOf = ClientOf;
 			Owner = owner.m_UserID;
 
 			// the name is the host's text only, region and anticheat travel as their own fields
@@ -1782,20 +1784,20 @@ public async Task FinalizeACChecks()
 					}
 					m_NextProbeOf[memberEntry.UserID] = now + NextProbeDelayMs(false);
 
-					IRealtimeClient client = RealtimeOut.Session(session);
+					IRealtimeClient client = m_clients.Of(session);
 
 					GenOnlineService.Service.UploadTarget? probeTarget = await S3CredentialManager.GetUploadTarget(EMetadataFileType.FILE_TYPE_SCREENSHOT, EScreenshotType.SCREENSHOT_TYPE_GAMEPLAY, MatchID, memberEntry.UserID, memberEntry.SlotIndex, TimeCreated, "probe_upload_mode");
 					if (probeTarget != null)
 					{
 						string probeID = NextProbeID("p");
 						m_PendingProbes[probeID] = memberEntry.UserID;
-						RealtimeOut.Fire(client.ProbeRequest(new ProbeRequestEvent { ProbeId = probeID, Url = probeTarget.Url, Fields = probeTarget.Fields }));
+						m_clients.Send(client.ProbeRequest(new ProbeRequestEvent { ProbeId = probeID, Url = probeTarget.Url, Fields = probeTarget.Fields }));
 					}
 
 					// TODO_AC: We should increment the number of expected screenshots here (individually for each user, since people might've quit), so we can compare later
 					string scanID = NextProbeID("s");
 					m_PendingScans[scanID] = memberEntry.UserID;
-					RealtimeOut.Fire(client.ModuleScanRequest(new ModuleScanRequestEvent { ScanId = scanID }));
+					m_clients.Send(client.ModuleScanRequest(new ModuleScanRequestEvent { ScanId = scanID }));
 					RegisterProbeSent_Type2(memberEntry.UserID);
 				}
 
@@ -1807,7 +1809,7 @@ public async Task FinalizeACChecks()
 				LobbyInfo state = RealtimeLobbies.StateOf(this);
 				if (m_StartData == null)
 				{
-					RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).LobbyState(new LobbyStateEvent { Lobby = state }));
+					m_clients.Send(m_clients.Everyone(LobbyID).LobbyState(new LobbyStateEvent { Lobby = state }));
 				}
 				else
 				{
@@ -1815,7 +1817,7 @@ public async Task FinalizeACChecks()
 					{
 						if (member.IsHuman())
 						{
-							RealtimeOut.Fire(RealtimeOut.UserGame(member.UserID).LobbyState(new LobbyStateEvent { Lobby = state with { Start = StartFor(member.UserID) } }));
+							m_clients.Send(m_clients.Game(member.UserID).LobbyState(new LobbyStateEvent { Lobby = state with { Start = StartFor(member.UserID) } }));
 						}
 					}
 				}
@@ -1976,7 +1978,7 @@ public async Task FinalizeACChecks()
 
 			Int16 oldRoom = playerSession.networkRoomID;
 			playerSession.ClearSessionNetworkRoom();
-			RealtimeHub.LeaveRoomForLobby(playerSession, oldRoom);
+			m_clients.LeftRoom(playerSession, oldRoom);
 
 			playerSession.UpdateSessionLobbyID(LobbyID);
 
@@ -1985,7 +1987,7 @@ public async Task FinalizeACChecks()
 
 		private void PublishMemberAddition(UserSession playerSession, LobbyMember newMember)
 		{
-			IRealtimeClient joining = RealtimeOut.Session(playerSession);
+			IRealtimeClient joining = m_clients.Of(playerSession);
 			foreach (LobbyMember memberEntry in Members)
 			{
 				if (memberEntry == newMember || !memberEntry.GetSession().TryGetTarget(out UserSession? remoteSession) || remoteSession == null)
@@ -1994,25 +1996,21 @@ public async Task FinalizeACChecks()
 				}
 
 				PeerStepValues values = PairValuesLocked(newMember, memberEntry);
-				RealtimeOut.Fire(joining.StartSignalling(StartSignallingFor(memberEntry, values)));
+				m_clients.Send(joining.StartSignalling(StartSignallingFor(memberEntry, values)));
 				if (AnticheatPeerFor(memberEntry) is AnticheatPeerEvent existingPeer)
 				{
-					RealtimeOut.Fire(joining.AnticheatRegister(existingPeer));
+					m_clients.Send(joining.AnticheatRegister(existingPeer));
 				}
 
-				IRealtimeClient existing = RealtimeOut.Session(remoteSession);
-				RealtimeOut.Fire(existing.StartSignalling(StartSignallingFor(newMember, values)));
+				IRealtimeClient existing = m_clients.Of(remoteSession);
+				m_clients.Send(existing.StartSignalling(StartSignallingFor(newMember, values)));
 				if (AnticheatPeerFor(newMember) is AnticheatPeerEvent joiningPeer)
 				{
-					RealtimeOut.Fire(existing.AnticheatRegister(joiningPeer));
+					m_clients.Send(existing.AnticheatRegister(joiningPeer));
 				}
 			}
 
-			string? connectionID = RealtimeLobbies.ConnectionOf(playerSession);
-			if (connectionID != null)
-			{
-				RealtimeOut.Fire(RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Lobby(LobbyID)));
-			}
+			m_clients.Send(m_clients.EnterAsync(playerSession, LobbyID));
 
 			DirtyRetransmitLobbyList();
 
@@ -2027,7 +2025,7 @@ public async Task FinalizeACChecks()
 				return;
 			}
 
-			IRealtimeClient departing = RealtimeOut.Session(departingSession);
+			IRealtimeClient departing = m_clients.Of(departingSession);
 			foreach (LobbyMember remoteMember in Members)
 			{
 				if (remoteMember.SlotState != EPlayerType.SLOT_PLAYER || remoteMember.UserID == departingMember.UserID)
@@ -2037,12 +2035,12 @@ public async Task FinalizeACChecks()
 
 				if (AnticheatPeerFor(remoteMember) is AnticheatPeerEvent remotePeer)
 				{
-					RealtimeOut.Fire(departing.AnticheatDeregister(remotePeer));
+					m_clients.Send(departing.AnticheatDeregister(remotePeer));
 				}
 
 				if (State != ELobbyState.INGAME)
 				{
-					RealtimeOut.Fire(departing.DisconnectPeer(new DisconnectPeerEvent { LobbyId = LobbyID, UserId = remoteMember.UserID }));
+					m_clients.Send(departing.DisconnectPeer(new DisconnectPeerEvent { LobbyId = LobbyID, UserId = remoteMember.UserID }));
 				}
 			}
 		}
@@ -2200,13 +2198,13 @@ public async Task FinalizeACChecks()
 				IRealtimeClient remote = GameClientOf(remoteMember);
 				if (deregister && anticheatPeer != null)
 				{
-					RealtimeOut.Fire(remote.AnticheatDeregister(anticheatPeer));
+					m_clients.Send(remote.AnticheatDeregister(anticheatPeer));
 				}
 
 				// in game the clients keep their peers, so a service disconnect never ends the match
 				if (State != ELobbyState.INGAME)
 				{
-					RealtimeOut.Fire(remote.DisconnectPeer(disconnect));
+					m_clients.Send(remote.DisconnectPeer(disconnect));
 				}
 			}
 
@@ -2220,12 +2218,8 @@ public async Task FinalizeACChecks()
 
 		private void SendLobbyLeft(UserSession session, LobbyLeftReason reason)
 		{
-			string? connectionID = RealtimeLobbies.ConnectionOf(session);
-			if (connectionID != null)
-			{
-				RealtimeOut.Fire(RealtimeOut.RemoveFromGroupAsync(connectionID, RealtimeGroups.Lobby(LobbyID)));
-			}
-			RealtimeOut.Fire(RealtimeOut.Session(session).LobbyLeft(new LobbyLeftEvent { LobbyId = LobbyID, Reason = reason }));
+			m_clients.Send(m_clients.LeaveAsync(session, LobbyID));
+			m_clients.Send(m_clients.Of(session).LobbyLeft(new LobbyLeftEvent { LobbyId = LobbyID, Reason = reason }));
 		}
 
 		internal void PublishClosed()
@@ -2238,7 +2232,7 @@ public async Task FinalizeACChecks()
 					if (session.currentLobbyID == LobbyID)
 					{
 						session.UpdateSessionLobbyID(-1);
-						RealtimeHub.PublishPresence(session.m_UserID);
+						m_clients.PresenceChanged(session.m_UserID);
 					}
 				}
 			}
@@ -2507,7 +2501,7 @@ public async Task FinalizeACChecks()
 			{
 				if (member.IsHuman())
 				{
-					RealtimeHub.PublishPresence(member.UserID);
+					m_clients.PresenceChanged(member.UserID);
 				}
 			}
 		}
@@ -2809,12 +2803,13 @@ public async Task FinalizeACChecks()
 		private readonly MatchmakingQueue m_matchmaking;
 		private readonly MatchResultService m_results;
 		private readonly PlayerRatingService m_ratings;
+		private readonly ILobbyClients m_clients;
 		internal MatchmakingQueue Matchmaking => m_matchmaking;
 
 		private readonly IServiceProvider _services;
 		private readonly ILogger<LobbyManager> _logger;
 
-		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings)
+		public LobbyManager(IServiceProvider services, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings, ILobbyClients clients)
 		{
 			_services = services;
 			_logger = logger;
@@ -2825,6 +2820,7 @@ public async Task FinalizeACChecks()
 			m_matchmaking = matchmaking;
 			m_results = results;
 			m_ratings = ratings;
+			m_clients = clients;
         }
 
         public async Task Cleanup()
@@ -2926,7 +2922,7 @@ public async Task FinalizeACChecks()
 			int rng_seed = new Random().Next();
 
 
-			Lobby newLobby = new Lobby(m_sessions, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
+			Lobby newLobby = new Lobby(m_sessions, m_clients, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
 			newLobby.SetTwelveSlots(twelveSlots);
 			m_dictLobbies[newLobbyID] = newLobby;
@@ -2937,7 +2933,7 @@ public async Task FinalizeACChecks()
 			{
 				var preferences = await Database.Users.GetUserLobbyPreferences(_db, owningSession.m_UserID);
 				if (preferences != null && await newLobby.AddCreatorAsync(owningSession, strOwnerDisplayName, ownerNameTag, hostPreferredPort, preferences) == LobbyMembershipStatus.Success)
-					RealtimeHub.PublishPresence(owningSession.m_UserID);
+					m_clients.PresenceChanged(owningSession.m_UserID);
 			}
 
 			// Send initial lobby state and invalidate room listings.

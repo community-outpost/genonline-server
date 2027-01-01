@@ -208,9 +208,13 @@ internal static class ProbeServices
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
 	{
 		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
-		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared)),
-			new ChatTranslation(translator), Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.ChatSending>.Instance);
-		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, new GenOnlineService.Realtime.RealtimeMessageNotices(), lobbies);
+		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), Sending(factory, rooms, translator), SessionRegistry.Shared, new GenOnlineService.Realtime.RealtimeMessageNotices(), lobbies);
+	}
+
+	public static GenOnlineService.Realtime.ChatSending Sending(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, GenOnlineService.Rooms.RoomService rooms, ChatTranslator? translator = null)
+	{
+		return new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared)),
+			new ChatTranslation(translator), new GenOnlineService.Realtime.RealtimeChatDelivery(SessionRegistry.Shared, Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.RealtimeChatDelivery>.Instance));
 	}
 
 	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory) =>

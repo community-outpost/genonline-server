@@ -360,9 +360,6 @@ namespace GenOnlineService.Realtime
 		// One way delay through fiber at about 200000 km/s
 		private static double PropagationDelayMs(double distanceKm) => distanceKm / 200000.0 * 1000;
 
-		public static IRealtimeClient GameOf(LobbyMember member) =>
-			RealtimeOut.Session(member.GetSession().TryGetTarget(out UserSession? session) ? session : null);
-
 		public static string? ConnectionOf(UserSession? session) =>
 			session == null ? null : RealtimeOut.Sessions.GetWebSocketForSession(session)?.ConnectionId;
 	}

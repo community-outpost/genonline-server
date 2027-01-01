@@ -18,7 +18,6 @@
 
 using System.Collections.Concurrent;
 using GenOnlineService.Contracts;
-using GenOnlineService.Realtime;
 
 namespace GenOnlineService
 {
@@ -58,15 +57,6 @@ namespace GenOnlineService
 				}
 			}
 			return changed;
-		}
-
-		// A change made on another service copy shows here at the reload, so the players of this copy hear the member update then
-		public static async Task Reload(AppDbContext db)
-		{
-			foreach (long userID in Replace(await Database.Users.UndercoverUsers(db)))
-			{
-				RealtimeNames.RefreshMember(userID);
-			}
 		}
 	}
 }

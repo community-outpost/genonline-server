@@ -308,6 +308,7 @@ namespace GenOnlineService
 			.AddFeedback()
 			.AddSingleton<ChatRetention>()
 			.AddSingleton<MatchChat>()
+			.AddSingleton<IChatDelivery, Realtime.RealtimeChatDelivery>()
 			.AddSingleton<Realtime.ChatSending>()
 			.AddSingleton<Rest.StaffWebChatService>()
 			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<ChatRepository>())));

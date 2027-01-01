@@ -1081,6 +1081,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton(SessionRegistry.Shared);
 			builder.Services.AddSingleton<PlayerPresence>();
 			builder.Services.AddSingleton(MatchmakingQueue.Shared);
+			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
@@ -1816,8 +1817,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.ClanDirectory.Reload(db);
-						await GenOnlineService.UndercoverDirectory.Reload(db);
+						await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 						await app.Services.GetRequiredService<GenOnlineService.ClanService>().ExpireInvitesAsync();
 					}, stopping);
 
@@ -1864,8 +1864,7 @@ namespace GenOnlineService
 				await app.Services.GetRequiredService<AccessControl>().SweepBlockedUsers(factory);
 				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
 				await StaffRoles.Reload(db);
-				await GenOnlineService.ClanDirectory.Reload(db);
-				await GenOnlineService.UndercoverDirectory.Reload(db);
+				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 				await ApiTokenCache.Reload(db);
 				await ClientRegistry.Reload(db);
 

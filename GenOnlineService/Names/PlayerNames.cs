@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
@@ -31,14 +30,16 @@ namespace GenOnlineService.Names
 		private readonly UserRepository m_users;
 		private readonly SessionRevocation m_revocation;
 		private readonly AccessControl m_access;
+		private readonly INameNotices m_notices;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices)
 		{
 			m_users = users;
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_revocation = revocation;
 			m_access = access;
+			m_notices = notices;
 		}
 
 		// The staff name reset that left the player owing a name, null when no name is owed or a new account owes one
@@ -103,7 +104,7 @@ namespace GenOnlineService.Names
 			await m_access.NameChosen(me);
 			if (change != null)
 			{
-				await RealtimeNames.PublishOne(change);
+				await m_notices.RenamedAsync(change);
 			}
 			return Result.Success();
 		}
@@ -185,7 +186,7 @@ namespace GenOnlineService.Names
 
 			if (live)
 			{
-				await RealtimeNames.PublishOne(change);
+				await m_notices.RenamedAsync(change);
 				await m_revocation.RevokeUser(target, false, "name reset", notice: ResetNotice(reason));
 			}
 			return Result.Success();
@@ -256,7 +257,7 @@ namespace GenOnlineService.Names
 
 			// any new name settles one the player owed
 			await m_access.NameChosen(userID);
-			await RealtimeNames.PublishOne(change!);
+			await m_notices.RenamedAsync(change!);
 			return (Result.Success(), true);
 		}
 	}

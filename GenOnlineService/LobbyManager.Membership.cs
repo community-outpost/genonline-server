@@ -97,7 +97,7 @@ public partial class LobbyManager
 		var friends = lobby.LobbyJoinability == ELobbyJoinability.FriendsOnly ? await RealtimeBlocks.FriendsAmongAsync(db, command.UserID, members) : null;
 		var status = await Lobby.TransferMemberAsync(lobby, sources, command, session, name.Name, name.Tag, preferences, blockers, friends);
 		if (status != LobbyMembershipStatus.Success) return new(status);
-		RealtimeHub.PublishPresence(command.UserID);
+		m_clients.PresenceChanged(command.UserID);
 
 		var credentials = await membershipConnections.CreateRelayCredentialsAsync(command.UserID);
 		return new(status, credentials.Username, credentials.Token);
@@ -157,7 +157,7 @@ public partial class LobbyManager
 		finally
 		{
 			membershipConnections.GetSession(userID, sessionType)?.UpdateSessionLobbyID(-1);
-			RealtimeHub.PublishPresence(userID);
+			m_clients.PresenceChanged(userID);
 		}
 		// Match-history membership is owned by the match-history service.
 	}

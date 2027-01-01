@@ -27,10 +27,16 @@ namespace GenOnlineService
 		private readonly SessionRegistry m_sessions;
 		internal SessionRegistry Sessions => m_sessions;
 
-		private Lobby(SessionRegistry sessions)
+		private readonly ILobbyClients m_clients;
+
+		private Lobby(SessionRegistry sessions, ILobbyClients clients)
 		{
 			m_sessions = sessions;
+			m_clients = clients;
+			GameClientOf = ClientOf;
 		}
+
+		private IRealtimeClient ClientOf(LobbyMember member) => m_clients.Of(member.GetSession().TryGetTarget(out UserSession? session) ? session : null);
 	}
 
 	// The restored lobbies of a copy that took over after an unplanned failover, until their members reconnect or the grace ends
@@ -52,7 +58,7 @@ namespace GenOnlineService
 		internal bool HasRestoredMembers => !m_restoredMembers.IsEmpty;
 
 		// false when a lobby with that id is already here
-		internal Lobby LobbyFromLive(Failover.LobbyLive live) => Lobby.FromLive(live, m_sessions);
+		internal Lobby LobbyFromLive(Failover.LobbyLive live) => Lobby.FromLive(live, m_sessions, m_clients);
 
 		internal bool AdoptRestoredLobby(Lobby lobby, long graceMs)
 		{
@@ -167,7 +173,7 @@ namespace GenOnlineService
 
 			if (attached)
 			{
-				RealtimeHub.PublishPresence(session.m_UserID);
+				m_clients.PresenceChanged(session.m_UserID);
 			}
 		}
 
@@ -206,7 +212,7 @@ namespace GenOnlineService
 						}
 
 						// a player who never came back is offline for friends here, no other copy says so
-						MatchmakingQueue.PublishPresence(userID);
+						m_matchmaking.PublishPresence(userID);
 					}
 				}
 				catch (Exception ex)
@@ -227,11 +233,8 @@ namespace GenOnlineService
 				return false;
 			}
 
-			if (RealtimeLobbies.ConnectionOf(session) is string connectionID)
-			{
-				await RealtimeOut.AddToGroupAsync(connectionID, RealtimeGroups.Lobby(lobby.LobbyID));
-			}
-			await RealtimeHub.ResumeLobbyAsync(lobby, session, RealtimeOut.Session(session));
+			await m_clients.EnterAsync(session, lobby.LobbyID);
+			await RealtimeHub.ResumeLobbyAsync(lobby, session, m_clients.Of(session));
 			return true;
 		}
 
@@ -290,7 +293,7 @@ namespace GenOnlineService
 					if (seated)
 					{
 						_logger.LogInformation("User {UserId} was connected when restored lobby {LobbyId} arrived and took its seat", userID, lobby.LobbyID);
-						RealtimeHub.PublishPresence(userID);
+						m_clients.PresenceChanged(userID);
 					}
 				}
 				catch (Exception ex)

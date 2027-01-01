@@ -254,6 +254,7 @@ namespace GenOnlineService.Identity
 			services.AddHttpClient(SignUpCaptcha.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 			services.TryAddSingleton<SignUpCaptcha>();
 			services.TryAddSingleton<SignUpLimiter>();
+			services.TryAddSingleton<Names.INameNotices, Realtime.RealtimeNameNotices>();
 			services.TryAddSingleton<Names.PlayerNames>();
 
 			// the device flow's slow_down check reads this clock and cache

@@ -213,7 +213,7 @@ public partial class Lobby
         s_log.LogInformation("Match {MatchId} referee removed {UserId} who left the lobby", m_refereeMatchId, user);
         // Removed players that are still connected keep receiving orders so they can act for one removed with them.
         foreach (LobbyMember member in Members.Where(member => member.IsHuman() && m_refereeRoster.Contains(member.UserID)))
-            RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
+            m_clients.Send(GameClientOf(member).MatchReferee(RefereeEventLocked(member.UserID)));
     }
 
     private MatchRefereeEvent RefereeEventLocked(long user, (long Accuser, uint Frame)? prove = null) => new()
@@ -247,8 +247,8 @@ public partial class Lobby
             m_PeerPairs.RestartFresh(change.Low, change.High, shared, NowMs);
             PeerStepValues values = PairValuesLocked(low, high, lowTransports, highTransports);
             ForgetConnection(change.Low, change.High);
-            RealtimeOut.Fire(GameClientOf(low).StartSignalling(StartSignallingFor(high, values) with { BridgeAttempt = change.Attempt }));
-            RealtimeOut.Fire(GameClientOf(high).StartSignalling(StartSignallingFor(low, values) with { BridgeAttempt = change.Attempt }));
+            m_clients.Send(GameClientOf(low).StartSignalling(StartSignallingFor(high, values) with { BridgeAttempt = change.Attempt }));
+            m_clients.Send(GameClientOf(high).StartSignalling(StartSignallingFor(low, values) with { BridgeAttempt = change.Attempt }));
         }
     }
 
@@ -257,7 +257,7 @@ public partial class Lobby
         foreach (long user in changes.SelectMany(change => new[] { change.Low, change.High }).Distinct())
         {
             LobbyMember? member = GetMemberFromUserID(user);
-            if (member != null) RealtimeOut.Fire(GameClientOf(member).MatchReferee(RefereeEventLocked(user)));
+            if (member != null) m_clients.Send(GameClientOf(member).MatchReferee(RefereeEventLocked(user)));
         }
     }
 
@@ -501,7 +501,7 @@ public partial class Lobby
         bool authorized = await RunExclusiveAsync(() => Task.FromResult(
             BridgeAuthorizedLocked(request.MatchId, source.m_UserID, request.To, request.Attempt, source, destination, out _)));
         if (!authorized) return;
-        await RealtimeOut.Session(destination.OwnerSession).BridgePacket(new BridgePacketEvent
+        await m_clients.Of(destination.OwnerSession).BridgePacket(new BridgePacketEvent
         {
             MatchId = request.MatchId, From = source.m_UserID, Attempt = request.Attempt, Payload = payload, FrameProof = answer, CounterProof = counter
         });
