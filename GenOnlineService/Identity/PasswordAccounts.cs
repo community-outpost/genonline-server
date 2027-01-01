@@ -29,6 +29,7 @@ namespace GenOnlineService.Identity
 
 	public sealed partial class PasswordAccounts
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const string ErrorHoneypot = "honeypot";
 		public const string ErrorInvalidEmail = "invalid_email";
 		public const string ErrorEmailDenied = "email_denied";
@@ -47,21 +48,30 @@ namespace GenOnlineService.Identity
 		public const string PasswordMethod = "password";
 
 		private static readonly ILogger s_log = AppLog.For(typeof(PasswordAccounts));
+		private readonly AuditRepository m_audit;
 		private readonly AccountsSettings m_accountsSettings;
 		private readonly PasswordSignInSettings m_settings;
 		private readonly UserManager<User> m_users;
 		private readonly SignInManager<User> m_signIn;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly UserRepository m_accounts;
+		private readonly RoleRepository m_roles;
+		private readonly DeviceRepository m_devices;
+		private readonly TextRules.TextRuleService m_textRules;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts)
+		public PasswordAccounts(StaffRoleMap staffRoles, AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
+			m_textRules = textRules;
+			m_devices = devices;
 			m_accountsSettings = settings;
 			m_settings = settings.Password;
 			m_users = users;
 			m_signIn = signIn;
 			m_dbFactory = dbFactory;
 			m_accounts = accounts;
+			m_roles = roles;
 		}
 
 		// Whether a role of the user holds a permission that needs a second factor. Read from the database, not the few-second cache, so a
@@ -69,8 +79,8 @@ namespace GenOnlineService.Identity
 		public async Task<bool> NeedsTwoFactor(Int64 userID)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			List<string> roles = await Database.StoredRoles.RolesOf(db, userID);
-			return roles.Any(StaffRoles.NeedsTwoFactor);
+			List<string> roles = await m_roles.NamesOf(db, userID);
+			return roles.Any(m_staffRoles.NeedsTwoFactor);
 		}
 
 		// A user with a password and no second factor sets it up before any token is issued when a role needs it: Identity rebuilds the cookie every minute, so its claims are not evidence
@@ -159,7 +169,7 @@ namespace GenOnlineService.Identity
 		public async Task RecordBrowserFingerprint(User user, string? visitorId)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Database.UserDevices.RegisterBrowserFingerprint(db, user.ID, visitorId);
+			await m_devices.RegisterBrowserFingerprint(db, user.ID, visitorId);
 		}
 
 		// Written only while the stamp is still the one the link was issued against, so the link is single-use even when several requests (on several copies) redeem it at once.
@@ -175,7 +185,7 @@ namespace GenOnlineService.Identity
 			{
 				return false;
 			}
-			Database.Moderation.AddAuditRow(db, new AuditLogEntry
+			m_audit.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = DateTime.UtcNow,
 				ActorKind = AuditActorKinds.User,

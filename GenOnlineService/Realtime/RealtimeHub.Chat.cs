@@ -111,42 +111,8 @@ namespace GenOnlineService.Realtime
 						}
 					}
 
-					List<UserSession> memberSessions = new();
-					List<Int64> memberIDs = new();
-					foreach (LobbyMember? member in lobby.Members.ToArray())
-					{
-						if (member != null && member.IsHuman())
-						{
-							memberIDs.Add(member.UserID);
-						}
-						UserSession? memberSession = member != null && member.IsHuman() ? m_sessions.GetSessionFromUser(member.UserID, EUserSessionType.GameClient) : null;
-						if (memberSession != null)
-						{
-							memberSessions.Add(memberSession);
-						}
-					}
-
-					Int64? matchID = lobby.MatchID == 0 ? null : (Int64)lobby.MatchID;
-					Func<Message, Task> send;
-					if (RealtimeFanout.IsShared)
-					{
-						long[] skipped = await m_sending.BlockedOfAsync(author);
-						send = message => RealtimeFanout.SendAsync(RealtimeGroups.Lobby(targetID), message, skipped);
-					}
-					else
-					{
-						List<string> excluded = BlockedConnections(author, memberSessions);
-						send = message => RealtimeOut.GroupExcept(RealtimeGroups.Lobby(targetID), excluded).MessageCreate(message);
-					}
-					// lobby lines are translated for the staff among the members only
-					route = new ChatRoute(kind, targetID, (db, mentions) => m_chat.InsertLobbyMessage(db, targetID, matchID, author, storedType, content, mentions),
-						message =>
-						{
-							// lets members who leave later still report what they received
-							LobbyChatAudience.Record(targetID, memberIDs);
-							return send(message);
-						},
-						() => memberIDs, TranslationAudience: memberIDs);
+					List<Int64> memberIDs = lobby.Members.ToArray().Where(m => m != null && m.IsHuman()).Select(m => m!.UserID).ToList();
+					route = await m_sending.LobbyAsync(targetID, lobby.MatchID == 0 ? null : (Int64)lobby.MatchID, author, storedType, content, memberIDs);
 					break;
 				}
 				case "dm":
@@ -182,9 +148,9 @@ namespace GenOnlineService.Realtime
 			}
 
 			string channel = RealtimeGroups.Channel(channelID);
-			await AnnounceChannelJoinAsync(session, channelID);
+			await m_members.JoinAsync(session, channelID);
 			await Groups.AddToGroupAsync(Context.ConnectionId, channel);
-			await SendChannelMembersAsync(Clients.Caller, session, channelID);
+			await m_members.SendAsync(Clients.Caller, session, channelID);
 			await SendChannelHistoryAsync(channelID);
 		}
 
@@ -200,7 +166,7 @@ namespace GenOnlineService.Realtime
 			Int16 channelID = session.networkRoomID;
 			if (channelID >= 0)
 			{
-				await AnnounceChannelLeaveAsync(session, channelID);
+				await m_members.LeaveAsync(session, channelID);
 			}
 		}
 
@@ -211,152 +177,32 @@ namespace GenOnlineService.Realtime
 				if (oldChannel >= 0)
 				{
 					await Groups.RemoveFromGroupAsync(Context.ConnectionId, RealtimeGroups.Channel(oldChannel));
-					await AnnounceChannelLeaveAsync(session, oldChannel);
+					await m_members.LeaveAsync(session, oldChannel);
 				}
 
 				if (newChannel >= 0)
 				{
-					await AnnounceChannelJoinAsync(session, newChannel);
+					await m_members.JoinAsync(session, newChannel);
 					await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Channel(newChannel));
 				}
 
-				PublishPresence(session.m_UserID);
+				m_presence.Publish(session.m_UserID);
 			}
 
 			if (newChannel >= 0)
 			{
-				await SendChannelMembersAsync(Clients.Caller, session, newChannel);
+				await m_members.SendAsync(Clients.Caller, session, newChannel);
 				await SendChannelHistoryAsync(newChannel);
-			}
-		}
-
-		// MemberRemove carries only the user id, so the user's sessions still in the channel are added again
-		private static async Task AnnounceChannelLeaveAsync(UserSession leaving, Int16 channelID)
-		{
-			// an invisible user was never announced to the others
-			if (RealtimePresence.StatusOf(leaving.m_UserID) == PresenceStatus.Invisible)
-			{
-				return;
-			}
-
-			string channel = RealtimeGroups.Channel(channelID);
-			IRealtimeClient audience = RealtimeOut.Group(channel);
-			await audience.MemberRemove(new MemberRemoveEvent { ChannelId = channel, UserId = leaving.m_UserID });
-
-			foreach (UserSession remaining in RealtimeOut.Sessions.GetAllDataFromUser(leaving.m_UserID))
-			{
-				if (!ReferenceEquals(remaining, leaving) && remaining.networkRoomID == channelID && RealtimeAudience.ConnectionOf(remaining) != null)
-				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(remaining) });
-				}
 			}
 		}
 
 		// An invisible user shows in the channel list of no one but themselves
 		internal static bool ChannelVisibleTo(Int64 viewerID, Int64 memberID, PresenceStatus status) => memberID == viewerID || status != PresenceStatus.Invisible;
 
-		private static async Task AnnounceChannelJoinAsync(UserSession session, Int16 channelID)
-		{
-			if (RealtimePresence.StatusOf(session.m_UserID) != PresenceStatus.Invisible)
-			{
-				string channel = RealtimeGroups.Channel(channelID);
-				await RealtimeOut.Group(channel).MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(session) });
-			}
-		}
-
-		// Going invisible removes the user from the lists of the others and coming back adds them again, their own connections keep their list
-		private async Task AnnounceChannelStatusAsync(Int64 userID)
-		{
-			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
-			{
-				if (session.networkRoomID < 0 || RealtimeAudience.ConnectionOf(session) == null)
-				{
-					continue;
-				}
-
-				await RealtimeOut.Group(RealtimeGroups.Channel(session.networkRoomID)).MemberUpdate(new MemberUpdateEvent { Member = RealtimeMembers.Of(session) });
-			}
-		}
-
-		private async Task AnnounceChannelVisibilityAsync(Int64 userID, bool visible)
-		{
-			List<string> own = new();
-			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
-			{
-				string? connectionID = RealtimeAudience.ConnectionOf(session);
-				if (connectionID != null)
-				{
-					own.Add(connectionID);
-				}
-			}
-
-			foreach (UserSession session in m_sessions.GetAllDataFromUser(userID))
-			{
-				if (session.networkRoomID < 0 || RealtimeAudience.ConnectionOf(session) == null)
-				{
-					continue;
-				}
-
-				string channel = RealtimeGroups.Channel(session.networkRoomID);
-				IRealtimeClient audience = RealtimeOut.GroupExcept(channel, own);
-				if (visible)
-				{
-					await audience.MemberAdd(new MemberAddEvent { ChannelId = channel, Member = RealtimeMembers.Of(session) });
-				}
-				else
-				{
-					await audience.MemberRemove(new MemberRemoveEvent { ChannelId = channel, UserId = userID });
-				}
-			}
-		}
-
-		private static async Task SendChannelMembersAsync(IRealtimeClient client, UserSession session, Int16 channelID)
-		{
-			foreach (ChannelMembersEvent part in SnapshotChunks.Split(BuildChannelMembers(channelID, session.m_UserID), SnapshotChunks.Wanted(session)))
-			{
-				await client.ChannelMembers(part);
-			}
-		}
-
-		private static ChannelMembersEvent BuildChannelMembers(Int16 channelID, Int64 viewerID)
-		{
-			List<Member> members = new();
-			foreach (UserSession session in RealtimeAudience.AllSessions())
-			{
-				if (session.networkRoomID == channelID && RealtimeAudience.ConnectionOf(session) != null
-					&& ChannelVisibleTo(viewerID, session.m_UserID, RealtimePresence.StatusOf(session.m_UserID)))
-				{
-					members.Add(RealtimeMembers.Of(session));
-				}
-			}
-
-			return new ChannelMembersEvent { ChannelId = channelID, Members = members };
-		}
-
-		// Connections of the given sessions whose user blocked the author or was blocked by them, exact for one copy only
-		internal static List<string> BlockedConnections(Int64 author, IEnumerable<UserSession> sessions)
-		{
-			List<string> excluded = new();
-			foreach (UserSession session in sessions)
-			{
-				if (session.m_UserID == author || !RealtimeAudience.BlockedEitherWay(author, session.m_UserID))
-				{
-					continue;
-				}
-
-				string? connectionID = RealtimeAudience.ConnectionOf(session);
-				if (connectionID != null)
-				{
-					excluded.Add(connectionID);
-				}
-			}
-			return excluded;
-		}
-
 		// Staff run a locked or slow room, so its rules hold for players only. A slow room answers like the channel rate limit.
-		internal static Failure? RoomRefusal(RoomCatalogEntry? room, Int64 author, object limitKey, long now)
+		internal static Failure? RoomRefusal(StaffRoleMap staffRoles, RoomCatalogEntry? room, Int64 author, object limitKey, long now)
 		{
-			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(author)))
+			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyNeedsTwoFactor(staffRoles.PermissionsOf(author)))
 			{
 				return null;
 			}

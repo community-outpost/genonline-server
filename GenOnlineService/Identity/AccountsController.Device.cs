@@ -83,7 +83,7 @@ namespace GenOnlineService.Identity
 
 			AuthenticateResult code = await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			string? clientID = code.Succeeded ? code.Principal!.GetClaim(Claims.ClientId) : null;
-			RegisteredClient? client = ClientRegistry.FindEnabled(clientID);
+			RegisteredClient? client = m_clients.FindEnabled(clientID);
 
 			if (HttpMethods.IsPost(Request.Method) && Request.HasFormContentType && Request.Form.ContainsKey(DeviceDecisionField))
 			{

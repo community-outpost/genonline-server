@@ -8,7 +8,7 @@ namespace GenOnlineService.Tests
 {
 	public class LobbyRenameTests
 	{
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,
@@ -35,7 +35,7 @@ namespace GenOnlineService.Tests
 		[InlineData("bad\u2069name", ErrorCodes.InvalidArgument)]
 		public void NameCheckIsTheCreateCheck(string name, string? code)
 		{
-			Assert.Equal(code, RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, name)?.Code);
+			Assert.Equal(code, RealtimeHub.LobbyNameFailure(TextRules.TextRuleService.Defaults, name)?.Code);
 		}
 
 		[Fact]
@@ -49,8 +49,8 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public void NameLongerThanTheLimitIsInvalid()
 		{
-			Assert.Null(RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, new string('a', RealtimeHub.LobbyNameMaxLength)));
-			Failure? failure = RealtimeHub.LobbyNameFailure(TextRules.TextChecks.Current, new string('a', RealtimeHub.LobbyNameMaxLength + 1));
+			Assert.Null(RealtimeHub.LobbyNameFailure(TextRules.TextRuleService.Defaults, new string('a', RealtimeHub.LobbyNameMaxLength)));
+			Failure? failure = RealtimeHub.LobbyNameFailure(TextRules.TextRuleService.Defaults, new string('a', RealtimeHub.LobbyNameMaxLength + 1));
 			Assert.Equal(ErrorCodes.InvalidArgument, failure?.Code);
 			Assert.Contains("name", JsonSerializer.Serialize(failure?.Params));
 		}
@@ -71,7 +71,7 @@ namespace GenOnlineService.Tests
 			lobby.UpdateName("new name");
 			LobbyLive live = await lobby.RunExclusiveAsync(() => Task.FromResult(lobby.CaptureLiveLocked()));
 			LobbyLive parsed = JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!;
-			Assert.Equal("new name", Lobby.FromLive(parsed).Name);
+			Assert.Equal("new name", ProbeServices.LobbyOf(parsed).Name);
 		}
 
 		[Fact]

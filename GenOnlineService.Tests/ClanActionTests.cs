@@ -77,7 +77,7 @@ public class ClanActionTests
 		long member = await LiveControlsRoomProbeTests.AddUser(db, "Recruit", 3103);
 		long stranger = await LiveControlsRoomProbeTests.AddUser(db, "Drifter", 3104);
 		long rival = await LiveControlsRoomProbeTests.AddUser(db, "Rival", 3105);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		long clan = await Clan(db, owner, "Raiders", "RDR", officer, member);
 		await ProbeServices.GroupRows.SetRank(db, clan, officer, GroupRank.Officer);
 		await Clan(db, rival, "Others", "OTH");
@@ -120,7 +120,7 @@ public class ClanActionTests
 		long owner = await LiveControlsRoomProbeTests.AddUser(db, "Leader", 3101);
 		long member = await LiveControlsRoomProbeTests.AddUser(db, "Recruit", 3103);
 		long joiner = await LiveControlsRoomProbeTests.AddUser(db, "Joiner", 3104);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		// a clan invite goes to friends of the inviter only
 		db.Friendships.Add(new Friendship { UserIdLow = Math.Min(owner, joiner), UserIdHigh = Math.Max(owner, joiner), CreatedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
@@ -139,23 +139,23 @@ public class ClanActionTests
 		{
 			Assert.True((await clans.UpdateAsync(Caller(owner), clan, new UpdateClanRequest { Tag = "NEW" })).Ok);
 			Assert.Equal("NEW", (await db.ChatGroups.AsNoTracking().SingleAsync(g => g.ID == clan)).Tag);
-			Assert.Equal(("NEW", "NEW"), (ClanDirectory.Of(owner)?.Tag, ClanDirectory.Of(member)?.Tag));
+			Assert.Equal(("NEW", "NEW"), (ProbeServices.ClanTags.Of(owner)?.Tag, ProbeServices.ClanTags.Of(member)?.Tag));
 			Assert.Equal([(Users(owner, member), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await clans.InviteAsync(Caller(owner), clan, new AddGroupMembersRequest { UserIds = [joiner] })).Ok);
 			Assert.Equal([(Users(joiner), nameof(IRealtimeClient.GroupInviteCreate))], Told());
 
 			Assert.True((await clans.AcceptInviteAsync(Caller(joiner), clan)).Ok);
-			Assert.Equal("NEW", ClanDirectory.Of(joiner)?.Tag);
+			Assert.Equal("NEW", ProbeServices.ClanTags.Of(joiner)?.Tag);
 			Assert.Empty(await db.ChatGroupInvites.AsNoTracking().ToListAsync());
 			Assert.Equal([(Users(joiner), nameof(IRealtimeClient.GroupCreate)), (Users(joiner), nameof(IRealtimeClient.GroupInviteRemove)), (Users(owner, member), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await groups.RemoveMemberAsync(Caller(owner), clan, member)).Ok);
-			Assert.Null(ClanDirectory.Of(member));
+			Assert.Null(ProbeServices.ClanTags.Of(member));
 			Assert.Equal([(Users(member), nameof(IRealtimeClient.GroupRemoved)), (Users(owner, joiner), nameof(IRealtimeClient.GroupUpdate))], Told());
 
 			Assert.True((await clans.DisbandAsync(Caller(owner), clan)).Ok);
-			Assert.Null(ClanDirectory.Of(owner));
+			Assert.Null(ProbeServices.ClanTags.Of(owner));
 			Assert.False(await db.ChatGroups.AnyAsync(g => g.ID == clan));
 			Assert.Equal([(Users(owner, joiner), nameof(IRealtimeClient.GroupRemoved))], Told());
 
@@ -167,7 +167,7 @@ public class ClanActionTests
 			RealtimeOut.Initialize(null!);
 			foreach (long user in new[] { owner, member, joiner })
 			{
-				ClanDirectory.Set(user, null);
+				ProbeServices.ClanTags.Set(user, null);
 			}
 		}
 	}
@@ -182,7 +182,7 @@ public class ClanActionTests
 		long owner = await LiveControlsRoomProbeTests.AddUser(db, "Leader", 3101);
 		long heir = await LiveControlsRoomProbeTests.AddUser(db, "Second", 3102);
 		long joiner = await LiveControlsRoomProbeTests.AddUser(db, "Joiner", 3104);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		Befriend(db, owner, joiner);
 		await db.SaveChangesAsync();
 		long clan = await Clan(db, owner, "Raiders", "RDR", heir);
@@ -238,8 +238,8 @@ public class ClanActionTests
 		finally
 		{
 			RealtimeOut.Initialize(null!);
-			ClanDirectory.Set(owner, null);
-			ClanDirectory.Set(heir, null);
+			ProbeServices.ClanTags.Set(owner, null);
+			ProbeServices.ClanTags.Set(heir, null);
 		}
 	}
 
@@ -254,7 +254,7 @@ public class ClanActionTests
 		long warden = await LiveControlsRoomProbeTests.AddUser(db, "Warden", 3102, StaffRoles.Moderator);
 		long guest = await LiveControlsRoomProbeTests.AddUser(db, "Guest", 3103);
 		long second = await LiveControlsRoomProbeTests.AddUser(db, "Visitor", 3104);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		(ClanService clans, GroupService groups, StaffGroupService staffGroups) = ProbeServices.GroupServices(new ProbeFactory(probe));
 		GroupCaller manager = Caller(chief, manage: true);
 		string before = await Stored(db);
@@ -315,7 +315,7 @@ public class ClanActionTests
 		long friend = await LiveControlsRoomProbeTests.AddUser(db, "Buddy", 3102);
 		long other = await LiveControlsRoomProbeTests.AddUser(db, "Mate", 3103);
 		long stranger = await LiveControlsRoomProbeTests.AddUser(db, "Drifter", 3104);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		Befriend(db, me, friend);
 		Befriend(db, me, other);
 		await db.SaveChangesAsync();

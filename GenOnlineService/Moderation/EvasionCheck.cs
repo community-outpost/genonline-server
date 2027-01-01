@@ -68,7 +68,7 @@ namespace GenOnlineService
 	}
 
 	// settings is missing in a host that runs no checks
-	public sealed class EvasionCheck(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctions, SanctionRepository repository, CaseRepository cases, EvasionSettings? settings = null)
+	public sealed class EvasionCheck(IDbContextFactory<AppDbContext> dbFactory, SanctionService sanctions, SanctionRepository repository, CaseRepository cases, Identity.UserRepository users, Identity.DeviceRepository devices, EvasionSettings? settings = null)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(EvasionCheck));
 
@@ -152,7 +152,7 @@ namespace GenOnlineService
 			}
 
 			// a locally administered MAC is a virtual adapter or a randomized address, which says nothing about the machine
-			var mine = (await Database.UserDevices.ValuesOf(db, userID))
+			var mine = (await devices.ValuesOf(db, userID))
 				.Where(d => d.Kind != EvasionSignalKinds.Mac || IsHardwareMac(d.ValueRaw)).ToList();
 
 			// a device a ban targets: staff chose it, so it bans without a score
@@ -168,8 +168,8 @@ namespace GenOnlineService
 				{
 					string matched = String.Join(", ", targeted.Where(t => t.ID == longest.ID).Select(t => t.Kind).Distinct().OrderBy(k => k, StringComparer.Ordinal));
 					// a value many accounts in good standing share is generic, and carried on it would ban them on their next sign-in
-					IQueryable<Int64> bannedNow = repository.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
-					var generic = await Database.UserDevices.SharedByMany(db, userID, hardware, bannedNow, settings.MaxSharedOwners);
+					IQueryable<Int64> bannedNow = SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).Select(s => s.UserID);
+					var generic = await devices.SharedByMany(db, userID, hardware, bannedNow, settings.MaxSharedOwners);
 					List<SanctionTarget> carried = mine.Where(d => EvasionSignalKinds.IsHardware(d.Kind) && !generic.Any(g => g.Kind == d.Kind && g.ValueHmac.AsSpan().SequenceEqual(d.ValueHmac)))
 						.Select(d => new SanctionTarget { Kind = d.Kind, ValueHmac = d.ValueHmac }).ToList();
 					PlayBan? placed = await BanAsync(userID, new BannedAccount(longest.UserID, longest.ID, longest.ExpiresAt), $"hardware ban: {matched}", carried);
@@ -185,7 +185,7 @@ namespace GenOnlineService
 			// an address block holds back accounts made since it began, never older ones that share the address
 			if (!String.IsNullOrEmpty(ip))
 			{
-				DateTime created = await Database.Users.CreatedAt(db, userID);
+				DateTime created = await users.CreatedAt(db, userID);
 				DateTime? until = await repository.AddressBlockUntil(db, ip, userID, created, now);
 				if (until != null)
 				{
@@ -200,7 +200,7 @@ namespace GenOnlineService
 		private async Task ScoreAsync(AppDbContext db, EvasionSettings settings, Int64 userID, string? ip, DateTime now, List<(string Kind, byte[] ValueHmac)> mine)
 		{
 			// the longest ban of an account stands for it
-			List<BannedAccount> banned = (await repository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => s.UserID != userID).ToListAsync())
+			List<BannedAccount> banned = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => s.UserID != userID).ToListAsync())
 				.GroupBy(s => s.UserID)
 				.Select(g => g.OrderByDescending(s => s.ExpiresAt == null).ThenByDescending(s => s.ExpiresAt).First())
 				.Select(s => new BannedAccount(s.UserID, s.ID, s.ExpiresAt))
@@ -222,7 +222,7 @@ namespace GenOnlineService
 				}
 				// only accounts in good standing count: banned ones are the evader's own earlier accounts, which would otherwise
 				// make a repeat evader's machine generic after a few bans
-				List<byte[]> generic = await Database.UserDevices.SharedByManyOfKind(db, kind, userID, hashes, bannedIDs, settings.MaxSharedOwners);
+				List<byte[]> generic = await devices.SharedByManyOfKind(db, kind, userID, hashes, bannedIDs, settings.MaxSharedOwners);
 				if (generic.Count > 0)
 				{
 					s_log.LogInformation("User {UserId} has {Count} {Kind} value(s) more than {Max} other accounts share, which do not score", userID, generic.Count, kind, settings.MaxSharedOwners);
@@ -232,17 +232,17 @@ namespace GenOnlineService
 				{
 					continue;
 				}
-				List<Int64> owners = await Database.UserDevices.OwnersAmong(db, kind, bannedIDs, hashes);
+				List<Int64> owners = await devices.OwnersAmong(db, kind, bannedIDs, hashes);
 				foreach (Int64 owner in owners)
 				{
 					shared[owner].Add(kind);
 				}
 			}
 
-			string? email = NormalizeEmail(await Database.Users.EmailOf(db, userID));
+			string? email = NormalizeEmail(await users.EmailOf(db, userID));
 			if (email != null)
 			{
-				foreach (var other in await Database.Users.EmailsOf(db, bannedIDs))
+				foreach (var other in await users.EmailsOf(db, bannedIDs))
 				{
 					if (NormalizeEmail(other.Email) == email)
 					{

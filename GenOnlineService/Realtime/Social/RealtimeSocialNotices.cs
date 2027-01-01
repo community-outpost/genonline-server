@@ -1,0 +1,67 @@
+/*
+**    GeneralsOnline Game Services - Backend Services for Command & Conquer Generals Online: Zero Hour
+**    Copyright (C) 2025  GeneralsOnline Development Team
+**
+**    This program is free software: you can redistribute it and/or modify
+**    it under the terms of the GNU Affero General Public License as
+**    published by the Free Software Foundation, either version 3 of the
+**    License, or (at your option) any later version.
+**
+**    This program is distributed in the hope that it will be useful,
+**    but WITHOUT ANY WARRANTY; without even the implied warranty of
+**    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**    GNU Affero General Public License for more details.
+**
+**    You should have received a copy of the GNU Affero General Public License
+**    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using GenOnlineService.Contracts;
+
+namespace GenOnlineService.Realtime
+{
+	public sealed class RealtimeSocialNotices(PlayerCards cards, SessionRegistry sessions, SocialSets sets, RealtimePresence presence) : ISocialNotices
+	{
+		public async Task RequestSentAsync(long from, long to)
+		{
+			sets.Update(to, c => c.PendingRequests.Add(from));
+			await sets.SocialChangedAsync(from, to);
+			await RealtimeOut.User(to).FriendRequestReceived(new FriendRequestReceivedEvent { From = cards.Of(sessions, from) });
+		}
+
+		public Task RequestRemovedAsync(long from, long to)
+		{
+			sets.Update(to, c => c.PendingRequests.Remove(from));
+			return sets.SocialChangedAsync(from, to);
+		}
+
+		public void RequestsDropped(long userID, long otherID)
+		{
+			sets.Update(userID, c => c.PendingRequests.Remove(otherID));
+			sets.Update(otherID, c => c.PendingRequests.Remove(userID));
+		}
+
+		public async Task FriendsAsync(long acceptedBy, long askedBy)
+		{
+			sets.Update(acceptedBy, c => { c.PendingRequests.Remove(askedBy); c.Friends.Add(askedBy); });
+			sets.Update(askedBy, c => { c.PendingRequests.Remove(acceptedBy); c.Friends.Add(acceptedBy); });
+			await sets.SocialChangedAsync(acceptedBy, askedBy);
+
+			await RealtimeOut.User(askedBy).FriendRequestAccepted(new FriendRequestAcceptedEvent { By = cards.Of(sessions, acceptedBy) });
+			await RealtimeOut.User(askedBy).FriendPresence(presence.Of(acceptedBy));
+			await RealtimeOut.User(acceptedBy).FriendPresence(presence.Of(askedBy));
+		}
+
+		public async Task FriendRemovedAsync(long userID, long otherID)
+		{
+			sets.Update(userID, c => c.Friends.Remove(otherID));
+			sets.Update(otherID, c => c.Friends.Remove(userID));
+			await sets.SocialChangedAsync(userID, otherID);
+
+			await RealtimeOut.User(userID).FriendRemoved(new UserIdEvent { UserId = otherID });
+			await RealtimeOut.User(otherID).FriendRemoved(new UserIdEvent { UserId = userID });
+		}
+
+		public Task BlockChangedAsync(long userID, long otherID, bool blocked) => sets.ChangedAsync(userID, otherID, blocked);
+	}
+}

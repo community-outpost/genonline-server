@@ -60,7 +60,7 @@ public class PlayerStatsReadTests
 	{
 		var http = new DefaultHttpContext();
 		http.Request.QueryString = new QueryString("?game=zerohour");
-		var controller = new PlayersController(ProbeServices.PlayerReads(new ProbeFactory(probe)), null!) { ControllerContext = new ControllerContext { HttpContext = http } };
+		var controller = new PlayersController(ProbeServices.Cards, ProbeServices.PlayerReads(new ProbeFactory(probe)), null!, ProbeServices.Clients) { ControllerContext = new ControllerContext { HttpContext = http } };
 		return await controller.GetStats(userID);
 	}
 
@@ -72,7 +72,7 @@ public class PlayerStatsReadTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
-		User user = await Database.Users.Create(db, "StatsPlayer");
+		User user = await ProbeServices.UserRows.Create(db, "StatsPlayer");
 		await ProbeServices.RatingRows.Save(db, user.ID, ClientGames.ZeroHour, new EloData(1600, 1550, 10));
 
 		using var external = new ExternalLeaderboard(user.ID);

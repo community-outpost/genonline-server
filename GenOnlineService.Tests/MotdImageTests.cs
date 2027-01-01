@@ -174,7 +174,7 @@ public class MotdImageProbeTests
 	{
 		var http = new DefaultHttpContext();
 		http.Request.Body = new MemoryStream(body ?? []);
-		return new MotdImagesController(new OneContextFactory(probe), new Denies()) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return new MotdImagesController(ProbeServices.MotdImages(new OneContextFactory(probe)), new Denies()) { ControllerContext = new ControllerContext { HttpContext = http } };
 	}
 
 	private static (int Status, JsonElement Body) Read(IActionResult result)
@@ -302,16 +302,16 @@ public class MotdImageProbeTests
 		string kept = await Upload(probe, MotdImageHeaderTests.Png(5, 5));
 		string dropped = await Upload(probe, MotdImageHeaderTests.Png(6, 6));
 		await using AppDbContext db = probe.Open();
-		await Database.Upstream.SetSetting(db, SettingKeys.Motd, "\"x\"", "test");
+		await ProbeServices.SettingRows.SetAsync(db, SettingKeys.Motd, "\"x\"", "test");
 
-		await MotdImages.PruneAsync(db, $"Welcome\n[img={kept}]\nText [img={dropped}]");
+		await ProbeServices.MotdImages(new OneContextFactory(probe)).PruneAsync(db, $"Welcome\n[img={kept}]\nText [img={dropped}]");
 
 		Assert.Equal(new[] { MotdImages.KeyOf(kept) }, await db.ApplicationSettings.Where(s => s.Key.StartsWith(MotdImages.KeyPrefix)).Select(s => s.Key).ToArrayAsync());
-		Assert.NotNull(await Database.Upstream.GetSetting(db, SettingKeys.Motd));
+		Assert.NotNull(await ProbeServices.SettingRows.GetAsync(db, SettingKeys.Motd));
 
-		await MotdImages.PruneAsync(db, null);
+		await ProbeServices.MotdImages(new OneContextFactory(probe)).PruneAsync(db, null);
 		Assert.Empty(await db.ApplicationSettings.Where(s => s.Key.StartsWith(MotdImages.KeyPrefix)).ToArrayAsync());
-		Assert.NotNull(await Database.Upstream.GetSetting(db, SettingKeys.Motd));
+		Assert.NotNull(await ProbeServices.SettingRows.GetAsync(db, SettingKeys.Motd));
 	}
 
 	[ProbeTheory]
@@ -323,10 +323,10 @@ public class MotdImageProbeTests
 		await Upload(probe, MotdImageHeaderTests.Png(5, 5));
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.Upstream.SetSetting(db, SettingKeys.Motd, "\"Hello\"", "test");
+			await ProbeServices.SettingRows.SetAsync(db, SettingKeys.Motd, "\"Hello\"", "test");
 		}
 
-		(int status, JsonElement body) = Read(await new ApplicationSettingsController(new OneContextFactory(probe)).Get());
+		(int status, JsonElement body) = Read(await new ApplicationSettingsController(new GenOnlineService.Settings.ApplicationSettingService(new OneContextFactory(probe), ProbeServices.SettingRows, ProbeServices.MotdImages(new OneContextFactory(probe)), ProbeServices.Audit, ProbeServices.Signals)).Get());
 		Assert.Equal(200, status);
 		JsonProperty only = Assert.Single(body.EnumerateObject());
 		Assert.Equal("motd", only.Name);

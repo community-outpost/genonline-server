@@ -83,6 +83,7 @@ public class IntegrationMemberProbeTests
 		var services = new ServiceCollection();
 		services.AddLogging();
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new OneContextFactory(probe));
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		services.AddIntegrations();
 		services.AddOpenIddictCore();
 		return services.BuildServiceProvider();
@@ -425,7 +426,7 @@ public class IntegrationGrantRouteTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		string route = "/api/v1/service_accounts/" + integrationID;
 
@@ -458,6 +459,7 @@ public class IntegrationGrantRouteTests
 		var collection = new ServiceCollection();
 		collection.AddLogging();
 		collection.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		collection.AddSingleton(ProbeServices.StaffRoleMap);
 		collection.AddIntegrations();
 		collection.AddOpenIddictCore();
 		await using ServiceProvider services = collection.BuildServiceProvider();
@@ -507,8 +509,8 @@ public class IntegrationAppSignInTests
 			{
 				ClientId = "strata", Name = "Generals Online", Type = ClientTypes.Public, ThirdParty = true, RedirectUris = ["https://strata.example.com:8443/callback"]
 			});
-			await ClientRegistry.Reload(db);
-			await StaffRoles.Reload(db);
+			await browser.Services.GetRequiredService<ClientRegistry>().Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		PageResponse consent = await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"));
@@ -523,7 +525,7 @@ public class IntegrationAppSignInTests
 		await AdminArea.Grant(probe, "visitor@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		Assert.Contains("It never gets the staff permissions of your account.", (await browser.Get(Authorize("strata", "https://strata.example.com:8443/callback"))).Body);
 
@@ -542,7 +544,7 @@ public class IntegrationAppSignInTests
 		User chief = await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		static ClaimsPrincipal Session(long userID, bool bThirdParty)
@@ -559,7 +561,7 @@ public class IntegrationAppSignInTests
 		{
 			var requirement = new PermissionRequirement(permission);
 			var context = new AuthorizationHandlerContext([requirement], user, null);
-			await new PermissionHandler().HandleAsync(context);
+			await new PermissionHandler(ProbeServices.StaffRoleMap).HandleAsync(context);
 			return context.HasSucceeded;
 		}
 

@@ -6,7 +6,7 @@ namespace GenOnlineService.Tests;
 
 public class AntiCheatQueueTests
 {
-	private static readonly AntiCheatRepository Queue = new();
+	private static readonly AntiCheatRepository Queue = new(ProbeServices.RuleEvents);
 	private const string HwidReason = "Logged in with potentially spoofed HWID 0";
 
 	[ProbeTheory]

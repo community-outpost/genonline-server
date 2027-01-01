@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
 using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
@@ -28,7 +29,7 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.TokensManage)]
 	public sealed class ServiceAccountsController : ApiTokenAdminControllerBase
 	{
-		public ServiceAccountsController(TokenService tokens, IConfiguration configuration) : base(tokens, configuration)
+		public ServiceAccountsController(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(staffRoles, tokens, configuration, clients)
 		{
 		}
 
@@ -66,8 +67,8 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			bool bMayManage = ApiTokenAdmin.MayManageGrants(Me);
-			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(StaffRoles.PermissionsOf(Me), bMayManage), MayManage = bMayManage });
+			bool bMayManage = ApiTokenAdmin.MayManageGrants(Roles, Me);
+			return RestResults.Ok(new ServiceAccountPermissionsResponse { Permissions = ApiTokenAdmin.PermissionCatalog(Roles.PermissionsOf(Me), bMayManage), MayManage = bMayManage });
 		}
 
 		[AllowSignInCookie]

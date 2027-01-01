@@ -67,11 +67,11 @@ namespace GenOnlineService.Rest
 	{
 		private readonly StaffOverviewService m_overview;
 		private readonly IAuthorizationService m_authorization;
-		private readonly SessionRegistry m_sessions;
+		private readonly PlayerPresence m_presence;
 
-		public StaffOverviewController(StaffOverviewService overview, IAuthorizationService authorization, SessionRegistry sessions)
+		public StaffOverviewController(StaffOverviewService overview, IAuthorizationService authorization, PlayerPresence presence)
 		{
-			m_sessions = sessions;
+			m_presence = presence;
 			m_overview = overview;
 			m_authorization = authorization;
 		}
@@ -87,7 +87,7 @@ namespace GenOnlineService.Rest
 			int lobbies = HttpContext.RequestServices.GetService<LobbyManager>()?.GetNumLobbies() ?? 0;
 			bool appeals = (await m_authorization.AuthorizeAsync(User, PermissionPolicies.For(Permissions.AppealsReview))).Succeeded;
 			bool records = await StaffAccess.HasAnyAsync(m_authorization, User, PermissionGroups.PlayerRecords);
-			return RestResults.Ok(await m_overview.GetAsync(m_sessions.GetNumberOfUsersOnline(), lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
+			return RestResults.Ok(await m_overview.GetAsync(m_presence.SessionCount, lobbies, kinds, RealtimeClaims.UserID(User), DateTime.UtcNow, appeals, HttpContext.RequestAborted, records));
 		}
 
 		// The waiting case kinds the caller works, as the case queue counts them: none for staff who work no cases

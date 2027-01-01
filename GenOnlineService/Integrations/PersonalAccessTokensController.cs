@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,7 +24,7 @@ namespace GenOnlineService.Rest
 {
 	public sealed class PersonalAccessTokensController : ApiTokenAdminControllerBase
 	{
-		public PersonalAccessTokensController(TokenService tokens, IConfiguration configuration) : base(tokens, configuration)
+		public PersonalAccessTokensController(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients) : base(staffRoles, tokens, configuration, clients)
 		{
 		}
 
@@ -59,7 +60,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/personal_access_tokens/self")]
 		public async Task<IActionResult> Self()
 		{
-			Int64? tokenID = ApiTokenAdmin.CallerOf(User) == ApiTokenCallers.Token ? GenOnlineService.ApiTokenPrincipals.TokenID(User) : null;
+			Int64? tokenID = ApiTokenAdmin.CallerOf(User, Clients) == ApiTokenCallers.Token ? GenOnlineService.ApiTokenPrincipals.TokenID(User) : null;
 			if (tokenID == null)
 			{
 				return RestResults.NotFound("token");

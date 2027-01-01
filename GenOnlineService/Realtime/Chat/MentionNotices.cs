@@ -64,12 +64,12 @@ namespace GenOnlineService.Realtime
 		}
 
 		// From this copy's sessions, which hold every player because only the active copy serves players
-		public static MentionPresence PresenceOf(long userID, long channelID)
+		public static MentionPresence PresenceOf(SessionRegistry sessions, long userID, long channelID)
 		{
 			MentionPresence presence = MentionPresence.Offline;
-			foreach (var byUser in RealtimeOut.Sessions.GetUserDataCache().Values)
+			foreach (var byUser in sessions.GetUserDataCache().Values)
 			{
-				if (!byUser.TryGetValue(userID, out UserSession? session) || RealtimeAudience.ConnectionOf(session) == null)
+				if (!byUser.TryGetValue(userID, out UserSession? session) || sessions.ConnectionOf(session) == null)
 				{
 					continue;
 				}

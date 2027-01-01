@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 					UserId = index == 0 ? Host : index == 1 ? Guest : -1
 				}).ToList()
 			};
-			return Lobby.FromLive(live);
+			return ProbeServices.LobbyOf(live);
 		}
 
 		private static KickLobbyMemberCommand StaffKick(Lobby lobby, long target) => new(lobby.LobbyID, Staff, target, Staff: true);
@@ -96,11 +96,11 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public async Task TheControlsNeedAReasonATargetAndALobbyOnThisCopy()
 		{
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest })).Code);
-			Assert.Equal(ErrorCodes.ModerationReasonTooLong, (await StaffLobbyControls.KickAsync(null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest, Reason = new string('x', ModerationManager.MaximumReasonLength + 1) })).Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Staff, Reason = "spam" })).Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.CloseAsync(null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = " " })).Code);
-			Assert.Equal(ErrorCodes.NotFound, (await StaffLobbyControls.CloseAsync(null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = "spam" })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest })).Code);
+			Assert.Equal(ErrorCodes.ModerationReasonTooLong, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest, Reason = new string('x', ModerationManager.MaximumReasonLength + 1) })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Staff, Reason = "spam" })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.CloseAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = " " })).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await StaffLobbyControls.CloseAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = "spam" })).Code);
 		}
 
 		[Fact]

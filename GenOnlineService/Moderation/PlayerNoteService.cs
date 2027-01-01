@@ -24,7 +24,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// Lasting staff notes about a player; the caller has checked the permission
-	public sealed class PlayerNoteService(IDbContextFactory<AppDbContext> dbFactory, PlayerNoteRepository notes, UserRepository users, DisplayNameRepository names)
+	public sealed class PlayerNoteService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, PlayerNoteRepository notes, UserRepository users, DisplayNameRepository names, RoleRepository roles)
 	{
 		public async Task<Result<PlayerNotesResponse>> ListAsync(long userID, long me, CancellationToken cancellationToken)
 		{
@@ -56,7 +56,7 @@ namespace GenOnlineService.Rest
 			{
 				return Result.NotFound("note");
 			}
-			if (!PlayerNoteActions.MayRemove(me, await RoleRules.RankAsync(db, me), note.AuthorID, await RoleRules.RankAsync(db, note.AuthorID)))
+			if (!PlayerNoteActions.MayRemove(me, await RoleRules.RankAsync(staffRoles, roles, db, me), note.AuthorID, await RoleRules.RankAsync(staffRoles, roles, db, note.AuthorID)))
 			{
 				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 			}
@@ -68,18 +68,18 @@ namespace GenOnlineService.Rest
 			List<PlayerNote> rows = await notes.List(db, userID, cancellationToken);
 			HashSet<long> authors = rows.Select(n => n.AuthorID).ToHashSet();
 			Dictionary<long, (string Name, int Tag)> authorNames = await names.GetBulk(db, authors);
-			int myRank = await RoleRules.RankAsync(db, me);
+			int myRank = await RoleRules.RankAsync(staffRoles, roles, db, me);
 			Dictionary<long, int> ranks = new();
 			foreach (long author in authors)
 			{
-				ranks[author] = await RoleRules.RankAsync(db, author);
+				ranks[author] = await RoleRules.RankAsync(staffRoles, roles, db, author);
 			}
 			return new PlayerNotesResponse
 			{
 				Notes = rows.Select(n => new PlayerNoteView
 				{
 					Id = n.ID,
-					Author = RealtimeMembers.StaffOf(n.AuthorID, authorNames),
+					Author = cards.StaffOf(n.AuthorID, authorNames),
 					Text = n.Text,
 					CreatedAt = DateTime.SpecifyKind(n.CreatedAt, DateTimeKind.Utc),
 					CanRemove = PlayerNoteActions.MayRemove(me, myRank, n.AuthorID, ranks[n.AuthorID])

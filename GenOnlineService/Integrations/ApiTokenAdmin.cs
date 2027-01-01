@@ -68,7 +68,7 @@ namespace GenOnlineService.Rest
 		private static ApiTokenAdminException Forbidden(string permission, string message) => new ApiTokenAdminException(message, Result.Forbidden(permission));
 
 		// A gopat- token never manages tokens, and neither does a session of a game, launcher or chat client
-		public static ApiTokenCallers CallerOf(ClaimsPrincipal user) => CallerOf(user, clientID => ClientRegistry.FindEnabled(clientID)?.Kind);
+		public static ApiTokenCallers CallerOf(ClaimsPrincipal user, ClientRegistry clients) => CallerOf(user, clientID => clients.FindEnabled(clientID)?.Kind);
 
 		// clientKind maps the session's client_id to the registered client kind; only a first-party app client or the staff pages' sign-in
 		// cookie (accepted only by [AllowSignInCookie] routes) counts as a web session. A third-party app counts as a game session: it
@@ -191,11 +191,11 @@ namespace GenOnlineService.Rest
 
 		// What an integration's tokens may do is an admin's call: an integration's token acts with its permissions, and its people mint tokens.
 		// The owner ranks above admin, so the owner may too; the CLI on the host is not bound by this
-		public static bool MayManageGrants(Int64 userID) => StaffRoles.Rank(userID) >= StaffRoles.AdminRank;
+		public static bool MayManageGrants(StaffRoleMap staffRoles, Int64 userID) => staffRoles.Rank(userID) >= StaffRoles.AdminRank;
 
-		public static void RequireGrantManager(Int64 userID)
+		public static void RequireGrantManager(StaffRoleMap staffRoles, Int64 userID)
 		{
-			if (!MayManageGrants(userID))
+			if (!MayManageGrants(staffRoles, userID))
 			{
 				throw new ApiTokenAdminException("Only an admin changes the permissions of a service account.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
 			}

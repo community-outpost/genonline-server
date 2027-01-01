@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using Microsoft.Extensions.DependencyInjection;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
@@ -158,7 +159,7 @@ public class PasswordTwoFactorTests
 		Assert.Equal(302, (await PasswordPagesTests.SignIn(moderator, "revalidated@example.org", "the right password")).Status);
 		await using (AppDbContext db = probe.Open())
 		{
-			await ClientRegistry.Reload(db);
+			await moderator.Services.GetRequiredService<ClientRegistry>().Reload(db);
 		}
 		for (int request = 0; request < 2; request++)
 		{
@@ -181,7 +182,7 @@ public class PasswordTwoFactorTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, now);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, now);
 			db.StoredRoles.Add(new StoredRole { Name = "vip", DisplayName = "VIP", Position = 1900, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
 			db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.ChatObserverEveryone });
 			await db.SaveChangesAsync();
@@ -195,7 +196,7 @@ public class PasswordTwoFactorTests
 			PasswordAccounts passwords = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<PasswordAccounts>(scope.ServiceProvider);
 			await using (AppDbContext db = probe.Open())
 			{
-				await StaffRoles.Reload(db);
+				await ProbeServices.Roles.RunAsync(db);
 			}
 			Assert.False(await passwords.MustSetUpTwoFactor(user));
 
@@ -203,7 +204,7 @@ public class PasswordTwoFactorTests
 			{
 				db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.FeedbackRead });
 				await db.SaveChangesAsync();
-				await StaffRoles.Reload(db);
+				await ProbeServices.Roles.RunAsync(db);
 			}
 			Assert.True(await passwords.MustSetUpTwoFactor(user));
 		}
@@ -211,7 +212,7 @@ public class PasswordTwoFactorTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == "vip").ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 }

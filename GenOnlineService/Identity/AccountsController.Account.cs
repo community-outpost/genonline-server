@@ -101,7 +101,7 @@ namespace GenOnlineService.Identity
 				body.Append(PortalLook.Alert(T("Account.Renamed", fullName), success: true));
 			}
 
-			IReadOnlyCollection<string> roles = StaffRoles.RolesOf(user.ID);
+			IReadOnlyCollection<string> roles = m_staffRoles.RolesOf(user.ID);
 			string badges = roles.Count == 0 ? PortalLook.Badge(T("Account.RolePlayer"), muted: true) : String.Concat(roles.Select(r => PortalLook.Badge(r)));
 			body.Append(PortalLook.Identity(user.Username, "#" + tag, T("Account.PlayerId", user.ID.ToString(CultureInfo.InvariantCulture)), badges));
 			var profile = new StringBuilder();
@@ -166,7 +166,7 @@ namespace GenOnlineService.Identity
 		private async Task<ContentResult> AccountDocument(int status, User user, string title, string currentHref, string body)
 		{
 			string tag = "#" + Database.DisplayNames.FormatTag(user.NameTag);
-			IReadOnlyCollection<string> roles = StaffRoles.RolesOf(user.ID);
+			IReadOnlyCollection<string> roles = m_staffRoles.RolesOf(user.ID);
 			bool staff = await m_passwords.NeedsTwoFactor(user.ID);
 			string signOut = FormStart(PortalSession.SignOutPath, AccountPath) + $"<button type=\"submit\">{PortalLook.Icon("log-out")}{WebUtility.HtmlEncode(T("SignOut"))}</button></form>";
 			var shell = new AccountShell(user.Username, tag, user.ID.ToString(CultureInfo.InvariantCulture), roles.Count == 0 ? T("Account.RolePlayer") : String.Join(", ", roles), staff, signOut);

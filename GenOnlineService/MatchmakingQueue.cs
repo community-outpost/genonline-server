@@ -189,8 +189,23 @@ public class Playlist
 
 public sealed partial class MatchmakingQueue
 {
-	// The one queue of the running service: the container hands it out; static code that cannot take it reads it here
-	public static MatchmakingQueue Shared { get; } = new MatchmakingQueue();
+	private readonly ILobbyClients m_clients;
+	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+	private readonly LeaderboardRepository m_standings;
+	private readonly SocialSets m_sets;
+	private readonly StaffRoleMap m_staffRoles;
+	private readonly GenOnlineService.Playlists.PlaylistCatalog m_playlists;
+
+	public MatchmakingQueue(ILobbyClients clients, IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, LeaderboardRepository standings, SocialSets sets, GenOnlineService.Playlists.PlaylistCatalog playlists)
+	{
+		m_clients = clients;
+		m_dbFactory = dbFactory;
+		m_standings = standings;
+		m_sets = sets;
+		m_staffRoles = staffRoles;
+		m_playlists = playlists;
+		PublishPresence = clients.PresenceChanged;
+	}
 	
 	// Set once by the host after the container is built: the lobby manager takes this queue, so neither can take the other by constructor
 	internal LobbyManager Lobbies { get; set; } = null!;
@@ -285,18 +300,18 @@ public sealed partial class MatchmakingQueue
 		public const string Left = "matchmaking.left";
 	}
 
-	private static Task SendStatus(UserSession session, string code, object? parameters = null)
+	private Task SendStatus(UserSession session, string code, object? parameters = null)
 	{
-		RealtimeOut.Fire(RealtimeOut.UserGame(session.m_UserID).MatchmakingStatus(new MatchmakingStatusEvent { Code = code, Params = parameters ?? Empty.Instance }));
+		m_clients.Send(m_clients.Game(session.m_UserID).MatchmakingStatus(new MatchmakingStatusEvent { Code = code, Params = parameters ?? Empty.Instance }));
 		return Task.CompletedTask;
 	}
 
-	private static Task SendSearching(UserSession session, int players, int desired, int required) =>
+	private Task SendSearching(UserSession session, int players, int desired, int required) =>
 		SendStatus(session, StatusCodes.Searching, new { Players = players, Desired = desired, Required = required });
 
-	private static Task SendLeft(UserSession session, string reason)
+	private Task SendLeft(UserSession session, string reason)
 	{
-		RealtimeHub.PublishPresence(session.m_UserID);
+		m_clients.PresenceChanged(session.m_UserID);
 		return SendStatus(session, StatusCodes.Left, new { Reason = reason });
 	}
 
@@ -422,7 +437,7 @@ public sealed partial class MatchmakingQueue
 			return null;
 		}
 
-		internal static bool IsBot(UserSession session) => StaffRoles.HasPermission(session.m_UserID, Permissions.BotsRun);
+		private bool IsBot(UserSession session) => m_queue.m_staffRoles.HasPermission(session.m_UserID, Permissions.BotsRun);
 
 		// Two buckets or a bucket and a joiner pair only when no kind of player would appear twice
 		internal static bool BotKindsPair(bool leftHasBot, bool leftHasHuman, bool rightHasBot, bool rightHasHuman) =>
@@ -499,26 +514,23 @@ public sealed partial class MatchmakingQueue
 			var lobbyManager = m_queue.Lobbies;
 			try
 			{
-				using var scope = ServiceLocator.Services.CreateScope();
-				var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await using var db = await factory.CreateDbContextAsync();
+				await using var db = await m_queue.m_dbFactory.CreateDbContextAsync();
 
 				// the stored blocks decide before the match forms, so a block another copy made and this one missed never pairs the two
-				var blocks = await RealtimeBlocks.BlocksAmongAsync(db, formation.Players.Select(player => player.m_UserID).ToArray());
+				var blocks = await m_queue.m_sets.BlocksAmongAsync(db, formation.Players.Select(player => player.m_UserID).ToArray());
 				if (blocks is { Count: > 0 })
 				{
 					foreach (long blocker in blocks.Select(block => block.UserId).Distinct())
-						await RealtimeBlocks.ReloadAsync(blocker);
+						await m_queue.m_sets.ReloadAsync(blocker);
 					s_log.LogInformation("QuickMatch formation of bucket {BucketId} dropped for {Count} stored blocks among its players", m_BucketID, blocks.Count);
 					await AbortQuickMatchAutoStartAsync(MatchRequeueReason.SetupFailed);
 					return;
 				}
 
-				var standings = scope.ServiceProvider.GetRequiredService<LeaderboardRepository>();
 				foreach (var player in formation.Players)
 				{
-					await standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
-					await SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
+					await m_queue.m_standings.CreateUserEntriesIfNotExists(db, ClientGames.RatedOf(Build.Game), player.m_UserID);
+					await m_queue.SendStatus(player, StatusCodes.Creating, new { Players = formation.Players.Length, Map = formation.Map.Name });
 				}
 				var host = formation.Players[0];
 				var hostData = m_sessions.GetSharedDataForUser(host.m_UserID);
@@ -542,7 +554,7 @@ public sealed partial class MatchmakingQueue
 					if (!IsFormationCurrent()) throw new InvalidOperationException("QuickMatch formation changed.");
 					m_bWaitingOnLobbyJoins = true;
 					m_timeStartedWaitingOnLobbyJoins = Environment.TickCount64;
-					foreach (var player in formation.Players) RealtimeOut.Fire(RealtimeOut.UserGame(player.m_UserID).MatchFound(found));
+					foreach (var player in formation.Players) m_queue.m_clients.Send(m_queue.m_clients.Game(player.m_UserID).MatchFound(found));
 				}
 			}
 			catch (Exception ex)
@@ -670,7 +682,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? session = member.GetAssociatedSession();
 				if (session != null)
 				{
-					await SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
+					await m_queue.SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
 				}
 			}
 			return true;
@@ -872,7 +884,7 @@ public sealed partial class MatchmakingQueue
 			{
 				var session = member.GetAssociatedSession();
 				if (session != null)
-					await SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
+					await m_queue.SendSearching(session, CurrentMemberCount(), DesiredPlayers, MinPlayers);
 			}
 			return true;
 		}
@@ -921,7 +933,7 @@ public sealed partial class MatchmakingQueue
 				{
 					RecordQueueExit(memberSession, "matched");
 					memberSession.IsRegisteredForMatchmaking = false;
-					RealtimeOut.Fire(RealtimeOut.UserGame(memberSession.m_UserID).MatchStart(matchStart));
+					m_queue.m_clients.Send(m_queue.m_clients.Game(memberSession.m_UserID).MatchStart(matchStart));
 				}
 			}
 
@@ -938,7 +950,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					RealtimeOut.Fire(RealtimeOut.UserGame(memberSession.m_UserID).MatchSetupProgress(setupProgress));
+					m_queue.m_clients.Send(m_queue.m_clients.Game(memberSession.m_UserID).MatchSetupProgress(setupProgress));
 				}
 			}
 		}
@@ -962,7 +974,7 @@ public sealed partial class MatchmakingQueue
 				UserSession? memberSession = member.GetAssociatedSession();
 				if (memberSession != null)
 				{
-					await SendStatus(memberSession, StatusCodes.Preparing);
+					await m_queue.SendStatus(memberSession, StatusCodes.Preparing);
 				}
 			}
 		}
@@ -1035,7 +1047,7 @@ public sealed partial class MatchmakingQueue
 								}
 							}
 							finally { session.MatchmakingStateLock.Release(); }
-							if (dropped) await SendLeft(session, "join_timeout");
+							if (dropped) await m_queue.SendLeft(session, "join_timeout");
 						}
 					}
 					foreach (UserSession memberSession in sessionsToRequeue)
@@ -1104,7 +1116,7 @@ public sealed partial class MatchmakingQueue
 			}
 
 			// TODO_QUICKMATCH: What if the playlist is null? is this even possible since we validated before creating the bucket
-			if (Playlists.TryGetValue(PlaylistID, out Playlist? playlist))
+			if (m_queue.Playlists.TryGetValue(PlaylistID, out Playlist? playlist))
 			{
 				// nobody left? clean ourselves up rather than lingering as a ghost bucket
 				if (CurrentMemberCount() == 0 && !bWaitingOnLobbyJoins && !bHasStartedCountdown)
@@ -1175,7 +1187,7 @@ public sealed partial class MatchmakingQueue
 									UserSession? memberSession = member.GetAssociatedSession();
 									if (memberSession != null)
 									{
-										await SendStatus(memberSession, StatusCodes.Starting, new { Seconds = GameStartCountdownMs / 1000 });
+										await m_queue.SendStatus(memberSession, StatusCodes.Starting, new { Seconds = GameStartCountdownMs / 1000 });
 									}
 								}
 							}
@@ -1279,7 +1291,7 @@ public sealed partial class MatchmakingQueue
 								UserSession? memberSession = member.GetAssociatedSession();
 								if (memberSession != null)
 								{
-									await SendStatus(memberSession, StatusCodes.GraceCountdown, new { Seconds = playlist.GracePeriodAtMinPlayersMSec / 1000 });
+									await m_queue.SendStatus(memberSession, StatusCodes.GraceCountdown, new { Seconds = playlist.GracePeriodAtMinPlayersMSec / 1000 });
 								}
 							}
 						}
@@ -1294,7 +1306,7 @@ public sealed partial class MatchmakingQueue
 								UserSession? memberSession = member.GetAssociatedSession();
 								if (memberSession != null)
 								{
-									await SendStatus(memberSession, StatusCodes.GraceCancelled);
+									await m_queue.SendStatus(memberSession, StatusCodes.GraceCancelled);
 								}
 							}
 						}
@@ -1311,7 +1323,7 @@ public sealed partial class MatchmakingQueue
 							UserSession? memberSession = member.GetAssociatedSession();
 							if (memberSession != null)
 							{
-								await SendStatus(memberSession, StatusCodes.Expanding);
+								await m_queue.SendStatus(memberSession, StatusCodes.Expanding);
 							}
 						}
                     }
@@ -1372,7 +1384,7 @@ public sealed partial class MatchmakingQueue
 								{
 									RecordQueueExit(memberSession, "setup_failed");
 									memberSession.IsRegisteredForMatchmaking = false;
-									await SendLeft(memberSession, "setup_failed");
+									await m_queue.SendLeft(memberSession, "setup_failed");
 								}
 							}
 
@@ -1443,9 +1455,9 @@ public sealed partial class MatchmakingQueue
 	private ConcurrentDictionary<UInt16, ConcurrentBag<MatchmakingBucket>> m_dictMatchmakingBuckets = new();
 
 	// The playlists staff set up, read from the catalog snapshot
-	private static IReadOnlyDictionary<UInt16, Playlist> Playlists => GenOnlineService.Playlists.PlaylistCatalog.Current.Playlists;
+	private IReadOnlyDictionary<UInt16, Playlist> Playlists => m_playlists.Current.Playlists;
 
-	public static IReadOnlyDictionary<UInt16, Playlist> GetPlaylists() { return Playlists; }
+	public IReadOnlyDictionary<UInt16, Playlist> GetPlaylists() { return Playlists; }
 
 	// A queue entry holds map indexes of the playlist as it was, so a changed playlist sends its queued players back to the start
 	internal async Task CancelQueuedAsync(IReadOnlySet<UInt16> playlistIDs)
@@ -1794,7 +1806,7 @@ public sealed partial class MatchmakingQueue
 				lstSessions.Add(new WeakReference<UserSession>(session));
 			}
 
-			RealtimeOut.Fire(RealtimeOut.UserGame(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = reason }));
+			m_clients.Send(m_clients.Game(session.m_UserID).MatchRequeue(new MatchRequeueEvent { Reason = reason }));
 			return true;
 		}
 		finally
@@ -1895,7 +1907,7 @@ public sealed partial class MatchmakingQueue
 		activity?.SetTag("matchmaking.outcome", "accepted");
 		s_log.LogInformation("User {UserId} started matchmaking in playlist {PlaylistId} with {SelectedMapCount} maps", plr.m_UserID, playlistID, validatedMapIndices.Count);
 		await SendStatus(plr, StatusCodes.Queued, new { PlaylistId = (int)playlistID });
-		RealtimeHub.PublishPresence(plr.m_UserID);
+		m_clients.PresenceChanged(plr.m_UserID);
 		return ERegisterResult.Accepted;
 	}
 
@@ -1941,7 +1953,7 @@ public sealed partial class MatchmakingQueue
 			player.MatchmakingStateLock.Release();
 			if (!player.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
 			{
-				RealtimeHub.PublishPresence(player.m_UserID);
+				m_clients.PresenceChanged(player.m_UserID);
 			}
 		}
 	}

@@ -74,7 +74,7 @@ namespace GenOnlineService
 					errors.Add($"{ConfigSection}:{role.Key} lists unknown feature \"{name}\", known features are {String.Join(", ", Known.Order())}");
 				}
 
-				if (!StaffRoles.IsKnown(role.Key))
+				if (!RoleCatalog.Defaults.IsKnown(role.Key))
 				{
 					warnings.Add($"{ConfigSection} names unknown role \"{role.Key}\", it is ignored");
 					continue;
@@ -122,9 +122,10 @@ namespace GenOnlineService
 				.ToArray();
 		}
 
-		public static IReadOnlyList<string> Of(Int64 userID) => For(s_featuresByRole, StaffRoles.Catalog, StaffRoles.RolesOf(userID));
+		public static IReadOnlyList<string> Of(StaffRoleMap staffRoles, Int64 userID) => For(s_featuresByRole, staffRoles.Catalog, staffRoles.RolesOf(userID));
 
-		public static bool Has(Int64 userID, string feature) => Of(userID).Contains(feature, StringComparer.Ordinal);
+		public static IReadOnlyList<(Int64 UserID, IReadOnlyList<string> Features)> Changes(RolesChange change) =>
+			Changes(s_featuresByRole, change.PreviousCatalog, change.PreviousRoles, change.Catalog, change.Roles);
 
 		public static IReadOnlyList<(Int64 UserID, IReadOnlyList<string> Features)> Changes(IReadOnlyDictionary<string, string[]> featuresByRole,
 			RoleCatalog beforeCatalog, IReadOnlyDictionary<Int64, HashSet<string>> before, RoleCatalog afterCatalog, IReadOnlyDictionary<Int64, HashSet<string>> after)
@@ -142,27 +143,6 @@ namespace GenOnlineService
 			}
 
 			return result;
-		}
-
-		// Every copy sees the same role change on its own reload, so each sends only to the session groups of its own connections and no connection hears it twice
-		public static void PublishChanges(RoleCatalog beforeCatalog, IReadOnlyDictionary<Int64, HashSet<string>> before, RoleCatalog afterCatalog, IReadOnlyDictionary<Int64, HashSet<string>> after)
-		{
-			foreach ((Int64 userID, IReadOnlyList<string> features) in Changes(s_featuresByRole, beforeCatalog, before, afterCatalog, after))
-			{
-				// one user's failure never costs the others their update, the role maps are already swapped
-				try
-				{
-					FeaturesUpdateEvent update = new FeaturesUpdateEvent { Features = features };
-					foreach (UserSession session in RealtimeOut.Sessions.GetAllDataFromUser(userID))
-					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).FeaturesUpdate(update));
-					}
-				}
-				catch (Exception ex)
-				{
-					s_log.LogWarning(ex, "FeaturesUpdate for user {UserID} failed", userID);
-				}
-			}
 		}
 	}
 }

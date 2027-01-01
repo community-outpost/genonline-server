@@ -115,9 +115,8 @@ public class RetentionPurgeTests
 
 		await using (AppDbContext db = probe.Open())
 		{
-			var (sanctions, auditLog) = await Database.Moderation.PurgeExpired(db, now);
-			Assert.Equal(4, sanctions);
-			Assert.Equal(1, auditLog);
+			Assert.Equal(4, await ProbeServices.SanctionRows.PurgeExpired(db, now));
+			Assert.Equal(1, await ProbeServices.Audit.PurgeExpired(db, now));
 		}
 
 		await using (AppDbContext db = probe.Open())
@@ -129,7 +128,8 @@ public class RetentionPurgeTests
 
 		await using (AppDbContext db = probe.Open())
 		{
-			Assert.Equal((0, 0), await Database.Moderation.PurgeExpired(db, now));
+			Assert.Equal(0, await ProbeServices.SanctionRows.PurgeExpired(db, now));
+			Assert.Equal(0, await ProbeServices.Audit.PurgeExpired(db, now));
 		}
 	}
 }

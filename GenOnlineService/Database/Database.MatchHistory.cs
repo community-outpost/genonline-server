@@ -407,14 +407,6 @@ namespace Database
 	// TODO_EFCORE: Consider moving to zero-serialization model
 	public static class MatchHistory
 	{
-		// shortcut: the rows live on the match repositories; these use one shared instance of each for the lobbies
-		// and the upload signer, delete a line when its last caller takes the repository by constructor
-		private static readonly MatchRepository s_matches = new();
-		private static readonly MatchFileRepository s_files = new();
-
-		public static Task<ulong> CreatePlaceholderMatchHistory(AppDbContext db, GenOnlineService.Lobby lobby, MatchIdGenerator matchIds) => s_matches.CreatePlaceholderMatchHistory(db, lobby, matchIds);
-		public static Task AttachMatchHistoryMetadata(AppDbContext db, ulong matchId, int slotIndex, string fileName, string fileKey, EMetadataFileType fileType, DateTime expiresAt) => s_files.AttachMatchHistoryMetadata(db, matchId, slotIndex, fileName, fileKey, fileType, expiresAt);
-
 		internal const int SlotCount = 8;
 
 		public static MatchPlayerDetails ReadDetails(string? json)

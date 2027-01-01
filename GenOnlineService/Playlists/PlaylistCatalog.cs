@@ -167,37 +167,43 @@ namespace GenOnlineService.Playlists
 	}
 
 	// Reloaded at startup, on a staff change, on a backplane message and on the reconcile tick (safety net)
-	public static class PlaylistCatalog
+	public sealed class PlaylistCatalog
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(PlaylistCatalog));
 
-		private static volatile PlaylistSnapshot s_current = PlaylistSnapshot.Empty;
+		private readonly PlaylistRepository m_playlists;
+		private volatile PlaylistSnapshot m_current = PlaylistSnapshot.Empty;
 
-		public static PlaylistSnapshot Current => s_current;
-
-		// shortcut: the catalog is still a static cache, so it builds its own stateless repository; it takes one by constructor once it is a singleton
-		private static readonly PlaylistRepository s_playlists = new();
-
-		public static async Task Reload(AppDbContext db)
+		public PlaylistCatalog(PlaylistRepository playlists)
 		{
-			PlaylistSnapshot next = PlaylistSnapshot.From(await s_playlists.LoadAll(db), s_log);
+			m_playlists = playlists;
+		}
+
+		public PlaylistSnapshot Current => m_current;
+
+		// Set once by the host to the queue it runs; nobody queues before that
+		internal Func<IReadOnlySet<UInt16>, Task>? CancelQueued { get; set; }
+
+		public async Task Reload(AppDbContext db)
+		{
+			PlaylistSnapshot next = PlaylistSnapshot.From(await m_playlists.LoadAll(db), s_log);
 			IReadOnlySet<UInt16> changed = Install(next);
-			if (changed.Count > 0)
+			if (changed.Count > 0 && CancelQueued is Func<IReadOnlySet<UInt16>, Task> cancel)
 			{
-				await MatchmakingQueue.Shared.CancelQueuedAsync(changed);
+				await cancel(changed);
 			}
 		}
 
 		// Returns the playlists whose queue entries no longer hold
-		internal static IReadOnlySet<UInt16> Install(PlaylistSnapshot next)
+		internal IReadOnlySet<UInt16> Install(PlaylistSnapshot next)
 		{
-			PlaylistSnapshot before = s_current;
+			PlaylistSnapshot before = m_current;
 			if (before.Fingerprint == next.Fingerprint)
 			{
 				return new HashSet<UInt16>();
 			}
 
-			s_current = next;
+			m_current = next;
 			s_log.LogInformation("Matchmaking playlists changed, {Count} are on offer", next.Playlists.Count);
 			return PlaylistSnapshot.ChangedIds(before, next);
 		}

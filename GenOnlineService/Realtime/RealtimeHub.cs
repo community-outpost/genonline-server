@@ -29,6 +29,9 @@ namespace GenOnlineService.Realtime
 	[Authorize(Roles = RealtimeAdmission.Roles)]
 	public sealed partial class RealtimeHub : Hub<IRealtimeClient>
 	{
+		private readonly PlayerCards m_cards;
+		private readonly UndercoverDirectory m_undercover;
+		private readonly StaffRoleMap m_staffRoles;
 		public const string Path = "/realtime";
 		public const int ProtocolVersion = 1;
 		public const int ChatMaxLength = 140;
@@ -40,6 +43,7 @@ namespace GenOnlineService.Realtime
 		internal const string ConnectionItem = "realtime.connection";
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly LobbyManager m_lobbyManager;
 		private readonly IAuthorizationService m_authorization;
 		private readonly IOpenIddictAuthorizationManager m_signIns;
@@ -57,9 +61,32 @@ namespace GenOnlineService.Realtime
 		private readonly GroupRepository m_groups;
 		private readonly GroupService m_groupRules;
 		private readonly SanctionService m_playerSanctions;
+		private readonly SanctionRepository m_sanctionRows;
+		private readonly Identity.UserRepository m_users;
+		private readonly Names.DisplayNameRepository m_names;
+		private readonly SocialRepository m_socialRows;
+		private readonly AntiCheatRepository m_antiCheat;
+		private readonly Rules.RuleEvents m_ruleEvents;
+		private readonly RealtimePresence m_presence;
+		private readonly RoomMembers m_members;
+		private readonly Names.INameNotices m_nameNotices;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, UndercoverDirectory undercover, StaffRoleMap staffRoles, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices, Identity.ClientRegistry clients, Rules.RuleEvents ruleEvents)
 		{
+			m_cards = cards;
+			m_undercover = undercover;
+			m_staffRoles = staffRoles;
+			m_ruleEvents = ruleEvents;
+			m_clients = clients;
+			m_presence = presence;
+			m_members = members;
+			m_nameNotices = nameNotices;
+			m_antiCheat = antiCheat;
+			m_socialRows = socialRows;
+			m_names = names;
+			m_users = users;
+			m_sanctionRows = sanctionRows;
 			m_playerSanctions = playerSanctions;
 			m_groupRules = groupRules;
 			m_groups = groups;
@@ -74,6 +101,7 @@ namespace GenOnlineService.Realtime
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_lobbyManager = lobbyManager;
 			m_authorization = authorization;
 			m_signIns = signIns;
@@ -85,7 +113,7 @@ namespace GenOnlineService.Realtime
 			ClaimsPrincipal user = Context.User!;
 			Int64 userID = RealtimeClaims.UserID(user);
 			EUserSessionType sessionType = RealtimeClaims.SessionType(user);
-			string clientID = RealtimeClaims.ClientID(user);
+			string clientID = m_clients.CallerID(user);
 			HubConnectionContext? transport = RealtimeLifetimeManager.Get(Context.ConnectionId);
 			if (transport == null)
 			{
@@ -163,7 +191,7 @@ namespace GenOnlineService.Realtime
 			List<Sanction> warnings;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				warnings = await Database.Moderation.UnacknowledgedWarnings(db, userID);
+				warnings = await m_sanctionRows.UnacknowledgedWarnings(db, userID);
 			}
 			foreach (Sanction warning in warnings)
 			{
@@ -228,13 +256,13 @@ namespace GenOnlineService.Realtime
 			return new ReadyEvent
 			{
 				ProtocolVersion = ProtocolVersion,
-				SessionType = RealtimeMembers.ClientOf(session.GetSessionType()),
-				User = RealtimeMembers.Of(userID),
-				Undercover = UndercoverDirectory.Is(userID),
-				Permissions = ReadyPermissions(userID),
-				Features = ReadyFeatures(userID),
+				SessionType = PlayerCards.ClientOf(session.GetSessionType()),
+				User = m_cards.Of(m_sessions, userID),
+				Undercover = m_undercover.Is(userID),
+				Permissions = ReadyPermissions(m_staffRoles, userID),
+				Features = ReadyFeatures(m_staffRoles, userID),
 				ChatFilterRevision = m_textRules.Current.ChatFilter.Revision,
-				Badges = RealtimeBadges.Definitions(StaffRoles.Catalog),
+				Badges = RealtimeBadges.Definitions(m_staffRoles.Catalog),
 				Channels = m_rooms.Current.Channels(),
 				Limits = BuildLimits(),
 				PingBeacons = GenOnlineService.PingBeacons.Current
@@ -242,9 +270,9 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Ready and the permission ticket send the same lists
-		internal static string[] ReadyPermissions(Int64 userID) => StaffRoles.PermissionsOf(userID).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+		internal static string[] ReadyPermissions(StaffRoleMap staffRoles, Int64 userID) => staffRoles.PermissionsOf(userID).OrderBy(p => p, StringComparer.Ordinal).ToArray();
 
-		internal static IReadOnlyList<string> ReadyFeatures(Int64 userID) => ClientFeatures.Of(userID);
+		internal static IReadOnlyList<string> ReadyFeatures(StaffRoleMap staffRoles, Int64 userID) => ClientFeatures.Of(staffRoles, userID);
 
 		internal static Limits BuildLimits()
 		{

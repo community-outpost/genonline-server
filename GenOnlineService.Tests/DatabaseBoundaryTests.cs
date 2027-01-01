@@ -28,7 +28,7 @@ namespace GenOnlineService.Tests
 		private static readonly Regex s_transport = new(@"\bGenOnlineService\.(Rest|Realtime)\b", RegexOptions.Compiled);
 
 		// The live state owners: the database code gets what it stores passed in and never reaches for them
-		private static readonly Regex s_liveOwners = new(@"\b(LobbyManager|MatchmakingQueue|SessionRegistry|RealtimeOut|RealtimeHub|ServiceLocator)\b", RegexOptions.Compiled);
+		private static readonly Regex s_liveOwners = new(@"\b(LobbyManager|MatchmakingQueue|SessionRegistry|RealtimeOut|RealtimeHub)\b", RegexOptions.Compiled);
 
 		[Fact]
 		public void TheDatabaseCodeNamesNeitherRestNorRealtime() => AssertNoMatch(s_transport, "a transport namespace");

@@ -88,7 +88,7 @@ namespace GenOnlineService.Tests
 			Assert.Null(pairs.Winner(1, 2));
 		}
 
-		private static Lobby TwoMemberLobby() => Lobby.FromLive(new LobbyLive
+		private static Lobby TwoMemberLobby() => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,
@@ -120,7 +120,7 @@ namespace GenOnlineService.Tests
 			await lobby.ReportPeerTransportAsync(2, 1, "eos");
 
 			LobbyLive live = await lobby.RunExclusiveAsync(() => Task.FromResult(lobby.CaptureLiveLocked()));
-			Lobby restored = Lobby.FromLive(JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!);
+			Lobby restored = ProbeServices.LobbyOf(JsonSerializer.Deserialize<LobbyLive>(LiveJson.Data(live), LiveJson.Options)!);
 			LobbyLive again = await restored.RunExclusiveAsync(() => Task.FromResult(restored.CaptureLiveLocked()));
 
 			PeerPairLive pair = Assert.Single(again.PeerPairs);

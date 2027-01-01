@@ -125,7 +125,7 @@ public class GeneralsExternalLeaderboardTests
 
 	private static async Task Finish(ProbeDatabase probe, string game = ClientGames.Generals)
 	{
-		Lobby lobby = Lobby.FromLive(new LobbyLive
+		Lobby lobby = ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = Winner,

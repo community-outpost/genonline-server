@@ -39,7 +39,7 @@ namespace GenOnlineService
 			if (LinkHealth.Report(reporter, LinkReports.Measures(links, reporter, members.Contains), now)
 				&& LinkHealth.TakeBroadcast(members, now) is IReadOnlyList<PlayerHealth> players)
 			{
-				RealtimeOut.Fire(RealtimeOut.Lobby(LobbyID).LobbyHealth(new LobbyHealthEvent { LobbyId = LobbyID, Players = players }));
+				m_clients.Send(m_clients.Everyone(LobbyID).LobbyHealth(new LobbyHealthEvent { LobbyId = LobbyID, Players = players }));
 			}
 			return Task.CompletedTask;
 		}

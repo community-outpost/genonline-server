@@ -60,12 +60,13 @@ public class AgreementGateTests
 		await db.SaveChangesAsync();
 	}
 
-	internal static IDisposable Connected(long userID, string name)
+	internal static IDisposable Connected(long userID, string name, SessionRegistry? registry = null)
 	{
-		var shared = (ConcurrentDictionary<long, SharedUserData>)typeof(SessionRegistry).GetField("m_dictSharedUserData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(SessionRegistry.Shared)!;
+		registry ??= ProbeServices.Sessions;
+		var shared = (ConcurrentDictionary<long, SharedUserData>)typeof(SessionRegistry).GetField("m_dictSharedUserData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(registry)!;
 		var social = new UserSocialContainer { Friends = new HashSet<long>(), PendingRequests = new HashSet<long>(), Blocked = new HashSet<long>() };
 		shared[userID] = new SharedUserData(userID, social, name, 1, new PlayerStats(userID, 1500, 0, 1500));
-		var sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+		var sessions = registry.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		sessions[userID] = new UserSession(userID, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
 		return new Undo(() =>
 		{

@@ -122,16 +122,17 @@ namespace GenOnlineService.Portal
 			(string Name, int Tag)? name;
 			await using (AppDbContext db = await context.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(context.RequestAborted))
 			{
-				name = await Database.DisplayNames.Get(db, me);
+				name = await context.RequestServices.GetRequiredService<Names.DisplayNameRepository>().Get(db, me);
 			}
 
+			StaffRoleMap staffRoles = context.RequestServices.GetRequiredService<StaffRoleMap>();
 			var session = new PortalSessionInfo
 			{
 				UserId = me,
 				DisplayName = name?.Name ?? String.Empty,
 				Tag = PlayerTags.Of(name?.Tag ?? 0),
-				Roles = StaffRoles.RolesOf(me).Order(StringComparer.Ordinal).ToList(),
-				Permissions = StaffRoles.PermissionsOf(me).Order(StringComparer.Ordinal).ToList(),
+				Roles = staffRoles.RolesOf(me).Order(StringComparer.Ordinal).ToList(),
+				Permissions = staffRoles.PermissionsOf(me).Order(StringComparer.Ordinal).ToList(),
 				Staff = true
 			};
 			AntiforgeryTokenSet tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);

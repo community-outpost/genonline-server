@@ -16,21 +16,12 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Catalog
 {
-	public static partial class CatalogStartup
-	{
-		static partial void RegisterMotd() => CatalogSignals.Register(CatalogResources.Motd, MotdUpdates.ReloadAsync);
-
-		static partial void AddMotdSeed(List<Func<AppDbContext, Task>> seeds) => seeds.Add(MotdSeed.EnsureAsync);
-	}
-
 	public static class MotdSeed
 	{
 		public const string Actor = "system";
@@ -38,9 +29,9 @@ namespace GenOnlineService.Catalog
 		public static string StoredValue(string fileText) => JsonSerializer.Serialize(fileText);
 
 		// data/motd.txt is only the import source of the first start, nothing reads it afterwards
-		public static async Task EnsureAsync(AppDbContext db)
+		public static async Task EnsureAsync(AppDbContext db, Settings.ApplicationSettingRepository settings)
 		{
-			if (await Database.Upstream.GetSetting(db, SettingKeys.Motd) != null)
+			if (await settings.GetAsync(db, SettingKeys.Motd) != null)
 			{
 				return;
 			}
@@ -51,65 +42,45 @@ namespace GenOnlineService.Catalog
 				return;
 			}
 
-			db.ApplicationSettings.Add(new ApplicationSetting { Key = SettingKeys.Motd, Value = StoredValue(await File.ReadAllTextAsync(path)), UpdatedBy = Actor, UpdatedAt = DateTime.UtcNow });
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// another copy imported at the same moment
-				db.ChangeTracker.Clear();
-			}
+			// another copy may import at the same moment, its row then stays
+			await settings.TryAddAsync(db, SettingKeys.Motd, StoredValue(await File.ReadAllTextAsync(path)), Actor);
 		}
 	}
 
-	public static class MotdUpdates
+	// The message of the day this copy last read, so only a changed one is sent
+	public sealed class MotdUpdates
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(MotdUpdates));
-		private static readonly object s_lock = new();
+		private readonly IBroadcastNotices m_notices;
+		private readonly Settings.ApplicationSettingRepository m_settings;
+		private readonly object m_lock = new();
+		private bool m_loaded;
+		private string? m_template;
 
-		private static bool s_loaded;
-		private static string? s_template;
+		public MotdUpdates(IBroadcastNotices notices, Settings.ApplicationSettingRepository settings)
+		{
+			m_settings = settings;
+			m_notices = notices;
+		}
 
 		public static MotdUpdateEvent Build(string? template, int playersOnline) =>
 			new() { Motd = template == null ? null : ConfigSources.FormatMotd(template, playersOnline) };
 
 		// Every copy reloads on the catalog signal and sends only to its own connections
-		public static async Task ReloadAsync(AppDbContext db)
+		public async Task ReloadAsync(AppDbContext db)
 		{
-			ConfigSources.TryReadMotdSetting(await Database.Upstream.GetSetting(db, SettingKeys.Motd), out string? template);
+			ConfigSources.TryReadMotdSetting(await m_settings.GetAsync(db, SettingKeys.Motd), out string? template);
 
 			bool changed;
-			lock (s_lock)
+			lock (m_lock)
 			{
-				changed = s_loaded && s_template != template;
-				s_loaded = true;
-				s_template = template;
+				changed = m_loaded && m_template != template;
+				m_loaded = true;
+				m_template = template;
 			}
 
 			if (changed)
 			{
-				Publish(template);
-			}
-		}
-
-		private static void Publish(string? template)
-		{
-			try
-			{
-				MotdUpdateEvent update = Build(template, RealtimeOut.Sessions.GetNumberOfUsersOnline());
-				foreach (UserSession session in RealtimeAudience.AllSessions())
-				{
-					if (RealtimeAudience.ConnectionOf(session) != null)
-					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).MotdUpdate(update));
-					}
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogWarning(ex, "MotdUpdate failed");
+				m_notices.MotdChanged(template);
 			}
 		}
 	}

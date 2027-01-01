@@ -7,7 +7,7 @@ namespace GenOnlineService.Tests;
 
 public class RoomMemberPresenceTests
 {
-	private static UserSession SessionOf(long userID) => SessionRegistry.Shared.GetAllDataFromUser(userID).Single();
+	private static UserSession SessionOf(long userID) => ProbeServices.Sessions.GetAllDataFromUser(userID).Single();
 
 	private static string Json(object value) => JsonSerializer.Serialize(value, RealtimeJson.Create());
 
@@ -18,9 +18,9 @@ public class RoomMemberPresenceTests
 	public void ARoomMemberCarriesItsVisibleStatus(PresenceStatus status, string wire)
 	{
 		using IDisposable connected = AgreementGateTests.Connected(9101, "Idler");
-		SessionRegistry.Shared.GetSharedDataForUser(9101)!.PresenceStatus = status;
+		ProbeServices.Sessions.GetSharedDataForUser(9101)!.PresenceStatus = status;
 
-		Member member = RealtimeMembers.Of(SessionOf(9101));
+		Member member = ProbeServices.Cards.Of(ProbeServices.Sessions, SessionOf(9101));
 
 		Assert.Equal(status, member.Status);
 		Assert.Contains("\"status\":\"" + wire + "\"", Json(new ChannelMembersEvent { ChannelId = 1, Members = [member] }));
@@ -32,9 +32,9 @@ public class RoomMemberPresenceTests
 	public void AnInvisibleMemberSendsNoStatus()
 	{
 		using IDisposable connected = AgreementGateTests.Connected(9102, "Ghost");
-		SessionRegistry.Shared.GetSharedDataForUser(9102)!.PresenceStatus = PresenceStatus.Invisible;
+		ProbeServices.Sessions.GetSharedDataForUser(9102)!.PresenceStatus = PresenceStatus.Invisible;
 
-		Member member = RealtimeMembers.Of(SessionOf(9102));
+		Member member = ProbeServices.Cards.Of(ProbeServices.Sessions, SessionOf(9102));
 
 		Assert.Null(member.Status);
 		Assert.DoesNotContain("status", Json(member));
@@ -43,7 +43,7 @@ public class RoomMemberPresenceTests
 	[Fact]
 	public void AMemberBuiltWithoutASessionHasNoStatus()
 	{
-		Assert.DoesNotContain("status", Json(RealtimeMembers.Of(9103, "Offline", null, 1)));
+		Assert.DoesNotContain("status", Json(ProbeServices.Cards.Of(9103, "Offline", null, 1)));
 	}
 
 	[Theory]

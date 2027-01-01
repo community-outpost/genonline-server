@@ -88,10 +88,10 @@ public class MotdCatalogTests
 	{
 		string stored = MotdSeed.StoredValue("Thank you {0}");
 
-		string body = JsonSerializer.Serialize(new ApplicationSettingsResponse { Motd = ApplicationSettingsController.ReadString("motd", stored) }, ApiResults.Json);
+		string body = JsonSerializer.Serialize(new ApplicationSettingsResponse { Motd = GenOnlineService.Settings.ApplicationSettingService.ReadString("motd", stored) }, ApiResults.Json);
 
 		Assert.Equal("{\"motd\":\"Thank you {0}\"}", body);
-		Assert.Equal("{\"motd\":\"\"}", JsonSerializer.Serialize(new ApplicationSettingsResponse { Motd = ApplicationSettingsController.ReadString("motd", "\"\"") }, ApiResults.Json));
+		Assert.Equal("{\"motd\":\"\"}", JsonSerializer.Serialize(new ApplicationSettingsResponse { Motd = GenOnlineService.Settings.ApplicationSettingService.ReadString("motd", "\"\"") }, ApiResults.Json));
 	}
 
 	[Fact]

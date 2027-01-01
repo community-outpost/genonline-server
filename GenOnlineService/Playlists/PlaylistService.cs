@@ -32,11 +32,15 @@ namespace GenOnlineService.Playlists
 	// The playlist column's application layer: rules, transactions and audit over PlaylistRepository; each call is one unit of work
 	public sealed class PlaylistService
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly PlaylistRepository m_playlists;
+		private readonly Catalog.CatalogSignals m_signals;
 
-		public PlaylistService(IDbContextFactory<AppDbContext> dbFactory, PlaylistRepository playlists)
+		public PlaylistService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, PlaylistRepository playlists, Catalog.CatalogSignals signals)
 		{
+			m_audit = audit;
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_playlists = playlists;
 		}
@@ -57,7 +61,7 @@ namespace GenOnlineService.Playlists
 		public async Task Announce()
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Playlists, DateTime.UtcNow.Ticks);
+			await m_signals.ChangedAsync(db, Catalog.CatalogResources.Playlists, DateTime.UtcNow.Ticks);
 		}
 
 		// The playlist fields without the maps, so an audit row stays small
@@ -92,7 +96,7 @@ namespace GenOnlineService.Playlists
 			}
 			db.ChangeTracker.Clear();
 
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.PlaylistCreate, AuditTargetKinds.Playlist, next, null, new { playlist_id = next, after = Fields(created) });
+			await m_audit.AddAuditEntry(db, actor, ModerationActions.PlaylistCreate, AuditTargetKinds.Playlist, next, null, new { playlist_id = next, after = Fields(created) });
 			await tx.CommitAsync();
 			return (await m_playlists.Load(db, next), null);
 		}
@@ -207,7 +211,7 @@ namespace GenOnlineService.Playlists
 				details["maps_before"] = MapsOf(before);
 				details["maps_after"] = MapsOf(after);
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Playlist, id, null, details);
+			await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.Playlist, id, null, details);
 			await tx.CommitAsync();
 			return (await m_playlists.Load(db, id), null);
 		}
@@ -247,7 +251,7 @@ namespace GenOnlineService.Playlists
 			}
 			db.ChangeTracker.Clear();
 
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.PlaylistDelete, AuditTargetKinds.Playlist, id, null, new { playlist_id = id, before = Fields(before), maps_before = MapsOf(before) });
+			await m_audit.AddAuditEntry(db, actor, ModerationActions.PlaylistDelete, AuditTargetKinds.Playlist, id, null, new { playlist_id = id, before = Fields(before), maps_before = MapsOf(before) });
 			await tx.CommitAsync();
 			return null;
 		}

@@ -60,8 +60,8 @@ public class PlayerTagTests
 	[Fact]
 	public void AMemberOmitsTheTagWhenItIsZero()
 	{
-		Assert.Contains("\"tag\":\"0042\"", JsonSerializer.Serialize(RealtimeMembers.Of(1, "A", null, 42), s_json));
-		Assert.DoesNotContain("tag", JsonSerializer.Serialize(RealtimeMembers.Of(1, "A", null, 0), s_json));
+		Assert.Contains("\"tag\":\"0042\"", JsonSerializer.Serialize(ProbeServices.Cards.Of(1, "A", null, 42), s_json));
+		Assert.DoesNotContain("tag", JsonSerializer.Serialize(ProbeServices.Cards.Of(1, "A", null, 0), s_json));
 	}
 
 	[ProbeTheory]

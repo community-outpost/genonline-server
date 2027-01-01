@@ -12,11 +12,12 @@ public class TextEventRuleTests
 	{
 		DateTime now = DateTime.UtcNow;
 		long player = 9_000_000_001;
-		Assert.Equal(1, RuleTextEvents.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now));
-		Assert.Equal(2, RuleTextEvents.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now.AddMinutes(5)));
-		Assert.Equal(1, RuleTextEvents.Count(player, TextKinds.LobbyName, RuleTriggers.TextBlocked, now.AddMinutes(5)));
-		Assert.Equal(1, RuleTextEvents.Count(player, TextKinds.Chat, RuleTriggers.TextFlagged, now.AddMinutes(5)));
-		Assert.Equal(2, RuleTextEvents.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now.AddMinutes(12)));
+		var events = new RuleTextEvents(ProbeServices.RuleEvents);
+		Assert.Equal(1, events.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now));
+		Assert.Equal(2, events.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now.AddMinutes(5)));
+		Assert.Equal(1, events.Count(player, TextKinds.LobbyName, RuleTriggers.TextBlocked, now.AddMinutes(5)));
+		Assert.Equal(1, events.Count(player, TextKinds.Chat, RuleTriggers.TextFlagged, now.AddMinutes(5)));
+		Assert.Equal(2, events.Count(player, TextKinds.Chat, RuleTriggers.TextBlocked, now.AddMinutes(12)));
 	}
 
 	[Fact]

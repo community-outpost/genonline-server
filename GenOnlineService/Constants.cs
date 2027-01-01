@@ -81,9 +81,6 @@ namespace GenOnlineService
 
 	public sealed class SessionRegistry
 	{
-		// The one registry of the running service: the container hands it out and RealtimeOut.Sessions gives it to static code
-		public static SessionRegistry Shared { get; } = new SessionRegistry();
-		
 		// Set once by the host after the container is built: the lobby manager takes this registry, so neither can take the other by constructor
 		internal LobbyManager Lobbies { get; set; } = null!;
 		
@@ -105,14 +102,14 @@ namespace GenOnlineService
 			return Lobbies.OpenSessionAsync(_db, sessionType, bIsReconnect, ownerID, client_id, ipAddr, strContinent, strCountry, dLatitude, dLongitude, transport, authorizationID);
 		}
 
-		internal async Task<RealtimeConnection?> InstallSession(AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
+		internal async Task<RealtimeConnection?> InstallSession(LobbyRecords records, AppDbContext _db, EUserSessionType sessionType, bool bIsReconnect, Int64 ownerID, string client_id, string ipAddr, string strContinent, string strCountry, double dLatitude, double dLongitude, HubConnectionContext transport, string? authorizationID, PlayerStats GameStats)
 		{
 			// taken before the block lists load, see the reload below
-			long blockSequence = RealtimeBlocks.Sequence;
-			(string Name, int Tag) name = await Database.DisplayNames.Get(_db, ownerID) ?? (String.Empty, 0);
+			long blockSequence = records.Sets.Sequence;
+			(string Name, int Tag) name = await records.Names.Get(_db, ownerID) ?? (String.Empty, 0);
 			string strDisplayName = name.Name;
 			// strCountry may be the lobby fallback; the record holds only a country GeoIP knows
-			long? sessionEventID = await Database.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
+			long? sessionEventID = await records.Users.UpdateLastLoginData(_db, ownerID, ipAddr, client_id, Realtime.GeoLocation.KnownCountry(ipAddr), bIsReconnect, sessionType, authorizationID);
 
 			// if we have cache data, that means its a reconnect, noraml connections go through login flows which reset cache data
 			UserSession? userCacheData = GetSessionFromUser(ownerID, sessionType);
@@ -137,9 +134,9 @@ namespace GenOnlineService
 					{
 						// get and cache social container
 						UserSocialContainer socialContainer = new();
-						socialContainer.Friends = await Database.Social.GetFriends(_db, ownerID);
-						socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
-						socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
+						socialContainer.Friends = await records.Social.GetFriends(_db, ownerID);
+						socialContainer.PendingRequests = await records.Social.GetPendingFriendsRequests(_db, ownerID);
+						socialContainer.Blocked = await records.Social.GetBlocked(_db, ownerID);
 
 						m_dictSharedUserData[ownerID] = new SharedUserData(ownerID, socialContainer, strDisplayName, name.Tag, GameStats);
 					}
@@ -162,9 +159,9 @@ namespace GenOnlineService
 
 				// get and cache social container
 				UserSocialContainer socialContainer = new();
-				socialContainer.Friends = await Database.Social.GetFriends(_db, ownerID);
-				socialContainer.PendingRequests = await Database.Social.GetPendingFriendsRequests(_db, ownerID);
-				socialContainer.Blocked = await Database.Social.GetBlocked(_db, ownerID);
+				socialContainer.Friends = await records.Social.GetFriends(_db, ownerID);
+				socialContainer.PendingRequests = await records.Social.GetPendingFriendsRequests(_db, ownerID);
+				socialContainer.Blocked = await records.Social.GetBlocked(_db, ownerID);
 
 				userCacheData = new UserSession(ownerID, sessionType, client_id, strContinent, strCountry, dLatitude, dLongitude);
 				m_dictUserSessions[sessionType][ownerID] = userCacheData;
@@ -183,9 +180,9 @@ namespace GenOnlineService
 			}
 
 			// a block change that arrived while the lists loaded found no cache to update, so the list is read again
-			if (RealtimeBlocks.Sequence != blockSequence)
+			if (records.Sets.Sequence != blockSequence)
 			{
-				await RealtimeBlocks.ReloadAsync(ownerID);
+				await records.Sets.ReloadAsync(ownerID);
 			}
 
 			// the sign-in is recorded before the connection is published, so a revocation can always find it
@@ -313,12 +310,6 @@ namespace GenOnlineService
 				}
 			}
 
-			// friends see the session type disappear, or the user go offline with the last one, a switch to another copy shows no change,
-			// and a fenced copy leaves presence to the copy that serves now, where the user reconnects
-			if (!session.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
-			{
-				RealtimeHub.PublishPresence(session.m_UserID);
-			}
 			Console.Title = $"GenOnline - {GetNumberOfUsersOnline()} players";
 			return true;
 		}
@@ -405,6 +396,10 @@ namespace GenOnlineService
 			return found;
 		}
 
+
+		public IEnumerable<UserSession> AllSessions() => GetUserDataCache().Values.SelectMany(byUser => byUser.Values);
+
+		public string? ConnectionOf(UserSession session) => GetWebSocketForSession(session)?.ConnectionId;
 
 		public SharedUserData? GetSharedDataForUser(Int64 userID)
 		{
@@ -645,8 +640,6 @@ namespace GenOnlineService
 		private UserSocialContainer m_socialContainer;
 
 		public UserSocialContainer GetSocialContainer() { return m_socialContainer; }
-
-		public bool HasPermission(string permission) { return StaffRoles.HasPermission(m_UserID, permission); }
 
 		public bool TryConsumeChatMessage()
 		{
@@ -1970,14 +1963,9 @@ namespace GenOnlineService
 			return String.Equals(Program.g_Config?.GetSection("MatchData").GetValue<string>(modeSetting), "post", StringComparison.OrdinalIgnoreCase);
 		}
 
-		public static async Task<UploadTarget?> GetUploadTarget(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, int slotIndex, DateTime matchStartTime, string modeSetting = "upload_mode")
+		// A signed target for one file of a match, the caller records the row it belongs to. No mode setting means a PUT URL
+		internal static async Task<SignedUpload?> SignAsync(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, DateTime matchStartTime, string? modeSetting)
 		{
-			if (!UsesPostForms(modeSetting))
-			{
-				string? url = await GetPresignedURL(fileType, screenshotTypeIfScreenshot, matchID, userID, slotIndex, matchStartTime);
-				return url == null ? null : new UploadTarget(url);
-			}
-
 			if (!s_uploadsEnabled || m_s3client == null)
 			{
 				return null;
@@ -1990,62 +1978,32 @@ namespace GenOnlineService
 			}
 
 			GetS3Config(out int TTL, out string access_key, out string secret_key, out string bucket_name, out string client_endpoint);
-			IConfigurationSection section = Program.g_Config!.GetSection("MatchData");
-			string region = section.GetValue<string>("s3_region") ?? throw new Exception("s3_region missing in config");
-			long maxBytes = section.GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
-
 			string objectKey = ObjectKey(fileType, file.Value.FileName, matchID, userID, matchStartTime);
-			S3PostForm form = S3PostPolicy.Create(client_endpoint, bucket_name, region, access_key, secret_key, objectKey, file.Value.ContentType,
-				1, maxBytes, DateTime.UtcNow, TimeSpan.FromMinutes(TTL), section.GetValue<string>("s3_object_acl"));
 
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-			await Database.MatchHistory.AttachMatchHistoryMetadata(db, matchID, slotIndex, file.Value.FileName, objectKey, fileType, form.ExpiresAt);
-			MatchFileUploads.Track((long)matchID, slotIndex, objectKey, form.ExpiresAt);
-
-			return new UploadTarget(form.Url, form.Fields.ToDictionary(f => f.Key, f => f.Value));
-		}
-
-		public static async Task<string?> GetPresignedURL(EMetadataFileType fileType, EScreenshotType screenshotTypeIfScreenshot, UInt64 matchID, Int64 userID, int slotIndex, DateTime matchStartTime)
-		{
-			if (!s_uploadsEnabled || m_s3client == null)
+			if (modeSetting != null && UsesPostForms(modeSetting))
 			{
-				return null;
+				IConfigurationSection section = Program.g_Config!.GetSection("MatchData");
+				string region = section.GetValue<string>("s3_region") ?? throw new Exception("s3_region missing in config");
+				long maxBytes = section.GetValue<long?>("s3_max_upload_bytes") ?? 8L * 1024 * 1024;
+
+				S3PostForm form = S3PostPolicy.Create(client_endpoint, bucket_name, region, access_key, secret_key, objectKey, file.Value.ContentType,
+					1, maxBytes, DateTime.UtcNow, TimeSpan.FromMinutes(TTL), section.GetValue<string>("s3_object_acl"));
+				return new SignedUpload(new UploadTarget(form.Url, form.Fields.ToDictionary(f => f.Key, f => f.Value)), file.Value.FileName, objectKey, form.ExpiresAt);
 			}
-
-			GetS3Config(out int TTL, out string access_key, out string secret_key, out string bucket_name, out string client_endpoint);
-			TimeSpan expiresIn = TimeSpan.FromMinutes(TTL);
-
-			(string FileName, string ContentType)? file = Describe(fileType, screenshotTypeIfScreenshot, matchID, userID);
-			if (file == null)
-			{
-				return null;
-			}
-
-			string objectKey = ObjectKey(fileType, file.Value.FileName, matchID, userID, matchStartTime);
 
 			var request = new GetPreSignedUrlRequest
 			{
 				BucketName = bucket_name,
 				Key = objectKey,
 				Verb = HttpVerb.PUT,
-				Expires = DateTime.UtcNow.Add(expiresIn),
+				Expires = DateTime.UtcNow.AddMinutes(TTL),
 				ContentType = file.Value.ContentType
 			};
-
-			// anytime we get an S3 uri, register the metadata
-			using var scope = ServiceLocator.Services.CreateScope();
-			var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-			await using var db = await factory.CreateDbContextAsync();
-
-			await Database.MatchHistory.AttachMatchHistoryMetadata(db, matchID, slotIndex, file.Value.FileName, objectKey, fileType, request.Expires!.Value);
-			MatchFileUploads.Track((long)matchID, slotIndex, objectKey, request.Expires!.Value);
-
-			return await m_s3client.GetPreSignedURLAsync(request);
+			return new SignedUpload(new UploadTarget(await m_s3client.GetPreSignedURLAsync(request)), file.Value.FileName, objectKey, request.Expires!.Value);
 		}
 	}
 
+	internal sealed record SignedUpload(UploadTarget Target, string FileName, string ObjectKey, DateTime ExpiresAt);
 
 	public static class TURNCredentialManager
 	{

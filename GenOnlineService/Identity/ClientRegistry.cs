@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -137,41 +138,43 @@ namespace GenOnlineService.Identity
 	}
 
 	// reloaded on the reconcile tick; no database read per request
-	public static class ClientRegistry
+	// scopes is null only outside the running service, which revokes nothing through the registry
+	public sealed class ClientRegistry(IServiceScopeFactory? scopes)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(ClientRegistry));
-		private static readonly SemaphoreSlim s_reloadGate = new SemaphoreSlim(1, 1);
+		private readonly SemaphoreSlim m_reloadGate = new SemaphoreSlim(1, 1);
 
-		private static volatile Dictionary<string, RegisteredClient> s_clients = new(StringComparer.Ordinal);
-		private static bool s_seeded;
+		private volatile Dictionary<string, RegisteredClient> m_clients = new(StringComparer.Ordinal);
+		private bool m_seeded;
 
 		public static readonly Regex ClientIDPattern = new("^[a-z0-9_]{3,32}$", RegexOptions.CultureInvariant);
 
 		// The scopes a player's own sign-in may carry; anything beyond them needs a confidential client
 		public static readonly IReadOnlyList<string> PlayerScopes = new[] { Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, AccountsSettings.GameScope };
 
-		public static IReadOnlyCollection<RegisteredClient> All => s_clients.Values;
+		public IReadOnlyCollection<RegisteredClient> All => m_clients.Values;
 
-		public static RegisteredClient? Find(string? clientID) => clientID == null ? null : s_clients.GetValueOrDefault(clientID);
+		public RegisteredClient? Find(string? clientID) => clientID == null ? null : m_clients.GetValueOrDefault(clientID);
 
-		public static RegisteredClient? FindEnabled(string? clientID) => Find(clientID) is { Enabled: true } client ? client : null;
+		public RegisteredClient? FindEnabled(string? clientID) => Find(clientID) is { Enabled: true } client ? client : null;
 
-		public static EUserSessionType SessionTypeOf(string? clientID) => FindEnabled(clientID)?.SessionType ?? EUserSessionType.None;
+		// Empty unless the client of the token is registered and enabled
+		public string CallerID(ClaimsPrincipal user) => FindEnabled(user.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value)?.ClientID ?? String.Empty;
 
-		public static async Task Reload(AppDbContext db)
+		public async Task Reload(AppDbContext db)
 		{
-			await s_reloadGate.WaitAsync();
+			await m_reloadGate.WaitAsync();
 			try
 			{
 				await ReloadCore(db);
 			}
 			finally
 			{
-				s_reloadGate.Release();
+				m_reloadGate.Release();
 			}
 		}
 
-		private static async Task ReloadCore(AppDbContext db)
+		private async Task ReloadCore(AppDbContext db)
 		{
 			List<Client> rows = await ClientStore.All(db);
 			ILookup<Int64, ClientBuild> builds = (await ClientStore.AllBuilds(db)).ToLookup(b => b.ClientDbID);
@@ -179,10 +182,10 @@ namespace GenOnlineService.Identity
 			Dictionary<string, RegisteredClient> clients = rows.ToDictionary(c => c.ClientID, c => new RegisteredClient(c.ID, c.ClientID, c.Kind, c.Game, c.FirstParty, c.Enabled, c.MinVersion,
 				builds[c.ID].Select(b => new AcceptedBuild((uint)b.ExeCrc, (uint)b.IniCrc)).ToList()), StringComparer.Ordinal);
 
-			Dictionary<string, RegisteredClient> previous = s_clients;
-			bool bSeeded = s_seeded;
-			s_clients = clients;
-			s_seeded = true;
+			Dictionary<string, RegisteredClient> previous = m_clients;
+			bool bSeeded = m_seeded;
+			m_clients = clients;
+			m_seeded = true;
 
 			// the first load only seeds; the startup sweep handles clients disabled while the service was stopped
 			if (!bSeeded)
@@ -197,12 +200,17 @@ namespace GenOnlineService.Identity
 			}
 		}
 
-		public static async Task<int> RevokeClient(string clientID, IServiceProvider? services = null)
+		public async Task<int> RevokeClient(string clientID)
 		{
+			if (scopes == null)
+			{
+				return 0;
+			}
+
 			int revoked = 0;
 			try
 			{
-				using IServiceScope scope = (services ?? ServiceLocator.Services).CreateScope();
+				using IServiceScope scope = scopes.CreateScope();
 				var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
 				var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
 				var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
@@ -244,7 +252,7 @@ namespace GenOnlineService.Identity
 		}
 
 		// A client disabled while the service was down kept its authorizations; startup revokes them in the background
-		public static async Task SweepDisabledClients(IDbContextFactory<AppDbContext> dbFactory)
+		public async Task SweepDisabledClients(IDbContextFactory<AppDbContext> dbFactory)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			string valid = Statuses.Valid;

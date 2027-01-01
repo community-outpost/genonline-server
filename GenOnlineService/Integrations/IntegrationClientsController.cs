@@ -32,7 +32,7 @@ namespace GenOnlineService.Rest
 	{
 		private readonly IntegrationAdminService m_admin;
 
-		public IntegrationClientsController(TokenService tokens, IConfiguration configuration, IntegrationAdminService admin) : base(tokens, configuration)
+		public IntegrationClientsController(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, IntegrationAdminService admin, ClientRegistry clients) : base(staffRoles, tokens, configuration, clients)
 		{
 			m_admin = admin;
 		}

@@ -40,14 +40,14 @@ public class MatchSessionTests
 	// A game client sign-in as the service writes it: machine, registration, then the session event of the connection
 	internal static async Task<long> StartSession(AppDbContext db, long userID, string authorization, string address, string guid = Guid)
 	{
-		long? machine = await UserDevices.RegisterUserDevice(db, userID, guid, Mac, Volume, address);
+		long? machine = await ProbeServices.DeviceRows.RegisterUserDevice(db, userID, guid, Mac, Volume, address);
 		db.Set<OpenIddictEntityFrameworkCoreAuthorization>().Add(new OpenIddictEntityFrameworkCoreAuthorization { Id = authorization, Subject = userID.ToString(), Status = "valid", Type = "permanent", CreationDate = DateTime.UtcNow });
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 		await GameSessionStore.Save(db, userID, EUserSessionType.GameClient, new GameSessionRegistration(authorization, "genonline_zerohour", "zh", DateTime.UtcNow, 1, 2, 3));
 		await GameSessionStore.SetMachine(db, userID, EUserSessionType.GameClient, authorization, machine);
 		db.ChangeTracker.Clear();
-		return (await Users.UpdateLastLoginData(db, userID, address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, authorization))!.Value;
+		return (await ProbeServices.UserRows.UpdateLastLoginData(db, userID, address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, authorization))!.Value;
 	}
 
 	private static async Task<long> PlayMatch(AppDbContext db, long first, long second, bool requireEasyAnticheat = false, MatchIdGenerator? ids = null)
@@ -65,7 +65,7 @@ public class MatchSessionTests
 				UserId = index == 0 ? first : index == 1 ? second : -1
 			}).ToList()
 		};
-		return (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, Lobby.FromLive(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
+		return (long)await new MatchRepository().CreatePlaceholderMatchHistory(db, ProbeServices.LobbyOf(live), ids ?? new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test"));
 	}
 
 	[ProbeTheory]
@@ -82,9 +82,9 @@ public class MatchSessionTests
 		Assert.Equal(machine, (await db.SessionEvents.SingleAsync(e => e.ID == eventID)).MachineID);
 
 		// an event of an authorization that is not the registered one never takes its machine
-		long other = (await Users.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, "auth-other"))!.Value;
+		long other = (await ProbeServices.UserRows.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, "auth-other"))!.Value;
 		Assert.Null((await db.SessionEvents.SingleAsync(e => e.ID == other)).MachineID);
-		long chat = (await Users.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.ChatClient, "auth-1"))!.Value;
+		long chat = (await ProbeServices.UserRows.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.ChatClient, "auth-1"))!.Value;
 		Assert.Null((await db.SessionEvents.SingleAsync(e => e.ID == chat)).MachineID);
 	}
 
@@ -102,7 +102,7 @@ public class MatchSessionTests
 
 		using IDisposable one = AgreementGateTests.Connected(first, "Hunter");
 		using IDisposable two = AgreementGateTests.Connected(second, "Friend");
-		SessionRegistry.Shared.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
+		ProbeServices.Sessions.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
 
 		long matchID = await PlayMatch(db, first, second);
 		Assert.NotEqual(0, matchID);
@@ -133,8 +133,8 @@ public class MatchSessionTests
 
 		using IDisposable one = AgreementGateTests.Connected(first, "Hunter");
 		using IDisposable two = AgreementGateTests.Connected(second, "Friend");
-		SessionRegistry.Shared.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
-		SessionRegistry.Shared.GetSessionFromUser(second, EUserSessionType.GameClient)!.SessionEventID = await db.SessionEvents.Where(e => e.UserID == second).Select(e => e.ID).SingleAsync();
+		ProbeServices.Sessions.GetSessionFromUser(first, EUserSessionType.GameClient)!.SessionEventID = firstEvent;
+		ProbeServices.Sessions.GetSessionFromUser(second, EUserSessionType.GameClient)!.SessionEventID = await db.SessionEvents.Where(e => e.UserID == second).Select(e => e.ID).SingleAsync();
 		long matchID = await PlayMatch(db, first, second);
 
 		Dictionary<long, MatchSession> sessions = await new InspectionRepository().GetMatchSessions(db, matchID);
@@ -216,7 +216,7 @@ public class MatchSessionTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		AntiCheatReviewRow row = Assert.Single(await new AntiCheatRepository().ModulesOfMatch(db, matchID, [first, second]));
+		AntiCheatReviewRow row = Assert.Single(await new AntiCheatRepository(ProbeServices.RuleEvents).ModulesOfMatch(db, matchID, [first, second]));
 		Assert.Equal((first, "d3d8.dll", "/users/dev/source/repos/build/d3d8.dll", (long?)4096), (row.UserID, row.ModuleName, row.ModulePath, row.ModuleSize));
 	}
 

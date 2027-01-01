@@ -19,90 +19,31 @@
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
-using System.Threading.Channels;
 
 namespace GenOnlineService.Rules
 {
-	// Runs the rules after the events. A hook only queues its event, so a sign-in, a session, a join or a result never
-	// waits for the rules or fails because of them, and a failed evaluation is logged and dropped.
-	public static class RuleRunner
+	// duplicate window: a second match of a rule, player and trigger inside it records nothing and acts on nothing.
+	// breaker limit: an Enforce rule that already acted this many times in the last hour falls back to Flag.
+	public sealed record RuleLimits(TimeSpan DuplicateWindow, int BreakerLimitPerHour);
+
+	// Runs the rules after the events, one event at a time. A failed evaluation is logged and dropped.
+	public sealed class RuleRunner(IDbContextFactory<AppDbContext> dbFactory, RuleEvents events, RuleEngine engine, RuleRepository repository, RuleService service, RuleFactSources sources,
+		SanctionService sanctions, SanctionRepository sanctionRows, RoleRepository roles, RuleLimits limits)
 	{
-		public const int QueueLength = 10000;
-
 		private static readonly ILogger s_log = AppLog.For(typeof(RuleRunner));
-		private static readonly Channel<RuleEvent> s_queue = Channel.CreateBounded<RuleEvent>(new BoundedChannelOptions(QueueLength) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
-		private static readonly object s_startLock = new();
 
-		private static RuleEnvironment? s_environment;
-		private static Task? s_consumer;
-		private static int s_pending;
+		private Task? m_consumer;
 
-		// A second match of a rule, player and trigger inside this window records nothing and acts on nothing
-		public static TimeSpan DuplicateWindow { get; set; } = TimeSpan.FromMinutes(10);
+		// Once, at startup
+		public void Start() => m_consumer ??= Task.Run(ConsumeAsync);
 
-		// An Enforce rule that already acted this many times in the last hour falls back to Flag
-		public static int BreakerLimitPerHour { get; set; } = 20;
-
-		public static RuleEnvironment? Environment => Volatile.Read(ref s_environment);
-
-		public static void Configure(RuleEnvironment? environment) => Volatile.Write(ref s_environment, environment);
-
-		// Called by the hooks. It never throws and never waits for the evaluation.
-		public static void Raise(RuleEvent ev)
+		private async Task ConsumeAsync()
 		{
-			try
-			{
-				if (Environment == null || ev.UserID <= 0 || !RuleEngine.Current.Has(ev.Trigger))
-				{
-					return;
-				}
-				Interlocked.Increment(ref s_pending);
-				if (!s_queue.Writer.TryWrite(ev))
-				{
-					Interlocked.Decrement(ref s_pending);
-					s_log.LogWarning("The automated rules queue is full, a {Trigger} event of user {UserId} was dropped", ev.Trigger, ev.UserID);
-					return;
-				}
-				EnsureConsumer();
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Queueing a {Trigger} event for the automated rules failed", ev.Trigger);
-			}
-		}
-
-		internal static async Task DrainAsync(TimeSpan timeout)
-		{
-			DateTime until = DateTime.UtcNow + timeout;
-			while (Volatile.Read(ref s_pending) > 0 && DateTime.UtcNow < until)
-			{
-				await Task.Delay(10);
-			}
-		}
-
-		private static void EnsureConsumer()
-		{
-			if (s_consumer != null)
-			{
-				return;
-			}
-			lock (s_startLock)
-			{
-				s_consumer ??= Task.Run(ConsumeAsync);
-			}
-		}
-
-		private static async Task ConsumeAsync()
-		{
-			await foreach (RuleEvent ev in s_queue.Reader.ReadAllAsync())
+			await foreach (RuleEvent ev in events.ReadAllAsync())
 			{
 				try
 				{
-					RuleEnvironment? environment = Environment;
-					if (environment != null)
-					{
-						await ProcessAsync(environment, ev, RuleEngine.Current.For(ev.Trigger));
-					}
+					await ProcessAsync(ev, engine.Current.For(ev.Trigger));
 				}
 				catch (Exception ex)
 				{
@@ -110,21 +51,21 @@ namespace GenOnlineService.Rules
 				}
 				finally
 				{
-					Interlocked.Decrement(ref s_pending);
+					events.Done();
 				}
 			}
 		}
 
 		// A rule that fails is logged and the others still run
-		public static async Task<List<AutomatedRuleMatch>> ProcessAsync(RuleEnvironment environment, RuleEvent ev, IReadOnlyList<CompiledRule> rules, CancellationToken cancellationToken = default)
+		public async Task<List<AutomatedRuleMatch>> ProcessAsync(RuleEvent ev, IReadOnlyList<CompiledRule> rules, CancellationToken cancellationToken = default)
 		{
 			var recorded = new List<AutomatedRuleMatch>();
 			if (rules.Count == 0)
 			{
 				return recorded;
 			}
-			await using AppDbContext db = await environment.Factory.CreateDbContextAsync(cancellationToken);
-			var facts = new RuleFacts(db, environment, ev, DateTime.UtcNow);
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
+			var facts = new RuleFacts(db, sources, ev, DateTime.UtcNow);
 			foreach (CompiledRule rule in rules)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -135,7 +76,7 @@ namespace GenOnlineService.Rules
 					{
 						continue;
 					}
-					AutomatedRuleMatch? match = await ActAsync(environment, db, rule, ev, facts, result);
+					AutomatedRuleMatch? match = await ActAsync(db, rule, ev, facts, result);
 					if (match != null)
 					{
 						recorded.Add(match);
@@ -160,11 +101,11 @@ namespace GenOnlineService.Rules
 			return JsonSerializer.Serialize(values);
 		}
 
-		private static async Task<AutomatedRuleMatch?> ActAsync(RuleEnvironment environment, AppDbContext db, CompiledRule rule, RuleEvent ev, RuleFacts facts, RuleResult result)
+		private async Task<AutomatedRuleMatch?> ActAsync(AppDbContext db, CompiledRule rule, RuleEvent ev, RuleFacts facts, RuleResult result)
 		{
 			DateTime now = DateTime.UtcNow;
-			DateTime since = now - DuplicateWindow;
-			if (await db.AutomatedRuleMatches.AsNoTracking().AnyAsync(m => m.RuleID == rule.RuleID && m.UserID == ev.UserID && m.Trigger == ev.Trigger && m.MatchedAt > since))
+			DateTime since = now - limits.DuplicateWindow;
+			if (await repository.HasMatchSince(db, rule.RuleID, ev.UserID, ev.Trigger, since))
 			{
 				return null;
 			}
@@ -182,7 +123,7 @@ namespace GenOnlineService.Rules
 			};
 
 			// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
-			if (await Database.Moderation.IsExemptFromAutomationAsync(db, ev.UserID))
+			if (await roles.IsExemptFromAutomationAsync(db, ev.UserID))
 			{
 				match.Outcome = RuleOutcomes.StaffExempt;
 				return await SaveAsync(db, match);
@@ -190,11 +131,10 @@ namespace GenOnlineService.Rules
 
 			if (match.Mode == RuleModes.Enforce)
 			{
-				DateTime hourAgo = now.AddHours(-1);
-				int acted = await db.AutomatedRuleMatches.AsNoTracking().CountAsync(m => m.RuleID == rule.RuleID && m.Outcome == RuleOutcomes.Enforced && m.MatchedAt > hourAgo);
-				if (acted >= BreakerLimitPerHour)
+				int acted = await repository.EnforcedSince(db, rule.RuleID, now.AddHours(-1));
+				if (acted >= limits.BreakerLimitPerHour)
 				{
-					await RuleStore.TripAsync(db, rule.Actor, rule.RuleID, acted, BreakerLimitPerHour);
+					await service.TripAsync(db, rule.Actor, rule.RuleID, acted, limits.BreakerLimitPerHour);
 					match.Mode = RuleModes.Flag;
 				}
 			}
@@ -209,38 +149,38 @@ namespace GenOnlineService.Rules
 					match.ReviewState = RuleReviewStates.Pending;
 					break;
 				default:
-					await EnforceAsync(environment, db, rule, ev, result, match);
+					await EnforceAsync(db, rule, ev, result, match);
 					break;
 			}
 			return await SaveAsync(db, match);
 		}
 
 		// A ban goes first, so a kick is not needed after it. A player already banned or muted keeps that sanction.
-		private static async Task EnforceAsync(RuleEnvironment environment, AppDbContext db, CompiledRule rule, RuleEvent ev, RuleResult result, AutomatedRuleMatch match)
+		private async Task EnforceAsync(AppDbContext db, CompiledRule rule, RuleEvent ev, RuleResult result, AutomatedRuleMatch match)
 		{
 			var taken = new List<string>();
 			RuleNode? Pick(string kind) => result.Actions.FirstOrDefault(a => a.Action == kind);
 
-			bool banned = await Database.Moderation.GetActivePlayBan(db, ev.UserID) != null;
+			bool banned = await sanctionRows.GetActivePlayBan(db, ev.UserID) != null;
 			if (Pick(RuleActionKinds.Ban) is RuleNode ban && !banned)
 			{
-				if (await ApplyAsync(environment, rule, ev, SanctionType.Ban, ban))
+				if (await ApplyAsync(rule, ev, SanctionType.Ban, ban))
 				{
 					taken.Add(RuleActionKinds.Ban);
 				}
 				// another evaluation may have banned the player meanwhile, so no kick follows either way
 				banned = true;
 			}
-			if (Pick(RuleActionKinds.Mute) is RuleNode mute && await Database.Moderation.GetActiveMute(db, ev.UserID) == null)
+			if (Pick(RuleActionKinds.Mute) is RuleNode mute && await sanctionRows.GetActiveMute(db, ev.UserID) == null)
 			{
-				if (await ApplyAsync(environment, rule, ev, SanctionType.Mute, mute))
+				if (await ApplyAsync(rule, ev, SanctionType.Mute, mute))
 				{
 					taken.Add(RuleActionKinds.Mute);
 				}
 			}
 			if (Pick(RuleActionKinds.Kick) is RuleNode kick && !banned)
 			{
-				if (await ApplyAsync(environment, rule, ev, SanctionType.Kick, kick))
+				if (await ApplyAsync(rule, ev, SanctionType.Kick, kick))
 				{
 					taken.Add(RuleActionKinds.Kick);
 				}
@@ -256,9 +196,9 @@ namespace GenOnlineService.Rules
 			match.Outcome = taken.Any(a => a != RuleActionKinds.Flag) ? RuleOutcomes.Enforced : flagged ? RuleOutcomes.Flagged : RuleOutcomes.NothingToDo;
 		}
 
-		private static async Task<bool> ApplyAsync(RuleEnvironment environment, CompiledRule rule, RuleEvent ev, SanctionType type, RuleNode action)
+		private async Task<bool> ApplyAsync(CompiledRule rule, RuleEvent ev, SanctionType type, RuleNode action)
 		{
-			Result<CreateSanctionResponse> applied = await environment.Sanctions.ApplyAsync(rule.Actor, ev.UserID, type, action.DurationS, action.Reason);
+			Result<CreateSanctionResponse> applied = await sanctions.ApplyAsync(rule.Actor, ev.UserID, type, action.DurationS, action.Reason);
 			if (!applied.Ok && applied.Code != ErrorCodes.ModerationTargetOffline && applied.Code != GenOnlineService.Rest.RestCodes.Conflict)
 			{
 				s_log.LogWarning("Automated rule {RuleId} could not {Action} user {UserId}: {Code}", rule.RuleID, action.Action, ev.UserID, applied.Code);
@@ -266,9 +206,9 @@ namespace GenOnlineService.Rules
 			return applied.Ok;
 		}
 
-		private static async Task<AutomatedRuleMatch> SaveAsync(AppDbContext db, AutomatedRuleMatch match)
+		private async Task<AutomatedRuleMatch> SaveAsync(AppDbContext db, AutomatedRuleMatch match)
 		{
-			db.AutomatedRuleMatches.Add(match);
+			repository.AddMatch(db, match);
 			try
 			{
 				await db.SaveChangesAsync();

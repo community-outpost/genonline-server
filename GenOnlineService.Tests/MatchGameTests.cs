@@ -207,8 +207,8 @@ public class MatchGameTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
-		User zh = await Database.Users.Create(db, "ZeroHourPlayer");
-		User gen = await Database.Users.Create(db, "GeneralsPlayer");
+		User zh = await ProbeServices.UserRows.Create(db, "ZeroHourPlayer");
+		User gen = await ProbeServices.UserRows.Create(db, "GeneralsPlayer");
 
 		await ProbeServices.RatingRows.Save(db, zh.ID, ClientGames.ZeroHour, new EloData(1600, 1550, 10));
 		await ProbeServices.RatingRows.Save(db, zh.ID, ClientGames.Generals, new EloData(1400, 1450, 2));

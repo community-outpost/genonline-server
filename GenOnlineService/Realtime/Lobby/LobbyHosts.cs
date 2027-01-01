@@ -22,60 +22,57 @@ using System.Collections.Concurrent;
 namespace GenOnlineService.Realtime
 {
 	// Social sets of lobby hosts without a session on this copy (after a restore or a move), so the lobby list filter does not depend on the host being connected here
-	internal static class LobbyHosts
+	internal sealed class LobbyHosts(SocialSets sets)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(LobbyHosts));
-		private static readonly ConcurrentDictionary<long, UserSocialContainer> s_hosts = new();
-		private static readonly ConcurrentDictionary<long, byte> s_loading = new();
+		private readonly ConcurrentDictionary<long, UserSocialContainer> m_hosts = new();
+		private readonly ConcurrentDictionary<long, byte> m_loading = new();
 
-		public static UserSocialContainer? Of(long userID) => s_hosts.TryGetValue(userID, out UserSocialContainer? container) ? container : null;
+		public UserSocialContainer? Of(long userID) => m_hosts.TryGetValue(userID, out UserSocialContainer? container) ? container : null;
 
 		// The host's sets, null while those of a host without a session here load, after which the lobby is listed again
-		public static UserSocialContainer? For(Lobby lobby)
+		public UserSocialContainer? For(Lobby lobby, LobbyManager lobbies)
 		{
-			UserSocialContainer? session = SocialState.Of(lobby.Owner);
+			UserSocialContainer? session = sets.OfSession(lobby.Owner);
 			if (session != null)
 			{
 				// the session's sets follow every change, a kept copy of them would go stale
-				s_hosts.TryRemove(lobby.Owner, out _);
+				m_hosts.TryRemove(lobby.Owner, out _);
 				return session;
 			}
 			UserSocialContainer? container = Of(lobby.Owner);
 			if (container == null)
 			{
-				Prefetch(lobby.Owner, lobby.LobbyID);
+				Prefetch(lobby.Owner, lobby.LobbyID, lobbies);
 			}
 			return container;
 		}
 
-		public static void Prefetch(long hostID, long lobbyID)
+		public void Prefetch(long hostID, long lobbyID, LobbyManager lobbies)
 		{
-			if (SocialState.Of(hostID) != null || s_hosts.ContainsKey(hostID) || !s_loading.TryAdd(hostID, 0))
+			if (sets.OfSession(hostID) != null || m_hosts.ContainsKey(hostID) || !m_loading.TryAdd(hostID, 0))
 			{
 				return;
 			}
-			RealtimeOut.Fire(LoadAsync(hostID, lobbyID));
+			RealtimeOut.Fire(LoadAsync(hostID, lobbyID, lobbies));
 		}
 
-		private static async Task LoadAsync(long hostID, long lobbyID)
+		private async Task LoadAsync(long hostID, long lobbyID, LobbyManager lobbies)
 		{
 			try
 			{
-				IServiceProvider? services = ServiceLocator.Services;
-				if (services == null)
+				if (!await sets.LoadHostAsync(hostID, stored => m_hosts[hostID] = stored))
 				{
 					return;
 				}
-				IDbContextFactory<AppDbContext> dbFactory = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-				await LoadAsync(dbFactory, hostID);
 
 				// lobbies whose host has a session again, or that left this copy, need no sets here
-				HashSet<long> hosts = services.GetRequiredService<LobbyManager>().GetLobbies().Select(lobby => lobby.Owner).ToHashSet();
-				foreach (long userID in s_hosts.Keys)
+				HashSet<long> hosts = lobbies.GetLobbies().Select(lobby => lobby.Owner).ToHashSet();
+				foreach (long userID in m_hosts.Keys)
 				{
-					if (!hosts.Contains(userID) || SocialState.Of(userID) != null)
+					if (!hosts.Contains(userID) || sets.OfSession(userID) != null)
 					{
-						s_hosts.TryRemove(userID, out _);
+						m_hosts.TryRemove(userID, out _);
 					}
 				}
 				LobbyListPublisher.MarkDirty(lobbyID);
@@ -83,33 +80,15 @@ namespace GenOnlineService.Realtime
 			catch (Exception ex)
 			{
 				s_log.LogError(ex, "Loading the social sets of lobby host {UserId} failed", hostID);
-				s_loading.TryRemove(hostID, out _);
+				m_loading.TryRemove(hostID, out _);
 
 				// the next list flush tries the load again, so the hidden lobby does not stay hidden
 				LobbyListPublisher.MarkDirty(lobbyID);
 			}
 			finally
 			{
-				s_loading.TryRemove(hostID, out _);
+				m_loading.TryRemove(hostID, out _);
 			}
 		}
-
-		// Adds the sets only once read, a change that arrived during the read found no set to update, so the guarded reload reads again
-		internal static async Task LoadAsync(IDbContextFactory<AppDbContext> dbFactory, long hostID)
-		{
-			long before = RealtimeBlocks.Local.Sequence;
-			UserSocialContainer stored;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
-			{
-				stored = await Database.Social.SetsOf(db, hostID);
-			}
-			s_hosts[hostID] = stored;
-			if (RealtimeBlocks.Local.Sequence != before)
-			{
-				await RealtimeBlocks.Local.ReloadAsync(dbFactory, hostID);
-			}
-		}
-
-		internal static void Forget(long hostID) => s_hosts.TryRemove(hostID, out _);
 	}
 }

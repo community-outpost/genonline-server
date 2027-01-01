@@ -212,7 +212,7 @@ namespace GenOnlineService.Tests
 			{
 				Host = host;
 				Guest = host + 1;
-				Lobby = Lobby.FromLive(new LobbyLive
+				Lobby = ProbeServices.LobbyOf(new LobbyLive
 				{
 					Id = host,
 					Owner = Host,
@@ -231,7 +231,7 @@ namespace GenOnlineService.Tests
 					}).ToList()
 				});
 
-				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!;
+				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!;
 				foreach (long userID in new[] { Host, Guest })
 				{
 					UserSession session = new UserSession(userID, EUserSessionType.GameClient, "genonline_zerohour", "", "", 0, 0);
@@ -276,7 +276,7 @@ namespace GenOnlineService.Tests
 
 			public void Dispose()
 			{
-				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!;
+				var sockets = (ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!;
 				foreach ((long userID, (UserSession _, RealtimeConnection socket)) in m_players)
 				{
 					sockets[EUserSessionType.GameClient].TryRemove(new KeyValuePair<long, RealtimeConnection>(userID, socket));

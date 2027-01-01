@@ -23,7 +23,7 @@ using Discord;
 using Discord.Rest;
 using Discord.WebSocket;
 using GenOnlineService;
-using Microsoft.EntityFrameworkCore;
+using GenOnlineService.Identity;
 using System;
 using System.Collections.Generic;
 using System.Net.WebSockets;
@@ -75,7 +75,7 @@ public static class Helpers
 	}
 }
 
-public class DiscordBot
+public class DiscordBot(StaffRoleMap staffRoles, DiscordLinkService links, SessionRegistry sessions, LobbyManager lobbies, DiscordCommandRunner commands)
 {
 	private static readonly Microsoft.Extensions.Logging.ILogger s_log = AppLog.For(typeof(DiscordBot));
 
@@ -391,30 +391,11 @@ public class DiscordBot
 		m_bCommandsRegistered = true;
 	}
 
-	// The GenOnline accounts behind a Discord user, one signing in with that Discord account and one staff linked to it for the
-	// bot only, so a Discord user without either gets no staff command
-	private static async Task<List<Int64>> AccountsOf(ulong discordUserID)
-	{
-		using var scope = ServiceLocator.Services.CreateScope();
-		var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-		await using var db = await factory.CreateDbContextAsync();
-		string externUid = discordUserID.ToString();
-		List<Int64> accounts = await db.Identities.AsNoTracking()
-			.Where(i => i.Provider == IdentityProviders.Discord && i.ExternUid == externUid)
-			.Select(i => i.UserID)
-			.ToListAsync();
-		if (discordUserID <= Int64.MaxValue && await Database.DiscordBotLinks.UserOf(db, (Int64)discordUserID) is Int64 botLinked && !accounts.Contains(botLinked))
-		{
-			accounts.Add(botLinked);
-		}
-		return accounts;
-	}
-
-	private static Database.ModerationActor? ActorFor(ulong discordUserID, IEnumerable<Int64> accounts, string permission)
+	private Database.ModerationActor? ActorFor(ulong discordUserID, IEnumerable<Int64> accounts, string permission)
 	{
 		foreach (Int64 userID in accounts)
 		{
-			if (StaffRoles.HasPermission(userID, permission))
+			if (staffRoles.HasPermission(userID, permission))
 			{
 				return new Database.ModerationActor { Kind = AuditActorKinds.Discord, UserID = userID, Name = $"discord:{discordUserID}", Source = ModerationSources.Discord };
 			}
@@ -444,8 +425,8 @@ public class DiscordBot
 				CreateCooldown(command.ChannelId ?? 0, command.User);
 
 				string publicReply = sub.Name == "players"
-					? $"There are currently {GenOnlineService.Realtime.RealtimeOut.Sessions.GetNumberOfUsersOnline()} players online."
-					: $"There are currently {ServiceLocator.Services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
+					? $"There are currently {sessions.GetNumberOfUsersOnline()} players online."
+					: $"There are currently {lobbies.GetNumLobbies()} lobbies.";
 				await command.RespondAsync(publicReply, allowedMentions: AllowedMentions.None);
 				return;
 			}
@@ -457,10 +438,11 @@ public class DiscordBot
 				return;
 			}
 
-			List<Int64> accounts = await AccountsOf(command.User.Id);
+			// a Discord user without an account behind it gets no staff command
+			List<Int64> accounts = await links.AccountsOfAsync(command.User.Id);
 			if (known.Name == DiscordCommands.Help)
 			{
-				await command.RespondAsync(DiscordCommands.HelpText(m_root, permission => accounts.Any(a => StaffRoles.HasPermission(a, permission))), ephemeral: true);
+				await command.RespondAsync(DiscordCommands.HelpText(m_root, permission => accounts.Any(a => staffRoles.HasPermission(a, permission))), ephemeral: true);
 				return;
 			}
 
@@ -479,7 +461,7 @@ public class DiscordBot
 
 			// a ban or an announcement can take longer than the 3 second reply window
 			await command.DeferAsync();
-			string reply = await DiscordCommands.RunAsync(sub.Name, sub.Options, actor);
+			string reply = await commands.RunAsync(sub.Name, sub.Options, actor);
 			await command.FollowupAsync(reply, allowedMentions: AllowedMentions.None);
 		}
 		catch (Exception ex)

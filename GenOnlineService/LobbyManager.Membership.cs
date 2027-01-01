@@ -87,17 +87,17 @@ public partial class LobbyManager
 		if (session == null || session.IsRetired) return new(LobbyMembershipStatus.SessionUnavailable);
 
 		await using var db = await membershipDbFactory.CreateDbContextAsync();
-		var name = await DisplayNames.Get(db, command.UserID) ?? (String.Empty, 0);
-		var preferences = await Users.GetUserLobbyPreferences(db, command.UserID);
+		var name = await m_records.Names.Get(db, command.UserID) ?? (String.Empty, 0);
+		var preferences = await m_records.Users.GetUserLobbyPreferences(db, command.UserID);
 		if (preferences == null) return new(LobbyMembershipStatus.PreferencesUnavailable);
 		var sources = m_dictLobbies.Values.Where(source => source.GetMemberFromUserID(command.UserID) != null).ToArray();
 		// the stored blocks and friendships of the members decide with the cache, so a change made through another copy counts at once
 		long[] members = lobby.Members.Where(member => member.IsHuman()).Select(member => member.UserID).Append(lobby.Owner).Distinct().ToArray();
-		var blockers = await RealtimeBlocks.BlockersAsync(db, command.UserID, members);
-		var friends = lobby.LobbyJoinability == ELobbyJoinability.FriendsOnly ? await RealtimeBlocks.FriendsAmongAsync(db, command.UserID, members) : null;
+		var blockers = await m_records.Sets.BlockersAsync(db, command.UserID, members);
+		var friends = lobby.LobbyJoinability == ELobbyJoinability.FriendsOnly ? await m_records.Sets.FriendsAmongAsync(db, command.UserID, members) : null;
 		var status = await Lobby.TransferMemberAsync(lobby, sources, command, session, name.Name, name.Tag, preferences, blockers, friends);
 		if (status != LobbyMembershipStatus.Success) return new(status);
-		RealtimeHub.PublishPresence(command.UserID);
+		m_clients.PresenceChanged(command.UserID);
 
 		var credentials = await membershipConnections.CreateRelayCredentialsAsync(command.UserID);
 		return new(status, credentials.Username, credentials.Token);
@@ -157,7 +157,7 @@ public partial class LobbyManager
 		finally
 		{
 			membershipConnections.GetSession(userID, sessionType)?.UpdateSessionLobbyID(-1);
-			RealtimeHub.PublishPresence(userID);
+			m_clients.PresenceChanged(userID);
 		}
 		// Match-history membership is owned by the match-history service.
 	}

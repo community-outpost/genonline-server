@@ -35,7 +35,7 @@ namespace GenOnlineService.Identity
 			{
 				return nameFailure.Code == ErrorCodes.NameLength ? ErrorNameLength : ErrorNameInvalid;
 			}
-			return ProfileActions.ReservedNameRefusal(name) != null ? ErrorNameReserved : null;
+			return ProfileActions.ReservedNameRefusal(m_textRules.Current, name) != null ? ErrorNameReserved : null;
 		}
 
 		// The account has no password and no address: its first passkey is registered right after, while it is signed in.

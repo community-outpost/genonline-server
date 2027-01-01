@@ -58,8 +58,11 @@ namespace GenOnlineService
 			+ "  GenOnlineService realtime status\n"
 			+ "  GenOnlineService realtime handover";
 
+		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
 		private static readonly ChatRepository s_messages = new();
 		private static readonly ReportRepository s_reports = new();
+		private static readonly AuditRepository s_audit = new();
+		private static readonly ConnectionReportRepository s_connections = new(s_audit);
 
 		private const int MaximumBanDays = 36500;
 		private const int ReportListLimit = 200;
@@ -170,6 +173,8 @@ namespace GenOnlineService
 			}
 		}
 
+		private static readonly RoleRepository s_roles = new RoleRepository(new StaffRoleMap());
+
 		public static Task<int> RunRoles(string[] args) => Run(async () =>
 		{
 			Arguments parsed = Parse(args, RolesUsage, "--reason", "--by");
@@ -179,8 +184,8 @@ namespace GenOnlineService
 			{
 				await using AppDbContext db = await OpenDatabase();
 				List<UserRole> rows = parsed.Positional.Count == 2
-					? await Database.Moderation.GetRoles(db, ParseUserID(parsed.Positional[1]))
-					: (await Database.Moderation.GetAllRoles(db)).OrderBy(r => r.UserID).ThenBy(r => r.Role).ToList();
+					? await s_roles.Of(db, ParseUserID(parsed.Positional[1]))
+					: (await s_roles.All(db)).OrderBy(r => r.UserID).ThenBy(r => r.Role).ToList();
 
 				if (rows.Count == 0)
 				{
@@ -205,7 +210,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 
-				RoleCatalog catalog = await Database.StoredRoles.LoadCatalogAsync(db);
+				RoleCatalog catalog = await s_roles.LoadCatalogAsync(db);
 				if (!catalog.IsKnown(role))
 				{
 					throw new CliException($"Unknown role {role}. Known roles: {string.Join(", ", catalog.Assignable.Select(r => r.Name))}.");
@@ -215,12 +220,12 @@ namespace GenOnlineService
 
 				if (verb == "grant")
 				{
-					bool granted = await Database.Moderation.GrantRole(db, userID, role, AuthoritySources.Local, reason, actor);
+					bool granted = await s_roles.Grant(db, userID, role, AuthoritySources.Local, reason, actor);
 					Console.WriteLine(granted ? $"Granted {role} to user {userID}." : $"User {userID} already has {role}, nothing changed.");
 				}
 				else
 				{
-					bool revoked = await Database.Moderation.RevokeRole(db, userID, role, AuthoritySources.Local, reason, actor);
+					bool revoked = await s_roles.Revoke(db, userID, role, AuthoritySources.Local, reason, actor);
 					Console.WriteLine(revoked ? $"Revoked {role} from user {userID}." : $"User {userID} does not have {role}, nothing changed.");
 				}
 
@@ -292,7 +297,7 @@ namespace GenOnlineService
 				await RequireUser(db, userID);
 				DateTime now = DateTime.UtcNow;
 
-				List<Sanction> sanctions = await Database.Moderation.GetSanctions(db, userID, activeOnly: false);
+				List<Sanction> sanctions = await s_sanctions.GetSanctions(db, userID, activeOnly: false);
 				if (sanctions.Count == 0)
 				{
 					Console.WriteLine("No sanctions.");
@@ -332,7 +337,7 @@ namespace GenOnlineService
 
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, userID);
-				Sanction ban = await Database.Moderation.AddSanction(db, userID, SanctionTypes.Ban, reason, expiresAt, actor);
+				Sanction ban = await s_sanctions.AddSanction(db, userID, SanctionTypes.Ban, reason, expiresAt, actor);
 				Console.WriteLine(expiresAt == null ? $"Banned user {userID} permanently (ban #{ban.ID})." : $"Banned user {userID} until {expiresAt:yyyy-MM-dd HH:mm} UTC (ban #{ban.ID}).");
 				return 0;
 			}
@@ -341,7 +346,7 @@ namespace GenOnlineService
 				string reason = ParseReason(parsed, required: false);
 				await using AppDbContext db = await OpenDatabase();
 				await RequireUser(db, userID);
-				int revoked = await Database.Moderation.LiftActiveSanctions(db, userID, SanctionTypes.Ban, reason, actor);
+				int revoked = await s_sanctions.LiftActiveSanctions(db, userID, SanctionTypes.Ban, reason, actor);
 				Console.WriteLine(revoked > 0 ? $"Revoked {revoked} active ban(s) for user {userID}." : $"User {userID} has no active ban, nothing changed.");
 
 				return 0;
@@ -419,7 +424,7 @@ namespace GenOnlineService
 				PlayerReport report = await s_reports.GetReport(db, reportID) ?? throw new CliException($"Report {reportID} does not exist.");
 
 				// reading a report shows chat, so every read is logged before anything is printed
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ReportView, AuditTargetKinds.Report, reportID, null, new { message_id = report.MessageID, reported_user_id = report.ReportedUserID });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.ReportView, AuditTargetKinds.Report, reportID, null, new { message_id = report.MessageID, reported_user_id = report.ReportedUserID });
 
 				string resolved = report.ResolvedAt == null ? String.Empty : $" {report.ResolvedAt:yyyy-MM-dd HH:mm} UTC by {Who(report.ResolvedByKind, report.ResolvedByID)} ({report.ResolutionNote})";
 				Console.WriteLine($"report {report.ID}  {report.Status}{resolved}  {Subject(report)}  by user {report.ReporterID}  {report.CreatedAt:yyyy-MM-dd HH:mm} UTC  {report.Reason}");
@@ -468,7 +473,7 @@ namespace GenOnlineService
 					return 0;
 				}
 
-				await Database.Moderation.LogAction(db, actor, ModerationActions.ReportClose, AuditTargetKinds.Report, reportID, reason, new { status });
+				await s_audit.LogAction(db, actor, ModerationActions.ReportClose, AuditTargetKinds.Report, reportID, reason, new { status });
 				Console.WriteLine($"Resolved report {reportID} as {status}.");
 				return 0;
 			}
@@ -492,7 +497,7 @@ namespace GenOnlineService
 				ChatMessage message = await s_messages.GetMessage(db, messageID) ?? throw new CliException($"Message {messageID} does not exist.");
 
 				// the audit row is written first and a failed write stops the lookup
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.MessageLookup, AuditTargetKinds.Message, messageID, reason, new { kind = message.Kind });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.MessageLookup, AuditTargetKinds.Message, messageID, reason, new { kind = message.Kind });
 				Console.WriteLine(Describe(message));
 				return 0;
 			}
@@ -500,7 +505,7 @@ namespace GenOnlineService
 			if (verb == "purge" && parsed.Positional.Count == 1)
 			{
 				await using AppDbContext db = await OpenDatabase();
-				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository(), new MatchEventRepository()).PurgeAsync(db, DateTime.UtcNow);
+				ChatPurgeCounts counts = await new ChatRetention(s_messages, s_reports, new GroupRepository(), new FeedbackRepository(), new MatchEventRepository(), s_connections).PurgeAsync(db, DateTime.UtcNow);
 				Console.WriteLine($"Purged {counts.Messages} message(s), {counts.ReadMarkers} read marker(s), {counts.Reports} closed report(s) and {counts.ConnectionReports} connection report(s).");
 				return 0;
 			}
@@ -524,11 +529,11 @@ namespace GenOnlineService
 				await RequireUser(db, actor.UserID!.Value);
 
 				string targetKind = verb == "player" ? AuditTargetKinds.User : AuditTargetKinds.Lobby;
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, id, reason, new { by = verb });
+				await s_audit.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, id, reason, new { by = verb });
 
 				List<ConnectionReport> rows = verb == "player"
-					? await Database.ConnectionReports.GetByPlayer(db, id)
-					: await Database.ConnectionReports.GetByLobby(db, id);
+					? await s_connections.GetByPlayer(db, id)
+					: await s_connections.GetByLobby(db, id);
 
 				if (rows.Count == 0)
 				{
@@ -585,15 +590,16 @@ namespace GenOnlineService
 			}
 
 			await using AppDbContext db = await OpenDatabase();
-			RealtimeLease before = await Database.Lease.Read(db) ?? throw new CliException("realtime_lease has no row.");
-			DateTime now = await Database.Lease.DatabaseNow(db);
+			GenOnlineService.Failover.LeaseRepository leases = new();
+			RealtimeLease before = await leases.Read(db) ?? throw new CliException("realtime_lease has no row.");
+			DateTime now = await leases.DatabaseNow(db);
 			if (verb == "status")
 			{
 				Console.WriteLine(DescribeLease(before, now));
 				return 0;
 			}
 
-			if (!await Database.Lease.RequestHandover(db))
+			if (!await leases.RequestHandover(db))
 			{
 				Console.Error.WriteLine("No handover: it needs a live lease holder and a live standby.");
 				Console.Error.WriteLine(DescribeLease(before, now));
@@ -609,7 +615,7 @@ namespace GenOnlineService
 			while (DateTime.UtcNow < until)
 			{
 				await Task.Delay(250);
-				RealtimeLease? current = await Database.Lease.Read(db);
+				RealtimeLease? current = await leases.Read(db);
 				if (current == null || current.Epoch == before.Epoch)
 				{
 					continue;

@@ -66,7 +66,7 @@ public class PlayerListTests
 		http.Request.Path = "/api/v1/players";
 		http.Request.QueryString = new QueryString(query);
 		// the name search reads the database, which no call of these tests reaches
-		PlayerListController controller = new PlayerListController(null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id), SessionRegistry.Shared) { ControllerContext = new ControllerContext { HttpContext = http } };
+		PlayerListController controller = new PlayerListController(ProbeServices.Cards, null!, id => lobbies.FirstOrDefault(lobby => lobby.LobbyID == id), ProbeServices.Sessions) { ControllerContext = new ControllerContext { HttpContext = http } };
 		JsonResult result = Assert.IsType<JsonResult>(await controller.List());
 		string json = JsonSerializer.Serialize(result.Value, ApiResults.Json);
 		return new Answer(result.StatusCode ?? 200, JsonDocument.Parse(json).RootElement, json, http.Response.Headers, result.Value);
@@ -76,9 +76,9 @@ public class PlayerListTests
 
 	private static string[] KeysOf(JsonElement player) => player.EnumerateObject().Select(property => property.Name).ToArray();
 
-	private static UserSession GameSessionOf(long userID) => SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
+	private static UserSession GameSessionOf(long userID) => ProbeServices.Sessions.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 
-	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => Lobby.FromLive(new LobbyLive
+	private static Lobby LobbyOf(long id, long member, string name, ELobbyState state, ELobbyType type = ELobbyType.CustomGame, ELobbyJoinability joinability = ELobbyJoinability.Public) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = id,
 		Owner = member,
@@ -96,7 +96,7 @@ public class PlayerListTests
 		}).ToList()
 	});
 
-	private static Member SomeMember(long userID) => RealtimeMembers.Of(userID, "Someone", ClientType.Game, 7);
+	private static Member SomeMember(long userID) => ProbeServices.Cards.Of(userID, "Someone", ClientType.Game, 7);
 
 	[Fact]
 	public void PlayersReadIsAMachinePermissionGrantedOverHttp()
@@ -182,6 +182,7 @@ public class PlayerListTests
 		services.AddLogging();
 		services.AddApiAuthentication(signInCookie: false);
 		services.AddAuthorization();
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		IAuthorizationService authorization = provider.GetRequiredService<IAuthorizationService>();
 
@@ -271,7 +272,7 @@ public class PlayerListTests
 		Assert.IsType<PlayerListResponse>(answer.Value);
 		string expected = JsonSerializer.Serialize(new PlayerListResponse
 		{
-			Players = [RealtimeMembers.Of(9311, "Zqsessiona", ClientType.Game, 1), RealtimeMembers.Of(9312, "Zqsessionb", ClientType.Game, 1)]
+			Players = [ProbeServices.Cards.Of(9311, "Zqsessiona", ClientType.Game, 1), ProbeServices.Cards.Of(9312, "Zqsessionb", ClientType.Game, 1)]
 		}, ApiResults.Json);
 		Assert.Equal(expected, answer.Json);
 		Assert.Equal("{\"players\":[{\"id\":9311,\"name\":\"Zqsessiona\",\"tag\":\"0001\",\"badges\":[],\"client\":\"game\"},{\"id\":9312,\"name\":\"Zqsessionb\",\"tag\":\"0001\",\"badges\":[],\"client\":\"game\"}]}", answer.Json);
@@ -282,7 +283,7 @@ public class PlayerListTests
 	{
 		using IDisposable seen = AgreementGateTests.Connected(9321, "Zqghosta");
 		using IDisposable hidden = AgreementGateTests.Connected(9322, "Zqghostb");
-		SessionRegistry.Shared.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
+		ProbeServices.Sessions.GetSharedDataForUser(9322)!.PresenceStatus = PresenceStatus.Invisible;
 
 		foreach (ClaimsPrincipal caller in new[] { s_playersRead, Session() })
 		{
@@ -507,7 +508,7 @@ public class PlayerListTests
 	[Fact]
 	public void TheTokenViewKeepsEveryFieldOfTheMember()
 	{
-		Member member = RealtimeMembers.Of(9357, "Someone", ClientType.Launcher, 42) with { Clan = new ClanRef { Id = 5, Tag = "GO" }, Badges = ["admin"] };
+		Member member = ProbeServices.Cards.Of(9357, "Someone", ClientType.Launcher, 42) with { Clan = new ClanRef { Id = 5, Tag = "GO" }, Badges = ["admin"] };
 		UserSession session = new UserSession(9357, EUserSessionType.GameLauncher, "genonline_launcher", "", "", 0, 0);
 
 		JsonElement view = JsonSerializer.SerializeToElement(OnlinePlayers.ViewOf(member, [session], _ => null), ApiResults.Json);
@@ -559,7 +560,7 @@ public class PlayerListTests
 		public Host(params Lobby[] lobbies)
 		{
 			IConfiguration configuration = new ConfigurationBuilder().Build();
-			LobbyManager lobbyManager = new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings);
+			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 			var held = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobbyManager)!;
 			foreach (Lobby lobby in lobbies)
 			{
@@ -575,13 +576,15 @@ public class PlayerListTests
 			services.AddSingleton<IWebHostEnvironment>(new TestEnvironment());
 			services.AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
 			services.AddSingleton<IDbContextFactory<AppDbContext>>(new NoDatabase());
-			services.AddIntegrations();
+			services.AddSingleton(ProbeServices.StaffRoleMap);
+		services.AddIntegrations();
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(services);
 			services.AddSingleton(lobbyManager);
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
-			services.AddSingleton(SessionRegistry.Shared);
-			services.AddSingleton(MatchmakingQueue.Shared);
+			services.AddSingleton(ProbeServices.Sessions);
+			services.AddSingleton<PlayerPresence>();
+			services.AddSingleton(ProbeServices.Queue);
 			services.AddControllers().AddApplicationPart(typeof(PlayerListController).Assembly);
 			services.AddAuthorization(AuthPolicies.Register);
 			services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();

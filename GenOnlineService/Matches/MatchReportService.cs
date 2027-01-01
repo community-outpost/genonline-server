@@ -27,7 +27,7 @@ namespace GenOnlineService
 {
 	// What a player reports about a match: the result and what the game saw happen. Who may report comes from the stored roster
 	public sealed class MatchReportService(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbies, SessionRegistry sessions, MatchRepository matches,
-		MatchFileRepository files, MatchEventRepository events, MatchFileService uploads)
+		MatchFileRepository files, MatchEventRepository events, MatchFileService uploads, Flags.FlagCatalog flags, Rules.RuleEvents ruleEvents)
 	{
 		// Answers kept so a repeated result with the same body gets the same upload targets
 		private readonly ConcurrentDictionary<(long MatchID, long UserID), (string Body, MatchResultResponse Answer, DateTime At)> m_answers = new();
@@ -95,9 +95,9 @@ namespace GenOnlineService
 
 			DateTime? urlExpiry = S3CredentialManager.UrlExpiry();
 			MatchResultResponse answer = await MatchActions.BuildAnswerAsync(
-				(fileType, screenshotType) => S3CredentialManager.GetUploadTarget(fileType, screenshotType, matchID, me, slotIndexInLobby, lobbyCreationTime),
-				MatchActions.WantsStatsURL(GenOnlineService.Flags.FlagCatalog.Get(MatchActions.StatsUploadFlag, true), request),
-				GenOnlineService.Flags.FlagCatalog.Get(MatchActions.ReplayUploadFlag, true),
+				(fileType, screenshotType) => uploads.IssueAsync(fileType, screenshotType, matchID, me, slotIndexInLobby, lobbyCreationTime),
+				MatchActions.WantsStatsURL(flags.Get(MatchActions.StatsUploadFlag, true), request),
+				flags.Get(MatchActions.ReplayUploadFlag, true),
 				urlExpiry,
 				!loadScreenUploaded);
 
@@ -119,7 +119,7 @@ namespace GenOnlineService
 			// A resend of the same outcome is not counted again
 			if (outcomeChanged)
 			{
-				GenOnlineService.Rules.RuleRunner.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.MatchResult, me, null,
+				ruleEvents.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.MatchResult, me, null,
 					(GenOnlineService.Rules.RuleEventFields.MatchId, matchIDValue), (GenOnlineService.Rules.RuleEventFields.Won, request.Won),
 					(GenOnlineService.Rules.RuleEventFields.Desynced, request.Desynced), (GenOnlineService.Rules.RuleEventFields.DurationS, (long)request.DurationS)));
 			}

@@ -22,7 +22,6 @@ using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
@@ -114,25 +113,6 @@ namespace GenOnlineService.Rules
 	public static class RuleBreakerActors
 	{
 		public const string Prefix = "rule:";
-	}
-
-	public static class RuleActorPlayers
-	{
-		private const string UserPrefix = "user:";
-
-		public static long? UserIDOf(string? actor) =>
-			actor != null && actor.StartsWith(UserPrefix, StringComparison.Ordinal) && Int64.TryParse(actor.AsSpan(UserPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) ? id : null;
-
-		public static async Task<Dictionary<string, Member>> OfAsync(AppDbContext db, IEnumerable<string?> actors)
-		{
-			Dictionary<string, long> ids = actors.Distinct().Select(a => (Actor: a, ID: UserIDOf(a))).Where(a => a.ID != null).ToDictionary(a => a.Actor!, a => a.ID!.Value, StringComparer.Ordinal);
-			if (ids.Count == 0)
-			{
-				return new Dictionary<string, Member>(StringComparer.Ordinal);
-			}
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, ids.Values.Distinct());
-			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => RealtimeMembers.StaffOf(a.Value, names), StringComparer.Ordinal);
-		}
 	}
 
 	public sealed record RuleListResponse
@@ -242,11 +222,15 @@ namespace GenOnlineService.Rules
 	[RequirePermission(Permissions.RulesManage)]
 	public sealed class RulesController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly RuleService m_rules;
+		private readonly RuleReadService m_reads;
+		private readonly RuleSweeps m_sweeps;
 
-		public RulesController(IDbContextFactory<AppDbContext> dbFactory)
+		public RulesController(RuleService rules, RuleReadService reads, RuleSweeps sweeps)
 		{
-			m_dbFactory = dbFactory;
+			m_rules = rules;
+			m_reads = reads;
+			m_sweeps = sweeps;
 		}
 
 		[EndpointSummary("Lists the automated rules, or the archived ones.")]
@@ -254,12 +238,7 @@ namespace GenOnlineService.Rules
 		[HttpGet("~/api/v1/rules")]
 		public async Task<IActionResult> List([FromQuery] bool archived = false)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			List<AutomatedRule> rules = await RuleStore.ListAsync(db, archived);
-			Dictionary<long, string> triggers = await TriggersOf(db, rules);
-			Dictionary<long, DateTime> lastMatches = await LastMatchesOf(db, rules.Select(r => r.ID).ToList());
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, rules.SelectMany(r => new[] { r.CreatedBy, r.UpdatedBy }));
-			return RestResults.Ok(new RuleListResponse { Rules = rules.Select(r => RuleView.Of(r, triggers.GetValueOrDefault(r.ID, ""), lastMatches.TryGetValue(r.ID, out DateTime last) ? last : null, players)).ToList() });
+			return RestResults.Ok(await m_reads.ListAsync(archived));
 		}
 
 		[EndpointSummary("Reads a rule with the document of its current version and every version.")]
@@ -267,8 +246,7 @@ namespace GenOnlineService.Rules
 		[HttpGet("~/api/v1/rules/{id:long}")]
 		public async Task<IActionResult> Get(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await DetailAsync(db, id) is RuleDetailResponse detail ? RestResults.Ok(detail) : RestResults.NotFound("rule");
+			return await m_reads.DetailAsync(id) is RuleDetailResponse detail ? RestResults.Ok(detail) : RestResults.NotFound("rule");
 		}
 
 		[EndpointSummary("Reads one version of a rule with its document.")]
@@ -276,13 +254,7 @@ namespace GenOnlineService.Rules
 		[HttpGet("~/api/v1/rules/{id:long}/versions/{number:int}")]
 		public async Task<IActionResult> GetVersion(long id, int number)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			AutomatedRuleVersion? version = await RuleStore.GetVersionAsync(db, id, number);
-			if (version == null)
-			{
-				return RestResults.NotFound("version");
-			}
-			return RestResults.Ok(RuleVersionView.Of(version, document: true, await RuleActorPlayers.OfAsync(db, [version.CreatedBy])));
+			return await m_reads.VersionAsync(id, number) is RuleVersionView version ? RestResults.Ok(version) : RestResults.NotFound("version");
 		}
 
 		[EndpointSummary("Creates a rule with its first version after the document validates.")]
@@ -291,13 +263,12 @@ namespace GenOnlineService.Rules
 		[HttpPost("~/api/v1/rules")]
 		public async Task<IActionResult> Create([FromBody] JsonElement body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<AutomatedRule> created = await RuleStore.CreateAsync(db, CallerActors.Of(User), Text(body, "name"), Text(body, "description"), Text(body, "mode"), Flag(body, "enabled"), DocumentOf(body), Text(body, "comment"));
+			Result<AutomatedRule> created = await m_rules.CreateAsync(CallerActors.Of(User), Text(body, "name"), Text(body, "description"), Text(body, "mode"), Flag(body, "enabled"), DocumentOf(body), Text(body, "comment"));
 			if (!created.Ok)
 			{
 				return RestResults.Fail(new Failure(created.Code!, created.Params!));
 			}
-			return RestResults.Created((await DetailAsync(db, created.Data!.ID))!);
+			return RestResults.Created((await m_reads.DetailAsync(created.Data!.ID))!);
 		}
 
 		[EndpointSummary("Saves a new version of a rule after the document validates.")]
@@ -307,13 +278,12 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> SaveVersion(long id, [FromBody] JsonElement body)
 		{
 			int? baseVersion = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("base_version", out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : null;
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<AutomatedRuleVersion> saved = await RuleStore.SaveVersionAsync(db, CallerActors.Of(User), id, DocumentOf(body), Text(body, "comment"), baseVersion);
+			Result<AutomatedRuleVersion> saved = await m_rules.SaveVersionAsync(CallerActors.Of(User), id, DocumentOf(body), Text(body, "comment"), baseVersion);
 			if (!saved.Ok)
 			{
 				return RestResults.Fail(new Failure(saved.Code!, saved.Params!));
 			}
-			return RestResults.Created((await DetailAsync(db, id))!);
+			return RestResults.Created((await m_reads.DetailAsync(id))!);
 		}
 
 		[EndpointSummary("Changes the name, description, mode or enabled state of a rule.")]
@@ -322,8 +292,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> Update(long id, [FromBody] RuleUpdateRequest? body)
 		{
 			body ??= new RuleUpdateRequest();
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.UpdateAsync(db, CallerActors.Of(User), id, body.Name, body.Description, body.Mode, body.Enabled));
+			return await ViewResultAsync(await m_rules.UpdateAsync(CallerActors.Of(User), id, body.Name, body.Description, body.Mode, body.Enabled));
 		}
 
 		[EndpointSummary("Archives a rule, so it never runs and leaves the list.")]
@@ -331,8 +300,7 @@ namespace GenOnlineService.Rules
 		[HttpPost("~/api/v1/rules/{id:long}/archive")]
 		public async Task<IActionResult> Archive(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.ArchiveAsync(db, CallerActors.Of(User), id, archive: true));
+			return await ViewResultAsync(await m_rules.ArchiveAsync(CallerActors.Of(User), id, archive: true));
 		}
 
 		[EndpointSummary("Restores an archived rule as it was.")]
@@ -340,8 +308,7 @@ namespace GenOnlineService.Rules
 		[HttpPost("~/api/v1/rules/{id:long}/restore")]
 		public async Task<IActionResult> Restore(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return await ViewResultAsync(db, await RuleStore.ArchiveAsync(db, CallerActors.Of(User), id, archive: false));
+			return await ViewResultAsync(await m_rules.ArchiveAsync(CallerActors.Of(User), id, archive: false));
 		}
 
 		[EndpointSummary("Deletes a rule for good with its versions and recorded matches.")]
@@ -350,8 +317,7 @@ namespace GenOnlineService.Rules
 		[HttpDelete("~/api/v1/rules/{id:long}")]
 		public async Task<IActionResult> Delete(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return ApiResults.NoContent(await RuleStore.DeleteAsync(db, CallerActors.Of(User), id));
+			return ApiResults.NoContent(await m_rules.DeleteAsync(CallerActors.Of(User), id));
 		}
 
 		[EndpointSummary("Checks a rule document without saving it and lists every problem.")]
@@ -389,39 +355,9 @@ namespace GenOnlineService.Rules
 		[HttpPost("~/api/v1/rules/preview")]
 		public async Task<IActionResult> Preview([FromBody] JsonElement body, CancellationToken cancellationToken)
 		{
-			if (RuleRunner.Environment is not RuleEnvironment environment)
-			{
-				return RestResults.Fail(RestCodes.ServiceUnavailable);
-			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 			long? ruleID = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("rule_id", out JsonElement idValue) && idValue.ValueKind == JsonValueKind.Number && idValue.TryGetInt64(out long parsed) ? parsed : null;
-			string? json = DocumentOf(body);
-			if (json == null && ruleID != null)
-			{
-				AutomatedRule? rule = await RuleStore.GetAsync(db, ruleID.Value);
-				if (rule == null)
-				{
-					return RestResults.NotFound("rule");
-				}
-				json = (await RuleStore.GetVersionAsync(db, rule.ID, rule.CurrentVersion))!.Document;
-			}
-			(RuleDocument? document, List<RuleProblem> problems) = RuleDocuments.Parse(json);
-			if (document == null)
-			{
-				return RestResults.Fail(RuleStore.Refused(problems));
-			}
-
-			RulePreviewResult result = await RulePreview.RunAsync(environment, document, cancellationToken);
-			await Database.Moderation.AddAuditEntry(db, CallerActors.Of(User), RuleAudit.Preview, RuleAudit.TargetKind, ruleID, null, new { trigger = RuleDocuments.TriggerOf(document), scanned = result.Scanned, matched = result.Matched });
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, result.Players.Select(p => p.UserID));
-			return RestResults.Ok(new RulePreviewResponse
-			{
-				Scanned = result.Scanned,
-				Matched = result.Matched,
-				Complete = result.Complete,
-				TimedOut = result.TimedOut,
-				Players = result.Players.Select(p => new RulePreviewPlayer { Player = RealtimeMembers.StaffOf(p.UserID, names), Actions = p.Actions, Facts = JsonDocument.Parse(p.Facts).RootElement.Clone() }).ToList()
-			});
+			Result<RulePreviewResponse> preview = await m_reads.PreviewAsync(CallerActors.Of(User), ruleID, DocumentOf(body), cancellationToken);
+			return preview.Ok ? RestResults.Ok(preview.Data!) : RestResults.Fail(new Failure(preview.Code!, preview.Params!));
 		}
 
 		[EndpointSummary("Starts a sweep of a rule's current version over every player, on the copy that holds the realtime lease.")]
@@ -429,12 +365,7 @@ namespace GenOnlineService.Rules
 		[HttpPost("~/api/v1/rules/{id:long}/sweep")]
 		public async Task<IActionResult> StartSweep(long id)
 		{
-			if (RuleRunner.Environment is not RuleEnvironment environment)
-			{
-				return RestResults.Fail(RestCodes.ServiceUnavailable);
-			}
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<RuleSweepProgress> started = await RuleSweeps.StartAsync(environment, db, CallerActors.Of(User), id);
+			Result<RuleSweepProgress> started = await m_sweeps.StartAsync(CallerActors.Of(User), id);
 			return started.Ok ? RestResults.Created(RuleSweepView.Of(started.Data!)) : RestResults.Fail(new Failure(started.Code!, started.Params!));
 		}
 
@@ -443,7 +374,7 @@ namespace GenOnlineService.Rules
 		[HttpGet("~/api/v1/rules/{id:long}/sweep")]
 		public IActionResult GetSweep(long id)
 		{
-			return RuleSweeps.Get(id) is RuleSweepProgress progress ? RestResults.Ok(RuleSweepView.Of(progress)) : RestResults.NotFound("sweep");
+			return m_sweeps.Get(id) is RuleSweepProgress progress ? RestResults.Ok(RuleSweepView.Of(progress)) : RestResults.NotFound("sweep");
 		}
 
 		[EndpointSummary("Cancels the running sweep of a rule.")]
@@ -451,62 +382,13 @@ namespace GenOnlineService.Rules
 		[HttpDelete("~/api/v1/rules/{id:long}/sweep")]
 		public async Task<IActionResult> CancelSweep(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<RuleSweepProgress> cancelled = await RuleSweeps.CancelAsync(db, CallerActors.Of(User), id);
+			Result<RuleSweepProgress> cancelled = await m_sweeps.CancelAsync(CallerActors.Of(User), id);
 			return cancelled.Ok ? RestResults.Ok(RuleSweepView.Of(cancelled.Data!)) : RestResults.Fail(new Failure(cancelled.Code!, cancelled.Params!));
 		}
 
-		private static async Task<IActionResult> ViewResultAsync(AppDbContext db, Result<AutomatedRule> result)
+		private async Task<IActionResult> ViewResultAsync(Result<AutomatedRule> result)
 		{
-			if (!result.Ok)
-			{
-				return RestResults.Fail(new Failure(result.Code!, result.Params!));
-			}
-			Dictionary<long, DateTime> lastMatches = await LastMatchesOf(db, [result.Data!.ID]);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, [result.Data!.CreatedBy, result.Data!.UpdatedBy]);
-			return RestResults.Ok(RuleView.Of(result.Data!, TriggerOfVersion(db, result.Data!), lastMatches.TryGetValue(result.Data!.ID, out DateTime last) ? last : null, players));
-		}
-
-		private static async Task<Dictionary<long, DateTime>> LastMatchesOf(AppDbContext db, List<long> ids)
-		{
-			var rows = await db.AutomatedRuleMatches.AsNoTracking().Where(m => ids.Contains(m.RuleID))
-				.GroupBy(m => m.RuleID).Select(g => new { RuleID = g.Key, Last = g.Max(m => m.MatchedAt) }).ToListAsync();
-			return rows.ToDictionary(r => r.RuleID, r => r.Last);
-		}
-
-		private static string TriggerOfVersion(AppDbContext db, AutomatedRule rule)
-		{
-			string? json = db.AutomatedRuleVersions.AsNoTracking().Where(v => v.RuleID == rule.ID && v.Number == rule.CurrentVersion).Select(v => v.Document).FirstOrDefault();
-			return json == null ? "" : RuleDocuments.TriggerOf(RuleDocuments.Deserialize(json));
-		}
-
-		private static async Task<Dictionary<long, string>> TriggersOf(AppDbContext db, List<AutomatedRule> rules)
-		{
-			List<long> ids = rules.Select(r => r.ID).ToList();
-			var documents = await db.AutomatedRuleVersions.AsNoTracking()
-				.Where(v => ids.Contains(v.RuleID))
-				.Join(db.AutomatedRules.AsNoTracking(), v => new { v.RuleID, v.Number }, r => new { RuleID = r.ID, Number = r.CurrentVersion }, (v, r) => new { v.RuleID, v.Document })
-				.ToListAsync();
-			return documents.ToDictionary(d => d.RuleID, d => RuleDocuments.TriggerOf(RuleDocuments.Deserialize(d.Document)));
-		}
-
-		private static async Task<RuleDetailResponse?> DetailAsync(AppDbContext db, long id)
-		{
-			AutomatedRule? rule = await RuleStore.GetAsync(db, id);
-			if (rule == null)
-			{
-				return null;
-			}
-			AutomatedRuleVersion current = (await RuleStore.GetVersionAsync(db, id, rule.CurrentVersion))!;
-			RuleDocument document = RuleDocuments.Deserialize(current.Document);
-			List<AutomatedRuleVersion> versions = await RuleStore.VersionsAsync(db, id);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, versions.Select(v => v.CreatedBy).Append(rule.CreatedBy).Append(rule.UpdatedBy));
-			return new RuleDetailResponse
-			{
-				Rule = RuleView.Of(rule, RuleDocuments.TriggerOf(document), (await LastMatchesOf(db, [id])).TryGetValue(id, out DateTime last) ? last : null, players),
-				Document = document,
-				Versions = versions.Select(v => RuleVersionView.Of(v, document: false, players)).ToList()
-			};
+			return result.Ok ? RestResults.Ok(await m_reads.ViewAsync(result.Data!)) : RestResults.Fail(new Failure(result.Code!, result.Params!));
 		}
 
 		private static string? Text(JsonElement body, string name) =>

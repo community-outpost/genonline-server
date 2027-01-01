@@ -226,7 +226,7 @@ public class AppealsProbeTests
 		Assert.Equal(200, status);
 		Assert.Equal("lifted", decided.GetProperty("status").GetString());
 		Assert.Equal("first offence", decided.GetProperty("decision_reason").GetString());
-		Assert.NotNull((await Database.Moderation.GetSanction(db, ban.ID))!.LiftedAt);
+		Assert.NotNull((await ProbeServices.SanctionRows.GetSanction(db, ban.ID))!.LiftedAt);
 
 		Assert.Equal(409, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "uphold", Reason = "no" }, Permissions.AppealsReview).Decide(banAppeal)).Status);
 		Assert.Equal("lifted", (await ProbeServices.AppealRows.Get(db, banAppeal))!.Status);
@@ -237,10 +237,10 @@ public class AppealsProbeTests
 		Assert.Equal(400, Read(await StaffSide(probe, later, Permissions.AppealsReview, Permissions.ModerationMute).Decide(muteAppeal)).Status);
 		DateTime sooner = DateTime.UtcNow.AddDays(1);
 		Assert.Equal(200, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "shorten", Reason = "r", ExpiresAt = sooner }, Permissions.AppealsReview, Permissions.ModerationMute).Decide(muteAppeal)).Status);
-		Assert.True(Math.Abs(((await Database.Moderation.GetSanction(db, mute.ID))!.ExpiresAt!.Value - sooner).TotalSeconds) < 1);
+		Assert.True(Math.Abs(((await ProbeServices.SanctionRows.GetSanction(db, mute.ID))!.ExpiresAt!.Value - sooner).TotalSeconds) < 1);
 
 		Assert.Equal(200, Read(await StaffSide(probe, new DecideAppealRequest { Decision = "uphold", Reason = "stands" }, Permissions.AppealsReview).Decide(heldAppeal)).Status);
-		Assert.Null((await Database.Moderation.GetSanction(db, held.ID))!.LiftedAt);
+		Assert.Null((await ProbeServices.SanctionRows.GetSanction(db, held.ID))!.LiftedAt);
 
 		Assert.Equal(3, await db.AuditLog.CountAsync(e => e.Action == ModerationActions.AppealDecide));
 		(_, JsonElement mine) = Read(await PlayerSide(probe, Player).List());
@@ -305,7 +305,7 @@ public class AppealsProbeTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		await Database.Moderation.PurgeExpired(db, now);
+		await ProbeServices.SanctionRows.PurgeExpired(db, now);
 
 		Appeal kept = Assert.Single(await db.Appeals.ToListAsync());
 		Assert.Equal(recent.ID, kept.SanctionID);

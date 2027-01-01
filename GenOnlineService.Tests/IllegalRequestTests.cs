@@ -10,7 +10,7 @@ namespace GenOnlineService.Tests
 {
 	public class IllegalRequestTests
 	{
-		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, ELobbyState state = ELobbyState.GAME_SETUP) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(ELobbyType type = ELobbyType.CustomGame, ELobbyState state = ELobbyState.GAME_SETUP) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,
@@ -105,15 +105,15 @@ namespace GenOnlineService.Tests
 			Lobby lobby = NewLobby();
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True(await new AntiCheatRepository().FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "UpdateSlots", "slot edit of 1 slots: color", DateTime.UtcNow)));
+				Assert.True(await new AntiCheatRepository(ProbeServices.RuleEvents).FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "UpdateSlots", "slot edit of 1 slots: color", DateTime.UtcNow)));
 			}
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True(await new AntiCheatRepository().FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "UpdateSlots", "slot edit of 1 slots: side", DateTime.UtcNow)));
+				Assert.True(await new AntiCheatRepository(ProbeServices.RuleEvents).FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "UpdateSlots", "slot edit of 1 slots: side", DateTime.UtcNow)));
 			}
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.True(await new AntiCheatRepository().FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "StartGame", "start", DateTime.UtcNow)));
+				Assert.True(await new AntiCheatRepository(ProbeServices.RuleEvents).FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, 7, "StartGame", "start", DateTime.UtcNow)));
 			}
 
 			await using AppDbContext read = probe.Open();
@@ -121,8 +121,8 @@ namespace GenOnlineService.Tests
 			Assert.Equal(["UpdateSlots", "StartGame"], rows.Select(r => r.Request));
 			Assert.Equal("slot edit of 1 slots: color", rows[0].Detail);
 
-			Assert.Equal(2, await new AntiCheatRepository().Rows(read, AntiCheatReviewKinds.IllegalRequests).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
-			Assert.Equal(1, await new AntiCheatRepository().Decide(read, AntiCheatReviewKinds.IllegalRequests, [rows[0].ReportId], 7, 99, 5, DateTime.UtcNow));
+			Assert.Equal(2, await new AntiCheatRepository(ProbeServices.RuleEvents).Rows(read, AntiCheatReviewKinds.IllegalRequests).CountAsync(r => r.UserID == 7 && r.ReviewedAt == null));
+			Assert.Equal(1, await new AntiCheatRepository(ProbeServices.RuleEvents).Decide(read, AntiCheatReviewKinds.IllegalRequests, [rows[0].ReportId], 7, 99, 5, DateTime.UtcNow));
 		}
 	}
 }

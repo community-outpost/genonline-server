@@ -28,8 +28,8 @@ using System.Text.Json;
 namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
-	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
-		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, RatingRepository ratingRows)
+	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
+		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks, RoleRepository roles)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
 		{
@@ -46,7 +46,7 @@ namespace GenOnlineService.Rest
 
 		public async Task<(Database.StaffPlayerList List, StaffPlayerListResponse Response)> ListAsync(StaffPlayerListArgs args, bool antiCheat, DateTime utcNow, int skip, int take, CancellationToken cancellationToken = default)
 		{
-			IReadOnlySet<long> onlineIDs = OnlineIDs();
+			IReadOnlySet<long> onlineIDs = presence.OnlineIDs();
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			Database.StaffPlayerList list = await lists.ListAsync(db, new Database.StaffPlayerQuery
 			{
@@ -87,22 +87,6 @@ namespace GenOnlineService.Rest
 			});
 		}
 
-		private IReadOnlySet<long> OnlineIDs()
-		{
-			var online = new HashSet<long>();
-			foreach (var byUser in registry.GetUserDataCache().Values)
-			{
-				foreach (long userID in byUser.Keys)
-				{
-					if (registry.GetSharedDataForUser(userID) != null)
-					{
-						online.Add(userID);
-					}
-				}
-			}
-			return online;
-		}
-
 		// The account with its sessions, ratings and sanctions, nothing here is personal data beyond the public profile
 		public async Task<Result<PortalPlayer>> GetAsync(long userID, CancellationToken cancellationToken = default, AgreementService? agreements = null)
 		{
@@ -124,7 +108,7 @@ namespace GenOnlineService.Rest
 					return Result.NotFound("user");
 				}
 				ratings = await ratingRows.GetGames(db, userID);
-				roleRows = await Database.Moderation.GetRoles(db, userID);
+				roleRows = await roles.Of(db, userID);
 
 				lifts = (await sanctionRows.LiftedOf(db, userID, cancellationToken))
 					.ToDictionary(s => s.ID, s => (s.LiftedByKind, s.LiftedByID, String.IsNullOrEmpty(s.LiftReason) ? null : s.LiftReason));
@@ -161,8 +145,8 @@ namespace GenOnlineService.Rest
 				State = user.State,
 				CreatedAt = user.CreatedAt,
 				LastSignInAt = user.LastSignInAt,
-				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
-				Online = registry.GetSharedDataForUser(userID) != null,
+				Roles = staffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
+				Online = presence.IsOnline(userID),
 				Agreements = (agreements?.Settings.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
 					Document = d.Name,
@@ -191,7 +175,7 @@ namespace GenOnlineService.Rest
 					CreatedByKind = makers.TryGetValue(sanction.Id, out var maker) ? maker.Kind : null,
 					CreatedByName = maker.Name,
 					LiftedByKind = lifts.TryGetValue(sanction.Id, out var lift) ? lift.Kind : null,
-					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && RealtimeMembers.StaffOf(lifter, lifters) is Member liftedBy
+					LiftedBy = lift.Kind == AuditActorKinds.User && lift.By is long lifter && cards.StaffOf(lifter, lifters) is Member liftedBy
 						? new PortalMember { Id = liftedBy.Id, Name = liftedBy.Name, Tag = liftedBy.Tag } : null,
 					LiftReason = lift.Reason,
 					Edits = edits.GetValueOrDefault(sanction.Id) ?? [],
@@ -228,7 +212,7 @@ namespace GenOnlineService.Rest
 		// The changes to each sanction of a player, oldest first, which only the sanction_edit rows of the audit log keep
 		private async Task<Dictionary<long, List<PortalSanctionEdit>>> SanctionEditsAsync(AppDbContext db, long userID, CancellationToken cancellationToken)
 		{
-			List<AuditLogEntry> rows = await Database.Moderation.SanctionEditRowsOf(db, userID, cancellationToken);
+			List<AuditLogEntry> rows = await audit.SanctionEditRowsOf(db, userID, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, rows.Where(r => r.ActorID != null).Select(r => r.ActorID!.Value).ToHashSet());
 
 			var edits = new Dictionary<long, List<PortalSanctionEdit>>();
@@ -237,7 +221,7 @@ namespace GenOnlineService.Rest
 				JsonElement details = JsonDocument.Parse(row.Details!).RootElement;
 				JsonElement from = details.GetProperty("from");
 				JsonElement to = details.GetProperty("to");
-				Member? by = row.ActorID is long actor ? RealtimeMembers.StaffOf(actor, names) : null;
+				Member? by = row.ActorID is long actor ? cards.StaffOf(actor, names) : null;
 				PortalSanctionEdit edit = new PortalSanctionEdit
 				{
 					At = row.CreatedAt,
@@ -269,7 +253,7 @@ namespace GenOnlineService.Rest
 			if (automated.Count > 0)
 			{
 				List<DateTime> times = automated.Select(s => s.CreatedAt).Distinct().ToList();
-				rows = (await Database.Moderation.AutomationRowsAt(db, userID, times, cancellationToken))
+				rows = (await audit.AutomationRowsAt(db, userID, times, cancellationToken))
 					.Select(e => (e.CreatedAt, e.Action, e.Actor)).ToList();
 			}
 			return made.ToDictionary(s => s.ID, s => (s.CreatedByKind,
@@ -288,7 +272,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("user");
 			}
 
-			await Database.Moderation.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
+			await audit.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
 
 			List<UserIdentity> identities = await users.IdentitiesByProvider(db, userID, cancellationToken);
 			Database.LastSession? last = await inspection.GetLastSession(db, userID, cancellationToken);
@@ -296,7 +280,7 @@ namespace GenOnlineService.Rest
 			if (raw)
 			{
 				// every reveal is a row, unlike the inspection window; a failed write shows nothing
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.User, userID, null,
+				await audit.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.User, userID, null,
 					new { devices = devices.Count(d => d.ValueRaw != null) });
 			}
 			List<Database.InspectedAddress> addresses = await inspection.GetAddresses(db, userID, cancellationToken);
@@ -376,14 +360,14 @@ namespace GenOnlineService.Rest
 		public async Task<PortalPlayer> WithRoleActionsAsync(PortalPlayer player, Database.ModerationActor actor, CancellationToken cancellationToken)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			int callerRank = await RoleRules.CallerRankAsync(db, actor);
-			int targetRank = await RoleRules.RankAsync(db, player.Id);
-			Int64? discordBotUser = await Database.DiscordBotLinks.Get(db, player.Id);
+			int callerRank = await RoleRules.CallerRankAsync(staffRoles, roles, db, actor);
+			int targetRank = await RoleRules.RankAsync(staffRoles, roles, db, player.Id);
+			Int64? discordBotUser = await discordLinks.Get(db, player.Id);
 			return player with
 			{
-				AssignableRoles = RoleRules.Assignable(actor, callerRank, player.Id, targetRank),
+				AssignableRoles = RoleRules.Assignable(staffRoles, actor, callerRank, player.Id, targetRank),
 				DiscordBotUserId = discordBotUser?.ToString(),
-				CanLinkDiscordBot = RoleRules.Check(actor, callerRank, player.Id, targetRank, []) == null
+				CanLinkDiscordBot = RoleRules.Check(staffRoles, actor, callerRank, player.Id, targetRank, []) == null
 			};
 		}
 	}

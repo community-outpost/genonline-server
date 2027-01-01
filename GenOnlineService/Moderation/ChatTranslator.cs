@@ -70,7 +70,7 @@ namespace GenOnlineService
 			m_time = time;
 		}
 
-		public static ChatTranslator? Create(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages)
+		public static ChatTranslator? Create(IConfiguration config, IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, ChatRepository messages)
 		{
 			Settings? settings = Load(config);
 			if (settings == null)
@@ -79,7 +79,7 @@ namespace GenOnlineService
 				return null;
 			}
 			HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-			return new ChatTranslator(settings, http, dbFactory, messages, RealtimeOut.Users, () => StaffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
+			return new ChatTranslator(settings, http, dbFactory, messages, RealtimeOut.Users, () => staffRoles.HoldersOf(Permissions.ChatLogs), TimeProvider.System);
 		}
 
 		// Translation:provider picks LibreTranslate, the default, or Azure, which is off without a key

@@ -17,7 +17,7 @@ public class StandingsReadTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		Lobby lobby = Lobby.FromLive(new LobbyLive
+		Lobby lobby = ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 10,
@@ -29,8 +29,8 @@ public class StandingsReadTests
 			Slots = Enumerable.Range(0, Lobby.DefaultSlotCount).Select(index => new LobbyMemberLive { SlotIndex = index, SlotState = (int)EPlayerType.SLOT_OPEN, UserId = -1 }).ToList()
 		});
 		await using AppDbContext db = probe.Open();
-		long winner = (await Database.Users.Create(db, "StandingWinner")).ID;
-		long loser = (await Database.Users.Create(db, "StandingLoser")).ID;
+		long winner = (await ProbeServices.UserRows.Create(db, "StandingWinner")).ID;
+		long loser = (await ProbeServices.UserRows.Create(db, "StandingLoser")).ID;
 		Match match = new() { Id = MatchId, Name = "standings", MapName = "map", RosterType = "1v1", TrackStats = true, LobbyType = ELobbyType.QuickMatch, StartedAt = MatchSeed.Origin, Game = ClientGames.Generals };
 		match.Players.Add(new MatchPlayer { Slot = 0, UserId = winner, Side = 2, Team = -1, Result = MatchResults.Win });
 		match.Players.Add(new MatchPlayer { Slot = 1, UserId = loser, Side = 3, Team = -1, Result = MatchResults.Loss });

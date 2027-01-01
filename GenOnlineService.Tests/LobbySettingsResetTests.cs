@@ -11,7 +11,7 @@ namespace GenOnlineService.Tests
 		private const int Usa = 2, China = 3, ChinaTank = 8, GlaToxin = 11;
 
 		// the host in slot 0 on USA with colour 0, players 2 and 3 in slots 1 and 2, an AI in slot 3
-		private static Lobby NewLobby(int side1, int color1, int side2, int color2, int aiSide = -1, int aiColor = -1, bool allowObservers = true, bool vanillaTeams = false) => Lobby.FromLive(new LobbyLive
+		private static Lobby NewLobby(int side1, int color1, int side2, int color2, int aiSide = -1, int aiColor = -1, bool allowObservers = true, bool vanillaTeams = false) => ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 10,
 			Owner = 1,

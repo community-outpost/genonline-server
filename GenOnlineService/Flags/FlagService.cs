@@ -94,47 +94,6 @@ namespace GenOnlineService.Flags
 		public const string NoChanges = "flag.no_changes";
 	}
 
-	// Keys service code reads; staff cannot archive them
-	public static class ServiceFlags
-	{
-		private static readonly HashSet<string> s_used = new(StringComparer.Ordinal);
-
-		public static IReadOnlyCollection<string> Used
-		{
-			get
-			{
-				lock (s_used)
-				{
-					return s_used.ToArray();
-				}
-			}
-		}
-
-		public static void Register(string key)
-		{
-			lock (s_used)
-			{
-				s_used.Add(key);
-			}
-		}
-
-		internal static void Unregister(string key)
-		{
-			lock (s_used)
-			{
-				s_used.Remove(key);
-			}
-		}
-
-		public static bool IsUsed(string key)
-		{
-			lock (s_used)
-			{
-				return s_used.Contains(key);
-			}
-		}
-	}
-
 	public sealed record DraftFlag(FlagDefinition Flag, bool Archived, int Version, string UpdatedBy, DateTime UpdatedAt);
 
 	// before or after is null when the flag was added or removed
@@ -154,19 +113,29 @@ namespace GenOnlineService.Flags
 	// The flag column's application layer: validation, transactions and audit over FlagRepository; each call is one unit of work
 	public sealed class FlagService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const int MaximumCommentLength = 500;
 
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
 		private static readonly ILogger s_seedLog = AppLog.For(typeof(FlagSeed));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly FlagRepository m_flags;
+		private readonly FlagCatalog m_catalog;
+		private readonly Catalog.CatalogSignals m_signals;
 
-		public FlagService(IDbContextFactory<AppDbContext> dbFactory, FlagRepository flags)
+		public FlagService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, FlagRepository flags, FlagCatalog catalog, Catalog.CatalogSignals signals)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_flags = flags;
+			m_catalog = catalog;
 		}
+
+		public bool IsUsedByService(string key) => m_catalog.IsUsed(key);
 
 		public static string Serialize(FlagDefinition flag) => JsonSerializer.Serialize(flag, s_json);
 
@@ -218,7 +187,7 @@ namespace GenOnlineService.Flags
 
 		public async Task<(DraftFlag? Flag, Failure? Failure)> Create(FlagDefinition flag, Database.ModerationActor actor)
 		{
-			string? field = FlagRules.Check(flag);
+			string? field = FlagRules.Check(m_staffRoles, flag);
 			if (field != null)
 			{
 				return (null, Result.Invalid(field));
@@ -237,7 +206,7 @@ namespace GenOnlineService.Flags
 				return (null, Result.Fail(FlagCodes.Exists, new { flag.Key }));
 			}
 			db.ChangeTracker.Clear();
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Create, AuditTargetKinds.Flag, null, null, new { key = flag.Key, after = JsonNode.Parse(row.Definition) });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Create, AuditTargetKinds.Flag, null, null, new { key = flag.Key, after = JsonNode.Parse(row.Definition) });
 			await tx.CommitAsync();
 			return (ToDraft(row), null);
 		}
@@ -248,7 +217,7 @@ namespace GenOnlineService.Flags
 			{
 				return (null, Result.Invalid("key"));
 			}
-			string? field = FlagRules.Check(flag);
+			string? field = FlagRules.Check(m_staffRoles, flag);
 			if (field != null)
 			{
 				return (null, Result.Invalid(field));
@@ -258,7 +227,7 @@ namespace GenOnlineService.Flags
 			return await Change(db, key, expectedVersion, actor, FlagActions.Update, row =>
 			{
 				FlagDefinition before = Deserialize(row.Definition);
-				if (before.Scope == FlagScopes.Service && flag.Scope != FlagScopes.Service && ServiceFlags.IsUsed(key))
+				if (before.Scope == FlagScopes.Service && flag.Scope != FlagScopes.Service && m_catalog.IsUsed(key))
 				{
 					return Result.Fail(FlagCodes.InUse, new { Key = key });
 				}
@@ -272,7 +241,7 @@ namespace GenOnlineService.Flags
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			return await Change(db, key, expectedVersion, actor, FlagActions.Archive, row =>
 			{
-				if (ServiceFlags.IsUsed(key))
+				if (m_catalog.IsUsed(key))
 				{
 					return Result.Fail(FlagCodes.InUse, new { Key = key });
 				}
@@ -325,7 +294,7 @@ namespace GenOnlineService.Flags
 			}
 			db.ChangeTracker.Clear();
 
-			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Flag, null, null, new
+			await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.Flag, null, null, new
 			{
 				key,
 				before = JsonNode.Parse(beforeDefinition),
@@ -359,7 +328,7 @@ namespace GenOnlineService.Flags
 		public async Task Announce(int revision)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision);
+			await m_signals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision);
 		}
 
 		public static JsonObject DocumentOf(IEnumerable<FlagRow> rows) => Flagd.ToDocument(rows.Where(r => r.ArchivedAt == null).Select(r => Deserialize(r.Definition)));
@@ -447,7 +416,7 @@ namespace GenOnlineService.Flags
 			{
 				return (null, failure);
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, null, null, new { keys = flags!.Select(f => f.Key).ToArray() });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, null, null, new { keys = flags!.Select(f => f.Key).ToArray() });
 			await tx.CommitAsync();
 			return (await ListDraft(db), null);
 		}
@@ -472,12 +441,12 @@ namespace GenOnlineService.Flags
 			{
 				return (null, replaced);
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Reset, AuditTargetKinds.Flag, null, null, new { revision = current?.Number });
+			await m_audit.AddAuditEntry(db, actor, FlagActions.Reset, AuditTargetKinds.Flag, null, null, new { revision = current?.Number });
 			await tx.CommitAsync();
 			return (await ListDraft(db), null);
 		}
 
-		public static (List<FlagDefinition>? Flags, Failure? Failure) ReadDocument(JsonNode? document)
+		public (List<FlagDefinition>? Flags, Failure? Failure) ReadDocument(JsonNode? document)
 		{
 			if (document is not JsonObject root || root["flags"] is not JsonObject map)
 			{
@@ -496,7 +465,7 @@ namespace GenOnlineService.Flags
 				{
 					return (null, Result.Invalid(field!));
 				}
-				string? invalid = FlagRules.Check(flag);
+				string? invalid = FlagRules.Check(m_staffRoles, flag);
 				if (invalid != null)
 				{
 					return (null, Result.Invalid("flags." + key + "." + invalid));
@@ -511,7 +480,7 @@ namespace GenOnlineService.Flags
 		{
 			DateTime now = DateTime.UtcNow;
 			Dictionary<string, FlagDefinition> wanted = flags.ToDictionary(f => f.Key, StringComparer.Ordinal);
-			string? missing = ServiceFlags.Used.Where(k => !wanted.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
+			string? missing = m_catalog.Used.Where(k => !wanted.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal).FirstOrDefault();
 			if (missing != null)
 			{
 				return Result.Fail(FlagCodes.InUse, new { Key = missing });
@@ -585,7 +554,7 @@ namespace GenOnlineService.Flags
 							m_flags.Add(db, new FlagRow { Key = flag.Key, Definition = Serialize(flag), Version = 1, UpdatedBy = FlagSeed.Actor, UpdatedAt = now });
 							added.Add(flag);
 						}
-						else if (row.UpdatedBy == FlagSeed.Actor && FlagSeed.Complete((FlagDefinition?)Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
+						else if (row.UpdatedBy == FlagSeed.Actor && FlagSeed.Complete(m_staffRoles, (FlagDefinition?)Deserialize(row.Definition) ?? throw new JsonException("The stored flag definition is null"), flag) is FlagDefinition next)
 						{
 							row.Definition = Serialize(next);
 							row.Version++;
@@ -618,7 +587,7 @@ namespace GenOnlineService.Flags
 						return;
 					}
 				}
-				await Database.Moderation.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, revision?.Number, FlagSeed.TopUpComment, new
+				await m_audit.AddAuditEntry(db, actor, FlagActions.Import, AuditTargetKinds.Flag, revision?.Number, FlagSeed.TopUpComment, new
 				{
 					top_up = true,
 					revision = revision?.Number,
@@ -628,7 +597,7 @@ namespace GenOnlineService.Flags
 				await tx.CommitAsync();
 				if (revision != null)
 				{
-					await Catalog.CatalogSignals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision.Number);
+					await m_signals.ChangedAsync(db, Catalog.CatalogResources.Flags, revision.Number);
 				}
 			}
 			catch (Exception ex)
@@ -707,7 +676,7 @@ namespace GenOnlineService.Flags
 			}
 
 			List<FlagChange> changes = Diff(current == null ? null : JsonNode.Parse(current.Document), document);
-			await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.FlagRevision, revision.Number, revision.Comment, new
+			await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.FlagRevision, revision.Number, revision.Comment, new
 			{
 				rollback_of = rollbackOf,
 				changes = changes.Select(c => new { c.Key, c.Change, c.Fields }).ToArray()

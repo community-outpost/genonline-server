@@ -208,7 +208,7 @@ public class CaseMediaTests
 		await new AdminBrowser(probe).SignUp("Witness", "witness@example.org");
 		await new AdminBrowser(probe).SignUp("Bystander", "bystander@example.org");
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		User suspect = (await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!;
 		User witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!;
 		User bystander = (await PasswordPagesTests.UserByEmail(probe, "bystander@example.org"))!;
@@ -535,7 +535,7 @@ public class CaseMediaTests
 			// lifting the mute keeps it and says so
 			await using (AppDbContext db = probe.Open())
 			{
-				Assert.Equal(1, await Database.Moderation.LiftActiveSanctions(db, staff.Player.ID, SanctionTypes.Mute, "appeal granted", GenOnlineService.SanctionActions.ApiActorOf((await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID)));
+				Assert.Equal(1, await ProbeServices.SanctionRows.LiftActiveSanctions(db, staff.Player.ID, SanctionTypes.Mute, "appeal granted", GenOnlineService.SanctionActions.ApiActorOf((await PasswordPagesTests.UserByEmail(probe, "chief@example.org"))!.ID)));
 			}
 			Assert.Equal("lifted", ItemOf(await staff.Admin.Get(history), shotID).GetProperty("case").GetProperty("sanction_state").GetString());
 
@@ -543,10 +543,10 @@ public class CaseMediaTests
 			// one, 90 days after what holds it ended (tested below)
 			await using (AppDbContext db = probe.Open())
 			{
-				await new ChatRetention(new ChatRepository(), new ReportRepository(), new GroupRepository(), ProbeServices.FeedbackRows, new MatchEventRepository()).PurgeAsync(db, DateTime.UtcNow.AddDays(60));
+				await new ChatRetention(new ChatRepository(), new ReportRepository(), new GroupRepository(), ProbeServices.FeedbackRows, new MatchEventRepository(), new ConnectionReportRepository(ProbeServices.Audit)).PurgeAsync(db, DateTime.UtcNow.AddDays(60));
 				Assert.False(await db.PlayerReports.AnyAsync(r => r.ID == staff.ReportID));
-				await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow.AddYears(3));
-				(int sanctions, _) = await Database.Moderation.PurgeExpired(db, DateTime.UtcNow.AddYears(3));
+				await ProbeServices.SanctionRows.PurgeEndedTargets(db, DateTime.UtcNow.AddYears(3));
+				int sanctions = await ProbeServices.SanctionRows.PurgeExpired(db, DateTime.UtcNow.AddYears(3));
 				Assert.True(sanctions >= 1);
 				Assert.False(await db.Sanctions.AnyAsync(s => s.ID == sanctionID));
 			}

@@ -208,10 +208,10 @@ namespace GenOnlineService.Identity
 			return Head(title, culture)
 				+ $"<a href=\"#content\" class=\"gp-skip\">{E(AccountsText.Get("Skip", culture))}</a><div class=\"gp-shell\"><header class=\"gp-top\">{Logo(culture)}<span class=\"gp-top-space\"></span>"
 				+ $"<details class=\"gp-me\"><summary aria-label=\"{E(AccountsText.Format("Account.MenuLabel", culture, shell.Name + shell.Tag))}\">{avatar}<bdi class=\"gp-name\">{full}</bdi>{Icon("chevron-down")}</summary><div class=\"gp-menu\">{menu}</div></details></header>"
-				+ $"<div class=\"gp-body\">{side}<main id=\"content\" class=\"gp-content\" tabindex=\"-1\"><div class=\"gp-column\">"
-				+ $"<p class=\"gp-crumbs\">{E(AccountsText.Get("Account.Area", culture))} / {E(crumb)}</p><h1 class=\"gp-title\">{E(title)}</h1>{body}</div></main></div>"
+				+ $"<div class=\"gp-body\">{side}<div class=\"gp-body-main\"><main id=\"content\" class=\"gp-content\" tabindex=\"-1\"><div class=\"gp-column\">"
+				+ $"<p class=\"gp-crumbs\">{E(AccountsText.Get("Account.Area", culture))} / {E(crumb)}</p><h1 class=\"gp-title\">{E(title)}</h1>{body}</div></main>"
 				+ Footer(null, site, culture)
-				+ "</div></body></html>";
+				+ "</div></div></div></body></html>";
 		}
 
 		// The account page's header: the avatar, the name with its tag, the roles and the GenID the client shows for the player

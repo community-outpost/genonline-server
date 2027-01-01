@@ -63,9 +63,9 @@ namespace GenOnlineService
 			};
 		}
 
-		public static PlaylistsResponse Playlists()
+		public static PlaylistsResponse Playlists(GenOnlineService.Playlists.PlaylistSnapshot offered)
 		{
-			GenOnlineService.Contracts.Playlist[] playlists = MatchmakingQueue.GetPlaylists().Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new GenOnlineService.Contracts.Playlist
+			GenOnlineService.Contracts.Playlist[] playlists = offered.Playlists.Values.OrderBy(playlist => playlist.PlaylistID).Select(playlist => new GenOnlineService.Contracts.Playlist
 			{
 				Id = playlist.PlaylistID,
 				Name = playlist.Name,

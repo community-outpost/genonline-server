@@ -25,7 +25,7 @@ using System.Text;
 namespace GenOnlineService
 {
 	// The anti-cheat findings: how the game's reports are stored and what staff review
-	public sealed class AntiCheatRepository
+	public sealed class AntiCheatRepository(Rules.RuleEvents ruleEvents)
 	{
 		public IQueryable<AntiCheatReviewRow> Rows(AppDbContext db, string kind)
 		{
@@ -108,9 +108,9 @@ namespace GenOnlineService
 				.Where(w => findingIDs.Contains(w.FindingId)).OrderBy(w => w.WitnessId).ToListAsync(cancellationToken))
 				.GroupBy(w => w.FindingId).ToDictionary(g => g.Key, g => g.ToList());
 
-		private static void RaiseReport(Int64 userId, Int64 matchId, string kind)
+		private void RaiseReport(Int64 userId, Int64 matchId, string kind)
 		{
-			GenOnlineService.Rules.RuleRunner.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.AnticheatReport, userId, null,
+			ruleEvents.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.AnticheatReport, userId, null,
 				(GenOnlineService.Rules.RuleEventFields.MatchId, matchId), (GenOnlineService.Rules.RuleEventFields.AnticheatKind, kind)));
 		}
 

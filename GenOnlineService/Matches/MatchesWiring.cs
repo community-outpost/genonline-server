@@ -26,13 +26,14 @@ namespace GenOnlineService
 		public static IServiceCollection AddMatches(this IServiceCollection services)
 		{
 			services.AddStats();
+			Catalog.CatalogWiring.AddCatalogs(services);
 			services.TryAddSingleton<MatchRepository>();
+			services.TryAddSingleton<ConnectionReportRepository>();
 			services.TryAddSingleton<MatchFileRepository>();
 			services.TryAddSingleton<MatchPublicationRepository>();
 			services.TryAddSingleton<MatchEventRepository>();
 			services.TryAddSingleton<MatchResultService>();
-			services.TryAddSingleton<Identity.UserRepository>();
-			services.TryAddSingleton<Names.DisplayNameRepository>();
+			Identity.UserWiring.AddUsers(services);
 			services.TryAddSingleton<AntiCheatRepository>();
 			services.TryAddSingleton<InspectionRepository>();
 			services.TryAddSingleton<StaffMatchRepository>();

@@ -16,8 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService.Contracts;
-
 namespace GenOnlineService.Realtime
 {
 	public sealed record StaffGroupChange(long GroupID, IReadOnlyList<long> Gained, IReadOnlyList<long> Lost);
@@ -25,12 +23,6 @@ namespace GenOnlineService.Realtime
 	// A role grant or revoke moves players in and out of the staff groups the role is linked to, on the reconcile tick that reads it
 	public static class StaffGroupAudience
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(StaffGroupAudience));
-		private static readonly object s_gate = new();
-
-		// The linked roles each staff group had at the last reload, null before the first one
-		private static Dictionary<long, HashSet<string>>? s_linked;
-
 		// Only the holders of roles change here: explicit members count on both sides, their changes are announced by the action that made them.
 		// A group created since the last reload counts with its current roles on both sides.
 		public static IReadOnlyList<StaffGroupChange> Changes(IReadOnlyDictionary<long, HashSet<string>> previousRoles, IReadOnlyDictionary<long, HashSet<string>> nextRoles,
@@ -57,70 +49,6 @@ namespace GenOnlineService.Realtime
 		public static (IReadOnlyList<long> Gained, IReadOnlyList<long> Lost) Between(IReadOnlyCollection<long> before, IReadOnlyCollection<long> after)
 		{
 			return (after.Where(id => !before.Contains(id)).Distinct().ToList(), before.Where(id => !after.Contains(id)).Distinct().ToList());
-		}
-
-		// The linked roles of a group changed through its action, so the next reload does not announce the same change again on this copy
-		public static void NoteLinked(long groupID, IEnumerable<string> roles)
-		{
-			lock (s_gate)
-			{
-				if (s_linked != null)
-				{
-					s_linked[groupID] = roles.ToHashSet(StringComparer.Ordinal);
-				}
-			}
-		}
-
-		// Called by StaffRoles.Reload after it swaps the role maps. Each copy sends to its own connections only.
-		public static async Task PublishChangesAsync(AppDbContext db, IReadOnlyDictionary<long, HashSet<string>> previousRoles, IReadOnlyDictionary<long, HashSet<string>> nextRoles)
-		{
-			try
-			{
-				Dictionary<long, StaffGroupState> groups = await Database.GroupStore.LoadStaffGroups(db);
-				Dictionary<long, HashSet<string>> now = groups.ToDictionary(g => g.Key, g => g.Value.Roles.ToHashSet(StringComparer.Ordinal));
-				Dictionary<long, HashSet<string>> previousLinked;
-				lock (s_gate)
-				{
-					previousLinked = s_linked ?? now;
-					s_linked = now;
-				}
-
-				foreach (StaffGroupChange change in Changes(previousRoles, nextRoles, previousLinked, groups))
-				{
-					await PublishAsync(db, change);
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogWarning(ex, "Staff group audiences were not announced after the role reload");
-			}
-		}
-
-		private static async Task PublishAsync(AppDbContext db, StaffGroupChange change)
-		{
-			List<UserSession> gained = change.Gained.SelectMany(RealtimeOut.Sessions.GetAllDataFromUser).ToList();
-			List<UserSession> lost = change.Lost.SelectMany(RealtimeOut.Sessions.GetAllDataFromUser).ToList();
-			if (gained.Count == 0 && lost.Count == 0)
-			{
-				return;
-			}
-
-			foreach (UserSession session in lost)
-			{
-				RealtimeOut.Fire(RealtimeOut.Session(session).GroupRemoved(new GroupRemovedEvent { GroupId = change.GroupID, Reason = GroupRemovedReason.Removed }));
-			}
-			if (gained.Count > 0)
-			{
-				Database.GroupInfo? group = await Database.Chat.GetGroup(db, change.GroupID);
-				if (group != null)
-				{
-					Group wire = RealtimeHub.ToWireGroup(group, await RealtimeHub.NamesAsync(db, group.MemberIDs));
-					foreach (UserSession session in gained)
-					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).GroupCreate(new GroupEvent { Group = wire }));
-					}
-				}
-			}
 		}
 	}
 }

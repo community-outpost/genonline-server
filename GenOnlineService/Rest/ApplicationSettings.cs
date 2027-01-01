@@ -20,8 +20,6 @@ using GenOnlineService.Api;
 using GenOnlineService.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GenOnlineService.Contracts;
@@ -101,13 +99,11 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.SettingsManage)]
 	public sealed class ApplicationSettingsController : ControllerBase
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(ApplicationSettingsController));
+		private readonly Settings.ApplicationSettingService m_settings;
 
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-
-		public ApplicationSettingsController(IDbContextFactory<AppDbContext> dbFactory)
+		public ApplicationSettingsController(Settings.ApplicationSettingService settings)
 		{
-			m_dbFactory = dbFactory;
+			m_settings = settings;
 		}
 
 		[AllowSignInCookie]
@@ -116,8 +112,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/application/settings")]
 		public async Task<IActionResult> Get()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			return RestResults.Ok(await Answer(db));
+			return RestResults.Ok(await m_settings.GetAsync());
 		}
 
 		[AllowSignInCookie]
@@ -133,32 +128,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(failure.Value);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (changes!.Count > 0)
-			{
-				Database.ModerationActor actor = CallerActors.Of(User);
-
-				await using (var tx = await db.Database.BeginTransactionAsync())
-				{
-					foreach ((string key, string? value) in changes)
-					{
-						await Database.Upstream.SetSetting(db, key, JsonSerializer.Serialize(value), actor.Name);
-						await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key, value });
-					}
-					if (changes.TryGetValue(SettingKeys.Motd, out string? motd))
-					{
-						await MotdImages.PruneAsync(db, motd, ReadString(SettingKeys.MotdDraft, await Database.Upstream.GetSetting(db, SettingKeys.MotdDraft)));
-					}
-					await tx.CommitAsync();
-				}
-
-				if (changes.ContainsKey(SettingKeys.Motd))
-				{
-					await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
-				}
-			}
-
-			return RestResults.Ok(await Answer(db));
+			return RestResults.Ok(await m_settings.ChangeAsync(CallerActors.Of(User), changes!));
 		}
 
 		[AllowSignInCookie]
@@ -172,14 +142,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Invalid("motd");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Database.ModerationActor actor = CallerActors.Of(User);
-			await using var tx = await db.Database.BeginTransactionAsync();
-			await Database.Upstream.SetSetting(db, SettingKeys.MotdDraft, JsonSerializer.Serialize(request.Motd ?? String.Empty), actor.Name);
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, value = request.Motd });
-			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)), request.Motd);
-			await tx.CommitAsync();
-			return RestResults.Ok(await Answer(db));
+			return RestResults.Ok(await m_settings.StageMotdAsync(CallerActors.Of(User), request.Motd));
 		}
 
 		[AllowSignInCookie]
@@ -188,16 +151,7 @@ namespace GenOnlineService.Rest
 		[HttpDelete("~/api/v1/application/settings/motd_draft")]
 		public async Task<IActionResult> DeleteMotdDraft()
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Database.ModerationActor actor = CallerActors.Of(User);
-			await using var tx = await db.Database.BeginTransactionAsync();
-			if (await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft))
-			{
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, discarded = true });
-			}
-			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)));
-			await tx.CommitAsync();
-			return RestResults.Ok(await Answer(db));
+			return RestResults.Ok(await m_settings.DiscardMotdDraftAsync(CallerActors.Of(User)));
 		}
 
 		[AllowSignInCookie]
@@ -206,60 +160,8 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/application/settings/motd_draft/publish")]
 		public async Task<IActionResult> PublishMotdDraft([FromBody] MotdPublishRequest? request)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Database.ModerationActor actor = CallerActors.Of(User);
-			string? motd;
-			await using (var tx = await db.Database.BeginTransactionAsync())
-			{
-				// the row lock makes a draft saved at the same moment wait, so the text checked is the text published
-				string? staged = (await db.ApplicationSettings.FromSqlRaw("SELECT * FROM application_settings WHERE key = {0} FOR UPDATE", SettingKeys.MotdDraft).AsNoTracking().ToListAsync()).FirstOrDefault()?.Value;
-				if (staged == null)
-				{
-					return RestResults.Fail(Result.NotFound("motd_draft"));
-				}
-				motd = ReadString(SettingKeys.MotdDraft, staged);
-				if (request?.MotdDraft != null && request.MotdDraft != (motd ?? String.Empty))
-				{
-					return RestResults.Fail(Result.Fail(GenOnlineService.Flags.FlagCodes.Stale, new { What = "motd_draft" }));
-				}
-				await Database.Upstream.SetSetting(db, SettingKeys.Motd, JsonSerializer.Serialize(motd ?? String.Empty), actor.Name);
-				await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.Motd, value = motd, published_draft = true });
-				await MotdImages.PruneAsync(db, motd);
-				await tx.CommitAsync();
-			}
-			await GenOnlineService.Catalog.CatalogSignals.ChangedAsync(db, GenOnlineService.Catalog.CatalogResources.Motd, DateTime.UtcNow.Ticks);
-			return RestResults.Ok(await Answer(db));
-		}
-
-		private static async Task<ApplicationSettingsResponse> Answer(AppDbContext db)
-		{
-			string? staged = await Database.Upstream.GetSetting(db, SettingKeys.MotdDraft);
-			return new ApplicationSettingsResponse
-			{
-				Motd = ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)),
-				HasMotdDraft = staged != null,
-				MotdDraft = ReadString(SettingKeys.MotdDraft, staged)
-			};
-		}
-
-		// Values are stored as JSON; a row that is not a JSON string reads as unset
-		internal static string? ReadString(string key, string? json)
-		{
-			if (json == null)
-			{
-				return null;
-			}
-
-			try
-			{
-				return JsonNode.Parse(json) is JsonValue value && value.TryGetValue(out string? text) ? text : null;
-			}
-			catch (JsonException ex)
-			{
-				s_log.LogWarning(ex, "Application setting {Key} is not valid JSON", key);
-				return null;
-			}
+			Result<ApplicationSettingsResponse> published = await m_settings.PublishMotdDraftAsync(CallerActors.Of(User), request?.MotdDraft);
+			return published.Ok ? RestResults.Ok(published.Data!) : RestResults.Fail(new Failure(published.Code!, published.Params!));
 		}
 	}
 }

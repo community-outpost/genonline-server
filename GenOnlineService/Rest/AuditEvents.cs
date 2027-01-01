@@ -138,10 +138,14 @@ namespace GenOnlineService.Rest
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(AuditEventsController));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Identity.UserRepository m_users;
 
-		public AuditEventsController(IDbContextFactory<AppDbContext> dbFactory)
+		public AuditEventsController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Identity.UserRepository users)
 		{
+			m_audit = audit;
+			m_users = users;
 			m_dbFactory = dbFactory;
 		}
 
@@ -171,12 +175,12 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 
 			// a player named by text: every account of that name, or of that name and tag; a name of nobody lists nothing
-			List<long>? actors = query!.Actor == null ? null : await Database.Users.PlayersNamed(db, query.Actor);
-			List<long>? targets = query.Target == null ? null : await Database.Users.PlayersNamed(db, query.Target);
+			List<long>? actors = query!.Actor == null ? null : await m_users.PlayersNamed(db, query.Actor);
+			List<long>? targets = query.Target == null ? null : await m_users.PlayersNamed(db, query.Target);
 			int limit = page is OffsetPage wanted ? wanted.Skip + wanted.PerPage + 1 : query.PerPage;
 			List<AuditLogEntry> rows = actors is { Count: 0 } || targets is { Count: 0 } ? []
-				: await Database.Moderation.GetAuditEvents(db, query.ActorID, query.TargetID, query.Action, query.AfterID, limit, query.TargetKind,
-					new Database.Moderation.AuditFilter(actors, targets, query.From, query.To));
+				: await m_audit.GetAuditEvents(db, query.ActorID, query.TargetID, query.Action, query.AfterID, limit, query.TargetKind,
+					new AuditFilter(actors, targets, query.From, query.To));
 			bool hasNext = false;
 			if (page is OffsetPage shown)
 			{
@@ -186,7 +190,7 @@ namespace GenOnlineService.Rest
 			List<long> userIDs = rows.Where(IsUserActor).Select(r => r.ActorID!.Value)
 				.Concat(rows.Where(IsUserTarget).Select(r => r.TargetID!.Value))
 				.Distinct().ToList();
-			Dictionary<long, string> names = await Database.Users.UsernamesOf(db, userIDs);
+			Dictionary<long, string> names = await m_users.UsernamesOf(db, userIDs);
 
 			List<AuditEvent> events = rows.Select(r => new AuditEvent
 			{

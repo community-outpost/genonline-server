@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Contracts;
+using GenOnlineService.Realtime;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -34,17 +36,27 @@ namespace GenOnlineService.Tests
 		}
 
 		[Fact]
-		public void TheStaticCallersReadTheSharedRegistry()
+		public async Task ACloseRequestEndsOnlyTheSessionsOfItsOwnRegistry()
 		{
-			Assert.Same(SessionRegistry.Shared, GenOnlineService.Realtime.RealtimeOut.Sessions);
+			SessionRegistry registry = new SessionRegistry();
+			using IDisposable online = AgreementGateTests.Connected(9_104, "Closing", registry);
+			CloseRequest request = CloseRequest.ForUser(9_104, CloseCodes.AuthRevoked, allowReconnect: false);
+
+			Assert.False(await new RealtimeControl(new SessionRegistry()).RequestClose(request));
+			Assert.True(await new RealtimeControl(registry).RequestClose(request));
 		}
 
-		// The reads of RealtimeOut.Sessions in the service: static code that has no constructor. New code takes a
-		// SessionRegistry by its constructor; lower the number as callers move.
-		private const int StaticUsesLeft = 33;
-
+		// A player without a connection on this copy may be online on another one, so pages, sign-in and staff tools ask PlayerPresence
 		[Fact]
-		public void NoNewCodeReadsTheSessionsStatically()
+		public void OnlyPlayerPresenceDecidesWhoIsOnline()
+		{
+			Regex decision = new(@"GetSharedDataForUser\([^()]*\)\s*(==|!=|is)\s*(not\s+)?null|\b(m_sessions|sessions|registry)\.GetNumberOfUsersOnline\(");
+			string[] folders = ["Rest", "Identity", "Moderation", "Social", "Stats", "Chat", "Clans", "Matches", "Api"];
+			Assert.Empty(folders.SelectMany(folder => Directory.GetFiles(Path.Combine(ServiceFolder(), folder), "*.cs", SearchOption.AllDirectories))
+				.Where(file => decision.IsMatch(File.ReadAllText(file))).Select(Path.GetFileName));
+		}
+
+		private static string ServiceFolder()
 		{
 			DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
 			while (dir != null && !File.Exists(Path.Combine(dir.FullName, "GenServices.sln")))
@@ -52,15 +64,17 @@ namespace GenOnlineService.Tests
 				dir = dir.Parent;
 			}
 			Assert.NotNull(dir);
+			return Path.Combine(dir!.FullName, "GenOnlineService");
+		}
 
-			string service = Path.Combine(dir!.FullName, "GenOnlineService");
+		[Fact]
+		public void NoServiceKeepsASharedInstance()
+		{
+			string service = ServiceFolder();
 			char slash = Path.DirectorySeparatorChar;
-			int uses = Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
+			Assert.Empty(Directory.GetFiles(service, "*.cs", SearchOption.AllDirectories)
 				.Where(file => !file.Contains($"{slash}obj{slash}") && !file.Contains($"{slash}bin{slash}"))
-				.Sum(file => Regex.Matches(File.ReadAllText(file), @"\bRealtimeOut\.Sessions\b").Count);
-
-			Assert.True(uses <= StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions, {StaticUsesLeft} allowed: take a SessionRegistry by the constructor");
-			Assert.True(uses == StaticUsesLeft, $"{uses} reads of RealtimeOut.Sessions are left: lower StaticUsesLeft to {uses}");
+				.Where(file => Regex.IsMatch(File.ReadAllText(file), @"public static \w+\?? Shared \{")).Select(Path.GetFileName));
 		}
 	}
 }

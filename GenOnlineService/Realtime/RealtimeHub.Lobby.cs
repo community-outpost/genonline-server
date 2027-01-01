@@ -194,14 +194,14 @@ namespace GenOnlineService.Realtime
 			Int64 lobbyID;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				(string Name, int Tag) owner = await global::Database.DisplayNames.Get(db, UserID) ?? (String.Empty, 0);
+				(string Name, int Tag) owner = await m_names.Get(db, UserID) ?? (String.Empty, 0);
 				LobbySettings settings = request.Settings;
-				lobbyID = await m_lobbyManager.CreateLobby(db, session, owner.Name, lobbyName, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.MaxPlayers, StaffRoles.PermissionsOf(UserID)),
+				lobbyID = await m_lobbyManager.CreateLobby(db, session, owner.Name, lobbyName, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.MaxPlayers, m_staffRoles.PermissionsOf(UserID)),
 					(UInt16)request.PreferredPort, settings.VanillaTeams, settings.TrackStats, (UInt32)settings.StartingCash, settings.LimitSuperweapons,
 					request.Password != null, request.Password ?? String.Empty, session.networkRoomID, settings.AllowObservers, (UInt16)settings.MaxCameraHeight,
 					GameBuild.Of(build), ELobbyType.CustomGame,
 					request.Visibility == LobbyVisibility.Friends ? ELobbyJoinability.FriendsOnly : ELobbyJoinability.Public, owner.Tag, request.RequireAnticheat,
-					StaffRoles.PermissionsOf(UserID).Contains(Permissions.LobbyTwelveSlots));
+					m_staffRoles.PermissionsOf(UserID).Contains(Permissions.LobbyTwelveSlots));
 			}
 
 			if (lobbyID < 0)
@@ -256,7 +256,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeGroups.Lobby(request.LobbyId));
-			GenOnlineService.Rules.RuleRunner.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.LobbyJoin, UserID, null, (GenOnlineService.Rules.RuleEventFields.LobbyId, request.LobbyId)));
+			m_ruleEvents.Raise(GenOnlineService.Rules.RuleEvent.Of(GenOnlineService.Rules.RuleTriggers.LobbyJoin, UserID, null, (GenOnlineService.Rules.RuleEventFields.LobbyId, request.LobbyId)));
 			Lobby? joinedLobby = m_lobbyManager.GetLobby(request.LobbyId);
 			if (joinedLobby != null && joinedLobby.GetMemberFromUserID(UserID) != null)
 			{
@@ -356,7 +356,7 @@ namespace GenOnlineService.Realtime
 					{
 						foreach (LobbyMember human in lobby.Members.Where(m => m.IsHuman()))
 						{
-							if (await global::Database.Users.GetUserLobbyPreferences(db, human.UserID) is UserLobbyPreferences preferences)
+							if (await m_users.GetUserLobbyPreferences(db, human.UserID) is UserLobbyPreferences preferences)
 							{
 								favourites[human.UserID] = preferences;
 							}
@@ -735,10 +735,10 @@ namespace GenOnlineService.Realtime
 				{
 					return refused;
 				}
-				names = await NamesAsync(db, [UserID]);
+				names = await m_liveNames.OfAsync(db, [UserID]);
 			}
 			// an invisible friend gets no invite and looks offline, as to every friend
-			if (m_gameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || RealtimePresence.StatusOf(request.UserId) == PresenceStatus.Invisible)
+			if (m_gameSessions.Get(request.UserId, EUserSessionType.GameClient) == null || m_presence.StatusOf(request.UserId) == PresenceStatus.Invisible)
 			{
 				return Result.Fail(ErrorCodes.LobbyInviteOffline);
 			}
@@ -831,7 +831,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			if (request.MapIndexes == null) return Result.Invalid("map_indexes");
-			if (request.PlaylistId < 0 || request.PlaylistId > UInt16.MaxValue || !MatchmakingQueue.GetPlaylists().ContainsKey((UInt16)request.PlaylistId))
+			if (request.PlaylistId < 0 || request.PlaylistId > UInt16.MaxValue || !m_matchmaking.GetPlaylists().ContainsKey((UInt16)request.PlaylistId))
 			{
 				return Result.Fail(ErrorCodes.MatchmakingInvalidPlaylist, new { PlaylistId = request.PlaylistId });
 			}
@@ -841,8 +841,8 @@ namespace GenOnlineService.Realtime
 			{
 				return Result.Fail(ErrorCodes.SessionNotRegistered);
 			}
-			bool botRunner = StaffRoles.HasPermission(UserID, Permissions.BotsRun);
-			global::Playlist queued = MatchmakingQueue.GetPlaylists()[(UInt16)request.PlaylistId];
+			bool botRunner = m_staffRoles.HasPermission(UserID, Permissions.BotsRun);
+			global::Playlist queued = m_matchmaking.GetPlaylists()[(UInt16)request.PlaylistId];
 			bool botPlaylist = queued.BotOpponent;
 			// a bot runner queues for bot matches only
 			if (botRunner && !botPlaylist)
@@ -862,7 +862,7 @@ namespace GenOnlineService.Realtime
 			{
 				MatchmakingQueue.ERegisterResult.Accepted => Result.Success(),
 				MatchmakingQueue.ERegisterResult.TooFewMaps => Result.Fail(ErrorCodes.MatchmakingTooFewMaps,
-					new { Min = MatchmakingQueue.GetPlaylists().TryGetValue(playlistID, out global::Playlist? playlist) ? MatchmakingQueue.MinSelectedMapsOf(playlist) : 1 }),
+					new { Min = m_matchmaking.GetPlaylists().TryGetValue(playlistID, out global::Playlist? playlist) ? MatchmakingQueue.MinSelectedMapsOf(playlist) : 1 }),
 				MatchmakingQueue.ERegisterResult.AlreadyQueued => Result.Fail(ErrorCodes.MatchmakingAlreadyQueued),
 				MatchmakingQueue.ERegisterResult.StatsUnavailable => Result.Fail(ErrorCodes.MatchmakingStatsUnavailable),
 				MatchmakingQueue.ERegisterResult.SessionUnavailable => Result.NotFound("session"),
@@ -1071,7 +1071,7 @@ namespace GenOnlineService.Realtime
 			if (modulesToFlag.Count > 0)
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				if (await global::Database.AntiCheat.FlagAccountForReview_Modules(db, UserID, mostRecentMatchID, modulesToFlag))
+				if (await m_antiCheat.FlagAccountForReview_Modules(db, UserID, mostRecentMatchID, modulesToFlag))
 				{
 					session.MarkModulesFlagged(mostRecentMatchID, modulesToFlag.Select(m => m.ModuleName));
 				}
@@ -1111,7 +1111,7 @@ namespace GenOnlineService.Realtime
 
 		// a lobby made by a holder of lobby.twelve_slots keeps its slots above eight for every later host
 		private static readonly string[] s_twelveSlotGrant = [Permissions.LobbyTwelveSlots];
-		private IReadOnlyCollection<string> ExtraSlotPermissions(Lobby lobby) => lobby.TwelveSlots ? s_twelveSlotGrant : StaffRoles.PermissionsOf(UserID);
+		private IReadOnlyCollection<string> ExtraSlotPermissions(Lobby lobby) => lobby.TwelveSlots ? s_twelveSlotGrant : m_staffRoles.PermissionsOf(UserID);
 
 		// only a host with the lobby.twelve_slots permission opens the slots above the first eight
 		internal static Failure? ExtraSlotFailure(int index, SlotState state, IReadOnlyCollection<string> permissions) =>
@@ -1191,7 +1191,7 @@ namespace GenOnlineService.Realtime
 			try
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				await Database.AntiCheat.FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, userID, request, detail, DateTime.UtcNow));
+				await m_antiCheat.FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, userID, request, detail, DateTime.UtcNow));
 			}
 			catch (Exception ex)
 			{

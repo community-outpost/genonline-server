@@ -30,35 +30,36 @@ namespace GenOnlineService.Tests
 		private static readonly FieldInfo s_Sockets = typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!;
 		private static readonly FieldInfo s_Hub = typeof(RealtimeOut).GetField("s_hub", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-		private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
-		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings);
-		private readonly IServiceProvider m_previousServices = ServiceLocator.Services;
+		private readonly ConcurrentDictionary<long, UserSession> m_sessions = ProbeServices.Sessions.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
+		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		private readonly LobbyManager m_previousSessionLobbies = ProbeServices.Sessions.Lobbies;
+		private readonly LobbyManager m_previousQueueLobbies = ProbeServices.Queue.Lobbies;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);
 		private readonly RecordingHub m_hub = new();
-		private readonly PlaylistSnapshot m_previousPlaylists = PlaylistCatalog.Current;
-		private readonly Action<long> m_previousPresence = MatchmakingQueue.PublishPresence;
+		private readonly PlaylistSnapshot m_previousPlaylists = ProbeServices.Playlists.Current;
+		private readonly Action<long> m_previousPresence = ProbeServices.Queue.PublishPresence;
 		private readonly List<IDisposable> m_shared = new();
 
 		public RestoredMatchMembershipTests()
 		{
-			ServiceLocator.Services = new ServiceCollection().AddSingleton(m_lobbies).BuildServiceProvider();
-			SessionRegistry.Shared.Lobbies = m_lobbies;
-			MatchmakingQueue.Shared.Lobbies = m_lobbies;
+			ProbeServices.Sessions.Lobbies = m_lobbies;
+			ProbeServices.Queue.Lobbies = m_lobbies;
 			s_Hub.SetValue(null, m_hub);
-			PlaylistCatalog.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
-			MatchmakingQueue.PublishPresence = _ => { };
+			ProbeServices.Playlists.Install(PlaylistSnapshot.From([PlaylistSeed.Playlists[0]]));
+			ProbeServices.Queue.PublishPresence = _ => { };
 		}
 
 		public void Dispose()
 		{
-			MatchmakingQueue.Shared.RestoreQueue(new QueueLive(), 0);
-			MatchmakingQueue.Shared.DropAllLocal();
-			MatchmakingQueue.Shared.HoldFormation = false;
-			MatchmakingQueue.PublishPresence = m_previousPresence;
-			PlaylistCatalog.Install(m_previousPlaylists);
+			ProbeServices.Queue.RestoreQueue(new QueueLive(), 0);
+			ProbeServices.Queue.DropAllLocal();
+			ProbeServices.Queue.HoldFormation = false;
+			ProbeServices.Queue.PublishPresence = m_previousPresence;
+			ProbeServices.Playlists.Install(m_previousPlaylists);
 			m_shared.ForEach(shared => shared.Dispose());
-			ServiceLocator.Services = m_previousServices;
+			ProbeServices.Sessions.Lobbies = m_previousSessionLobbies;
+			ProbeServices.Queue.Lobbies = m_previousQueueLobbies;
 			s_Hub.SetValue(null, m_previousHub);
 			foreach (long userID in new[] { Host, Guest })
 			{
@@ -67,11 +68,10 @@ namespace GenOnlineService.Tests
 			}
 		}
 
-		private static Lobby Match(ELobbyState state = ELobbyState.INGAME)
-		{
-			Lobby lobby = Lobby.FromLive(new LobbyLive
+		private static LobbyLive Stored(ELobbyState state = ELobbyState.INGAME, long id = LobbyID, long guest = Guest) =>
+			new LobbyLive
 			{
-				Id = LobbyID,
+				Id = id,
 				Owner = Host,
 				State = (int)state,
 				Type = (int)ELobbyType.CustomGame,
@@ -81,14 +81,18 @@ namespace GenOnlineService.Tests
 				{
 					SlotIndex = index,
 					SlotState = (int)(index < 2 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_CLOSED),
-					UserId = index == 0 ? Host : index == 1 ? Guest : -1,
+					UserId = index == 0 ? Host : index == 1 ? guest : -1,
 					Side = 10 + index,
 					Color = index,
 					Team = index,
 					StartPosition = index,
 					JoinSequence = index < 2 ? index + 1 : 0
 				}).ToList()
-			});
+			};
+
+		private static Lobby Match(ELobbyState state = ELobbyState.INGAME)
+		{
+			Lobby lobby = ProbeServices.LobbyOf(Stored(state));
 			lobby.GameClientOf = _ => InGameDepartureTests.Recorder.For(0, new List<(long, string)>());
 			return lobby;
 		}
@@ -205,7 +209,7 @@ namespace GenOnlineService.Tests
 		private UserSession Queued(long userID, bool joined = false)
 		{
 			m_shared.Add(AgreementGateTests.Connected(userID, "Queued" + userID));
-			UserSession session = SessionRegistry.Shared.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
+			UserSession session = ProbeServices.Sessions.GetSessionFromUser(userID, EUserSessionType.GameClient)!;
 			if (joined)
 			{
 				HubConnectionContext context = new HubConnectionContext(new DefaultConnectionContext($"restored-{userID}"), new HubConnectionContextOptions(), NullLoggerFactory.Instance);
@@ -218,8 +222,8 @@ namespace GenOnlineService.Tests
 
 		private static void RestoreTicket(long userID, long graceMs)
 		{
-			Playlist playlist = PlaylistCatalog.Current.Playlists[0];
-			MatchmakingQueue.Shared.RestoreQueue(new QueueLive
+			Playlist playlist = ProbeServices.Playlists.Current.Playlists[0];
+			ProbeServices.Queue.RestoreQueue(new QueueLive
 			{
 				Tickets = [new QueueTicketLive { UserId = userID, PlaylistId = playlist.PlaylistID, MapIndexes = Enumerable.Range(0, playlist.Maps.Count).ToList(), QueuedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }]
 			}, graceMs);
@@ -235,8 +239,8 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.True(host.IsRegisteredForMatchmaking);
-			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
-			Assert.False(await MatchmakingQueue.Shared.ReattachRestoredTicketAsync(host, SessionRegistry.Shared));
+			Assert.False(ProbeServices.Queue.HasRestoredTicket(Host));
+			Assert.False(await ProbeServices.Queue.ReattachRestoredTicketAsync(host, ProbeServices.Sessions));
 		}
 
 		[Fact]
@@ -250,7 +254,7 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.True(MatchmakingQueue.Shared.HasRestoredTicket(Host));
+			Assert.True(ProbeServices.Queue.HasRestoredTicket(Host));
 
 			await m_lobbies.AttachRestoredAsync(host);
 			Assert.True(host.IsRegisteredForMatchmaking);
@@ -262,7 +266,7 @@ namespace GenOnlineService.Tests
 			RestoreTicket(Host, graceMs: 0);
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
-			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
+			Assert.False(ProbeServices.Queue.HasRestoredTicket(Host));
 		}
 
 		[Fact]
@@ -275,20 +279,78 @@ namespace GenOnlineService.Tests
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.False(MatchmakingQueue.Shared.HasRestoredTicket(Host));
+			Assert.False(ProbeServices.Queue.HasRestoredTicket(Host));
 		}
 
 		[Fact]
 		public async Task AQueueBeingHandedOverKeepsItsTicketsWaiting()
 		{
 			UserSession host = Queued(Host);
-			MatchmakingQueue.Shared.HoldFormation = true;
+			ProbeServices.Queue.HoldFormation = true;
 
 			RestoreTicket(Host, graceMs: 60000);
 			await m_lobbies.DropUnclaimedRestoredMembersAsync();
 
 			Assert.False(host.IsRegisteredForMatchmaking);
-			Assert.True(MatchmakingQueue.Shared.HasRestoredTicket(Host));
+			Assert.True(ProbeServices.Queue.HasRestoredTicket(Host));
+		}
+
+		[Fact]
+		public async Task ATakeoverRestoresWhatItCanReadAndKeepsTheNewerSeat()
+		{
+			const long newer = LobbyID + 10;
+			const long finished = LobbyID + 11;
+			const long third = LobbyID + 12;
+			static string Envelope(string key, object data) => LiveJson.Envelope(key, "old-copy", 1, 1, LiveJson.Data(data));
+			Dictionary<string, string> mirror = new() { [LiveKeys.Lobby(LobbyID)] = Envelope(LiveKeys.Lobby(LobbyID), Stored()) };
+			await Task.Delay(5);
+			mirror[LiveKeys.Lobby(newer)] = Envelope(LiveKeys.Lobby(newer), Stored(id: newer, guest: third));
+			mirror[LiveKeys.Lobby(finished)] = Envelope(LiveKeys.Lobby(finished), Stored(ELobbyState.COMPLETE, finished));
+			mirror[LiveKeys.Lobby(LobbyID + 13)] = "not json";
+			mirror[LiveKeys.Queue] = Envelope(LiveKeys.Queue, new QueueLive());
+
+			HashSet<string> restored = new();
+			LiveRestoreResult result = LiveStateTakeover.Restore(mirror, m_lobbies, graceMs: 60000, restored);
+
+			Assert.Equal(new LiveRestoreResult(Restored: 2, Lost: 1, Skipped: 1, Tickets: 0), result);
+			Assert.Equal([LiveKeys.Lobby(LobbyID), LiveKeys.Lobby(newer), LiveKeys.Queue], restored.Order(StringComparer.Ordinal));
+			Assert.Null(m_lobbies.GetLobby(LobbyID)!.GetMemberFromUserID(Host));
+			Assert.NotNull(m_lobbies.GetLobby(LobbyID)!.GetMemberFromUserID(Guest));
+			Assert.NotNull(m_lobbies.GetLobby(newer)!.GetMemberFromUserID(Host));
+			Assert.Null(m_lobbies.GetLobby(finished));
+		}
+
+		[Fact]
+		public async Task ACopyThatLostTheLeaseDropsItsLobbiesUnfinished()
+		{
+			Lobby lobby = Match();
+			Assert.True(m_lobbies.AdoptRestoredLobby(lobby, graceMs: 60000));
+
+			m_lobbies.DropAllLocal();
+
+			Assert.Empty(m_lobbies.GetLobbies());
+			Assert.Equal(ELobbyState.INGAME, lobby.State);
+			UserSession host = Connect(Host);
+			await m_lobbies.AttachRestoredAsync(host);
+			Assert.Equal(-1, host.currentLobbyID);
+		}
+
+		[Fact]
+		public async Task APlayerWhoLeavesTheQueueIsNoLongerQueued()
+		{
+			UserSession host = Queued(Host, joined: true);
+			UserSession guest = Queued(Guest, joined: true);
+			RestoreTicket(Host, graceMs: 60000);
+			await m_lobbies.AttachRestoredAsync(host);
+			RestoreTicket(Guest, graceMs: 60000);
+			await m_lobbies.AttachRestoredAsync(guest);
+			Assert.Superset(new HashSet<UserSession> { host, guest }, ProbeServices.Queue.QueuedSessions());
+
+			await m_lobbies.CancelMatchmakingAsync(host);
+
+			Assert.False(host.IsRegisteredForMatchmaking);
+			Assert.DoesNotContain(host, ProbeServices.Queue.QueuedSessions());
+			Assert.Contains(guest, ProbeServices.Queue.QueuedSessions());
 		}
 
 		// Records the group joins and the events sent to each group

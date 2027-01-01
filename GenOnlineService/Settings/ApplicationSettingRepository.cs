@@ -16,21 +16,42 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using GenOnlineService;
 using Microsoft.EntityFrameworkCore;
-using System.Text.Json;
 
-namespace Database
+namespace GenOnlineService.Settings
 {
 	// The application settings rows, read and written by key
-	public static class Upstream
+	public sealed class ApplicationSettingRepository
 	{
-		public static async Task<string?> GetSetting(AppDbContext db, string key)
+		public Task<string?> GetAsync(AppDbContext db, string key) =>
+			db.ApplicationSettings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
+
+		// The row lock makes another write of the setting wait until the caller's transaction ends
+		public async Task<string?> GetForUpdateAsync(AppDbContext db, string key) =>
+			(await db.ApplicationSettings.FromSqlRaw("SELECT * FROM application_settings WHERE key = {0} FOR UPDATE", key).AsNoTracking().ToListAsync()).FirstOrDefault()?.Value;
+
+		public Task<List<string>> KeysAsync(AppDbContext db, string prefix) =>
+			db.ApplicationSettings.AsNoTracking().Where(s => s.Key.StartsWith(prefix)).Select(s => s.Key).ToListAsync();
+
+		public Task<int> CountAsync(AppDbContext db, string prefix) => db.ApplicationSettings.CountAsync(s => s.Key.StartsWith(prefix));
+
+		// False when another copy added the row at the same moment
+		public async Task<bool> TryAddAsync(AppDbContext db, string key, string jsonValue, string updatedBy)
 		{
-			return await db.ApplicationSettings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
+			db.ApplicationSettings.Add(new ApplicationSetting { Key = key, Value = jsonValue, UpdatedBy = updatedBy, UpdatedAt = DateTime.UtcNow });
+			try
+			{
+				await db.SaveChangesAsync();
+				return true;
+			}
+			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
+			{
+				db.ChangeTracker.Clear();
+				return false;
+			}
 		}
 
-		public static async Task SetSetting(AppDbContext db, string key, string jsonValue, string updatedBy)
+		public async Task SetAsync(AppDbContext db, string key, string jsonValue, string updatedBy)
 		{
 			ApplicationSetting? row = await db.ApplicationSettings.AsTracking().FirstOrDefaultAsync(s => s.Key == key);
 			if (row == null)
@@ -47,7 +68,7 @@ namespace Database
 			await db.SaveChangesAsync();
 		}
 
-		public static async Task<bool> DeleteSetting(AppDbContext db, string key)
+		public async Task<bool> DeleteAsync(AppDbContext db, string key)
 		{
 			ApplicationSetting? row = await db.ApplicationSettings.AsTracking().FirstOrDefaultAsync(s => s.Key == key);
 			if (row == null)

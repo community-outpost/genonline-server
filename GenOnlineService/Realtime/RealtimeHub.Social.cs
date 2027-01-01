@@ -27,7 +27,7 @@ namespace GenOnlineService.Realtime
 		{
 			SocialLists lists = await m_social.ListsAsync(session.m_UserID);
 			FriendsEvent snapshot = new FriendsEvent { Friends = lists.Friends, Incoming = lists.Incoming, Outgoing = lists.Outgoing, Blocked = lists.Blocked };
-			foreach (FriendsEvent part in SnapshotChunks.Split(snapshot, SnapshotChunks.Wanted(session)))
+			foreach (FriendsEvent part in SnapshotChunks.Split(snapshot, m_sessions.GetWebSocketForSession(session)?.JoinsSnapshotParts ?? false))
 			{
 				await Clients.Caller.Friends(part);
 			}
@@ -35,7 +35,7 @@ namespace GenOnlineService.Realtime
 
 		private partial Task OnConnectionOpenedAsync(UserSession session)
 		{
-			PublishPresence(session.m_UserID);
+			m_presence.Publish(session.m_UserID);
 			return Task.CompletedTask;
 		}
 
@@ -54,13 +54,13 @@ namespace GenOnlineService.Realtime
 			switch (ChannelChangeOf(previous, status))
 			{
 				case ChannelChange.Visibility:
-					await AnnounceChannelVisibilityAsync(user.m_UserID, visible: status != PresenceStatus.Invisible);
+					await m_members.VisibilityChangedAsync(user.m_UserID, visible: status != PresenceStatus.Invisible);
 					break;
 				case ChannelChange.Status:
-					await AnnounceChannelStatusAsync(user.m_UserID);
+					await m_members.StatusChangedAsync(user.m_UserID);
 					break;
 			}
-			PublishPresence(user.m_UserID);
+			m_presence.Publish(user.m_UserID);
 			return Result.Success();
 		}
 
@@ -77,13 +77,13 @@ namespace GenOnlineService.Realtime
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(Context.ConnectionAborted);
-			if (!await Database.Users.SetUndercover(db, Session.m_UserID, request.Enabled))
+			if (!await m_users.SetUndercover(db, Session.m_UserID, request.Enabled))
 			{
 				return Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
 			}
 
-			UndercoverDirectory.Set(Session.m_UserID, request.Enabled);
-			RealtimeNames.RefreshMember(Session.m_UserID);
+			m_undercover.Set(Session.m_UserID, request.Enabled);
+			m_nameNotices.MemberChanged(Session.m_UserID);
 			return Result.Success(new UndercoverState { Enabled = request.Enabled });
 		}
 
@@ -94,26 +94,5 @@ namespace GenOnlineService.Realtime
 			(previous == PresenceStatus.Invisible) != (status == PresenceStatus.Invisible) ? ChannelChange.Visibility
 			: previous != status && status != PresenceStatus.Invisible ? ChannelChange.Status
 			: ChannelChange.None;
-
-		internal static void PublishPresence(Int64 userID)
-		{
-			FriendPresenceEvent presence = RealtimePresence.Of(userID);
-			IReadOnlyCollection<Int64> friends = FriendsToTell(userID);
-			if (friends.Count > 0)
-			{
-				RealtimeOut.Fire(RealtimeOut.Users(friends).FriendPresence(presence));
-			}
-		}
-
-		// The user's own cache when they are online, which reaches friends on every copy, otherwise every user on this copy who lists them as a friend
-		private static IReadOnlyCollection<Int64> FriendsToTell(Int64 userID)
-		{
-			if (SocialState.Of(userID) != null)
-			{
-				return SocialState.Snapshot(userID, c => c.Friends);
-			}
-
-			return RealtimeAudience.AllSessions().Select(s => s.m_UserID).Distinct().Where(id => SocialState.HasFriend(id, userID)).ToArray();
-		}
 	}
 }

@@ -36,7 +36,7 @@ public class StaffAreaAccessTests
 		await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 		db.StoredRolePermissions.AddRange(permissions.Select(p => new StoredRolePermission { Role = Role, Permission = p }));
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 	}
 
 	private static async Task<AdminBrowser> SoloAsync(ProbeDatabase probe)
@@ -44,7 +44,7 @@ public class StaffAreaAccessTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, now);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, now);
 			db.StoredRoles.Add(new StoredRole { Name = Role, DisplayName = "Solo", Position = 1500, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
 			await db.SaveChangesAsync();
 		}
@@ -87,7 +87,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -122,7 +122,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -148,7 +148,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -168,24 +168,24 @@ public class StaffAreaAccessTests
 		try
 		{
 			await Give(probe);
-			Assert.Equal(1500, StaffRoles.Rank(holder.ID));
-			Assert.False(StaffRoles.CanModerate(moderator.ID, holder.ID));
+			Assert.Equal(1500, ProbeServices.StaffRoleMap.Rank(holder.ID));
+			Assert.False(ProbeServices.StaffRoleMap.CanModerate(moderator.ID, holder.ID));
 
 			await using (AppDbContext db = probe.Open())
 			{
 				await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 900));
 			}
 			await Give(probe, Permissions.FeedbackRead);
-			Assert.Equal(900, StaffRoles.Rank(holder.ID));
-			Assert.True(StaffRoles.CanModerate(moderator.ID, holder.ID));
-			Assert.False(StaffRoles.CanModerate(holder.ID, moderator.ID));
+			Assert.Equal(900, ProbeServices.StaffRoleMap.Rank(holder.ID));
+			Assert.True(ProbeServices.StaffRoleMap.CanModerate(moderator.ID, holder.ID));
+			Assert.False(ProbeServices.StaffRoleMap.CanModerate(holder.ID, moderator.ID));
 		}
 		finally
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRolePermissions.Where(p => p.Role == Role).ExecuteDeleteAsync();
 			await db.UserRoles.Where(r => r.Role == Role || r.UserID == moderator.ID).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -202,7 +202,7 @@ public class StaffAreaAccessTests
 		await AdminArea.Grant(probe, "chief@example.org", StaffRoles.Admin);
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		async Task<List<AuditLogEntry>> Reorders()
@@ -237,7 +237,7 @@ public class StaffAreaAccessTests
 
 			Dictionary<string, int> positions = await Positions();
 			Assert.Equal((3000, 2000, 1000, 750, 500), (positions["owner"], positions["admin"], positions["moderator"], positions[Role], positions["caster"]));
-			Assert.Equal(750, StaffRoles.RankOf([Role]));
+			Assert.Equal(750, ProbeServices.StaffRoleMap.RankOf([Role]));
 
 			AuditLogEntry audit = Assert.Single(await Reorders());
 			JsonElement moved = Assert.Single(JsonDocument.Parse(audit.Details!).RootElement.GetProperty("moved").EnumerateArray());
@@ -251,7 +251,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == Role).ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 
@@ -272,13 +272,13 @@ public class StaffAreaAccessTests
 			(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(planned, 2000, order);
 			Assert.Null(failure);
 			Assert.Equal(750, positions[Role]);
-			return await Database.StoredRoles.ReorderAsync(db, planned, order, positions, actor, DateTime.UtcNow);
+			return await ProbeServices.RoleRows.ReorderAsync(db, planned, order, positions, actor, DateTime.UtcNow);
 		}
 
 		try
 		{
 			await using AppDbContext db = probe.Open();
-			RoleCatalog planned = await Database.StoredRoles.LoadCatalogAsync(db);
+			RoleCatalog planned = await ProbeServices.RoleRows.LoadCatalogAsync(db);
 
 			await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 1700));
 			Assert.False(await Write(planned));
@@ -297,7 +297,7 @@ public class StaffAreaAccessTests
 		{
 			await using AppDbContext db = probe.Open();
 			await db.StoredRoles.Where(r => r.Name == Role || r.Name == "newcomer").ExecuteDeleteAsync();
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 	}
 }

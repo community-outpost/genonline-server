@@ -21,13 +21,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService.Rules
 {
-	public sealed record RuleEnvironment(IDbContextFactory<AppDbContext> Factory, IAddressDirectory Addresses, OuiRegistry Oui, SanctionService Sanctions);
+	// What the facts read outside the database
+	public sealed record RuleFactSources(IAddressDirectory Addresses, OuiRegistry Oui);
 
 	// A field loads on its first read and is kept, so the rules of one event share one read and an unread field is never loaded
 	public sealed class RuleFacts
 	{
 		private readonly AppDbContext m_db;
-		private readonly RuleEnvironment m_environment;
+		private readonly RuleFactSources m_sources;
 		private readonly RuleEvent m_event;
 		private readonly DateTime m_now;
 		private readonly Dictionary<string, object?[]> m_values = new(StringComparer.Ordinal);
@@ -38,10 +39,10 @@ namespace GenOnlineService.Rules
 		private Task<AddressFacts?>? m_address;
 		private Task<SanctionFacts>? m_sanctions;
 
-		public RuleFacts(AppDbContext db, RuleEnvironment environment, RuleEvent ev, DateTime now)
+		public RuleFacts(AppDbContext db, RuleFactSources sources, RuleEvent ev, DateTime now)
 		{
 			m_db = db;
-			m_environment = environment;
+			m_sources = sources;
 			m_event = ev;
 			m_now = now;
 		}
@@ -78,7 +79,7 @@ namespace GenOnlineService.Rules
 			(await DevicesAsync()).Where(d => d.Kind == kind).Select(d => (object?)Database.StaffInspection.KeyOf(d.ValueHmac)).Distinct().ToArray();
 
 		public async Task<object?[]> MacVendorsAsync() =>
-			(await DevicesAsync()).Where(d => d.Kind == DeviceKinds.Mac && d.ValueRaw != null).Select(d => (object?)m_environment.Oui.VendorOf(d.ValueRaw)).Where(v => v != null).Distinct().ToArray();
+			(await DevicesAsync()).Where(d => d.Kind == DeviceKinds.Mac && d.ValueRaw != null).Select(d => (object?)m_sources.Oui.VendorOf(d.ValueRaw)).Where(v => v != null).Distinct().ToArray();
 
 		public async Task<object?[]> MacLocallyAdministeredAsync()
 		{
@@ -186,7 +187,7 @@ namespace GenOnlineService.Rules
 			{
 				return null;
 			}
-			Investigation.AddressFacts? found = m_environment.Addresses.Lookup(ip);
+			Investigation.AddressFacts? found = m_sources.Addresses.Lookup(ip);
 			string? country = found?.Country;
 			if (country == null)
 			{

@@ -27,14 +27,13 @@ namespace GenOnlineService
 		public static IServiceCollection AddClans(this IServiceCollection services)
 		{
 			services.TryAddSingleton<GroupRepository>();
-			services.TryAddSingleton<UserRepository>();
-			services.TryAddSingleton<Names.DisplayNameRepository>();
-			services.TryAddSingleton<SocialRepository>();
-			services.TryAddSingleton<TextRules.TextRuleRepository>();
-			services.TryAddSingleton<TextRules.TextRuleService>();
+			UserWiring.AddUsers(services);
+			TextRules.TextRuleWiring.AddTextRules(services);
+			services.TryAddSingleton<Realtime.StaffGroupLinks>();
 			services.TryAddSingleton<IGroupNotices, Realtime.RealtimeGroupNotices>();
 			return services
 				.AddSingleton<GroupLocks>()
+				.AddSingleton<MemberDirectories>()
 				.AddSingleton<GroupChanges>()
 				.AddSingleton<ClanService>()
 				.AddSingleton<Rest.StaffClanReads>()

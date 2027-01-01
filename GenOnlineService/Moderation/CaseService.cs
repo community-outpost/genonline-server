@@ -26,8 +26,8 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The review of players: the queue, who holds a case and how it is decided. The caller checked which signal kinds the staff member may review
-	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
-		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat, MatchRepository matchRows)
+	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, AuditRepository audit, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
+		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat, MatchRepository matchRows, Rules.RuleRepository ruleRows)
 	{
 		private const int MatchesShown = 10;
 
@@ -50,7 +50,7 @@ namespace GenOnlineService.Rest
 			}
 			await caseRows.Touch(db, userID, me, DateTime.UtcNow, cancellationToken);
 			CaseResponse response = await DetailAsync(db, userID, null, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
+			await audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
 			return Result.Success(response);
 		}
 
@@ -63,7 +63,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("case");
 			}
 			CaseResponse response = await DetailAsync(db, found.UserID, found, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.Case, caseID, null, new { user_id = found.UserID });
+			await audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.Case, caseID, null, new { user_id = found.UserID });
 			return Result.Success(response);
 		}
 
@@ -91,9 +91,9 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new HashSet<long> { me, claim.Case.ClaimedByID ?? me, claim.Case.EscalatedByID ?? me });
 			if (claim.Result == Database.CaseClaimResult.Held)
 			{
-				return Result.Fail(RestCodes.Conflict, new { What = "claim", Holder = RealtimeMembers.StaffOf(claim.Case.ClaimedByID!.Value, names).Name });
+				return Result.Fail(RestCodes.Conflict, new { What = "claim", Holder = cards.StaffOf(claim.Case.ClaimedByID!.Value, names).Name });
 			}
-			return Result.Success(CaseActions.SummaryOf(claim.Case, names));
+			return Result.Success(CaseActions.SummaryOf(cards, claim.Case, names));
 		}
 
 		// Null when nothing is left to claim
@@ -108,8 +108,8 @@ namespace GenOnlineService.Rest
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new HashSet<long> { next.UserID, me });
 			return new ClaimedCaseResponse
 			{
-				Player = RealtimeMembers.StaffOf(next.UserID, names),
-				Case = new CaseSummary { Id = next.ID, Status = next.Status, OpenedAt = next.OpenedAt, ClaimedBy = RealtimeMembers.StaffOf(me, names), ClaimedAt = next.ClaimedAt }
+				Player = cards.StaffOf(next.UserID, names),
+				Case = new CaseSummary { Id = next.ID, Status = next.Status, OpenedAt = next.OpenedAt, ClaimedBy = cards.StaffOf(me, names), ClaimedAt = next.ClaimedAt }
 			};
 		}
 
@@ -156,7 +156,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("case");
 			}
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, new[] { open.ClaimedByID ?? 0, open.EscalatedByID ?? 0 }.Where(id => id > 0).ToHashSet());
-			return Result.Success(CaseActions.SummaryOf(open, names));
+			return Result.Success(CaseActions.SummaryOf(cards, open, names));
 		}
 
 		public async Task<Result<Empty>> ReleaseAsync(long me, long userID, CancellationToken cancellationToken)
@@ -220,7 +220,7 @@ namespace GenOnlineService.Rest
 			{
 				await sanctionRows.LinkReport(db, sanctionID.Value, report.Value, cancellationToken);
 			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
+			await audit.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
 				new { user_id = userID, outcome = request.Outcome, decided, sanction_id = sanctionID, signals = request.Signals!.Select(s => $"{s.Kind}:{s.Id}").ToArray() });
 			await TellReportersAsync(db, closed.ID, cancellationToken);
 			return Result.Success(new CloseCaseResponse { CaseId = closed.ID, Decided = decided, SanctionId = sanctionID });
@@ -257,8 +257,8 @@ namespace GenOnlineService.Rest
 			long[] pageIDs = page.Select(e => e.UserID).ToArray();
 
 			Dictionary<long, DateTime> created = await userRows.CreatedAtOf(db, pageIDs, cancellationToken);
-			HashSet<long> banned = (await sanctionRows.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			HashSet<long> muted = (await sanctionRows.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
+			HashSet<long> banned = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
+			HashSet<long> muted = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 			Dictionary<long, int> prior = await caseRows.ClosedCountsOf(db, pageIDs, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, pageIDs
 				.Concat(page.SelectMany(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? new[] { c.ClaimedByID ?? 0, c.EscalatedByID ?? 0 } : [])).Where(id => id > 0).ToHashSet());
@@ -270,7 +270,7 @@ namespace GenOnlineService.Rest
 					ModerationCase? claim = claims.GetValueOrDefault(e.UserID);
 					return new CaseQueueRow
 					{
-						Player = RealtimeMembers.StaffOf(e.UserID, names),
+						Player = cards.StaffOf(e.UserID, names),
 						AccountCreatedAt = created.GetValueOrDefault(e.UserID),
 						Banned = banned.Contains(e.UserID),
 						Muted = muted.Contains(e.UserID),
@@ -278,10 +278,10 @@ namespace GenOnlineService.Rest
 						Waiting = e.Waiting,
 						FirstAt = e.FirstAt,
 						LastAt = e.LastAt,
-						ClaimedBy = claim?.ClaimedByID is long by ? RealtimeMembers.StaffOf(by, names) : null,
+						ClaimedBy = claim?.ClaimedByID is long by ? cards.StaffOf(by, names) : null,
 						ClaimedAt = claim?.ClaimedAt,
 						ClaimExpired = claim?.ClaimedByID != null && !Database.Cases.IsLive(claim, now),
-						Escalation = CaseEscalation.Of(claim, names),
+						Escalation = CaseEscalation.Of(cards, claim, names),
 						Priority = CaseActions.PriorityOf(e.Waiting)
 					};
 				}).ToArray()
@@ -327,7 +327,7 @@ namespace GenOnlineService.Rest
 			Dictionary<long, string> translations = await chatLogs.TranslationsOf(db, lineIDs, cancellationToken);
 
 			long[] ruleIDs = rows.Where(r => r.RuleMatch != null).Select(r => r.RuleMatch!.RuleID).Distinct().ToArray();
-			Dictionary<long, string> ruleNames = await RuleStore.NamesOf(db, ruleIDs, cancellationToken);
+			Dictionary<long, string> ruleNames = await ruleRows.NamesOf(db, ruleIDs, cancellationToken);
 
 			List<MatchResponse> matches = new();
 			foreach (long matchID in rows.Where(r => r.MatchID > 0).Select(r => r.MatchID!.Value).Distinct().Take(MatchesShown))
@@ -342,14 +342,14 @@ namespace GenOnlineService.Rest
 
 			return new CaseResponse
 			{
-				Player = RealtimeMembers.StaffOf(userID, names),
+				Player = cards.StaffOf(userID, names),
 				// the case on screen is no earlier case
 				Standing = await StandingAsync(db, userID, history.Where(c => c.ID != shown?.ID).ToList(), names, cancellationToken),
-				Case = shown == null ? null : CaseActions.SummaryOf(shown, names),
+				Case = shown == null ? null : CaseActions.SummaryOf(cards, shown, names),
 				SanctionsSinceSignal = await SanctionsSinceAsync(db, userID, rows, shown, cancellationToken),
-				Signals = rows.Select(r => CaseActions.SignalOf(r, evidence, names, ruleNames, witnesses, scores, translations) with
+				Signals = rows.Select(r => CaseActions.SignalOf(cards, r, evidence, names, ruleNames, witnesses, scores, translations) with
 				{
-					Media = media.TryGetValue(new Database.CaseSignalKey(r.Kind, r.ID), out List<CaseMedia>? found) ? found.Select(m => CaseMediaActions.ViewOf(m, names)).ToArray() : null
+					Media = media.TryGetValue(new Database.CaseSignalKey(r.Kind, r.ID), out List<CaseMedia>? found) ? found.Select(m => CaseMediaActions.ViewOf(cards, m, names)).ToArray() : null
 				}).ToArray(),
 				Matches = matches
 			};
@@ -387,7 +387,7 @@ namespace GenOnlineService.Rest
 					.Select(s => new CaseSanction { Id = s.ID, Type = s.Type, ExpiresAt = s.ExpiresAt, Reason = s.Reason, CreatedAt = s.CreatedAt }).ToArray(),
 				Sanctions = sanctions.Count,
 				OpenAppeals = openAppeals,
-				PriorCases = history.Select(c => CaseActions.SummaryOf(c, names)).ToArray()
+				PriorCases = history.Select(c => CaseActions.SummaryOf(cards, c, names)).ToArray()
 			};
 		}
 

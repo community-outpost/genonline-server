@@ -52,6 +52,24 @@ namespace GenOnlineService.Rest
 
 		public void RemoveRange(AppDbContext db, List<ApiToken> tokens) => db.ApiTokens.RemoveRange(tokens);
 
+		public Task<List<ApiToken>> Live(AppDbContext db, DateTime now) =>
+			db.ApiTokens.AsNoTracking().Where(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now)).ToListAsync();
+
+		// The users among these whose tokens work: active and not banned
+		public async Task<HashSet<Int64>> ActiveOwnersAmong(AppDbContext db, List<Int64> userIDs, DateTime now)
+		{
+			HashSet<Int64> active = (await db.Users.AsNoTracking().Where(u => userIDs.Contains(u.ID) && u.State == UserStates.Active).Select(u => u.ID).ToListAsync()).ToHashSet();
+			active.ExceptWith(await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => userIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync());
+			return active;
+		}
+
+		public Task SetLastUsed(AppDbContext db, Int64 tokenID, DateTime at, string ip) =>
+			db.ApiTokens.Where(t => t.ID == tokenID).ExecuteUpdateAsync(s => s.SetProperty(t => t.LastUsedAt, at).SetProperty(t => t.LastUsedIP, ip));
+
+		// The rows of tokens that expired or were revoked before the cutoff, returns how many
+		public Task<int> DeleteEndedBefore(AppDbContext db, DateTime cutoff) =>
+			db.ApiTokens.Where(t => (t.RevokedAt != null && t.RevokedAt < cutoff) || t.ExpiresAt < cutoff).ExecuteDeleteAsync();
+
 		// Expiry, revocation and last use of every token the service accounts own
 		public async Task<List<(Int64 Owner, DateTime ExpiresAt, DateTime? RevokedAt, DateTime? LastUsedAt)>> UsageOfServices(AppDbContext db, List<Int64> serviceAccountIDs)
 		{

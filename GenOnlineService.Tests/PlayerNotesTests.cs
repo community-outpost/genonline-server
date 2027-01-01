@@ -22,7 +22,7 @@ public class PlayerNotesTests
 		await player.SignUp("Suspect", "suspect@example.org");
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		return new Staff(moderator, admin, player,
 			(await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!,

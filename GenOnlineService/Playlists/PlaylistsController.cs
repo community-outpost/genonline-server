@@ -181,13 +181,15 @@ namespace GenOnlineService.Playlists
 	public sealed class PlaylistsController : ControllerBase
 	{
 		private readonly PlaylistService m_playlists;
+		private readonly PlaylistCatalog m_catalog;
 
-		public PlaylistsController(PlaylistService playlists)
+		public PlaylistsController(PlaylistService playlists, PlaylistCatalog catalog)
 		{
+			m_catalog = catalog;
 			m_playlists = playlists;
 		}
 
-		public static PlaylistResponse Describe(PlaylistDraft draft)
+		private PlaylistResponse Describe(PlaylistDraft draft)
 		{
 			int index = 0;
 			return new PlaylistResponse
@@ -207,7 +209,7 @@ namespace GenOnlineService.Playlists
 				Version = draft.Version,
 				UpdatedBy = draft.UpdatedBy,
 				UpdatedAt = DateTime.SpecifyKind(draft.UpdatedAt, DateTimeKind.Utc),
-				Offered = PlaylistCatalog.Current.Playlists.ContainsKey((UInt16)draft.Id),
+				Offered = m_catalog.Current.Playlists.ContainsKey((UInt16)draft.Id),
 				Maps = draft.Maps.Select(map => new PlaylistMapResponse
 				{
 					Id = map.Id,

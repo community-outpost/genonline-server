@@ -19,7 +19,7 @@ namespace GenOnlineService.Tests
 					UserId = index == 0 ? 990001 : -1
 				}).ToList()
 			};
-			LobbyMember member = Lobby.FromLive(live).GetMemberFromUserID(990001)!;
+			LobbyMember member = ProbeServices.LobbyOf(live).GetMemberFromUserID(990001)!;
 
 			Assert.Equal(string.Empty, member.MiddlewareUserID);
 			Assert.Null(Lobby.AnticheatPeerFor(member));

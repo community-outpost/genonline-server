@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Failover;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -31,34 +32,36 @@ public class LeaseProbeTests
 
 	private const int Lease = 400;
 
+	private static readonly LeaseRepository s_leases = new();
+
 	private static async Task<RealtimeLease> Row(ProbeDatabase probe)
 	{
 		await using AppDbContext db = probe.Open();
-		return (await Database.Lease.Read(db))!;
+		return (await s_leases.Read(db))!;
 	}
 
 	private static async Task<long?> Take(ProbeDatabase probe, string copy, int leaseMs = Lease)
 	{
 		await using AppDbContext db = probe.Open();
-		return await Database.Lease.TryTake(db, copy, leaseMs);
+		return await s_leases.TryTake(db, copy, leaseMs);
 	}
 
 	private static async Task<bool> Renew(ProbeDatabase probe, string copy, long epoch, int leaseMs = Lease)
 	{
 		await using AppDbContext db = probe.Open();
-		return await Database.Lease.Renew(db, copy, epoch, leaseMs);
+		return await s_leases.Renew(db, copy, epoch, leaseMs);
 	}
 
 	private static async Task<bool> Announce(ProbeDatabase probe, string copy, int leaseMs = Lease, DateTime? startedAt = null)
 	{
 		await using AppDbContext db = probe.Open();
-		return await Database.Lease.AnnounceStandby(db, copy, startedAt ?? DateTime.UtcNow, leaseMs);
+		return await s_leases.AnnounceStandby(db, copy, startedAt ?? DateTime.UtcNow, leaseMs);
 	}
 
 	private static async Task<string?> Begin(ProbeDatabase probe, string copy, long epoch)
 	{
 		await using AppDbContext db = probe.Open();
-		return await Database.Lease.BeginHandover(db, copy, epoch);
+		return await s_leases.BeginHandover(db, copy, epoch);
 	}
 
 	private static async Task<T> With<T>(ProbeDatabase probe, Func<AppDbContext, Task<T>> statement)
@@ -83,7 +86,7 @@ public class LeaseProbeTests
 		RealtimeLease taken = await Row(probe);
 		await using (AppDbContext db = probe.Open())
 		{
-			DateTime now = await Database.Lease.DatabaseNow(db);
+			DateTime now = await s_leases.DatabaseNow(db);
 			Assert.InRange((taken.ExpiresAt - now).TotalMilliseconds, 0, Lease + 50);
 		}
 
@@ -134,7 +137,7 @@ public class LeaseProbeTests
 			Assert.Equal(results[0] != null ? "a" : "b", row.Holder);
 
 			await using AppDbContext db = probe.Open();
-			Assert.True(await Database.Lease.Release(db, row.Holder, row.Epoch));
+			Assert.True(await s_leases.Release(db, row.Holder, row.Epoch));
 		}
 	}
 
@@ -146,7 +149,7 @@ public class LeaseProbeTests
 		if (probe == null) return;
 
 		Assert.Equal(1L, await Take(probe, "a", 60_000));
-		Assert.False(await With(probe, db => Database.Lease.RequestHandover(db)));
+		Assert.False(await With(probe, db => s_leases.RequestHandover(db)));
 		Assert.Null(await Begin(probe, "a", 1));
 
 		await Announce(probe, "b", 100);
@@ -154,7 +157,7 @@ public class LeaseProbeTests
 		Assert.Null(await Begin(probe, "a", 1));
 
 		await Announce(probe, "b", 60_000);
-		Assert.True(await With(probe, db => Database.Lease.RequestHandover(db)));
+		Assert.True(await With(probe, db => s_leases.RequestHandover(db)));
 
 		Assert.Null(await Begin(probe, "b", 1));
 		Assert.Null(await Begin(probe, "a", 7));
@@ -165,15 +168,15 @@ public class LeaseProbeTests
 
 		await Announce(probe, "c", 60_000);
 		Assert.Equal("b", (await Row(probe)).Standby);
-		Assert.False(await With(probe, db => Database.Lease.ConfirmHandover(db, "c")));
-		Assert.False(await With(probe, db => Database.Lease.ConfirmHandover(db, "a")));
-		Assert.Null(await With(probe, db => Database.Lease.CompleteHandover(db, "a", 1, 60_000)));
-		Assert.True(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
-		Assert.True(await With(probe, db => Database.Lease.TargetAlive(db, "a", 1, "b")));
-		Assert.False(await With(probe, db => Database.Lease.TargetAlive(db, "a", 1, "c")));
+		Assert.False(await With(probe, db => s_leases.ConfirmHandover(db, "c")));
+		Assert.False(await With(probe, db => s_leases.ConfirmHandover(db, "a")));
+		Assert.Null(await With(probe, db => s_leases.CompleteHandover(db, "a", 1, 60_000)));
+		Assert.True(await With(probe, db => s_leases.ConfirmHandover(db, "b")));
+		Assert.True(await With(probe, db => s_leases.TargetAlive(db, "a", 1, "b")));
+		Assert.False(await With(probe, db => s_leases.TargetAlive(db, "a", 1, "c")));
 
-		Assert.Null(await With(probe, db => Database.Lease.CompleteHandover(db, "b", 1, 60_000)));
-		Database.Lease.Handover? handover = await With(probe, db => Database.Lease.CompleteHandover(db, "a", 1, 60_000));
+		Assert.Null(await With(probe, db => s_leases.CompleteHandover(db, "b", 1, 60_000)));
+		LeaseRepository.Handover? handover = await With(probe, db => s_leases.CompleteHandover(db, "a", 1, 60_000));
 		Assert.Equal(("b", 2L), (handover!.Target, handover.Epoch));
 		row = await Row(probe);
 		Assert.Equal(("b", 2L, (string?)null, (string?)null), (row.Holder, row.Epoch, row.Standby, row.HandoverTarget));
@@ -221,22 +224,24 @@ public class LeaseProbeTests
 		Assert.Equal(1L, await Take(probe, "a", 60_000));
 		await Announce(probe, "b", 60_000);
 		Assert.Equal("b", await Begin(probe, "a", 1));
-		Assert.True(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
+		Assert.True(await With(probe, db => s_leases.ConfirmHandover(db, "b")));
 
-		Assert.Null(await With(probe, db => Database.Lease.CancelHandover(db, "a", 7, 60_000)));
-		Assert.Equal(2L, await With(probe, db => Database.Lease.CancelHandover(db, "a", 1, 60_000)));
+		Assert.Null(await With(probe, db => s_leases.CancelHandover(db, "a", 7, 60_000)));
+		Assert.Equal(2L, await With(probe, db => s_leases.CancelHandover(db, "a", 1, 60_000)));
 		RealtimeLease row = await Row(probe);
 		Assert.Equal(("a", 2L, (string?)null, (DateTime?)null), (row.Holder, row.Epoch, row.HandoverTarget, row.HandoverConfirmedAt));
 		Assert.False(await Renew(probe, "a", 1));
 		Assert.True(await Renew(probe, "a", 2, 60_000));
-		Assert.False(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
+		Assert.False(await With(probe, db => s_leases.ConfirmHandover(db, "b")));
 
-		await Announce(probe, "b", 100);
+		await Announce(probe, "b", 60_000);
 		Assert.Equal("b", await Begin(probe, "a", 2));
-		Assert.True(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
+		Assert.True(await With(probe, db => s_leases.ConfirmHandover(db, "b")));
+		// the target goes away only now, so a slow machine cannot expire it before the handover began
+		await Announce(probe, "b", 100);
 		await Task.Delay(300);
-		Assert.False(await With(probe, db => Database.Lease.TargetAlive(db, "a", 2, "b")));
-		Assert.Null(await With(probe, db => Database.Lease.CompleteHandover(db, "a", 2, 60_000)));
+		Assert.False(await With(probe, db => s_leases.TargetAlive(db, "a", 2, "b")));
+		Assert.Null(await With(probe, db => s_leases.CompleteHandover(db, "a", 2, 60_000)));
 		Assert.Equal("a", (await Row(probe)).Holder);
 
 		Assert.True(await Renew(probe, "a", 2, 100));
@@ -256,9 +261,9 @@ public class LeaseProbeTests
 		Assert.Equal(1L, await Take(probe, "a", 60_000));
 		await using (AppDbContext db = probe.Open())
 		{
-			Assert.False(await Database.Lease.Release(db, "a", 5));
-			Assert.False(await Database.Lease.Release(db, "b", 1));
-			Assert.True(await Database.Lease.Release(db, "a", 1));
+			Assert.False(await s_leases.Release(db, "a", 5));
+			Assert.False(await s_leases.Release(db, "b", 1));
+			Assert.True(await s_leases.Release(db, "a", 1));
 		}
 		Assert.Equal(2L, await Take(probe, "b"));
 	}

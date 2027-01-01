@@ -26,10 +26,14 @@ namespace GenOnlineService.Rest
 	// The list of players (PlayerListController) and the stats batch (PlayerStatsBatchController) are the player routes a token may call
 	public sealed class PlayersController : ApiControllerBase
 	{
+		private readonly PlayerCards m_cards;
 		private readonly PlayerReadService m_players;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public PlayersController(PlayerReadService players, IAuthorizationService authorization) : base(authorization)
+		public PlayersController(PlayerCards cards, PlayerReadService players, IAuthorizationService authorization, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_cards = cards;
+			m_clients = clients;
 			m_players = players;
 		}
 
@@ -50,7 +54,7 @@ namespace GenOnlineService.Rest
 				Id = player.ID,
 				Name = player.Name,
 				Tag = PlayerTags.Of(player.NameTag),
-				Badges = RealtimeMembers.DisplayTagsOf(userID).Badges,
+				Badges = m_cards.DisplayTagsOf(userID).Badges,
 				CreatedAt = player.CreatedAt,
 				EloRating = elo.Rating,
 				MonthlyEloRating = elo.MonthlyRating,
@@ -66,7 +70,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/players/{userID:long}/stats")]
 		public async Task<IActionResult> GetStats(long userID)
 		{
-			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this);
+			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this, m_clients);
 			if (gameFailure != null)
 			{
 				return RestResults.Fail(gameFailure.Value);
@@ -85,9 +89,11 @@ namespace GenOnlineService.Rest
 	public sealed class PlayerStatsBatchController : ControllerBase
 	{
 		private readonly PlayerReadService m_players;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public PlayerStatsBatchController(PlayerReadService players)
+		public PlayerStatsBatchController(PlayerReadService players, Identity.ClientRegistry clients)
 		{
+			m_clients = clients;
 			m_players = players;
 		}
 
@@ -103,7 +109,7 @@ namespace GenOnlineService.Rest
 			{
 				return RestResults.Fail(failure.Value);
 			}
-			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this);
+			(string? game, Failure? gameFailure) = LeaderboardArgs.ReadCallerGame(this, m_clients);
 			if (gameFailure != null)
 			{
 				return RestResults.Fail(gameFailure.Value);

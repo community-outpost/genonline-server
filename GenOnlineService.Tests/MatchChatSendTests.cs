@@ -31,13 +31,13 @@ public class MatchChatSendTests
 		await db.SaveChangesAsync();
 
 		var factory = new ProbeFactory(probe);
-		var lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		var translator = new ChatTranslator(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), null), new HttpClient(new ChatTranslationTests.FakeLibreTranslate(ChatTranslationTests.French)),
 			factory, new ChatRepository(), _ => DispatchProxy.Create<IRealtimeClient, ChatTranslationTests.Recorder>(), () => [], TimeProvider.System);
 		Task<Result<SendMatchChatResponse>> Send(long me, long match = MatchID, AgreementsSettings? required = null, long? to = null)
 		{
-			var agreements = new AgreementService(factory, new AccountsSettings { Agreements = required ?? new AgreementsSettings() }, new UserRepository());
-			return new MatchChat(factory, new ChatRepository(), agreements, new ChatTranslation(translator), SessionRegistry.Shared, lobbies).SendAsync(me, match, new SendMatchChatRequest { Text = " bien joué ", Scope = "allies", RecipientUserIds = [to ?? ally] });
+			var agreements = new AgreementService(factory, ProbeServices.Audit, new AccountsSettings { Agreements = required ?? new AgreementsSettings() }, ProbeServices.UserRows);
+			return new MatchChat(factory, new ChatRepository(), agreements, new ChatTranslation(translator), ProbeServices.Sessions, lobbies, ProbeServices.SanctionRows).SendAsync(me, match, new SendMatchChatRequest { Text = " bien joué ", Scope = "allies", RecipientUserIds = [to ?? ally] });
 		}
 
 		Assert.Equal(ErrorCodes.NotFound, (await Send(player)).Code);

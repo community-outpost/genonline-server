@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -251,7 +251,7 @@ namespace GenOnlineService
 				}
 
 				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				var known = await Database.UserDevices.KnownValues(db, hashes);
+				var known = await deviceRows.KnownValues(db, hashes);
 				known.RemoveAll(d => !SanctionTargetKinds.IsDevice(d.Kind));
 				if (hashes.Any(h => !known.Any(d => d.ValueHmac.AsSpan().SequenceEqual(h))))
 				{
@@ -323,7 +323,7 @@ namespace GenOnlineService
 			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 			{
 				// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
-				if (await Database.Moderation.IsExemptFromAutomationAsync(db, target))
+				if (await roleRows.IsExemptFromAutomationAsync(db, target))
 				{
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}
@@ -346,7 +346,7 @@ namespace GenOnlineService
 		{
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {target} FOR UPDATE");
-			if (await repository.ActiveSanctions(db, type, DateTime.UtcNow).AnyAsync(s => s.UserID == target))
+			if (await SanctionRepository.ActiveSanctions(db, type, DateTime.UtcNow).AnyAsync(s => s.UserID == target))
 			{
 				return null;
 			}
@@ -573,7 +573,7 @@ namespace GenOnlineService
 			}
 
 			List<Sanction> rows = await repository.GetSanctions(db, target, activeOnly);
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Where(r => r.CreatedByID != null).Select(r => r.CreatedByID!.Value));
+			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, rows.Where(r => r.CreatedByID != null).Select(r => r.CreatedByID!.Value));
 			List<long> ids = rows.Select(r => r.ID).ToList();
 			HashSet<long> hardware = await repository.WithDeviceTargets(db, ids);
 			DateTime now = DateTime.UtcNow;
@@ -590,7 +590,7 @@ namespace GenOnlineService
 				Hardware = hardware.Contains(row.ID),
 				AddressBlock = blocks.Contains(row.ID),
 				AcknowledgedAt = row.AcknowledgedAt,
-				CreatedBy = row.CreatedByID is long creator ? RealtimeMembers.StaffOf(creator, names) : null,
+				CreatedBy = row.CreatedByID is long creator ? cards.StaffOf(creator, names) : null,
 				ReplacesId = row.ReplacesID,
 				OffenceId = row.OffenceID,
 				RoomId = row.RoomID
@@ -661,8 +661,8 @@ namespace GenOnlineService
 
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			var rows = await repository.BansOnDevices(db, DateTime.UtcNow, hashes);
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.Owner).Distinct());
-			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, RealtimeMembers.StaffOf(r.Owner, names))).ToArray() });
+			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, rows.Select(r => r.Owner).Distinct());
+			return Result.Success(new SanctionTargetsResponse { Targets = rows.Select(r => InfoOf(r.Target, cards.StaffOf(r.Owner, names))).ToArray() });
 		}
 
 		// Removes one device or address from a ban, with a reason in the audit log; the ban itself stays. Needs moderation.ban, like lifting it.
@@ -692,7 +692,7 @@ namespace GenOnlineService
 			{
 				return Result.Success();
 			}
-			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
+			audit.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
 			{
 				sanction_id = sanction.ID,
 				kind = target.Kind,
@@ -766,7 +766,7 @@ namespace GenOnlineService
 			return Result.Success();
 		}
 
-		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(repository, sanction, await HardwareTargetsOfAsync(db, sanction, now));
+		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(staffRoles, repository, audit, sanction, await HardwareTargetsOfAsync(db, sanction, now));
 
 		// The device targets that stop the player from signing in once the ban ends: those on another account's active ban that match
 		// one of the player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner
@@ -774,7 +774,7 @@ namespace GenOnlineService
 		// theirs: a ban never matches its own player, so removing them would only let the next account on that machine through
 		private async Task<List<(SanctionTarget Target, Int64 Owner)>> HardwareTargetsOfAsync(AppDbContext db, Sanction sanction, DateTime now)
 		{
-			List<(string Kind, byte[] ValueHmac)> mine = (await Database.UserDevices.ValuesOf(db, sanction.UserID))
+			List<(string Kind, byte[] ValueHmac)> mine = (await deviceRows.ValuesOf(db, sanction.UserID))
 				.Where(d => SanctionTargetKinds.IsDevice(d.Kind)).Select(d => (d.Kind, d.ValueHmac)).ToList();
 			List<byte[]> hashes = mine.Select(d => d.ValueHmac).ToList();
 			List<(SanctionTarget Target, Int64 Owner)> found = new();
@@ -816,7 +816,7 @@ namespace GenOnlineService
 			}
 
 			DateTime now = DateTime.UtcNow;
-			if (!Database.Moderation.IsActive(sanction, now))
+			if (!Database.SanctionRules.IsActive(sanction, now))
 			{
 				return Result.Invalid("sanction_id");
 			}
@@ -839,13 +839,13 @@ namespace GenOnlineService
 
 			DateTime? fromExpires = sanction.ExpiresAt;
 			string? fromReason = sanction.Reason;
-			if (changesEnd && !Database.Moderation.TrySetExpiry(sanction, permanent ? null : request.ExpiresAt!.Value.ToUniversalTime(), now))
+			if (changesEnd && !Database.SanctionRules.TrySetExpiry(sanction, permanent ? null : request.ExpiresAt!.Value.ToUniversalTime(), now))
 			{
 				return Result.Invalid("expires_at");
 			}
 			sanction.Reason = reason;
 
-			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
+			audit.AddEntry(db, actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
 				new
 				{
 					sanction_id = sanction.ID,
@@ -998,7 +998,7 @@ namespace GenOnlineService
 		}
 
 		// staff never act on themselves
-		private static Failure? CheckModeration(Int64 me, Int64 target, string? reason, bool reasonRequired = false)
+		private Failure? CheckModeration(Int64 me, Int64 target, string? reason, bool reasonRequired = false)
 		{
 			if (target <= 0 || target == me)
 			{
@@ -1012,7 +1012,7 @@ namespace GenOnlineService
 			{
 				return SanctionActions.ReasonTooLong();
 			}
-			if (!StaffRoles.CanModerate(me, target))
+			if (!staffRoles.CanModerate(me, target))
 			{
 				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 			}
@@ -1021,12 +1021,12 @@ namespace GenOnlineService
 	}
 
 	// The device targets a lift with remove_hardware takes away, found before the lift and removed in its transaction
-	public sealed class HardwareUnlock(SanctionRepository repository, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
+	public sealed class HardwareUnlock(StaffRoleMap staffRoles, SanctionRepository repository, AuditRepository audit, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
 	{
 		// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
 		// unlocked player too: an appeal decision checks no rank, and the lifted ban loses its device targets here
 		public Failure? Refusal(Int64 me) =>
-			targets.Select(t => t.Owner).Append(sanction.UserID).Distinct().Any(owner => !StaffRoles.CanModerate(me, owner))
+			targets.Select(t => t.Owner).Append(sanction.UserID).Distinct().Any(owner => !staffRoles.CanModerate(me, owner))
 				? Result.Fail(ErrorCodes.ModerationTargetOutranks)
 				: null;
 
@@ -1043,7 +1043,7 @@ namespace GenOnlineService
 				{
 					continue;
 				}
-				Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
+				audit.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
 				{
 					sanction_id = ban.Key.SanctionID,
 					lifted_sanction_id = sanction.ID,

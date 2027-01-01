@@ -37,7 +37,10 @@ namespace GenOnlineService
 	// Groups of every kind; what only clans or only staff groups do goes to their services
 	public sealed class GroupService
 	{
+		private readonly StaffRoleMap m_staffRoles;
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
 		private readonly GroupChanges m_changes;
 		private readonly SocialRepository m_social;
@@ -47,9 +50,12 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public GroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
+		public GroupService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_groups = groups;
 			m_changes = changes;
 			m_social = social;
@@ -97,7 +103,7 @@ namespace GenOnlineService
 				}
 
 				group = await m_changes.CreateGroup(db, me, request.Name, invited);
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 			}
 
 			await m_notices.CreatedAsync(group.MemberIDs, group, names);
@@ -160,7 +166,7 @@ namespace GenOnlineService
 
 				await m_groups.AddGroupMembers(db, groupID, added);
 				group = await m_groups.GetGroup(db, groupID) ?? current;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 			}
 			finally
 			{
@@ -208,14 +214,14 @@ namespace GenOnlineService
 					invitees = await m_groups.InviteTargets(db, groupID);
 				}
 				remaining = (await m_changes.LeaveGroup(db, groupID, userID)).Remaining;
-				names = remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await RealtimeHub.NamesAsync(db, remaining.MemberIDs);
+				names = remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await m_liveNames.OfAsync(db, remaining.MemberIDs);
 
 				if (kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = userID, reason = "removed" });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = userID, reason = "removed" });
 					if (remaining == null)
 					{
-						await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_removed" });
+						await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_removed" });
 					}
 				}
 			}
@@ -316,10 +322,10 @@ namespace GenOnlineService
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				if (group.Group.Kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { name = request.Name.Value });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { name = request.Name.Value });
 				}
 			}
 			finally
@@ -327,7 +333,7 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await m_notices.UpdatedAsync(GroupAudience.Of(group), group, names);
+			await m_notices.UpdatedAsync(GroupAudience.Of(m_staffRoles, group), group, names);
 			return Result.Success();
 		}
 
@@ -356,14 +362,14 @@ namespace GenOnlineService
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
-				names = result.Remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await RealtimeHub.NamesAsync(db, result.Remaining.MemberIDs);
+				names = result.Remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await m_liveNames.OfAsync(db, result.Remaining.MemberIDs);
 
 				if (kind != GroupKind.Chat)
 				{
-					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = me, reason = "left" });
+					await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupMemberRemove, groupID, new { user_id = me, reason = "left" });
 					if (result.Remaining == null)
 					{
-						await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_left" });
+						await m_audit.LogGroupAction(db, caller.Actor, ModerationActions.GroupDisband, groupID, new { reason = "last_member_left" });
 					}
 				}
 			}
@@ -387,7 +393,7 @@ namespace GenOnlineService
 		// The one who went hears GroupRemoved unless a linked role still keeps them in a staff group, everyone left hears the update
 		private async Task AnnounceDepartureAsync(Int64 groupID, Int64 userID, GroupRemovedReason reason, Database.GroupInfo? remaining, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
-			IReadOnlyList<long> audience = remaining == null ? [] : GroupAudience.Of(remaining);
+			IReadOnlyList<long> audience = remaining == null ? [] : GroupAudience.Of(m_staffRoles, remaining);
 			if (!audience.Contains(userID))
 			{
 				await m_notices.RemovedAsync([userID], groupID, reason);
@@ -434,12 +440,5 @@ namespace GenOnlineService
 				&& !name.Any(Char.IsControl)
 				&& String.Equals(TextSanitizer.Clean(name, Database.Chat.MaximumGroupNameLength), name, StringComparison.Ordinal);
 		}
-	}
-
-	// Every clan and staff group change leaves an audit row, ids and rank words only
-	internal static class GroupAudit
-	{
-		public static Task LogAsync(AppDbContext db, Database.ModerationActor actor, string action, Int64 groupID, object? details = null) =>
-			Database.Moderation.LogAction(db, actor, action, AuditTargetKinds.Group, groupID, null, details);
 	}
 }

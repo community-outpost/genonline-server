@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
 using GenOnlineService.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,15 +29,21 @@ namespace GenOnlineService.Rest
 	[Authorize]
 	public abstract class ApiTokenAdminControllerBase : ControllerBase
 	{
-		protected ApiTokenAdminControllerBase(TokenService tokens, IConfiguration configuration)
+		protected ApiTokenAdminControllerBase(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients)
 		{
+			Roles = staffRoles;
+			Clients = clients;
 			Tokens = tokens;
 			Settings = ApiTokenSettings.Read(configuration);
 		}
 
+		protected StaffRoleMap Roles { get; }
+
 		protected TokenService Tokens { get; }
 
 		protected ApiTokenSettings Settings { get; }
+
+		protected ClientRegistry Clients { get; }
 
 		protected Int64 Me => RealtimeClaims.UserID(User);
 
@@ -44,7 +51,7 @@ namespace GenOnlineService.Rest
 
 		protected IActionResult? RequireWebSession()
 		{
-			return ApiTokenAdmin.CallerOf(User) == ApiTokenCallers.WebSession ? null : RestResults.Fail(Result.Forbidden(Permissions.TokensManage));
+			return ApiTokenAdmin.CallerOf(User, Clients) == ApiTokenCallers.WebSession ? null : RestResults.Fail(Result.Forbidden(Permissions.TokensManage));
 		}
 
 		// Personal tokens are only for users holding at least one permission that needs a second factor
@@ -55,7 +62,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			return Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
+			return Permissions.AnyNeedsTwoFactor(Roles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
 		}
 
 		protected static async Task<IActionResult> Answer(Func<Task<IActionResult>> action)

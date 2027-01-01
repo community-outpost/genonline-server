@@ -30,14 +30,21 @@ namespace GenOnlineService.Flags
 	// The evaluation context comes from the session; whatever context the client sends is ignored.
 	public sealed class OfrepController : ApiControllerBase
 	{
-		public OfrepController(IAuthorizationService authorization) : base(authorization)
+		private readonly StaffRoleMap m_staffRoles;
+		private readonly FlagCatalog m_catalog;
+		private readonly Identity.ClientRegistry m_clients;
+
+		public OfrepController(StaffRoleMap staffRoles, IAuthorizationService authorization, FlagCatalog catalog, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_staffRoles = staffRoles;
+			m_clients = clients;
+			m_catalog = catalog;
 		}
 
 		[HttpPost("~/ofrep/v1/evaluate/flags")]
 		public IActionResult Bulk()
 		{
-			FlagSnapshot snapshot = FlagCatalog.Current;
+			FlagSnapshot snapshot = m_catalog.Current;
 			JsonObject context = ContextOf();
 			string etag = snapshot.ETagFor(context);
 			Response.Headers[HeaderNames.ETag] = etag;
@@ -59,7 +66,7 @@ namespace GenOnlineService.Flags
 		[HttpPost("~/ofrep/v1/evaluate/flags/{key}")]
 		public IActionResult Single(string key)
 		{
-			FlagSnapshot snapshot = FlagCatalog.Current;
+			FlagSnapshot snapshot = m_catalog.Current;
 			if (!snapshot.Flags.TryGetValue(key, out JsonObject? flag) || FlagSnapshot.ScopeOf(flag) != FlagScopes.Client || !FlagSnapshot.IsEnabled(flag))
 			{
 				return Json(new JsonObject { ["key"] = key, ["errorCode"] = "FLAG_NOT_FOUND", ["errorDetails"] = $"flag `{key}` does not exist" }, StatusCodes.Status404NotFound);
@@ -67,15 +74,15 @@ namespace GenOnlineService.Flags
 			return Json(Evaluation(key, FlagEvaluator.Evaluate(key, flag, ContextOf())));
 		}
 
-		private JsonObject ContextOf() => ContextOf(HttpContext);
+		private JsonObject ContextOf() => ContextOf(HttpContext, m_staffRoles, m_clients);
 
 		// The environment is the service environment's name (Service:environment), never the ASP.NET environment name
-		internal static JsonObject ContextOf(HttpContext http)
+		internal static JsonObject ContextOf(HttpContext http, StaffRoleMap staffRoles, Identity.ClientRegistry clients)
 		{
 			Int64 userID = RealtimeClaims.UserID(http.User);
 			string ipAddress = IPHelpers.NormalizeIP(http.Connection.RemoteIpAddress?.ToString());
 			ServiceEnvironment environment = http.RequestServices.GetRequiredService<ServiceEnvironment>();
-			return FlagContext.Create(userID, StaffRoles.RolesOf(userID), RealtimeClaims.ClientID(http.User), null, GeoLocation.Lookup(ipAddress).Country, environment.Name);
+			return FlagContext.Create(userID, staffRoles.RolesOf(userID), clients.CallerID(http.User), null, GeoLocation.Lookup(ipAddress).Country, environment.Name);
 		}
 
 		private static JsonObject Evaluation(string key, FlagResult result)

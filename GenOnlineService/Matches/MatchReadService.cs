@@ -28,7 +28,7 @@ namespace GenOnlineService
 	public sealed record MatchFeedResult(MatchFeedPage Page, IReadOnlyDictionary<long, int> Tags);
 
 	// The match pages: lists of finished matches and one match, with the parts only staff may see when the caller asks for them
-	public sealed class MatchReadService(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, UserRepository users, DisplayNameRepository names,
+	public sealed class MatchReadService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, MatchRepository matches, UserRepository users, DisplayNameRepository names,
 		AntiCheatRepository antiCheat, InspectionRepository inspection, StaffMatchRepository staffRows)
 	{
 		// null when the list is of a player who has no account
@@ -128,7 +128,7 @@ namespace GenOnlineService
 
 			foreach (long userID in sessions.Keys)
 			{
-				await Database.Moderation.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
+				await audit.LogInspection(db, actor, userID, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
 			}
 
 			return response with

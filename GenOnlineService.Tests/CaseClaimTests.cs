@@ -22,7 +22,7 @@ public class CaseClaimTests
 		long player = (await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!.ID;
 		long witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!.ID;
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		db.PlayerReports.Add(new PlayerReport
 		{
 			ReporterID = witness, ReportedUserID = player, Category = PlayerReportCategories.Other, Evidence = "{\"messages\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = DateTime.UtcNow.AddMinutes(-1)

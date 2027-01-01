@@ -38,9 +38,9 @@ namespace GenOnlineService.Realtime
 		}
 
 		// Only staff groups have linked roles, so the others reach their members
-		public static IReadOnlyList<long> Of(Database.GroupInfo group)
+		public static IReadOnlyList<long> Of(StaffRoleMap staffRoles, Database.GroupInfo group)
 		{
-			return group.Group.Kind == GroupKind.Staff ? Of(group.MemberIDs, StaffRoles.RolesByUser, group.LinkedRoles) : group.MemberIDs;
+			return group.Group.Kind == GroupKind.Staff ? Of(group.MemberIDs, staffRoles.RolesByUser, group.LinkedRoles) : group.MemberIDs;
 		}
 
 		public static bool Contains(Database.GroupInfo group, long userId, IReadOnlyCollection<string> userRoles)
@@ -48,17 +48,17 @@ namespace GenOnlineService.Realtime
 			return group.MemberIDs.Contains(userId) || (group.Group.Kind == GroupKind.Staff && userRoles.Any(group.LinkedRoles.Contains));
 		}
 
-		public static bool Contains(Database.GroupInfo group, long userId) => Contains(group, userId, StaffRoles.RolesOf(userId));
+		public static bool Contains(StaffRoleMap staffRoles, Database.GroupInfo group, long userId) => Contains(group, userId, staffRoles.RolesOf(userId));
 
 		// The check behind sending, reading history and marking read: an explicit member, or a holder of a role linked to the staff group
-		public static async Task<bool> IsAudienceAsync(GroupRepository groups, AppDbContext db, long groupId, long userId)
+		public static async Task<bool> IsAudienceAsync(StaffRoleMap staffRoles, GroupRepository groups, AppDbContext db, long groupId, long userId)
 		{
 			if (await groups.IsGroupMember(db, groupId, userId))
 			{
 				return true;
 			}
 
-			string[] roles = StaffRoles.RolesOf(userId).ToArray();
+			string[] roles = staffRoles.RolesOf(userId).ToArray();
 			return roles.Length > 0 && await groups.IsLinkedToAny(db, groupId, roles);
 		}
 	}

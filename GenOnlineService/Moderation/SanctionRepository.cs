@@ -23,6 +23,25 @@ namespace GenOnlineService
 	// The sanctions, their device and address targets and what goes with a sanction when it is lifted or deleted
 	public sealed class SanctionRepository(SanctionEvidenceRepository evidenceRows)
 	{
+		// Privacy Policy: a sanction is kept until two years after it ended
+		public const int RetentionYears = 2;
+
+		// A sanction ended when it was lifted or expired, whichever came first; an active permanent ban never ends. No foreign key
+		// refers to a sanction row, but appeals, evidence, held identifier hashes and case decisions carry its id, and audit rows
+		// only name it in their details text. DeleteSanctionRecord removes all of those, and this purge removes the appeals only.
+		public async Task<int> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
+		{
+			DateTime cutoff = utcNow.AddYears(-RetentionYears);
+
+			await db.Appeals
+				.Where(a => db.Sanctions.Any(s => s.ID == a.SanctionID && ((s.LiftedAt != null && s.LiftedAt < cutoff) || (s.ExpiresAt != null && s.ExpiresAt < cutoff))))
+				.ExecuteDeleteAsync(cancellationToken);
+
+			return await db.Sanctions
+				.Where(s => (s.LiftedAt != null && s.LiftedAt < cutoff) || (s.ExpiresAt != null && s.ExpiresAt < cutoff))
+				.ExecuteDeleteAsync(cancellationToken);
+		}
+
 		public Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
 			db.Sanctions.AsNoTracking().Where(s => s.UserID == userID).ToListAsync(cancellationToken);
 
@@ -60,7 +79,7 @@ namespace GenOnlineService
 		public async Task<HashSet<long>> ActiveAmong(AppDbContext db, string type, long[] ids, DateTime now, CancellationToken cancellationToken = default) =>
 			(await ActiveSanctions(db, type, now).Where(s => ids.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 
-		public IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
+		public static IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
 		{
 			return db.Sanctions.AsNoTracking().Where(s => s.Type == type && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now));
 		}
@@ -80,6 +99,14 @@ namespace GenOnlineService
 				.OrderByDescending(s => s.ExpiresAt)
 				.FirstOrDefaultAsync();
 
+		// The one a lift without an id means: the newest running sanction this service gave
+		public Task<long?> NewestActive(AppDbContext db, string type, Int64 userID) =>
+			ActiveSanctions(db, type, DateTime.UtcNow)
+				.Where(s => s.UserID == userID && s.Source == AuthoritySources.Local)
+				.OrderByDescending(s => s.ID)
+				.Select(s => (long?)s.ID)
+				.FirstOrDefaultAsync();
+
 		private async Task<Sanction?> LongestActive(AppDbContext db, string type, Int64 userID)
 		{
 			return await ActiveSanctions(db, type, DateTime.UtcNow)
@@ -97,7 +124,7 @@ namespace GenOnlineService
 			targets ??= [];
 
 			db.Sanctions.Add(sanction);
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, type, userID, reason, targets.Count > 0 ? new
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, type, userID, reason, targets.Count > 0 ? new
 			{
 				type,
 				expires_at = expiresAt,
@@ -216,10 +243,10 @@ namespace GenOnlineService
 
 			foreach (Sanction sanction in active)
 			{
-				Database.Moderation.Lift(sanction, reason, actor, now);
+				Database.SanctionRules.Lift(sanction, reason, actor, now);
 			}
 
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, LiftAction(type), userID, reason, new { type, lifted = active.Count }, now));
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, LiftAction(type), userID, reason, new { type, lifted = active.Count }, now));
 			try
 			{
 				await db.SaveChangesAsync();
@@ -251,7 +278,7 @@ namespace GenOnlineService
 			try
 			{
 				db.Sanctions.Add(sanction);
-				db.AuditLog.Add(Database.Moderation.UserEntry(actor, action, userID, reason, null, now));
+				db.AuditLog.Add(Database.AuditEntries.OfUser(actor, action, userID, reason, null, now));
 				await db.SaveChangesAsync();
 				return sanction;
 			}
@@ -288,18 +315,18 @@ namespace GenOnlineService
 			try
 			{
 				Sanction? mute = await db.Sanctions.AsTracking().FirstOrDefaultAsync(s => s.ID == muteID);
-				if (mute == null || mute.Type != SanctionTypes.Mute || mute.Source != AuthoritySources.Local || !Database.Moderation.IsActive(mute, now))
+				if (mute == null || mute.Type != SanctionTypes.Mute || mute.Source != AuthoritySources.Local || !Database.SanctionRules.IsActive(mute, now))
 				{
 					return null;
 				}
 
-				Database.Moderation.Lift(mute, Database.Moderation.EscalatedLiftReason, actor, now);
+				Database.SanctionRules.Lift(mute, Database.SanctionRules.EscalatedLiftReason, actor, now);
 				var ban = new Sanction { UserID = mute.UserID, Type = SanctionTypes.Ban, Source = AuthoritySources.Local, Reason = reason, CreatedByKind = actor.Kind, CreatedByID = actor.UserID, CreatedAt = now, ExpiresAt = banExpiresAt, ReplacesID = mute.ID };
 				db.Sanctions.Add(ban);
 				await db.SaveChangesAsync();
 
 				// the audit row names the ban, whose ID exists only after the insert
-				db.AuditLog.Add(Database.Moderation.UserEntry(actor, ModerationActions.SanctionEscalate, mute.UserID, changeReason, new { mute_id = mute.ID, ban_id = ban.ID, expires_at = banExpiresAt }, now));
+				db.AuditLog.Add(Database.AuditEntries.OfUser(actor, ModerationActions.SanctionEscalate, mute.UserID, changeReason, new { mute_id = mute.ID, ban_id = ban.ID, expires_at = banExpiresAt }, now));
 				await db.SaveChangesAsync();
 				await transaction.CommitAsync();
 				return ban;
@@ -323,10 +350,10 @@ namespace GenOnlineService
 			bool active = sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
 			if (active)
 			{
-				Database.Moderation.Lift(sanction, reason, actor, now);
+				Database.SanctionRules.Lift(sanction, reason, actor, now);
 			}
 
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, LiftAction(sanction.Type), sanction.UserID, reason, new { type = sanction.Type, sanction_id = sanction.ID, lifted = active ? 1 : 0 }, now));
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, LiftAction(sanction.Type), sanction.UserID, reason, new { type = sanction.Type, sanction_id = sanction.ID, lifted = active ? 1 : 0 }, now));
 			try
 			{
 				await db.SaveChangesAsync();
@@ -360,7 +387,7 @@ namespace GenOnlineService
 			int cases = await db.ModerationCases.Where(c => c.SanctionID == sanctionID).ExecuteUpdateAsync(set => set.SetProperty(c => c.SanctionID, (Int64?)null));
 			await db.Sanctions.Where(s => s.ID == sanctionID).ExecuteDeleteAsync();
 
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, ModerationActions.SanctionDelete, sanction.UserID, reason, new
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, ModerationActions.SanctionDelete, sanction.UserID, reason, new
 			{
 				type = sanction.Type,
 				sanction_id = sanction.ID,

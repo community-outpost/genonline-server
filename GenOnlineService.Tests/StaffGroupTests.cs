@@ -53,7 +53,7 @@ public class StaffGroupTests
 			Database.GroupInfo group = new(new ChatGroup { ID = 6, Kind = kind, OwnerID = 9 }, [9], new Dictionary<long, GroupRank> { [9] = GroupRank.Owner }, ["admin"]);
 			Assert.False(GroupAudience.Contains(group, Admin, ["admin"]));
 			Assert.True(GroupAudience.Contains(group, 9, []));
-			Assert.Equal([9L], GroupAudience.Of(group));
+			Assert.Equal([9L], GroupAudience.Of(ProbeServices.StaffRoleMap, group));
 		}
 	}
 
@@ -148,26 +148,38 @@ public class StaffGroupTests
 	}
 
 	[Fact]
+	public void ALinkChangedByItsActionIsWhatTheNextReloadComparesWith()
+	{
+		var links = new StaffGroupLinks();
+		links.Note(1, ["admin"]);
+		Dictionary<long, HashSet<string>> first = new() { [1] = ["moderator"] };
+		Assert.Same(first, links.Replace(first));
+
+		links.Note(1, ["admin", "caster"]);
+		Assert.Equal(["admin", "caster"], links.Replace(new() { [1] = ["admin", "caster"] })[1].Order());
+	}
+
+	[Fact]
 	public void OnlyKnownRolesMayBeLinked()
 	{
-		Assert.True(StaffGroupService.AreKnownRoles(["owner", "admin", "moderator", "caster"]));
-		Assert.False(StaffGroupService.AreKnownRoles(["admin", "nonsense"]));
-		Assert.False(StaffGroupService.AreKnownRoles(["everyone"]));
-		Assert.True(StaffGroupService.AreKnownRoles([]));
+		Assert.True(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["owner", "admin", "moderator", "caster"]));
+		Assert.False(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["admin", "nonsense"]));
+		Assert.False(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, ["everyone"]));
+		Assert.True(StaffGroupService.AreKnownRoles(ProbeServices.StaffRoleMap, []));
 	}
 
 	[Fact]
 	public void AStaffGroupOnTheWireListsItsExplicitMembersAndItsRoles()
 	{
 		Database.GroupInfo staff = Staff(["admin", "moderator"], Explicit);
-		Group wire = RealtimeHub.ToWireGroup(staff, new Dictionary<long, (string Name, int Tag)> { [Explicit] = ("Dee", 4) });
+		Group wire = RealtimeHub.ToWireGroup(ProbeServices.Cards, staff, new Dictionary<long, (string Name, int Tag)> { [Explicit] = ("Dee", 4) });
 
 		Assert.Equal(GroupKind.Staff, wire.Kind);
 		Assert.Equal([Explicit], wire.Members.Select(m => m.Id).ToArray());
 		Assert.Equal(["admin", "moderator"], wire.Roles);
 		Assert.Equal(GroupRules.StaffGroupMaxMembers, wire.MemberLimit);
 		Assert.Null(wire.Officers);
-		Assert.Null(RealtimeHub.ToWireGroup(Staff([], Explicit), new Dictionary<long, (string Name, int Tag)>()).Roles);
+		Assert.Null(RealtimeHub.ToWireGroup(ProbeServices.Cards, Staff([], Explicit), new Dictionary<long, (string Name, int Tag)>()).Roles);
 	}
 
 	[ProbeTheory]
@@ -190,8 +202,8 @@ public class StaffGroupTests
 		Assert.Contains(id, (await new GroupRepository().GetGroupsOf(db, 4)).Select(g => g.Group.ID));
 		Assert.Single(await new GroupRepository().GetGroupsOf(db, 4, ["moderator"]), g => g.Group.ID == id);
 
-		Assert.True(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 4));
-		Assert.False(await GroupAudience.IsAudienceAsync(new GroupRepository(), db, id, 7));
+		Assert.True(await GroupAudience.IsAudienceAsync(ProbeServices.StaffRoleMap, new GroupRepository(), db, id, 4));
+		Assert.False(await GroupAudience.IsAudienceAsync(ProbeServices.StaffRoleMap, new GroupRepository(), db, id, 7));
 
 		await ProbeServices.GroupChanges.LeaveGroup(db, id, 4);
 		Database.GroupInfo afterLeave = (await ProbeServices.GroupChanges.LeaveGroup(db, id, 5)).Remaining!;
@@ -199,12 +211,12 @@ public class StaffGroupTests
 		Assert.Equal(1, afterLeave.Group.OwnerID);
 
 		await ProbeServices.GroupChanges.SetRoles(db, id, ["admin", "owner"]);
-		Assert.Equal(["admin", "owner"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
-		Assert.Contains("owner", (await Database.GroupStore.LoadStaffGroups(db))[id].Roles);
+		Assert.Equal(["admin", "owner"], (await ProbeServices.GroupRows.GetGroup(db, id))!.LinkedRoles);
+		Assert.Contains("owner", (await ProbeServices.GroupRows.LoadStaffGroups(db))[id].Roles);
 
 		// the seeded Staff group links owner as well
-		Assert.Equal(2, await Database.GroupStore.UnlinkRole(db, "owner"));
-		Assert.Equal(["admin"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
+		Assert.Equal(2, await ProbeServices.GroupRows.UnlinkRole(db, "owner"));
+		Assert.Equal(["admin"], (await ProbeServices.GroupRows.GetGroup(db, id))!.LinkedRoles);
 
 		await ProbeServices.GroupChanges.Disband(db, id);
 		Assert.Empty(await db.ChatGroupRoles.Where(r => r.GroupID == id).ToListAsync());

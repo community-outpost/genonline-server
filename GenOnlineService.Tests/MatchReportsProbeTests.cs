@@ -39,8 +39,8 @@ public class MatchReportsProbeTests
 	private static MatchFileService Files(ProbeDatabase probe) => new(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository());
 
 	private static MatchReportService Reports(ProbeDatabase probe) => new(new ProbeFactory(probe),
-		new LobbyManager(null!, null!, null!, null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings),
-		SessionRegistry.Shared, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe));
+		new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients),
+		ProbeServices.Sessions, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe), new GenOnlineService.Flags.FlagCatalog(new GenOnlineService.Flags.FlagRepository()), ProbeServices.RuleEvents);
 
 	private static Task<Result<MatchResultResponse>> Submit(ProbeDatabase probe, long me, MatchResultRequest request) =>
 		Reports(probe).SubmitResultAsync(me, MatchID, request);
@@ -52,10 +52,6 @@ public class MatchReportsProbeTests
 		Files(probe).ReportAsync(store, me, MatchID, request, DateTime.UtcNow);
 
 	private static Task<bool> VerifyLoadScreen(ProbeDatabase probe, IMatchDataStore? store) => Files(probe).VerifyLoadScreenAsync(store, MatchID, 0, DateTime.UtcNow);
-
-	private static Task Recover(ProbeDatabase probe) => Files(probe).RecoverAsync(DateTime.UtcNow);
-
-	private static Task<int> CheckDue(ProbeDatabase probe, IMatchDataStore? store, DateTime now) => Files(probe).CheckDueAsync(store, now);
 
 	private static async Task<(long First, long Second)> Seed(AppDbContext db, DateTime finished)
 	{
@@ -192,18 +188,19 @@ public class MatchReportsProbeTests
 		await Seed(db, DateTime.UtcNow);
 		await Issue(db);
 		var store = new Storage { Down = true };
-		await Recover(probe);
+		MatchFileService restarted = Files(probe);
+		await restarted.RecoverAsync(DateTime.UtcNow);
 
-		Assert.Equal(0, await CheckDue(probe, store, DateTime.UtcNow));
+		Assert.Equal(0, await restarted.CheckDueAsync(store, DateTime.UtcNow));
 		// the storage is down: the file stays waiting and is tried again a minute later
 		DateTime due = DateTime.UtcNow.AddMinutes(7);
-		Assert.Equal(0, await CheckDue(probe, store, due));
+		Assert.Equal(0, await restarted.CheckDueAsync(store, due));
 		Assert.Equal(EMetadataFileStatus.FILE_STATUS_ISSUED, (await File(db)).file_status);
 		store.Down = false;
-		Assert.Equal(0, await CheckDue(probe, store, due));
-		Assert.Equal(1, await CheckDue(probe, store, due.AddMinutes(2)));
+		Assert.Equal(0, await restarted.CheckDueAsync(store, due));
+		Assert.Equal(1, await restarted.CheckDueAsync(store, due.AddMinutes(2)));
 		Assert.Equal(EMetadataFileStatus.FILE_STATUS_MISSING, (await File(db)).file_status);
-		Assert.Equal(0, await CheckDue(probe, store, due.AddMinutes(4)));
+		Assert.Equal(0, await restarted.CheckDueAsync(store, due.AddMinutes(4)));
 	}
 
 	private static async Task<(int Status, JsonElement Body)> Page(ProbeDatabase probe, long match, params string[] permissions) =>
@@ -244,5 +241,26 @@ public class MatchReportsProbeTests
 		// one audit row per staff member and player within the hour
 		await Page(probe, MatchID, Permissions.MatchHistoryRead, Permissions.PlayersInspect);
 		Assert.Equal(1, await Inspections());
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task AnIssuedFileIsCheckedOnceAfterItsURLExpired(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext db = probe.Open();
+		await Seed(db, DateTime.UtcNow);
+		var store = new Storage { Objects = { [Key] = 10 } };
+		DateTime expires = DateTime.UtcNow.AddMinutes(5);
+		MatchFileService issuer = Files(probe);
+
+		await issuer.RecordAsync(EMetadataFileType.FILE_TYPE_SCREENSHOT, (ulong)MatchID, 0, new SignedUpload(new UploadTarget("https://storage.example/a"), "a_loadscreen_77_1.jpg", Key, expires));
+		Assert.Equal(EMetadataFileStatus.FILE_STATUS_ISSUED, (await File(db)).file_status);
+
+		Assert.Equal(0, await issuer.CheckDueAsync(store, expires));
+		Assert.Equal(1, await issuer.CheckDueAsync(store, expires + MatchFileUploads.CheckGrace));
+		Assert.Equal(EMetadataFileStatus.FILE_STATUS_UPLOADED, (await File(db)).file_status);
+		Assert.Equal(0, await issuer.CheckDueAsync(store, expires.AddDays(1)));
 	}
 }

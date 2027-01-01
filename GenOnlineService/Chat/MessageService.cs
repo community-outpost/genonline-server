@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 using GenOnlineService.Contracts;
 using GenOnlineService.Realtime;
 
@@ -28,10 +27,12 @@ namespace GenOnlineService
 	// Staff deleting chat messages, and players reporting messages and players
 	public sealed class MessageService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private const int EvidenceMessages = 10;
 		private const int EvidenceCandidates = 200;
 
 		// One player report per reporter and player at a time on this copy, so the open report check holds
+		private readonly AuditRepository m_audit;
 		private readonly SemaphoreSlim[] m_reportLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -41,9 +42,14 @@ namespace GenOnlineService
 		private readonly GroupRepository m_groups;
 		private readonly MatchRepository m_matches;
 		private readonly SessionRegistry m_sessions;
+		private readonly IMessageNotices m_notices;
+		private readonly SocialRepository m_social;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
+			m_social = social;
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_reports = reports;
@@ -51,6 +57,7 @@ namespace GenOnlineService
 			m_groups = groups;
 			m_matches = matches;
 			m_sessions = sessions;
+			m_notices = notices;
 		}
 
 		public async Task<Result<Empty>> DeleteAsync(Int64 me, string messageText, string? reason, Func<string, Task<Failure?>> requirePermission)
@@ -79,7 +86,7 @@ namespace GenOnlineService
 				{
 					return Result.NotFound("message");
 				}
-				if (existing.SenderID != me && !StaffRoles.CanModerate(me, existing.SenderID))
+				if (existing.SenderID != me && !m_staffRoles.CanModerate(me, existing.SenderID))
 				{
 					return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 				}
@@ -97,53 +104,16 @@ namespace GenOnlineService
 
 				// ids only, the audit row never holds the chat text
 				object details = new { kind = row.Kind, sender_id = row.SenderID, channel_id = row.ChannelID, lobby_id = row.LobbyID, match_id = row.MatchID, recipient_id = row.RecipientID, group_id = row.GroupID };
-				await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.MessageDelete, AuditTargetKinds.Message, messageID, reason, details);
+				await m_audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.MessageDelete, AuditTargetKinds.Message, messageID, reason, details);
 
 				if (row.Kind == ChatMessageKinds.Group)
 				{
 					Database.GroupInfo? group = await m_groups.GetGroup(db, row.GroupID ?? -1);
-					groupMembers = group == null ? new List<long>() : GroupAudience.Of(group).ToList();
+					groupMembers = group == null ? new List<long>() : GroupAudience.Of(m_staffRoles, group).ToList();
 				}
 			}
 
-			string id = messageID.ToString(CultureInfo.InvariantCulture);
-			switch (row.Kind)
-			{
-				case ChatMessageKinds.Channel:
-				{
-					string channel = Database.Chat.ChannelConversationKey(row.ChannelID ?? -1);
-					await RealtimeOut.Group(RealtimeGroups.Channel(row.ChannelID ?? -1)).MessageDelete(new MessageRefEvent { ChannelId = channel, MessageId = id });
-					break;
-				}
-				case ChatMessageKinds.Lobby:
-				{
-					Int64 lobbyID = row.LobbyID ?? -1;
-					await RealtimeOut.Lobby(lobbyID).MessageDelete(new MessageRefEvent { ChannelId = RealtimeGroups.Lobby(lobbyID), MessageId = id });
-					break;
-				}
-				case ChatMessageKinds.Match:
-				{
-					// the lobby group only reaches players while the lobby exists, the match line has no other audience
-					if (row.LobbyID is Int64 matchLobby)
-					{
-						await RealtimeOut.Lobby(matchLobby).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.MatchConversationKey(row.MatchID ?? -1), MessageId = id });
-					}
-					break;
-				}
-				case ChatMessageKinds.Group:
-				{
-					// the current audience, a member who left lost the history with the group
-					await RealtimeOut.Users(groupMembers).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.GroupConversationKey(row.GroupID ?? -1), MessageId = id });
-					break;
-				}
-				default:
-				{
-					Int64 recipient = row.RecipientID ?? -1;
-					await RealtimeOut.User(row.SenderID).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.DirectConversationKey(recipient), MessageId = id });
-					await RealtimeOut.User(recipient).MessageDelete(new MessageRefEvent { ChannelId = Database.Chat.DirectConversationKey(row.SenderID), MessageId = id });
-					break;
-				}
-			}
+			await m_notices.DeletedAsync(row, groupMembers);
 			return Result.Success();
 		}
 
@@ -194,9 +164,9 @@ namespace GenOnlineService
 
 			// a message the caller never received answers like an unknown one, so reports cannot probe for messages
 			bool received = row != null && (row.Kind == ChatMessageKinds.Group
-				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me)
+				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, row.GroupID ?? -1, me)
 				: ReceivedBy(row, me));
-			if (row == null || !received || ((await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && RealtimeHub.IsStaffConversation(me, row.SenderID))))
+			if (row == null || !received || ((await m_social.BlockedEitherWay(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && m_staffRoles.IsStaffConversation(me, row.SenderID))))
 			{
 				return Result.NotFound("message");
 			}
@@ -272,8 +242,8 @@ namespace GenOnlineService
 		// need the reporter in the group, a block either way hides both; direct messages are those the player sent to the reporter.
 		private async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
 		{
-			bool blocked = (await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(player);
-			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
+			bool blocked = (await m_social.BlockedEitherWay(db, me)).Contains(player);
+			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, m_staffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
 			List<ChatMessage> recent = await m_messages.GetRecentMessagesBy(db, player, EvidenceCandidates);
 
 			List<ChatMessage> seen = recent.Where(m => m.Kind switch
@@ -337,14 +307,16 @@ namespace GenOnlineService
 			.AddSingleton<ChatRepository>()
 			.AddSingleton<ReportRepository>()
 			.AddSingleton<GroupRepository>()
+			.AddSingleton<IMessageNotices, RealtimeMessageNotices>()
 			.AddSingleton<MessageService>()
 			.AddSingleton<ChatLogRepository>()
 			.AddSingleton<Rest.ChatLogService>()
 			.AddFeedback()
 			.AddSingleton<ChatRetention>()
 			.AddSingleton<MatchChat>()
+			.AddSingleton<IChatDelivery, Realtime.RealtimeChatDelivery>()
 			.AddSingleton<Realtime.ChatSending>()
 			.AddSingleton<Rest.StaffWebChatService>()
-			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<ChatRepository>())));
+			.AddSingleton(sp => new ChatTranslation(ChatTranslator.Create(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<StaffRoleMap>(), sp.GetRequiredService<ChatRepository>())));
 	}
 }

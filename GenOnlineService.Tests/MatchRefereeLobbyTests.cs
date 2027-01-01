@@ -30,8 +30,8 @@ public class MatchRefereeLobbyTests : IDisposable
     private static readonly FieldInfo s_Sockets = typeof(SessionRegistry).GetField("m_dictWebsockets", BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_Board = typeof(Lobby).GetField("m_matchReferee", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private readonly ConcurrentDictionary<long, UserSession> m_sessions = SessionRegistry.Shared.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
-    private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(SessionRegistry.Shared)!)[EUserSessionType.GameClient];
+    private readonly ConcurrentDictionary<long, UserSession> m_sessions = ProbeServices.Sessions.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
+    private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
     private readonly HashSet<long> m_users = new();
     private readonly SteppedClock m_clock = new();
     // The match key pair of each test player, made from its user id.
@@ -92,7 +92,7 @@ public class MatchRefereeLobbyTests : IDisposable
 
     private Lobby Restore(LobbyLive live)
     {
-        Lobby lobby = Lobby.FromLive(live);
+        Lobby lobby = ProbeServices.LobbyOf(live);
         lobby.Clock = m_clock;
         lobby.GameClientOf = member => InGameDepartureTests.Recorder.For(member.UserID, m_events);
         return lobby;

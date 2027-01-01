@@ -272,16 +272,14 @@ namespace GenOnlineService
 		public bool NeedsTwoFactor { get; init; }
 	}
 
-	// The in-memory copy is reloaded on the reconcile tick, so a change made in the database applies without a restart
+	// The built-in role names and ranks
 	public static class StaffRoles
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(StaffRoles));
-
 		public const string Moderator = RoleCatalog.Moderator;
 		public const string Admin = RoleCatalog.Admin;
 
 		// The top rank: admin's permissions, and the only rank above admin, so an owner manages admins. Granted with the
-		// roles CLI only (nobody outranks it), and never by a sign-in provider (Database.Upstream drops it)
+		// roles CLI only (nobody outranks it), and never by a sign-in provider
 		public const string Owner = RoleCatalog.Owner;
 
 		// Caster chats to everyone as an observer and switches on client features through Features:roles
@@ -292,94 +290,6 @@ namespace GenOnlineService
 		// Rank decides who may act on whom, it is the position of the highest role a player holds, and a player without a role ranks 0
 		public const int AdminRank = RoleCatalog.AdminPosition;
 		public const int OwnerRank = RoleCatalog.OwnerPosition;
-
-		private static volatile RoleCatalog s_catalog = RoleCatalog.Defaults;
-		private static volatile Dictionary<Int64, HashSet<string>> s_permissionsByUser = new();
-		private static volatile Dictionary<Int64, HashSet<string>> s_rolesByUser = new();
-		private static string s_lastUnknownRoles = String.Empty;
-
-		public static RoleCatalog Catalog => s_catalog;
-
-		public static IReadOnlyCollection<string> All => s_catalog.Assignable.Select(r => r.Name).ToList();
-
-		public static bool IsKnown(string role) => s_catalog.IsKnown(role);
-
-		public static bool NeedsTwoFactor(string role) => s_catalog.NeedsTwoFactor(role);
-
-		public static bool ExemptFromAutomation(IEnumerable<string> roles) => s_catalog.ExemptFromAutomation(roles);
-
-		public static bool HasPermission(Int64 userID, string permission)
-		{
-			return s_permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions)
-				? permissions.Contains(permission)
-				: s_catalog.EveryoneRole.Permissions.Contains(permission);
-		}
-
-		// Only users with a role row, so a permission of the everyone role lists nobody
-		public static IEnumerable<Int64> HoldersOf(string permission) => s_permissionsByUser.Where(p => p.Value.Contains(permission)).Select(p => p.Key);
-
-		public static IReadOnlyCollection<string> PermissionsOf(Int64 userID)
-		{
-			return s_permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions) ? permissions : s_catalog.EveryoneRole.Permissions;
-		}
-
-		public static int Rank(Int64 userID) => RankOf(RolesOf(userID));
-
-		public static int RankOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
-
-		public static int PositionOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
-
-		// Only a strictly higher rank may act on a user, so nobody acts on their peers or seniors
-		public static bool Outranks(int actorRank, Int64 targetID) => actorRank > Rank(targetID);
-
-		public static bool CanModerate(Int64 actorID, Int64 targetID) => actorID != targetID && Outranks(Rank(actorID), targetID);
-
-		// The roles of every user who holds one, as the last reload read them
-		public static IReadOnlyDictionary<Int64, HashSet<string>> RolesByUser => s_rolesByUser;
-
-		public static IReadOnlyCollection<string> RolesOf(Int64 userID)
-		{
-			return s_rolesByUser.TryGetValue(userID, out HashSet<string>? roles) ? roles : Array.Empty<string>();
-		}
-
-		// A role the service does not know grants nothing, so a typo in the database never widens access. Every player also
-		// holds the everyone role.
-		public static HashSet<string> PermissionsFor(IEnumerable<string> roles) => s_catalog.PermissionsFor(roles);
-
-		public static async Task Reload(AppDbContext db)
-		{
-			// the definitions go first, so the user maps below are built with the roles as they are now
-			RoleCatalog previousCatalog = s_catalog;
-			s_catalog = await Database.StoredRoles.LoadCatalogAsync(db);
-			List<UserRole> rows = await Database.Moderation.GetAllRoles(db);
-
-			var next = rows
-				.GroupBy(r => r.UserID)
-				.ToDictionary(g => g.Key, g => PermissionsFor(g.Select(r => r.Role)));
-
-			// the warning repeats only when the set of unknown roles changes, not on every reload
-			string unknown = string.Join(", ", rows.Select(r => r.Role).Where(r => !IsKnown(r)).Distinct().OrderBy(r => r, StringComparer.Ordinal));
-			if (unknown.Length > 0 && unknown != s_lastUnknownRoles)
-			{
-				s_log.LogWarning("Ignoring unknown role(s) {Roles} in user_roles", unknown);
-			}
-
-			s_lastUnknownRoles = unknown;
-			Dictionary<Int64, HashSet<string>> previousRoles = s_rolesByUser;
-			IReadOnlyDictionary<Int64, HashSet<string>> previousPermissions = s_permissionsByUser;
-			// ranks go first, so a new permission holder is never moderatable as a player while the swap runs
-			s_rolesByUser = rows
-				.Where(r => IsKnown(r.Role))
-				.GroupBy(r => r.UserID)
-				.ToDictionary(g => g.Key, g => new HashSet<string>(g.Select(r => r.Role), StringComparer.Ordinal));
-			s_permissionsByUser = next;
-
-			// every role source writes user_roles, so this swap is the one place a feature list changes
-			ClientFeatures.PublishChanges(previousCatalog, previousRoles, s_catalog, s_rolesByUser);
-			PermissionUpdates.PublishChanges(previousCatalog, previousPermissions, s_catalog, next);
-			RealtimeBadges.PublishChanges(previousCatalog, s_catalog);
-			await GenOnlineService.Realtime.StaffGroupAudience.PublishChangesAsync(db, previousRoles, s_rolesByUser);
-		}
 	}
 
 	// The audit actor of an HTTP caller: a session or a user's token acts as that user, a service account token as that account
@@ -499,7 +409,7 @@ namespace GenOnlineService
 		}
 	}
 
-	public sealed class PermissionHandler : AuthorizationHandler<PermissionRequirement>
+	public sealed class PermissionHandler(StaffRoleMap staffRoles) : AuthorizationHandler<PermissionRequirement>
 	{
 		protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
 		{
@@ -524,7 +434,7 @@ namespace GenOnlineService
 			}
 
 			string? subject = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => StaffRoles.HasPermission(userID, permission)))
+			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => staffRoles.HasPermission(userID, permission)))
 			{
 				context.Succeed(requirement);
 			}

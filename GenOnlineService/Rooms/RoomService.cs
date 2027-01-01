@@ -21,7 +21,6 @@ using GenOnlineService.Contracts;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 using System.Text.Json;
 
 namespace GenOnlineService.Rooms
@@ -29,20 +28,32 @@ namespace GenOnlineService.Rooms
 	// The chat rooms this copy serves and the staff changes to them. Every change is audited and reaches every copy through the catalog signal.
 	public sealed class RoomService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const int MaximumSlowModeS = 3600;
 
 		private static readonly ILogger s_log = AppLog.For(typeof(RoomService));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly RoomRepository m_rooms;
 		private readonly ChatRepository m_chat;
+		private readonly IMessageNotices m_notices;
+		private readonly IBroadcastNotices m_broadcasts;
+		private readonly PlayerPresence m_online;
+		private readonly CatalogSignals m_signals;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
+			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
 			m_chat = chat;
+			m_notices = notices;
+			m_broadcasts = broadcasts;
+			m_online = online;
 		}
 
 		internal RoomCatalogData Current => Volatile.Read(ref m_current)
@@ -84,7 +95,7 @@ namespace GenOnlineService.Rooms
 			RoomCatalogData? previous = Interlocked.Exchange(ref m_current, next);
 			if (previous != null && !previous.Channels().SequenceEqual(next.Channels()))
 			{
-				await RealtimeHub.PublishChannelsAsync(next);
+				await m_broadcasts.RoomsChangedAsync(next);
 			}
 		}
 
@@ -124,13 +135,13 @@ namespace GenOnlineService.Rooms
 					List<object> before = changes.Where(c => c.Before != null).Select(c => (object)RoomResponse.Of(c.Before!)).ToList();
 					List<object> after = changes.Select(c => (object)RoomResponse.Of(c.After)).ToList();
 					await m_rooms.ApplyAsync(db, current, changes);
-					await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Room, result.ID, null, new { before, after, promoted = result.Promoted });
+					await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.Room, result.ID, null, new { before, after, promoted = result.Promoted });
 				}
 				await tx.CommitAsync();
 
 				if (changes.Count > 0)
 				{
-					await CatalogSignals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
+					await m_signals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
 				}
 			}
 			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
@@ -144,7 +155,7 @@ namespace GenOnlineService.Rooms
 
 		public LiveRoomsResponse Live()
 		{
-			Dictionary<long, int> online = RealtimeAudience.AllSessions().Where(s => s.networkRoomID >= 0).GroupBy(s => (long)s.networkRoomID).ToDictionary(g => g.Key, g => g.Count());
+			IReadOnlyDictionary<long, int> online = m_online.RoomCounts();
 			return new LiveRoomsResponse
 			{
 				Rooms = Current.Rooms.Where(room => room.TargetRoomID == room.ID).Select(room => new LiveRoom
@@ -180,17 +191,13 @@ namespace GenOnlineService.Rooms
 			}
 			DateTime since = DateTime.UtcNow.AddSeconds(-sinceS);
 			List<long> senders = await m_chat.ChannelSendersSince(db, roomID, since);
-			long[] allowed = senders.Where(sender => sender == me || StaffRoles.CanModerate(me, sender)).ToArray();
+			long[] allowed = senders.Where(sender => sender == me || m_staffRoles.CanModerate(me, sender)).ToArray();
 			List<long> shown = await m_chat.NewestChannelMessagesSince(db, roomID, RealtimeHub.HistorySize, since, allowed);
 
 			int cleared = await m_chat.TombstoneChannelMessages(db, roomID, since, allowed);
-			await Database.Moderation.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
+			await m_audit.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
 
-			string channel = Database.Chat.ChannelConversationKey(roomID);
-			foreach (long id in shown)
-			{
-				await RealtimeOut.Group(RealtimeGroups.Channel(roomID)).MessageDelete(new MessageRefEvent { ChannelId = channel, MessageId = id.ToString(CultureInfo.InvariantCulture) });
-			}
+			await m_notices.DeletedInRoomAsync(roomID, shown);
 			return Result.Success(new RoomClearResponse { Cleared = cleared });
 		}
 
@@ -227,19 +234,19 @@ namespace GenOnlineService.Rooms
 					return Result.Success();
 				}
 				await db.SaveChangesAsync();
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.RoomModeration, AuditTargetKinds.Room, roomID, request.Reason,
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.RoomModeration, AuditTargetKinds.Room, roomID, request.Reason,
 					new { before, after = new { slow_mode_s = row.SlowModeS, locked = row.Locked } });
 				await tx.CommitAsync();
 			}
 
-			await CatalogSignals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
+			await m_signals.ChangedAsync(db, CatalogResources.Channels, DateTime.UtcNow.Ticks);
 			return Result.Success();
 		}
 	}
 
 	public static class RoomWiring
 	{
-		public static IServiceCollection AddRooms(this IServiceCollection services) => services
+		public static IServiceCollection AddRooms(this IServiceCollection services) => services.AddBroadcasts().AddCatalogs()
 			.AddSingleton<RoomRepository>()
 			.AddSingleton<RoomService>();
 	}

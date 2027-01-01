@@ -158,9 +158,9 @@ namespace GenOnlineService.Realtime
 		};
 
 		// A member who is not online here, such as one of a restored lobby before it reconnects, shows the name the lobby stored
-		private static Member MemberOf(LobbyMember member) => RealtimeOut.Sessions.GetSharedDataForUser(member.UserID) == null
-			? RealtimeMembers.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
-			: RealtimeMembers.Of(member.UserID);
+		private static Member MemberOf(LobbyMember member) => member.Sessions.GetSharedDataForUser(member.UserID) == null
+			? member.Records.Cards.Of(member.UserID, member.DisplayNameNotDeduped, null, member.NameTag)
+			: member.Records.Cards.Of(member.Sessions, member.UserID);
 
 		public static Slot SlotOf(LobbyMember member)
 		{
@@ -178,8 +178,8 @@ namespace GenOnlineService.Realtime
 				Color = member.Color,
 				Team = member.Team < 0 ? null : member.Team,
 				StartPosition = member.StartingPosition,
-				MutedUntil = human ? AccessControl.Shared.GetMute(member.UserID) : null,
-				ObserverChatEveryone = human && StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
+				MutedUntil = human ? member.Records.Access.GetMute(member.UserID) : null,
+				ObserverChatEveryone = human && member.Records.StaffRoles.HasPermission(member.UserID, Permissions.ChatObserverEveryone) ? true : null
 			};
 		}
 
@@ -224,7 +224,7 @@ namespace GenOnlineService.Realtime
 			{
 				Id = lobby.LobbyID,
 				Name = lobby.Name,
-				Host = RealtimeMembers.Of(lobby.Owner),
+				Host = lobby.Records.Cards.Of(lobby.Sessions, lobby.Owner),
 				State = StageOf(lobby.State),
 				Map = new LobbySummaryMap { Name = lobby.MapName, Official = lobby.IsMapOfficial, Path = lobby.MapPathWire },
 				Players = lobby.NumCurrentPlayers,
@@ -278,7 +278,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// joins of another build are refused at join
-		public static bool IsListedFor(Lobby lobby, UserSession viewer)
+		public static bool IsListedFor(Lobby lobby, UserSession viewer, LobbyManager lobbies)
 		{
 			Int64 viewerID = viewer.m_UserID;
 			if (lobby.LobbyType != ELobbyType.CustomGame || (lobby.State != ELobbyState.GAME_SETUP && lobby.State != ELobbyState.COUNTDOWN) || lobby.GetNumberOfHumans() == 0)
@@ -292,7 +292,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// a host without a session here has its sets loaded for the lobby, the lobby stays out until they are read and is listed again then
-			UserSocialContainer? social = LobbyHosts.For(lobby);
+			UserSocialContainer? social = lobbies.Sets.OfHost(lobby, lobbies);
 			if (social == null)
 			{
 				return false;
@@ -359,11 +359,5 @@ namespace GenOnlineService.Realtime
 
 		// One way delay through fiber at about 200000 km/s
 		private static double PropagationDelayMs(double distanceKm) => distanceKm / 200000.0 * 1000;
-
-		public static IRealtimeClient GameOf(LobbyMember member) =>
-			RealtimeOut.Session(member.GetSession().TryGetTarget(out UserSession? session) ? session : null);
-
-		public static string? ConnectionOf(UserSession? session) =>
-			session == null ? null : RealtimeOut.Sessions.GetWebSocketForSession(session)?.ConnectionId;
 	}
 }

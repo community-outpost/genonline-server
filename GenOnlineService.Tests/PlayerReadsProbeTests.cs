@@ -24,9 +24,9 @@ public class PlayerReadsProbeTests
 		return controller;
 	}
 
-	private static PlayersController Players(ProbeDatabase probe) => At(new PlayersController(ProbeServices.PlayerReads(new ProbeFactory(probe)), null!));
-	private static PlayerStatsBatchController Batch(ProbeDatabase probe, string query) => At(new PlayerStatsBatchController(ProbeServices.PlayerReads(new ProbeFactory(probe))), query);
-	private static PlayerListController List(ProbeDatabase probe, string query) => At(new PlayerListController(ProbeServices.PlayerReads(new ProbeFactory(probe)), _ => null, new SessionRegistry()), query);
+	private static PlayersController Players(ProbeDatabase probe) => At(new PlayersController(ProbeServices.Cards, ProbeServices.PlayerReads(new ProbeFactory(probe)), null!, ProbeServices.Clients));
+	private static PlayerStatsBatchController Batch(ProbeDatabase probe, string query) => At(new PlayerStatsBatchController(ProbeServices.PlayerReads(new ProbeFactory(probe)), ProbeServices.Clients), query);
+	private static PlayerListController List(ProbeDatabase probe, string query) => At(new PlayerListController(ProbeServices.Cards, ProbeServices.PlayerReads(new ProbeFactory(probe)), _ => null, new SessionRegistry()), query);
 
 	private static async Task<ProbeDatabase?> Seeded(string provider)
 	{

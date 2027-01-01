@@ -401,47 +401,9 @@ namespace Database
 
 	public sealed record SanctionGroup(Guid ID, int Size);
 
-	public static class Moderation
+	// When a sanction is in force, how long it may last and how it ends; nothing here reads or writes the database
+	public static class SanctionRules
 	{
-		// The sanction_edit audit rows about a player, oldest first
-		public static Task<List<AuditLogEntry>> SanctionEditRowsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) =>
-			db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.Action == ModerationActions.SanctionEdit && e.Details != null)
-				.OrderBy(e => e.CreatedAt).ThenBy(e => e.ID)
-				.ToListAsync(cancellationToken);
-
-		// The audit rows an automated rule wrote about a player at the moments
-		public static Task<List<AuditLogEntry>> AutomationRowsAt(AppDbContext db, long userID, List<DateTime> times, CancellationToken cancellationToken = default) =>
-			db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.ActorKind == AuditActorKinds.Automation && times.Contains(e.CreatedAt))
-				.ToListAsync(cancellationToken);
-
-		private static readonly ILogger s_log = AppLog.For(typeof(Moderation));
-
-		// Privacy Policy: a sanction is kept until two years after it ended, the staff log for two years
-		public const int SanctionRetentionYears = 2;
-		public const int AuditLogRetentionYears = 2;
-
-		// A sanction ended when it was lifted or expired, whichever came first; an active permanent ban never ends. No foreign key
-		// refers to a sanction row, but appeals, evidence, held identifier hashes and case decisions carry its id, and audit rows
-		// only name it in their details text. DeleteSanctionRecord removes all of those, and this purge removes the appeals only.
-		public static async Task<(int Sanctions, int AuditLog)> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime sanctionCutoff = utcNow.AddYears(-SanctionRetentionYears);
-			DateTime auditCutoff = utcNow.AddYears(-AuditLogRetentionYears);
-
-			await db.Appeals
-				.Where(a => db.Sanctions.Any(s => s.ID == a.SanctionID && ((s.LiftedAt != null && s.LiftedAt < sanctionCutoff) || (s.ExpiresAt != null && s.ExpiresAt < sanctionCutoff))))
-				.ExecuteDeleteAsync(cancellationToken);
-
-			int sanctions = await db.Sanctions
-				.Where(s => (s.LiftedAt != null && s.LiftedAt < sanctionCutoff) || (s.ExpiresAt != null && s.ExpiresAt < sanctionCutoff))
-				.ExecuteDeleteAsync(cancellationToken);
-			int auditLog = await db.AuditLog.Where(e => e.CreatedAt < auditCutoff).ExecuteDeleteAsync(cancellationToken);
-
-			return (sanctions, auditLog);
-		}
-
 		// Unlifted and unexpired, so a kick or a warning is never active
 		public static bool IsActive(Sanction sanction, DateTime now) =>
 			sanction.Type != SanctionTypes.Kick && sanction.LiftedAt == null && (sanction.ExpiresAt == null || sanction.ExpiresAt > now);
@@ -465,12 +427,27 @@ namespace Database
 			return true;
 		}
 
-		internal static AuditLogEntry UserEntry(ModerationActor actor, string action, Int64 target, string? reason, object? details, DateTime now)
+		internal static void Lift(Sanction sanction, string? reason, ModerationActor actor, DateTime now)
 		{
-			return Entry(actor, action, AuditTargetKinds.User, target, reason, details, now);
+			sanction.LiftedAt = now;
+			sanction.LiftedByKind = actor.Kind;
+			sanction.LiftedByID = actor.UserID;
+			sanction.LiftReason = String.IsNullOrEmpty(reason) ? null : reason;
 		}
 
-		internal static AuditLogEntry Entry(ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details, DateTime now)
+		// The lift reason of a mute an escalation replaced, which is no overturn
+		public const string EscalatedLiftReason = "escalated";
+	}
+
+	// Builds the rows of the staff log
+	public static class AuditEntries
+	{
+		internal static AuditLogEntry OfUser(ModerationActor actor, string action, Int64 target, string? reason, object? details, DateTime now)
+		{
+			return Of(actor, action, AuditTargetKinds.User, target, reason, details, now);
+		}
+
+		internal static AuditLogEntry Of(ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details, DateTime now)
 		{
 			return new AuditLogEntry
 			{
@@ -509,290 +486,5 @@ namespace Database
 			}
 			return merged.ToJsonString();
 		}
-
-		public static async Task<List<UserRole>> GetAllRoles(AppDbContext db)
-		{
-			return await db.UserRoles.AsNoTracking().ToListAsync();
-		}
-
-		public static async Task<List<UserRole>> GetRoles(AppDbContext db, Int64 userID)
-		{
-			return await db.UserRoles.AsNoTracking().Where(r => r.UserID == userID).OrderBy(r => r.Role).ThenBy(r => r.Source).ToListAsync();
-		}
-
-		// Every source counts, so an upstream grant and a local grant of the same role read as one role
-		public static async Task<List<string>> GetRoleNames(AppDbContext db, Int64 userID)
-		{
-			try
-			{
-				return await db.UserRoles.AsNoTracking().Where(r => r.UserID == userID).Select(r => r.Role).Distinct().ToListAsync();
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "GetRoleNames failed");
-				return new List<string>();
-			}
-		}
-
-		// The roles in the database decide, so a role granted on another copy counts at once
-		public static async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => StaffRoles.ExemptFromAutomation(await GetRoleNames(db, userID));
-
-		public static async Task<List<AuditLogEntry>> GetUserLog(AppDbContext db, Int64 targetUserID, int limit)
-		{
-			return await db.AuditLog.AsNoTracking()
-				.Where(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == targetUserID)
-				.OrderByDescending(e => e.ID)
-				.Take(limit)
-				.ToListAsync();
-		}
-
-		public static async Task<List<AuditLogEntry>> GetAuditEvents(AppDbContext db, Int64? actorID, Int64? targetID, string? action, Int64? afterID, int limit, string? targetKind = null, AuditFilter? filter = null)
-		{
-			IQueryable<AuditLogEntry> query = db.AuditLog.AsNoTracking();
-			if (filter?.ActorIDs is IReadOnlyCollection<long> actors)
-			{
-				query = query.Where(e => e.ActorID != null && actors.Contains(e.ActorID.Value) && e.ActorKind == AuditActorKinds.User);
-			}
-			if (filter?.TargetUserIDs is IReadOnlyCollection<long> targets)
-			{
-				query = query.Where(e => e.TargetID != null && targets.Contains(e.TargetID.Value) && e.TargetKind == AuditTargetKinds.User);
-			}
-			if (filter?.From is DateTime from)
-			{
-				query = query.Where(e => e.CreatedAt >= from);
-			}
-			if (filter?.To is DateTime to)
-			{
-				query = query.Where(e => e.CreatedAt < to);
-			}
-			if (actorID != null)
-			{
-				// actor_id names a user; service account and token rows keep other ids in that column
-				query = query.Where(e => e.ActorID == actorID && e.ActorKind == AuditActorKinds.User);
-			}
-			if (targetID != null)
-			{
-				query = query.Where(e => e.TargetID == targetID);
-			}
-			if (targetKind != null)
-			{
-				query = query.Where(e => e.TargetKind == targetKind);
-			}
-			if (action != null)
-			{
-				query = query.Where(e => e.Action == action);
-			}
-			if (afterID != null)
-			{
-				query = query.Where(e => e.ID < afterID);
-			}
-			return await query.OrderByDescending(e => e.ID).Take(limit).ToListAsync();
-		}
-
-		// The filters of the staff audit log beyond the single ids: players by name (users only), a time range [From, To)
-		public sealed record AuditFilter(IReadOnlyCollection<long>? ActorIDs, IReadOnlyCollection<long>? TargetUserIDs, DateTime? From, DateTime? To);
-
-		// The role row and its audit row are saved together, so the log never misses a change
-		public static async Task<bool> GrantRole(AppDbContext db, Int64 userID, string role, string source, string reason, ModerationActor actor)
-		{
-			if (await db.UserRoles.AnyAsync(r => r.UserID == userID && r.Role == role && r.Source == source))
-			{
-				return false;
-			}
-
-			DateTime now = DateTime.UtcNow;
-			db.UserRoles.Add(new UserRole { UserID = userID, Role = role, Source = source, GrantedBy = actor.Name, GrantedAt = now, Reason = String.IsNullOrEmpty(reason) ? null : reason });
-			db.AuditLog.Add(UserEntry(actor, ModerationActions.RoleGrant, userID, reason, new { role, source }, now));
-
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// a concurrent grant of the same role won, so this one changes nothing and logs nothing
-				db.ChangeTracker.Clear();
-				return false;
-			}
-
-			return true;
-		}
-
-		public static async Task<bool> RevokeRole(AppDbContext db, Int64 userID, string role, string source, string reason, ModerationActor actor)
-		{
-			UserRole? existing = await db.UserRoles.AsTracking().FirstOrDefaultAsync(r => r.UserID == userID && r.Role == role && r.Source == source);
-			if (existing == null)
-			{
-				return false;
-			}
-
-			db.UserRoles.Remove(existing);
-			db.AuditLog.Add(UserEntry(actor, ModerationActions.RoleRevoke, userID, reason, new { role, source }, DateTime.UtcNow));
-			await db.SaveChangesAsync();
-			return true;
-		}
-
-		// Adds one audit row to the caller's unit of work, which the caller saves
-		public static void AddAuditRow(AppDbContext db, AuditLogEntry entry) => db.AuditLog.Add(entry);
-
-		// Adds one audit row to the caller's unit of work, which the caller saves
-		public static void AddEntry(AppDbContext db, ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details, DateTime now) =>
-			db.AuditLog.Add(Entry(actor, action, targetKind, target, reason, details, now));
-
-		internal static void Lift(Sanction sanction, string? reason, ModerationActor actor, DateTime now)
-		{
-			sanction.LiftedAt = now;
-			sanction.LiftedByKind = actor.Kind;
-			sanction.LiftedByID = actor.UserID;
-			sanction.LiftReason = String.IsNullOrEmpty(reason) ? null : reason;
-		}
-
-		// The lift reason of a mute an escalation replaced, which is no overturn
-		public const string EscalatedLiftReason = "escalated";
-
-		// One row per actor and player inside the window, written before the personal data is read, true when a row was written
-		public static async Task<bool> LogInspection(AppDbContext db, ModerationActor actor, Int64 target, DateTime now, TimeSpan window)
-		{
-			DateTime since = now - window;
-			bool logged = await db.AuditLog.AsNoTracking().AnyAsync(e => e.TargetKind == AuditTargetKinds.User && e.TargetID == target
-				&& e.Action == ModerationActions.PlayerInspect && e.ActorKind == actor.Kind && e.ActorID == actor.UserID && e.CreatedAt > since);
-			if (logged)
-			{
-				return false;
-			}
-
-			db.AuditLog.Add(UserEntry(actor, ModerationActions.PlayerInspect, target, null, null, now));
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-			return true;
-		}
-
-		// Writes one audit row for a non user target and throws on failure, for actions that must not happen unlogged
-		public static async Task AddAuditEntry(AppDbContext db, ModerationActor actor, string action, string targetKind, Int64? target, string? reason, object? details = null)
-		{
-			db.AuditLog.Add(Entry(actor, action, targetKind, target, reason, details, DateTime.UtcNow));
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			finally
-			{
-				db.ChangeTracker.Clear();
-			}
-		}
-
-		// Same as AddAuditEntry for an action that already happened, a failed write is only reported
-		public static async Task LogAction(AppDbContext db, ModerationActor actor, string action, string targetKind, Int64 target, string? reason, object? details = null)
-		{
-			try
-			{
-				await AddAuditEntry(db, actor, action, targetKind, target, reason, details);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Moderation.LogAction failed for {Action} on {TargetKind} {TargetId}", action, targetKind, target);
-			}
-		}
-
-		public static async Task LogUserAction(AppDbContext db, ModerationActor actor, string action, Int64 target, string reason)
-		{
-			try
-			{
-				db.AuditLog.Add(UserEntry(actor, action, target, reason, null, DateTime.UtcNow));
-				await db.SaveChangesAsync();
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Moderation.LogUserAction failed for {Action} on user {UserId}", action, target);
-			}
-		}
-
-		// shortcut: the queries of the sanctions live on SanctionRepository; these forward to one shared instance for the callers
-		// that do not take it by constructor yet, delete a line when its last caller does
-		private static readonly SanctionRepository s_sanctions = new(new SanctionEvidenceRepository());
-
-		public static Task<List<Sanction>> SanctionsOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.SanctionsOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> LiftedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.LiftedOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> GroupedOf(AppDbContext db, long userID, CancellationToken cancellationToken = default) => s_sanctions.GroupedOf(db, userID, cancellationToken);
-
-		public static Task<List<Sanction>> OthersInGroups(AppDbContext db, List<Guid?> groups, long userID, CancellationToken cancellationToken = default) => s_sanctions.OthersInGroups(db, groups, userID, cancellationToken);
-
-		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long?> sanctionIDs, CancellationToken cancellationToken = default) => s_sanctions.SanctionsByID(db, sanctionIDs, cancellationToken);
-
-		public static Task<Dictionary<long, Sanction>> SanctionsByID(AppDbContext db, IReadOnlyCollection<long> sanctionIDs, CancellationToken cancellationToken = default) => s_sanctions.SanctionsByID(db, sanctionIDs, cancellationToken);
-
-		public static Task<List<Sanction>> Newest(AppDbContext db, int take, CancellationToken cancellationToken = default) => s_sanctions.Newest(db, take, cancellationToken);
-
-		public static Task<List<Sanction>> SanctionsBetween(AppDbContext db, long userID, DateTime since, DateTime until, long? except, CancellationToken cancellationToken = default) => s_sanctions.SanctionsBetween(db, userID, since, until, except, cancellationToken);
-
-		public static Task<int> LinkReport(AppDbContext db, long sanctionID, long reportID, CancellationToken cancellationToken = default) => s_sanctions.LinkReport(db, sanctionID, reportID, cancellationToken);
-
-		public static IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now) => s_sanctions.ActiveSanctions(db, type, now);
-
-		public static Task<List<Int64>> GetPlayBannedUserIDs(AppDbContext db) => s_sanctions.GetPlayBannedUserIDs(db);
-
-		public static Task<Sanction?> GetActivePlayBan(AppDbContext db, Int64 userID) => s_sanctions.GetActivePlayBan(db, userID);
-
-		public static Task<Sanction?> GetActiveMute(AppDbContext db, Int64 userID) => s_sanctions.GetActiveMute(db, userID);
-
-		public static Task<Sanction?> GetActiveRoomMute(AppDbContext db, Int64 userID, long roomID) => s_sanctions.GetActiveRoomMute(db, userID, roomID);
-
-		public static Task<Sanction> AddSanction(AppDbContext db, Int64 userID, string type, string? reason, DateTime? expiresAt, ModerationActor actor, Int16? roomID = null, IReadOnlyList<SanctionTarget>? targets = null) => s_sanctions.AddSanction(db, userID, type, reason, expiresAt, actor, roomID, targets);
-
-		public static IQueryable<SanctionTarget> ActiveDeviceTargets(AppDbContext db, DateTime now) => s_sanctions.ActiveDeviceTargets(db, now);
-
-		public static Task<List<(SanctionTarget Target, Int64 Owner, DateTime? BanExpiresAt)>> BansOnDevices(AppDbContext db, DateTime now, List<byte[]> hashes, Int64? exceptOwner = null) => s_sanctions.BansOnDevices(db, now, hashes, exceptOwner);
-
-		public static Task<DateTime?> AddressBlockUntil(AppDbContext db, string ip, Int64 userID, DateTime created, DateTime now) => s_sanctions.AddressBlockUntil(db, ip, userID, created, now);
-
-		public static Task<List<Sanction>> UnacknowledgedWarnings(AppDbContext db, Int64 userID) => s_sanctions.UnacknowledgedWarnings(db, userID);
-
-		public static Task<bool> AcknowledgeWarning(AppDbContext db, Int64 userID, Int64 sanctionID, DateTime now) => s_sanctions.AcknowledgeWarning(db, userID, sanctionID, now);
-
-		public static Task<HashSet<long>> WithDeviceTargets(AppDbContext db, List<long> ids) => s_sanctions.WithDeviceTargets(db, ids);
-
-		public static Task<HashSet<long>> WithAddressBlocks(AppDbContext db, List<long> ids, DateTime now) => s_sanctions.WithAddressBlocks(db, ids, now);
-
-		public static Task<bool> IsBan(AppDbContext db, Int64 sanctionID) => s_sanctions.IsBan(db, sanctionID);
-
-		public static Task<Sanction?> GetBan(AppDbContext db, Int64 sanctionID) => s_sanctions.GetBan(db, sanctionID);
-
-		public static Task<Sanction?> GetTracked(AppDbContext db, Int64 sanctionID) => s_sanctions.GetTracked(db, sanctionID);
-
-		public static Task<List<SanctionTarget>> TargetsOf(AppDbContext db, Int64 sanctionID) => s_sanctions.TargetsOf(db, sanctionID);
-
-		public static Task<List<SanctionTarget>> DeviceTargetsOf(AppDbContext db, Int64 sanctionID) => s_sanctions.DeviceTargetsOf(db, sanctionID);
-
-		public static Task<SanctionTarget?> GetTarget(AppDbContext db, Int64 sanctionID, Int64 targetID) => s_sanctions.GetTarget(db, sanctionID, targetID);
-
-		public static Task<int> DeleteTargets(AppDbContext db, List<Int64> targetIDs) => s_sanctions.DeleteTargets(db, targetIDs);
-
-		public static Task<int> PurgeEndedTargets(AppDbContext db, DateTime now, CancellationToken cancellationToken = default) => s_sanctions.PurgeEndedTargets(db, now, cancellationToken);
-
-		public static Task<int> LiftActiveSanctions(AppDbContext db, Int64 userID, string type, string reason, ModerationActor actor) => s_sanctions.LiftActiveSanctions(db, userID, type, reason, actor);
-
-		public static Task<Sanction> AddKick(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => s_sanctions.AddKick(db, userID, reason, actor);
-
-		public static Task<Sanction> AddWarning(AppDbContext db, Int64 userID, string reason, ModerationActor actor) => s_sanctions.AddWarning(db, userID, reason, actor);
-
-		public static Task<Sanction?> GetSanction(AppDbContext db, Int64 sanctionID) => s_sanctions.GetSanction(db, sanctionID);
-
-		public static Task<List<Sanction>> GetSanctions(AppDbContext db, Int64 userID, bool activeOnly) => s_sanctions.GetSanctions(db, userID, activeOnly);
-
-		public static Task<Sanction?> EscalateMute(AppDbContext db, Int64 muteID, string reason, DateTime? banExpiresAt, string changeReason, ModerationActor actor) => s_sanctions.EscalateMute(db, muteID, reason, banExpiresAt, changeReason, actor);
-
-		public static Task<bool> LiftSanction(AppDbContext db, Int64 sanctionID, string reason, ModerationActor actor) => s_sanctions.LiftSanction(db, sanctionID, reason, actor);
-
-		public static Task<bool> DeleteSanctionRecord(AppDbContext db, GenOnlineService.Service.IMatchDataStore? store, Int64 sanctionID, string reason, ModerationActor actor) => s_sanctions.DeleteSanctionRecord(db, store, sanctionID, reason, actor);
-
-		public static Task<bool> CanDeleteSanctionRecord(AppDbContext db, GenOnlineService.Service.IMatchDataStore? store, Int64 sanctionID) => s_sanctions.CanDeleteSanctionRecord(db, store, sanctionID);
 	}
 }

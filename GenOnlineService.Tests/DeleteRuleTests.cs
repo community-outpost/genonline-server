@@ -31,11 +31,6 @@ namespace GenOnlineService.Tests;
 [Collection(AdminAreaCollection.Name)]
 public class DeleteRuleTests
 {
-	private sealed class OneContextFactory(ProbeDatabase probe) : IDbContextFactory<AppDbContext>
-	{
-		public AppDbContext CreateDbContext() => probe.Open();
-	}
-
 	private static Database.ModerationActor Staff(long id) => GenOnlineService.SanctionActions.ApiActorOf(id);
 
 	private static async Task<long> AddUser(AppDbContext db, string name, int tag)
@@ -90,16 +85,17 @@ public class DeleteRuleTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
+		RuleService rules = ProbeServices.Rules(new ProbeFactory(probe)).Service;
 		long doomed = await AddRule(db, "Doomed", versions: 3, matches: 4);
 		long kept = await AddRule(db, "Kept", versions: 2, matches: 1);
 
-		Result<Empty> deleted = await RuleStore.DeleteAsync(db, Staff(1), doomed);
+		Result<Empty> deleted = await rules.DeleteAsync(Staff(1), doomed);
 
 		Assert.True(deleted.Ok, deleted.Code);
-		Assert.Null(await RuleStore.GetAsync(db, doomed));
+		Assert.Null(await ProbeServices.RuleRows.GetAsync(db, doomed));
 		Assert.Equal(0, await db.AutomatedRuleVersions.CountAsync(v => v.RuleID == doomed));
 		Assert.Equal(0, await db.AutomatedRuleMatches.CountAsync(m => m.RuleID == doomed));
-		Assert.NotNull(await RuleStore.GetAsync(db, kept));
+		Assert.NotNull(await ProbeServices.RuleRows.GetAsync(db, kept));
 		Assert.Equal(2, await db.AutomatedRuleVersions.CountAsync(v => v.RuleID == kept));
 		Assert.Equal(1, await db.AutomatedRuleMatches.CountAsync(m => m.RuleID == kept));
 
@@ -111,7 +107,7 @@ public class DeleteRuleTests
 		Assert.Equal(3, details.GetProperty("versions").GetInt32());
 		Assert.Equal(4, details.GetProperty("matches").GetInt32());
 
-		Assert.False((await RuleStore.DeleteAsync(db, Staff(1), doomed)).Ok);
+		Assert.False((await rules.DeleteAsync(Staff(1), doomed)).Ok);
 	}
 
 	[ProbeTheory]
@@ -125,30 +121,25 @@ public class DeleteRuleTests
 		await AddUser(db, "Someone", 1003);
 
 		var gate = new TaskCompletionSource();
-		Func<bool> serving = RuleSweeps.Serving;
-		Func<int, Task>? before = RuleSweeps.BeforeBatch;
-		RuleSweeps.Serving = () => true;
-		RuleSweeps.BeforeBatch = _ => gate.Task;
+		(_, _, RuleService rules, _, _, RuleSweeps sweeps) = ProbeServices.Rules(new ProbeFactory(probe));
+		sweeps.BeforeBatch = _ => gate.Task;
 		try
 		{
-			var environment = new RuleEnvironment(new OneContextFactory(probe), null!, null!, null!);
-			Assert.True((await RuleSweeps.StartAsync(environment, db, Staff(1), id)).Ok);
+			Assert.True((await sweeps.StartAsync(Staff(1), id)).Ok);
 
-			Result<Empty> refused = await RuleStore.DeleteAsync(db, Staff(1), id);
+			Result<Empty> refused = await rules.DeleteAsync(Staff(1), id);
 			Assert.False(refused.Ok);
 			Assert.Equal(RestCodes.Conflict, refused.Code);
-			Assert.NotNull(await RuleStore.GetAsync(db, id));
+			Assert.NotNull(await ProbeServices.RuleRows.GetAsync(db, id));
 			Assert.Equal(2, await db.AutomatedRuleMatches.CountAsync(m => m.RuleID == id));
 
 			gate.SetResult();
-			await RuleSweeps.WaitAsync(id, TimeSpan.FromSeconds(10));
-			Assert.True((await RuleStore.DeleteAsync(db, Staff(1), id)).Ok);
+			await sweeps.WaitAsync(id, TimeSpan.FromSeconds(10));
+			Assert.True((await rules.DeleteAsync(Staff(1), id)).Ok);
 		}
 		finally
 		{
 			gate.TrySetResult();
-			RuleSweeps.Serving = serving;
-			RuleSweeps.BeforeBatch = before;
 		}
 	}
 }

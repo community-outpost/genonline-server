@@ -30,12 +30,12 @@ public partial class LobbyManager
 		double latitude, double longitude, HubConnectionContext transport, string? authorizationID)
 	{
 		// Loaded before the gate, so a slow rating lookup never holds up the player's other membership calls
-		PlayerStats stats = await m_ratings.LoadForSession(db, userID, Identity.ClientRegistry.Find(clientID)?.Game);
+		PlayerStats stats = await m_ratings.LoadForSession(db, userID, m_records.Clients.Find(clientID)?.Game);
 		using var membership = await AcquireMembershipGateAsync(userID);
 		var previous = membershipConnections.GetSession(userID, sessionType);
 		if (!reconnect && previous != null) await DestroySessionAsync(previous);
 		if (reconnect && (previous == null || previous.IsRetired)) return null;
-		var installed = await m_sessions.InstallSession(db, sessionType, reconnect, userID, clientID,
+		var installed = await m_sessions.InstallSession(m_records, db, sessionType, reconnect, userID, clientID,
 			ipAddress, continent, country, latitude, longitude, transport, authorizationID, stats);
 		if (reconnect && previous != null) await InvalidateSessionMeshAsync(previous);
 		return installed;
@@ -135,7 +135,12 @@ public partial class LobbyManager
 				var socket = m_sessions.DetachSocket(session);
 				try
 				{
-					m_sessions.RemoveSessionData(session);
+					// friends see the session type disappear, or the user go offline with the last one, a switch to another copy shows no change,
+					// and a fenced copy leaves presence to the copy that serves now, where the user reconnects
+					if (m_sessions.RemoveSessionData(session) && !session.SwitchingAway && !GenOnlineService.Failover.RealtimeFailover.Fenced)
+					{
+						m_clients.PresenceChanged(session.m_UserID);
+					}
 				}
 				finally
 				{

@@ -92,7 +92,7 @@ public static class DiscordCommands
 		new("resetname", "Takes away a display name; the player chooses a new one at the next sign-in", Permissions.ModerationRename,
 			b => Reason(Player(b), required: false, "Reason kept in the audit log")),
 		new("announce", "Sends an announcement to every online player", Permissions.AnnouncementsSend,
-			b => b.AddOption("message", ApplicationCommandOptionType.String, "Announcement text", isRequired: true, maxLength: Announcements.MaximumLength)),
+			b => b.AddOption("message", ApplicationCommandOptionType.String, "Announcement text", isRequired: true, maxLength: AnnouncementService.MaximumLength)),
 	];
 
 	public static DiscordCommand? Find(string name) => All.FirstOrDefault(c => c.Name == name);
@@ -155,7 +155,12 @@ public static class DiscordCommands
 			_ => $"{what} was not done: {code}."
 		};
 	}
+}
 
+// Runs a staff command for the bot through the services of the staff pages
+public sealed class DiscordCommandRunner(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, SessionRegistry sessions, LobbyManager lobbies, StaffPlayerService players, SanctionService sanctions, SanctionRepository sanctionRows,
+	GenOnlineService.Names.PlayerNames names, AnnouncementService announcements, AccountsSettings accounts)
+{
 	private static T? Option<T>(IEnumerable<SocketSlashCommandDataOption> options, string name)
 	{
 		object? value = options.FirstOrDefault(o => o.Name == name)?.Value;
@@ -164,18 +169,16 @@ public static class DiscordCommands
 
 	private static string When(DateTime? utc) => utc == null ? "never" : utc.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
 
-	private static string? PortalLink(long userID)
+	private string? PortalLink(long userID)
 	{
-		string? issuer = ServiceLocator.Services.GetService<AccountsSettings>()?.Issuer;
+		string? issuer = accounts.Issuer;
 		return String.IsNullOrEmpty(issuer) ? null : issuer.TrimEnd('/') + PortalRoutes.PlayerPage(userID);
 	}
 
 	// The staff routes' own code runs, so every rule, rank check and audit row is the same as on the staff pages
-	public static async Task<string> RunAsync(string name, IReadOnlyCollection<SocketSlashCommandDataOption> command, Database.ModerationActor actor)
+	public async Task<string> RunAsync(string name, IReadOnlyCollection<SocketSlashCommandDataOption> command, Database.ModerationActor actor)
 	{
-		IServiceProvider services = ServiceLocator.Services;
-		IDbContextFactory<AppDbContext> dbFactory = services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-		Func<string, Task<Failure?>> requirePermission = permission => Task.FromResult<Failure?>(StaffRoles.HasPermission(actor.UserID!.Value, permission) ? null : Result.Forbidden(permission));
+		Func<string, Task<Failure?>> requirePermission = permission => Task.FromResult<Failure?>(staffRoles.HasPermission(actor.UserID!.Value, permission) ? null : Result.Forbidden(permission));
 		long target = Option<long>(command, "user_id");
 		string? reason = Option<string>(command, "reason");
 
@@ -185,23 +188,23 @@ public static class DiscordCommands
 			{
 				TimeSpan uptime = DateTime.UtcNow.Subtract(Program.g_LastStartTime);
 				return $"Up since {When(Program.g_LastStartTime)} ({uptime.Days}d {uptime.Hours}h {uptime.Minutes}m). "
-					+ $"{RealtimeOut.Sessions.GetNumberOfUsersOnline()} players online, peak {RealtimeOut.Sessions.g_PeakConnectionCount} since the start, "
-					+ $"{services.GetRequiredService<LobbyManager>().GetNumLobbies()} lobbies.";
+					+ $"{sessions.GetNumberOfUsersOnline()} players online, peak {sessions.g_PeakConnectionCount} since the start, "
+					+ $"{lobbies.GetNumLobbies()} lobbies.";
 			}
 			case "whois":
 			{
 				string lookup = Option<string>(command, "name") ?? String.Empty;
-				SharedUserData? found = RealtimeOut.Sessions.GetSharedDataForUser(lookup);
+				SharedUserData? found = sessions.GetSharedDataForUser(lookup);
 				return found != null
 					? $"{Database.DisplayNames.Format(found.m_strDisplayName, found.m_NameTag)} is user {found.m_UserID}."
 					: $"{lookup} is not online, or more than one online player has that name: use Name#tag.";
 			}
 			case "player":
 			{
-				Result<PortalPlayer> read = await services.GetRequiredService<GenOnlineService.Rest.StaffPlayerService>().GetAsync(target);
+				Result<PortalPlayer> read = await players.GetAsync(target);
 				if (!read.Ok)
 				{
-					return Explain(read.Code, read.Params, "The lookup");
+					return DiscordCommands.Explain(read.Code, read.Params, "The lookup");
 				}
 				PortalPlayer player = read.Data!;
 				var text = new StringBuilder($"{player.FullName} (user {player.Id}), {player.State}");
@@ -228,17 +231,17 @@ public static class DiscordCommands
 			{
 				SanctionType type = name switch { "kick" => SanctionType.Kick, "mute" => SanctionType.Mute, _ => SanctionType.Ban };
 				string? durationText = Option<string>(command, "duration");
-				long? duration = ParseDuration(durationText);
+				long? duration = DiscordCommands.ParseDuration(durationText);
 				if (durationText != null && duration == null)
 				{
-					return Explain(ErrorCodes.InvalidArgument, new { Field = "duration_s" }, "The sanction");
+					return DiscordCommands.Explain(ErrorCodes.InvalidArgument, new { Field = "duration_s" }, "The sanction");
 				}
 
 				var request = new CreateSanctionRequest { Type = type, DurationS = duration, Reason = String.IsNullOrWhiteSpace(reason) ? null : reason.Trim() };
-				Result<CreateSanctionResponse> applied = await services.GetRequiredService<SanctionService>().CreateAsync(actor, target, request, requirePermission);
+				Result<CreateSanctionResponse> applied = await sanctions.CreateAsync(actor, target, request, requirePermission);
 				if (!applied.Ok)
 				{
-					return Explain(applied.Code, applied.Params, $"The {name}");
+					return DiscordCommands.Explain(applied.Code, applied.Params, $"The {name}");
 				}
 				return type switch
 				{
@@ -254,39 +257,34 @@ public static class DiscordCommands
 				long? sanctionID;
 				await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
 				{
-					sanctionID = await Database.Moderation.ActiveSanctions(db, type, DateTime.UtcNow)
-						.Where(s => s.UserID == target && s.Source == AuthoritySources.Local)
-						.OrderByDescending(s => s.ID)
-						.Select(s => (long?)s.ID)
-						.FirstOrDefaultAsync();
+					sanctionID = await sanctionRows.NewestActive(db, type, target);
 				}
 				if (sanctionID == null)
 				{
 					return $"User {target} has no active {type} to lift.";
 				}
 
-				Result<Empty> lifted = await services.GetRequiredService<SanctionService>().LiftAsync(actor, sanctionID.Value, reason, requirePermission);
-				return lifted.Ok ? $"The {type} of user {target} is lifted." : Explain(lifted.Code, lifted.Params, $"The {name}");
+				Result<Empty> lifted = await sanctions.LiftAsync(actor, sanctionID.Value, reason, requirePermission);
+				return lifted.Ok ? $"The {type} of user {target} is lifted." : DiscordCommands.Explain(lifted.Code, lifted.Params, $"The {name}");
 			}
 			case "rename":
 			{
 				string newName = Option<string>(command, "name") ?? String.Empty;
-				Result<Empty> renamed = await services.GetRequiredService<GenOnlineService.Names.PlayerNames>().RenameByStaffAsync(actor, target, newName, reason);
-				return renamed.Ok ? $"User {target} is now named {newName}." : Explain(renamed.Code, renamed.Params, "The rename");
+				Result<Empty> renamed = await names.RenameByStaffAsync(actor, target, newName, reason);
+				return renamed.Ok ? $"User {target} is now named {newName}." : DiscordCommands.Explain(renamed.Code, renamed.Params, "The rename");
 			}
 			case "resetname":
 			{
-				Result<Empty> reset = await services.GetRequiredService<GenOnlineService.Names.PlayerNames>().ResetNameByStaffAsync(actor, target, reason);
-				return reset.Ok ? $"The name of user {target} is reset; they choose a new one at their next sign-in." : Explain(reset.Code, reset.Params, "The name reset");
+				Result<Empty> reset = await names.ResetNameByStaffAsync(actor, target, reason);
+				return reset.Ok ? $"The name of user {target} is reset; they choose a new one at their next sign-in." : DiscordCommands.Explain(reset.Code, reset.Params, "The name reset");
 			}
 			case "announce":
 			{
 				string? message = Option<string>(command, "message");
-				await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-				(int deliveredTo, Failure? failure) = await Announcements.SendAsync(db, actor, message);
-				return failure != null
-					? $"An announcement is 1 to {Announcements.MaximumLength} characters."
-					: $"The announcement reached {deliveredTo} players.";
+				Result<AnnouncementResponse> sent = await announcements.SendAsync(actor, message);
+				return sent.Ok
+					? $"The announcement reached {sent.Data!.DeliveredTo} players."
+					: $"An announcement is 1 to {AnnouncementService.MaximumLength} characters.";
 			}
 			default:
 				return "Unknown command.";

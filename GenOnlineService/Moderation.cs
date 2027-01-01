@@ -28,7 +28,7 @@ namespace GenOnlineService
 		private static readonly ILogger s_log = AppLog.For(typeof(ModerationManager));
 		public const int MaximumReasonLength = 512;
 
-		public static async Task<bool> DisconnectUser(Int64 userID, EModerationAction action, string? reason, DateTime? expiresAt = null, EUserSessionType? onlySessionType = null, bool confirmRemote = false)
+		public static async Task<bool> DisconnectUser(RealtimeControl control, Int64 userID, EModerationAction action, string? reason, DateTime? expiresAt = null, EUserSessionType? onlySessionType = null, bool confirmRemote = false)
 		{
 			AppMetrics.RecordSecurityAction(action.ToMetricLabel(), "applied");
 			s_log.LogInformation("Applying moderation action {Action} to user {UserId}", action, userID);
@@ -40,7 +40,7 @@ namespace GenOnlineService
 			};
 			ModerationNoticeEvent notice = new ModerationNoticeEvent { Action = noticeAction, Reason = String.IsNullOrEmpty(reason) ? null : reason, ExpiresAt = expiresAt };
 
-			return await RealtimeControl.RequestClose(CloseRequest.ForUser(userID, closeCode, allowReconnect, notice, onlySessionType), confirmRemote);
+			return await control.RequestClose(CloseRequest.ForUser(userID, closeCode, allowReconnect, notice, onlySessionType), confirmRemote);
 		}
 	}
 }

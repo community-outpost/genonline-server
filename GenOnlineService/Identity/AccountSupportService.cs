@@ -26,8 +26,8 @@ namespace GenOnlineService.Identity
 {
 	// Password and two-factor resets and the erasure of an account, for the staff API, the CLI and a player closing their own account.
 	// Each takes the caller's context and runs its own transaction; the staff API calls open one
-	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, SessionRevocation revocation, AccessControl access,
-		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion, MatchRepository matchRows)
+	public sealed class AccountSupportService(IDbContextFactory<AppDbContext> dbFactory, ClanDirectory clans, UndercoverDirectory undercover, AuditRepository audit, UserRepository users, Names.DisplayNameRepository names, Rest.TokenService tokenService, ApiTokenCache tokenCache, SessionRevocation revocation, AccessControl access,
+		CaseMediaRepository caseMedia, AccountDataDeletion dataDeletion, MatchRepository matchRows, StaffRoleReload roles, DeviceRepository devices)
 	{
 		public const string PasswordResetAction = "password_reset";
 		public const string TwoFactorResetAction = "two_factor_reset";
@@ -63,7 +63,7 @@ namespace GenOnlineService.Identity
 			user.PasswordHash = new PasswordHasher<User>().HashPassword(user, chosen);
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, PasswordResetAction);
-			Database.Moderation.AddAuditRow(db, Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
+			audit.AddAuditRow(db, Audit(PasswordResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			await EndLive(db, userID, live, tokens, "password reset");
@@ -78,7 +78,7 @@ namespace GenOnlineService.Identity
 			user.AuthenticatorKey = null;
 			Unlock(user);
 			(int signIns, int tokens) = await RevokeSignIns(db, userID, actor, TwoFactorResetAction);
-			Database.Moderation.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
+			audit.AddAuditRow(db, Audit(TwoFactorResetAction, userID, actor, reason, signIns, tokens));
 			await db.SaveChangesAsync();
 			await users.DeleteRecoveryCodes(db, userID);
 			await transaction.CommitAsync();
@@ -108,7 +108,7 @@ namespace GenOnlineService.Identity
 		{
 			if (tokens > 0)
 			{
-				await ApiTokenCache.Reload(db);
+				await tokenCache.Reload(db);
 			}
 			if (live)
 			{
@@ -193,7 +193,7 @@ namespace GenOnlineService.Identity
 			}
 
 			DateTime now = DateTime.UtcNow;
-			bool banned = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).AnyAsync(s => s.UserID == userID, cancellationToken);
+			bool banned = await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).AnyAsync(s => s.UserID == userID, cancellationToken);
 			// read before the row is cleared: a ban keeps its hash
 			string? email = user.Email;
 
@@ -246,14 +246,14 @@ namespace GenOnlineService.Identity
 			else
 			{
 				await db.IdentifierHashes.Where(h => h.UserID == userID).ExecuteDeleteAsync(cancellationToken);
-				await Database.UserDevices.DeleteOf(db, userID, cancellationToken);
+				await devices.DeleteOf(db, userID, cancellationToken);
 			}
 			await users.DeleteIdentities(db, userID, cancellationToken);
 
 			int matches = await matchRows.RemoveNameOf(db, userID, cancellationToken);
 
 			// no name: the staff log outlives the erasure
-			Database.Moderation.AddEntry(db, actor, AccountErasure.Action, AuditTargetKinds.User, userID, reason,
+			audit.AddEntry(db, actor, AccountErasure.Action, AuditTargetKinds.User, userID, reason,
 				new { sign_ins = signIns, tokens, matches, ban_held = banned ? 1 : 0, case_media = caseMediaFiles.Count }, now);
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
@@ -262,14 +262,14 @@ namespace GenOnlineService.Identity
 			await caseMedia.DeleteFiles(caseMediaStore, caseMediaFiles, CancellationToken.None);
 
 			// the group rows went with the erasure, the clan tag no longer shows on the name
-			GenOnlineService.ClanDirectory.Set(userID, null);
-			GenOnlineService.UndercoverDirectory.Set(userID, false);
+			clans.Set(userID, null);
+			undercover.Set(userID, false);
 
 			await EndLive(db, userID, live, tokens, "account erased");
 			if (live)
 			{
 				await access.RevokeInactiveUser(db, userID, UserStates.Deactivated);
-				await StaffRoles.Reload(db);
+				await roles.RunAsync(db);
 			}
 
 			return new ErasureResult(true, false, banned, matches);
@@ -277,7 +277,7 @@ namespace GenOnlineService.Identity
 
 		private async Task HoldForBan(AppDbContext db, Int64 userID, string? email, DateTime now, CancellationToken cancellationToken)
 		{
-			Int64 banID = (await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now)
+			Int64 banID = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now)
 				.Where(s => s.UserID == userID)
 				.OrderByDescending(s => s.ExpiresAt == null)
 				.ThenByDescending(s => s.ExpiresAt)
@@ -298,7 +298,7 @@ namespace GenOnlineService.Identity
 			await db.SaveChangesAsync(cancellationToken);
 			db.ChangeTracker.Clear();
 
-			await Database.UserDevices.ClearRawValues(db, userID, cancellationToken);
+			await devices.ClearRawValues(db, userID, cancellationToken);
 		}
 	}
 
@@ -312,10 +312,10 @@ namespace GenOnlineService.Identity
 			services.TryAddSingleton<FeedbackRepository>();
 			services.AddMatches();
 			return services
-				.AddSingleton<UserRepository>()
-				.AddSingleton<Names.DisplayNameRepository>()
+				.AddRoles()
 				.AddSingleton<AccountDataDeletion>()
 				.AddSingleton<AccountSupportService>()
+				.AddSingleton<DiscordLinkService>()
 				.AddSingleton<AgreementService>()
 				.AddSingleton<GameSessionService>()
 				.AddSocial()
@@ -324,11 +324,14 @@ namespace GenOnlineService.Identity
 				.AddSessionAccess();
 		}
 
-		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three
+		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three.
+		// The session registry comes from the host
 		public static IServiceCollection AddSessionAccess(this IServiceCollection services)
 		{
-			services.TryAddSingleton<UserRepository>();
+			UserWiring.AddUsers(services);
 			services.TryAddSingleton<GameSessions>();
+			services.TryAddSingleton<Realtime.RealtimeControl>();
+			services.TryAddSingleton<ClientRegistry>();
 			services.TryAddSingleton<SessionRevocation>();
 			services.TryAddSingleton<SignInRevocation>();
 			services.TryAddSingleton<AccessControl>();

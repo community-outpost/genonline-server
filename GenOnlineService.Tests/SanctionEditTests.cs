@@ -39,9 +39,9 @@ public class SanctionExpiryRuleTests
 	{
 		Sanction sanction = Of(type);
 
-		Assert.True(Database.Moderation.TrySetExpiry(sanction, Now.AddDays(30), Now));
+		Assert.True(Database.SanctionRules.TrySetExpiry(sanction, Now.AddDays(30), Now));
 		Assert.Equal(Now.AddDays(30), sanction.ExpiresAt);
-		Assert.True(Database.Moderation.TrySetExpiry(sanction, Now.AddMinutes(1), Now));
+		Assert.True(Database.SanctionRules.TrySetExpiry(sanction, Now.AddMinutes(1), Now));
 		Assert.Equal(Now.AddMinutes(1), sanction.ExpiresAt);
 	}
 
@@ -52,9 +52,9 @@ public class SanctionExpiryRuleTests
 	{
 		Sanction sanction = Of(type);
 
-		Assert.False(Database.Moderation.TrySetExpiry(sanction, Now, Now));
-		Assert.False(Database.Moderation.TrySetExpiry(sanction, Now.AddDays(-1), Now));
-		Assert.False(Database.Moderation.TrySetExpiry(sanction, Now.AddSeconds(SanctionActions.MaximumDurationS + 1), Now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(sanction, Now, Now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(sanction, Now.AddDays(-1), Now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(sanction, Now.AddSeconds(SanctionActions.MaximumDurationS + 1), Now));
 		Assert.Equal(Now.AddDays(3), sanction.ExpiresAt);
 	}
 
@@ -64,9 +64,9 @@ public class SanctionExpiryRuleTests
 		Sanction mute = Of(SanctionTypes.Mute);
 		Sanction ban = Of(SanctionTypes.Ban);
 
-		Assert.False(Database.Moderation.TrySetExpiry(mute, null, Now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(mute, null, Now));
 		Assert.Equal(Now.AddDays(3), mute.ExpiresAt);
-		Assert.True(Database.Moderation.TrySetExpiry(ban, null, Now));
+		Assert.True(Database.SanctionRules.TrySetExpiry(ban, null, Now));
 		Assert.Null(ban.ExpiresAt);
 	}
 
@@ -75,7 +75,7 @@ public class SanctionExpiryRuleTests
 	{
 		Sanction kick = new Sanction { Type = SanctionTypes.Kick, ExpiresAt = Now };
 
-		Assert.False(Database.Moderation.TrySetExpiry(kick, Now.AddDays(1), Now));
+		Assert.False(Database.SanctionRules.TrySetExpiry(kick, Now.AddDays(1), Now));
 		Assert.Equal(Now, kick.ExpiresAt);
 	}
 
@@ -115,7 +115,7 @@ public class SanctionEditProbeTests
 		db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 		db.UserRoles.Add(new UserRole { UserID = moderator, Role = StaffRoles.Moderator, GrantedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (admin, moderator, player);
 	}
 
@@ -128,7 +128,7 @@ public class SanctionEditProbeTests
 		return sanction;
 	}
 
-	// The process-wide rank cache (StaffRoles.Reload) is shared, so these run one at a time
+	// The process-wide rank cache (StaffRoles) is shared, so these run one at a time
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task AModeratorExtendsAnotherStaffMembersMuteAndOneAuditRowKeepsBothValues(string provider)

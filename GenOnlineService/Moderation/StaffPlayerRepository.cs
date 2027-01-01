@@ -25,7 +25,7 @@ using static Database.StaffPlayerLists;
 namespace GenOnlineService
 {
 	// The account lists of the staff pages: the filtered list, the lookup of the top bar and the facts both show
-	public sealed class StaffPlayerRepository
+	public sealed class StaffPlayerRepository(StaffRoleMap roleMap)
 	{
 		public async Task<StaffPlayerList> ListAsync(AppDbContext db, StaffPlayerQuery query, DateTime utcNow, int skip, int take, int totalCap = TotalCap, CancellationToken cancellationToken = default)
 		{
@@ -50,7 +50,7 @@ namespace GenOnlineService
 			}
 			if (query.Staff)
 			{
-				string[] staffRoles = StaffRoles.All.Where(StaffRoles.NeedsTwoFactor).ToArray();
+				string[] staffRoles = roleMap.All.Where(roleMap.NeedsTwoFactor).ToArray();
 				users = users.Where(u => db.UserRoles.Any(r => r.UserID == u.ID && staffRoles.Contains(r.Role)));
 			}
 			if (query.Flagged)
@@ -284,8 +284,8 @@ namespace GenOnlineService
 				Flagged: flagged.Contains(id),
 				Matches: matches.GetValueOrDefault(id),
 				Rating: ratings.TryGetValue(id, out int rating) ? rating : null,
-				// known roles only, so an unknown role never shows a badge (StaffRoles.RolesOf)
-				Roles: roles.Where(r => r.UserID == id && StaffRoles.IsKnown(r.Role)).Select(r => r.Role).Distinct().Order(StringComparer.Ordinal).ToList()));
+				// known roles only, so an unknown role never shows a badge (staffRoles.RolesOf)
+				Roles: roles.Where(r => r.UserID == id && roleMap.IsKnown(r.Role)).Select(r => r.Role).Distinct().Order(StringComparer.Ordinal).ToList()));
 		}
 	}
 }

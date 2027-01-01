@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
 	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
-	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens)
+	public sealed class IntegrationAdminService(StaffRoleMap staffRoles, IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -82,9 +82,9 @@ namespace GenOnlineService.Rest
 
 		// A first-party app skips the consent page and its tokens act with the signed-in user's staff permissions, so making an integration's
 		// app first-party is an admin's call, as its permissions are; the CLI on the host is not bound by this
-		private static void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
+		private void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
 		{
-			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(userID)))
+			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(staffRoles, userID)))
 			{
 				throw new ApiTokenAdminException("Only an admin makes an integration's app first party.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
 			}
@@ -160,7 +160,7 @@ namespace GenOnlineService.Rest
 				await applications.CreateAsync(descriptor);
 				ClientStore.Add(db, row);
 				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "client_add", AuditTargetKinds.Client, row.ID, new
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "client_add", AuditTargetKinds.Client, row.ID, new
 				{
 					// partner_id as in the column and in the audit rows written before the rename
 					client_id = clientID, name, kind = ClientKinds.App, game = ClientGames.None, type, first_party = bFirstParty, scopes, redirect_uris = redirectUris, partner_id = integrationID
@@ -232,7 +232,7 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await applications.UpdateAsync(application, next);
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, action, AuditTargetKinds.Client, row.ID, new { client_id = clientID, changes }, reason));
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, action, AuditTargetKinds.Client, row.ID, new { client_id = clientID, changes }, reason));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -275,7 +275,7 @@ namespace GenOnlineService.Rest
 				int clientTokens = await db.Set<OpenIddictEntityFrameworkCoreToken>().CountAsync(t => t.Application != null && t.Application.ClientId == clientID);
 
 				// the sign-ins end first, then the application goes with its authorizations and tokens
-				await ClientRegistry.RevokeClient(clientID, scope.ServiceProvider);
+				await registry.RevokeClient(clientID);
 				object? application = await applications.FindByClientIdAsync(clientID);
 				if (application != null)
 				{
@@ -297,7 +297,7 @@ namespace GenOnlineService.Rest
 				tokens.RemoveRange(db, apiTokens);
 				ClientStore.RemoveRange(db, clients);
 				integrations.Remove(db, account);
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_delete", AuditTargetKinds.ServiceAccount, integrationID, new
 				{
 					name = account.Name,
 					description = account.Description,
@@ -333,7 +333,7 @@ namespace GenOnlineService.Rest
 
 			(List<AuditLogEntry> rows, int total) = await AuditPageOf(db, integrationID, skip, take);
 			List<long> userIDs = rows.Where(r => r.ActorID != null && r.ActorKind == AuditActorKinds.User).Select(r => r.ActorID!.Value).Distinct().ToList();
-			return (rows, total, await Database.Users.UsernamesOf(db, userIDs));
+			return (rows, total, await users.UsernamesOf(db, userIDs));
 		}
 
 		// The integration whose app the client is, null for the service's own clients
@@ -347,14 +347,14 @@ namespace GenOnlineService.Rest
 		public async Task ReloadClients()
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			await ClientRegistry.Reload(db);
+			await registry.Reload(db);
 		}
 
 		public async Task ReloadTokensAndClients()
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			await ApiTokenCache.Reload(db);
-			await ClientRegistry.Reload(db);
+			await tokenCache.Reload(db);
+			await registry.Reload(db);
 		}
 	}
 }

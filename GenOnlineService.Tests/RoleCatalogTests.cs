@@ -30,16 +30,16 @@ public class RoleCatalogTests
 	[Fact]
 	public void TheDefaultsRankByPlaceAndAskModeratorsForASecondFactor()
 	{
-		Assert.Equal(StaffRoles.OwnerRank, StaffRoles.RankOf(["owner"]));
-		Assert.Equal(StaffRoles.AdminRank, StaffRoles.RankOf(["admin"]));
-		Assert.Equal(RoleCatalog.ModeratorPosition, StaffRoles.RankOf(["moderator"]));
-		Assert.Equal(RoleCatalog.CasterPosition, StaffRoles.RankOf(["caster"]));
-		Assert.Equal(0, StaffRoles.RankOf(["nonsense"]));
-		Assert.True(StaffRoles.NeedsTwoFactor("moderator"));
-		Assert.False(StaffRoles.NeedsTwoFactor("caster"));
-		Assert.True(StaffRoles.IsKnown("caster"));
-		Assert.False(StaffRoles.IsKnown("everyone"));
-		Assert.Equal(new[] { "owner", "admin", "moderator", "caster" }, StaffRoles.All.ToArray());
+		Assert.Equal(StaffRoles.OwnerRank, ProbeServices.StaffRoleMap.RankOf(["owner"]));
+		Assert.Equal(StaffRoles.AdminRank, ProbeServices.StaffRoleMap.RankOf(["admin"]));
+		Assert.Equal(RoleCatalog.ModeratorPosition, ProbeServices.StaffRoleMap.RankOf(["moderator"]));
+		Assert.Equal(RoleCatalog.CasterPosition, ProbeServices.StaffRoleMap.RankOf(["caster"]));
+		Assert.Equal(0, ProbeServices.StaffRoleMap.RankOf(["nonsense"]));
+		Assert.True(ProbeServices.StaffRoleMap.NeedsTwoFactor("moderator"));
+		Assert.False(ProbeServices.StaffRoleMap.NeedsTwoFactor("caster"));
+		Assert.True(ProbeServices.StaffRoleMap.IsKnown("caster"));
+		Assert.False(ProbeServices.StaffRoleMap.IsKnown("everyone"));
+		Assert.Equal(new[] { "owner", "admin", "moderator", "caster" }, ProbeServices.StaffRoleMap.All.ToArray());
 	}
 
 	[Fact]
@@ -84,8 +84,8 @@ public class RoleCatalogTests
 		Assert.True(catalog.ExemptFromAutomation([RoleCatalog.Moderator]));
 		Assert.True(catalog.ExemptFromAutomation([RoleCatalog.Caster, RoleCatalog.Moderator]));
 		Assert.True(catalog.ExemptFromAutomation(["badged"]));
-		Assert.False(StaffRoles.ExemptFromAutomation([RoleCatalog.Caster]));
-		Assert.True(StaffRoles.ExemptFromAutomation([RoleCatalog.Moderator]));
+		Assert.False(ProbeServices.StaffRoleMap.ExemptFromAutomation([RoleCatalog.Caster]));
+		Assert.True(ProbeServices.StaffRoleMap.ExemptFromAutomation([RoleCatalog.Moderator]));
 	}
 
 	[Fact]

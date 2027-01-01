@@ -52,7 +52,7 @@ public class AccountSupportTests
 	private static async Task ReloadRoles(ProbeDatabase probe)
 	{
 		await using AppDbContext db = probe.Open();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 	}
 
 	private static async Task<User> Stored(ProbeDatabase probe, long id)
@@ -113,7 +113,7 @@ public class AccountSupportTests
 			ExpiresAt = DateTime.UtcNow.AddDays(1)
 		});
 		await db.SaveChangesAsync();
-		await ApiTokenCache.Reload(db);
+		await ProbeServices.TokenCache.Reload(db);
 		return new Dictionary<string, string> { ["Authorization"] = "Bearer " + token };
 	}
 
@@ -141,7 +141,7 @@ public class AccountSupportTests
 		await game.SignUp(name, email);
 		await using (AppDbContext db = probe.Open())
 		{
-			await ClientRegistry.Reload(db);
+			await game.Services.GetRequiredService<ClientRegistry>().Reload(db);
 		}
 		return (game, (await PasswordPagesTests.UserByEmail(probe, email))!);
 	}
@@ -221,7 +221,7 @@ public class AccountSupportTests
 		};
 		db.ApiTokens.Add(token);
 		await db.SaveChangesAsync();
-		await ApiTokenCache.Reload(db);
+		await ProbeServices.TokenCache.Reload(db);
 		return (secret, token.ID);
 	}
 
@@ -239,8 +239,8 @@ public class AccountSupportTests
 		(AdminBrowser game, User player) = await GamePlayerAsync(probe, "Runner");
 		(string access, string refresh) = await SignedInGame(game);
 		// the lobby cleanup still finds its manager on the process-wide registry; this collection runs alone
-		LobbyManager previousLobbies = SessionRegistry.Shared.Lobbies;
-		SessionRegistry.Shared.Lobbies = new LobbyManager(null!, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, MatchmakingQueue.Shared, null!, ProbeServices.Ratings);
+		LobbyManager previousLobbies = ProbeServices.Sessions.Lobbies;
+		ProbeServices.Sessions.Lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		try
 		{
 			Assert.Equal(200, await RegisterSession(game, access));
@@ -263,7 +263,7 @@ public class AccountSupportTests
 		}
 		finally
 		{
-			SessionRegistry.Shared.Lobbies = previousLobbies;
+			ProbeServices.Sessions.Lobbies = previousLobbies;
 		}
 	}
 

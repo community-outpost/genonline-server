@@ -24,8 +24,8 @@ namespace GenOnlineService
 	// The rules of sanctions that need no database: names, permissions, lengths and actors
 	public static class SanctionActions
 	{
-		public const long MinimumDurationS = Database.Moderation.MinimumDurationS;
-		public const long MaximumDurationS = Database.Moderation.MaximumDurationS;
+		public const long MinimumDurationS = Database.SanctionRules.MinimumDurationS;
+		public const long MaximumDurationS = Database.SanctionRules.MaximumDurationS;
 
 		public static string PermissionFor(SanctionType type) => type switch
 		{

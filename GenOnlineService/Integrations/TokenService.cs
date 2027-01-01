@@ -16,6 +16,8 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using GenOnlineService.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using GenOnlineService.Api;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,7 +29,7 @@ namespace GenOnlineService.Rest
 
 	// Mints, rotates and revokes API tokens and keeps the service accounts, by the rules of ApiTokenAdmin. A method that takes a context adds
 	// to the caller's unit of work (the CLI, the integration pages); the others open their own and reload the token cache after a change
-	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, TokenRepository tokens, IntegrationRepository integrations)
+	public sealed class TokenService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, TokenRepository tokens, IntegrationRepository integrations, RoleRepository roleRows, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Invalid(string field, string message) => new ApiTokenAdminException(message, Result.Invalid(field));
 
@@ -41,8 +43,8 @@ namespace GenOnlineService.Rest
 					.ToHashSet(StringComparer.Ordinal);
 			}
 
-			List<string> roles = await Database.StoredRoles.RolesOf(db, owner.ID);
-			return StaffRoles.PermissionsFor(roles);
+			List<string> roles = await roleRows.NamesOf(db, owner.ID);
+			return staffRoles.PermissionsFor(roles);
 		}
 
 		public async Task CheckActiveLimit(AppDbContext db, ApiTokenSettings settings, ApiTokenOwner owner)
@@ -84,7 +86,7 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_mint", AuditTargetKinds.Token, token.ID, new { name, owner = owner.Label, scopes, expires_at = expiresAt, allowed_ips = token.AllowedIPs }));
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_mint", AuditTargetKinds.Token, token.ID, new { name, owner = owner.Label, scopes, expires_at = expiresAt, allowed_ips = token.AllowedIPs }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -132,7 +134,7 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_rotate", AuditTargetKinds.Token, token.ID, new { old_token_id = old.ID, overlap_minutes = overlap, expires_at = newExpiresAt }));
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_rotate", AuditTargetKinds.Token, token.ID, new { old_token_id = old.ID, overlap_minutes = overlap, expires_at = newExpiresAt }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -156,7 +158,7 @@ namespace GenOnlineService.Rest
 
 			token.RevokedAt = now;
 			token.RevokedBy = actor.Label;
-			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_revoke", AuditTargetKinds.Token, token.ID, new { reason }, reason));
+			audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "token_revoke", AuditTargetKinds.Token, token.ID, new { reason }, reason));
 			await db.SaveChangesAsync();
 			return true;
 		}
@@ -176,7 +178,7 @@ namespace GenOnlineService.Rest
 			await using (var tx = await db.Database.BeginTransactionAsync())
 			{
 				await db.SaveChangesAsync();
-				Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_create", AuditTargetKinds.ServiceAccount, account.ID, new { name, description }));
+				audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_create", AuditTargetKinds.ServiceAccount, account.ID, new { name, description }));
 				await db.SaveChangesAsync();
 				await tx.CommitAsync();
 			}
@@ -194,7 +196,7 @@ namespace GenOnlineService.Rest
 			}
 
 			integrations.AddPermission(db, new ServiceAccountPermission { ServiceAccountID = account.ID, Permission = permission, GrantedBy = actor.Label, GrantedAt = DateTime.UtcNow });
-			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
+			audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_grant", AuditTargetKinds.ServiceAccount, account.ID, new { permission, privileged = Permissions.IsPrivileged(permission) }));
 			return true;
 		}
 
@@ -208,7 +210,7 @@ namespace GenOnlineService.Rest
 			}
 
 			integrations.RemovePermission(db, existing);
-			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
+			audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_revoke", AuditTargetKinds.ServiceAccount, account.ID, new { permission }));
 			return true;
 		}
 
@@ -223,7 +225,7 @@ namespace GenOnlineService.Rest
 
 			string old = account.Description;
 			account.Description = description;
-			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_update", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name, old_description = old, description }));
+			audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, "sa_update", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name, old_description = old, description }));
 			return true;
 		}
 
@@ -231,7 +233,7 @@ namespace GenOnlineService.Rest
 		public void StageSetDisabled(AppDbContext db, ApiTokenActor actor, ServiceAccount account, bool bDisabled)
 		{
 			account.DisabledAt = bDisabled ? DateTime.UtcNow : null;
-			Database.Moderation.AddAuditRow(db, ApiTokenAdmin.Audit(actor, bDisabled ? "sa_disable" : "sa_enable", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name }));
+			audit.AddAuditRow(db, ApiTokenAdmin.Audit(actor, bDisabled ? "sa_disable" : "sa_enable", AuditTargetKinds.ServiceAccount, account.ID, new { name = account.Name }));
 		}
 
 		public async Task<(int Total, List<ApiToken> Page)> PageOf(bool bService, Int64 ownerID, int skip, int take)
@@ -251,7 +253,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(ApiToken Token, string Secret) minted = await Mint(db, settings, actor, owner, name, scopes, allowedIPs, readExpiresAt, bFromHost: false);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return minted;
 		}
 
@@ -266,7 +268,7 @@ namespace GenOnlineService.Rest
 			}
 
 			(ApiToken Token, string Secret) rotated = await Rotate(db, settings, actor, old, readOverlap, readExpiresAt, bFromHost: false);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return rotated;
 		}
 
@@ -281,7 +283,7 @@ namespace GenOnlineService.Rest
 			}
 
 			bool bRevoked = await Revoke(db, actor, token, String.Empty);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return bRevoked;
 		}
 
@@ -330,10 +332,10 @@ namespace GenOnlineService.Rest
 
 			if (add.Count > 0 || remove.Count > 0)
 			{
-				ApiTokenAdmin.RequireGrantManager(callerID);
+				ApiTokenAdmin.RequireGrantManager(staffRoles, callerID);
 			}
 
-			IReadOnlyCollection<string> mine = StaffRoles.PermissionsOf(callerID);
+			IReadOnlyCollection<string> mine = staffRoles.PermissionsOf(callerID);
 			add.ForEach(p => ApiTokenAdmin.CheckHttpGrant(p, mine));
 			remove.ForEach(p => ApiTokenAdmin.RequirePermission(p, "grants"));
 			if (add.Intersect(remove, StringComparer.Ordinal).Any())
@@ -364,7 +366,7 @@ namespace GenOnlineService.Rest
 			}
 
 			await db.SaveChangesAsync();
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return await ViewOf(db, account);
 		}
 
@@ -384,12 +386,26 @@ namespace GenOnlineService.Rest
 
 	public static class IntegrationWiring
 	{
-		public static IServiceCollection AddIntegrations(this IServiceCollection services) => services
-			.AddSingleton<TokenRepository>()
-			.AddSingleton<IntegrationRepository>()
-			.AddSingleton<TokenService>()
-			.AddSingleton<IntegrationMemberService>()
-			.AddSingleton<IntegrationAdminService>()
-			.AddSingleton<IntegrationSelfService>();
+		public static IServiceCollection AddIntegrations(this IServiceCollection services)
+		{
+			// the sign-in adds the registry too, and a host may have the integrations without it
+			services.TryAddSingleton<ClientRegistry>();
+			return services
+				.AddRoles()
+				.AddTokenCache()
+				.AddSingleton<TokenService>()
+				.AddSingleton<IntegrationMemberService>()
+				.AddSingleton<IntegrationAdminService>()
+				.AddSingleton<IntegrationSelfService>();
+		}
+
+		// Token authentication adds these too, and a host may have only one of the two
+		public static IServiceCollection AddTokenCache(this IServiceCollection services)
+		{
+			services.TryAddSingleton<TokenRepository>();
+			services.TryAddSingleton<IntegrationRepository>();
+			services.TryAddSingleton<ApiTokenCache>();
+			return services;
+		}
 	}
 }

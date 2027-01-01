@@ -239,8 +239,8 @@ public class RatingChangeTests
 	private static async Task<(long Winner, long Loser)> SeedMatch(ProbeDatabase probe, string game)
 	{
 		await using AppDbContext db = probe.Open();
-		long winner = (await Database.Users.Create(db, "RatedWinner")).ID;
-		long loser = (await Database.Users.Create(db, "RatedLoser")).ID;
+		long winner = (await ProbeServices.UserRows.Create(db, "RatedWinner")).ID;
+		long loser = (await ProbeServices.UserRows.Create(db, "RatedLoser")).ID;
 		await ProbeServices.RatingRows.Save(db, winner, game, new EloData(1500, 1500, 30));
 		await ProbeServices.RatingRows.Save(db, loser, game, new EloData(1400, 1400, 30));
 		string played = Database.MatchHistory.WriteDetails(new MatchPlayerDetails { duration = 600 });
@@ -252,7 +252,7 @@ public class RatingChangeTests
 		return (winner, loser);
 	}
 
-	private static Lobby FinishedLobby(string game) => Lobby.FromLive(new LobbyLive
+	private static Lobby FinishedLobby(string game) => ProbeServices.LobbyOf(new LobbyLive
 	{
 		Id = 10,
 		Owner = 10,

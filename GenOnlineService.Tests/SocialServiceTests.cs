@@ -87,6 +87,6 @@ namespace GenOnlineService.Tests
 			Assert.Equal((0, 0, 0), await Rows(probe));
 		}
 
-		internal static SocialService Social(ProbeDatabase probe) => new(new ProbeFactory(probe), new SocialRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), SessionRegistry.Shared);
+		internal static SocialService Social(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.Cards, ProbeServices.StaffRoleMap, new SocialRepository(), ProbeServices.UserRows, new Names.DisplayNameRepository(), ProbeServices.Sessions, ProbeServices.SocialSets, ProbeServices.Presence, new GenOnlineService.Realtime.RealtimeSocialNotices(ProbeServices.Cards, ProbeServices.Sessions, ProbeServices.SocialSets, ProbeServices.Presence));
 	}
 }

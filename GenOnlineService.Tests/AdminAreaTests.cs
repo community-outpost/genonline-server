@@ -83,6 +83,8 @@ internal sealed class AdminBrowser
 		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment());
 		services.AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
+		services.AddSingleton(ProbeServices.TokenCache);
+		services.AddSingleton(ProbeServices.StaffRoleMap);
 		services.AddIntegrations();
 		services.AddAccountSupport();
 		GenOnlineService.TextRules.TextRuleWiring.AddTextRules(services);
@@ -92,8 +94,10 @@ internal sealed class AdminBrowser
 		services.AddApiAuthentication(signInCookie: true);
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
-		services.AddSingleton(SessionRegistry.Shared);
-		services.AddSingleton(MatchmakingQueue.Shared);
+		services.AddSingleton(ProbeServices.Sessions);
+		services.AddSingleton<PlayerPresence>();
+		services.AddSingleton(ProbeServices.Queue);
+		GenOnlineService.Settings.SettingWiring.AddSettings(services);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		// the perm:<name> policies of the host; the handler maps the probe database's roles with the real role table,
 		// as the process-wide role cache (StaffRoles) would mix up the user ids of parallel probe databases
@@ -307,7 +311,7 @@ internal sealed class AdminBrowser
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			List<string> roles = await db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
-			HashSet<string> held = StaffRoles.PermissionsFor(roles);
+			HashSet<string> held = ProbeServices.StaffRoleMap.PermissionsFor(roles);
 			if (requirement.AnyOf.Any(held.Contains))
 			{
 				context.Succeed(requirement);
@@ -397,7 +401,7 @@ public class AdminAreaTests
 		Assert.Equal(ApiAuthentication.TwoFactorRequired, AdminArea.ErrorOf(reports));
 	}
 
-	// Uses the process-wide rank cache (StaffRoles.Reload), so it must not run in parallel with other probe tests
+	// Uses the process-wide rank cache (StaffRoles), so it must not run in parallel with other probe tests
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task ProbeRankRuleHoldsThroughTheCookie(string provider)
@@ -415,7 +419,7 @@ public class AdminAreaTests
 		User plain = (await PasswordPagesTests.UserByEmail(probe, "plain@example.org"))!;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 
 		Dictionary<string, string> csrf = await moderator.Csrf();

@@ -35,7 +35,7 @@ public class RoomServiceTests
 
 	private static readonly Database.ModerationActor s_staff = SanctionActions.ApiActorOf(42);
 
-	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), new RoomRepository(), new ChatRepository());
+	private static RoomService Rooms(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.Broadcasts, ProbeServices.Online, ProbeServices.Signals);
 
 	// The seed reads data/rooms.json of the service project
 	private static async Task SeedAsync(RoomService rooms)

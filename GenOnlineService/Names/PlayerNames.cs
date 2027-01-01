@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Identity;
-using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 using GenOnlineService.Contracts;
 
@@ -26,19 +25,27 @@ namespace GenOnlineService.Names
 	// Every rename (PATCH /api/v1/me, PATCH /api/v1/players/:id, the Discord bot): this environment owns names and tags
 	public sealed class PlayerNames
 	{
+		private readonly StaffRoleMap m_staffRoles;
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly DisplayNameRepository m_names;
 		private readonly UserRepository m_users;
 		private readonly SessionRevocation m_revocation;
 		private readonly AccessControl m_access;
+		private readonly INameNotices m_notices;
+		private readonly TextRules.TextRuleService m_textRules;
 
-		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access)
+		public PlayerNames(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, DisplayNameRepository names, UserRepository users, SessionRevocation revocation, AccessControl access, INameNotices notices, TextRules.TextRuleService textRules)
 		{
+			m_staffRoles = staffRoles;
+			m_audit = audit;
+			m_textRules = textRules;
 			m_users = users;
 			m_dbFactory = dbFactory;
 			m_names = names;
 			m_revocation = revocation;
 			m_access = access;
+			m_notices = notices;
 		}
 
 		// The staff name reset that left the player owing a name, null when no name is owed or a new account owes one
@@ -103,7 +110,7 @@ namespace GenOnlineService.Names
 			await m_access.NameChosen(me);
 			if (change != null)
 			{
-				await RealtimeNames.PublishOne(change);
+				await m_notices.RenamedAsync(change);
 			}
 			return Result.Success();
 		}
@@ -111,8 +118,8 @@ namespace GenOnlineService.Names
 		// moderation.rename is checked by the caller
 		public async Task<Result<Empty>> RenameByStaffAsync(Database.ModerationActor actor, Int64 target, string? requested, string? reason)
 		{
-			int actorRank = actor.UserID is Int64 actorID ? StaffRoles.Rank(actorID) : StaffRoles.AdminRank;
-			Failure? failure = CheckStaff(actor.UserID, actorRank, target, StaffRoles.Rank(target), reason);
+			int actorRank = actor.UserID is Int64 actorID ? m_staffRoles.Rank(actorID) : StaffRoles.AdminRank;
+			Failure? failure = CheckStaff(actor.UserID, actorRank, target, m_staffRoles.Rank(target), reason);
 			if (failure != null)
 			{
 				return failure.Value;
@@ -142,7 +149,7 @@ namespace GenOnlineService.Names
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 				(string Name, int Tag)? after = await m_names.Get(db, target);
-				await Database.Moderation.LogAction(db, actor, ModerationActions.Rename, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
+				await m_audit.LogAction(db, actor, ModerationActions.Rename, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
 				{
 					from = Database.DisplayNames.Format(before.Value.Name, before.Value.Tag),
 					to = after == null ? name : Database.DisplayNames.Format(after.Value.Name, after.Value.Tag)
@@ -155,8 +162,8 @@ namespace GenOnlineService.Names
 		// live is false outside the running service (the CLI), which can only revoke the stored sign-ins.
 		public async Task<Result<Empty>> ResetNameByStaffAsync(Database.ModerationActor actor, Int64 target, string? reason, bool live = true)
 		{
-			int actorRank = actor.UserID is Int64 actorID ? StaffRoles.Rank(actorID) : StaffRoles.AdminRank;
-			Failure? failure = CheckStaff(actor.UserID, actorRank, target, StaffRoles.Rank(target), reason);
+			int actorRank = actor.UserID is Int64 actorID ? m_staffRoles.Rank(actorID) : StaffRoles.AdminRank;
+			Failure? failure = CheckStaff(actor.UserID, actorRank, target, m_staffRoles.Rank(target), reason);
 			if (failure != null)
 			{
 				return failure.Value;
@@ -171,7 +178,7 @@ namespace GenOnlineService.Names
 					return Result.NotFound("user");
 				}
 
-				await Database.Moderation.LogAction(db, actor, ModerationActions.NameReset, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
+				await m_audit.LogAction(db, actor, ModerationActions.NameReset, AuditTargetKinds.User, target, String.IsNullOrEmpty(reason) ? null : reason, new
 				{
 					from = Database.DisplayNames.Format(change.OldName, change.OldTag),
 					to = Database.DisplayNames.Format(change.NewName, change.NewTag)
@@ -185,7 +192,7 @@ namespace GenOnlineService.Names
 
 			if (live)
 			{
-				await RealtimeNames.PublishOne(change);
+				await m_notices.RenamedAsync(change);
 				await m_revocation.RevokeUser(target, false, "name reset", notice: ResetNotice(reason));
 			}
 			return Result.Success();
@@ -213,21 +220,21 @@ namespace GenOnlineService.Names
 
 		// reserved words apply unless the owner holds names.protected or the chooser (owner or renaming staff) holds names.unrestricted,
 		// which still never allows the name of an erased account
-		private static Failure? CheckRules(Int64 owner, Int64? actor, string name)
+		private Failure? CheckRules(Int64 owner, Int64? actor, string name)
 		{
 			Failure? invalid = ProfileActions.CheckNameRules(name);
 			if (invalid != null)
 			{
 				return invalid;
 			}
-			bool unrestricted = actor is Int64 actorID && StaffRoles.HasPermission(actorID, Permissions.NamesUnrestricted);
+			bool unrestricted = actor is Int64 actorID && m_staffRoles.HasPermission(actorID, Permissions.NamesUnrestricted);
 			if (unrestricted && !AccountErasure.IsTombstoneShaped(name))
 			{
 				return null;
 			}
-			if (!StaffRoles.HasPermission(owner, Permissions.NamesProtected))
+			if (!m_staffRoles.HasPermission(owner, Permissions.NamesProtected))
 			{
-				if (ProfileActions.ReservedNameRefusal(name, owner) is Failure reserved)
+				if (ProfileActions.ReservedNameRefusal(m_textRules.Current, name, owner) is Failure reserved)
 				{
 					return reserved;
 				}
@@ -256,7 +263,7 @@ namespace GenOnlineService.Names
 
 			// any new name settles one the player owed
 			await m_access.NameChosen(userID);
-			await RealtimeNames.PublishOne(change!);
+			await m_notices.RenamedAsync(change!);
 			return (Result.Success(), true);
 		}
 	}

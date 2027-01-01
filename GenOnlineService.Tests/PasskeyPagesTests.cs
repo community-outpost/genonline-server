@@ -260,7 +260,7 @@ public class PasskeyPagesTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		(AccountsBrowser browser, User user) = await PasskeyAccount(probe);
-		var store = new GoUserStore(new ProbeFactory(probe), new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), ProbeServices.AccountSupport(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());
+		var store = new GoUserStore(new ProbeFactory(probe), new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), ProbeServices.AccountSupport(probe), ProbeServices.UserRows, new GenOnlineService.Names.DisplayNameRepository());
 		await store.AddOrUpdatePasskeyAsync(user, Passkey(1, "Laptop"), CancellationToken.None);
 
 		PageResponse account = await browser.Get("/profile");

@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Api;
-using GenOnlineService.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -37,39 +36,35 @@ namespace GenOnlineService.Rest
 		public int DeliveredTo { get; init; }
 	}
 
-	public static class Announcements
+	public sealed class AnnouncementService
 	{
 		public const int MaximumLength = 512;
 
-		public static (string? Message, Failure? Failure) Validate(string? message)
+		private readonly AuditRepository m_audit;
+		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly IBroadcastNotices m_notices;
+
+		public AnnouncementService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IBroadcastNotices notices)
 		{
-			string text = message?.Trim() ?? String.Empty;
-			return text.Length == 0 || text.Length > MaximumLength ? (null, Result.Invalid("message")) : (text, null);
+			m_audit = audit;
+			m_dbFactory = dbFactory;
+			m_notices = notices;
 		}
 
 		// A failed audit write throws and stops the broadcast
-		public static async Task<(int DeliveredTo, Failure? Failure)> SendAsync(AppDbContext db, Database.ModerationActor actor, string? message)
+		public async Task<Result<AnnouncementResponse>> SendAsync(Database.ModerationActor actor, string? message)
 		{
-			(string? text, Failure? failure) = Validate(message);
-			if (failure != null)
+			string text = message?.Trim() ?? String.Empty;
+			if (text.Length == 0 || text.Length > MaximumLength)
 			{
-				return (0, failure);
+				return Result.Invalid("message");
 			}
 
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.Announcement, AuditTargetKinds.Announcement, null, null, new { message = text });
-			return (Deliver(text!), null);
-		}
-
-		// Staff text travels as a notice parameter; clients render it as an announcement
-		private static int Deliver(string message)
-		{
-			int delivered = RealtimeOut.Sessions.GetNumberOfUsersOnline();
-			RealtimeOut.Fire(RealtimeOut.All.Notice(new NoticeEvent
+			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				Code = ErrorCodes.ServerAnnouncement,
-				Params = new { Message = message }
-			}));
-			return delivered;
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.Announcement, AuditTargetKinds.Announcement, null, null, new { message = text });
+			}
+			return Result.Success(new AnnouncementResponse { DeliveredTo = m_notices.Announce(text) });
 		}
 	}
 
@@ -77,11 +72,11 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.AnnouncementsSend)]
 	public sealed class AnnouncementsController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly AnnouncementService m_announcements;
 
-		public AnnouncementsController(IDbContextFactory<AppDbContext> dbFactory)
+		public AnnouncementsController(AnnouncementService announcements)
 		{
-			m_dbFactory = dbFactory;
+			m_announcements = announcements;
 		}
 
 		[AllowSignInCookie]
@@ -90,11 +85,8 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/announcements")]
 		public async Task<IActionResult> Post([FromBody] AnnouncementRequest? body)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(int deliveredTo, Failure? failure) = await Announcements.SendAsync(db, CallerActors.Of(User), body?.Message);
-			return failure != null
-				? RestResults.Fail(failure.Value)
-				: RestResults.Ok(new AnnouncementResponse { DeliveredTo = deliveredTo });
+			Result<AnnouncementResponse> sent = await m_announcements.SendAsync(CallerActors.Of(User), body?.Message);
+			return sent.Ok ? RestResults.Ok(sent.Data!) : RestResults.Fail(new Failure(sent.Code!, sent.Params!));
 		}
 	}
 }

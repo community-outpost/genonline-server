@@ -42,7 +42,7 @@ namespace GenOnlineService
 			{
 				watch.Reason = reason;
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.PlayerWatch, AuditTargetKinds.User, userID, reason, null, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.PlayerWatch, AuditTargetKinds.User, userID, reason, null, now));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			db.ChangeTracker.Clear();
@@ -55,7 +55,7 @@ namespace GenOnlineService
 			{
 				return false;
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.PlayerUnwatch, AuditTargetKinds.User, userID, null, null, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.PlayerUnwatch, AuditTargetKinds.User, userID, null, null, now));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			db.ChangeTracker.Clear();

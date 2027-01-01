@@ -254,6 +254,8 @@ namespace GenOnlineService.Identity
 			services.AddHttpClient(SignUpCaptcha.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 			services.TryAddSingleton<SignUpCaptcha>();
 			services.TryAddSingleton<SignUpLimiter>();
+			Realtime.PresenceWiring.AddPresence(services);
+			TextRules.TextRuleWiring.AddTextRules(services);
 			services.TryAddSingleton<Names.PlayerNames>();
 
 			// the device flow's slow_down check reads this clock and cache
@@ -585,6 +587,7 @@ namespace GenOnlineService.Identity
 			var heldByIntegrations = new List<string>();
 			using IServiceScope scope = services.CreateScope();
 			var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+			AuditRepository audit = scope.ServiceProvider.GetRequiredService<AuditRepository>();
 			AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
 			IEnumerable<OAuthClientSettings> clients = settings.Hosts.Split ? settings.Clients.Append(PortalSession.Client(settings.Hosts)) : settings.Clients;
@@ -617,7 +620,7 @@ namespace GenOnlineService.Identity
 				ClientStore.Add(db, row);
 				await db.SaveChangesAsync();
 
-				Database.Moderation.AddAuditRow(db, new AuditLogEntry
+				audit.AddAuditRow(db, new AuditLogEntry
 				{
 					CreatedAt = now,
 					ActorKind = AuditActorKinds.Cli,
@@ -646,7 +649,7 @@ namespace GenOnlineService.Identity
 				s_log.LogInformation("The portal's return address is now {RedirectUri}", client.RedirectUris[0]);
 			}
 
-			await ClientRegistry.Reload(db);
+			await services.GetRequiredService<ClientRegistry>().Reload(db);
 			return heldByIntegrations;
 		}
 

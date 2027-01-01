@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// A player's appeals and the staff decisions on them
-	public sealed class AppealService(IDbContextFactory<AppDbContext> dbFactory, AppealRepository appealRows, SanctionRepository sanctionRows, CaseRepository caseRows, SanctionService sanctioning, AccessControl access)
+	public sealed class AppealService(IDbContextFactory<AppDbContext> dbFactory, PlayerCards cards, Names.LiveNames liveNames, AppealRepository appealRows, SanctionRepository sanctionRows, CaseRepository caseRows, SanctionService sanctioning, AccessControl access)
 	{
 		// The mutes and bans of a player, newest first; the account page lists the same ones as the game
 		public async Task<MySanctionsResponse> SanctionsAsync(long userID, CancellationToken cancellationToken = default)
@@ -169,7 +169,7 @@ namespace GenOnlineService.Rest
 			Int64[] decidedBy = sanctions.Values.Select(s => s.ID).Concat(sanctions.Values.Select(s => s.ReplacesID).OfType<long>()).ToArray();
 			Dictionary<long, long> cases = await caseRows.FirstClosedOfSanctions(db, decidedBy);
 			IEnumerable<Int64> people = appeals.Select(a => a.UserID).Concat(appeals.Where(a => a.DecidedByID != null).Select(a => a.DecidedByID!.Value));
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, people);
+			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, people);
 
 			return appeals.Select(a =>
 			{
@@ -178,13 +178,13 @@ namespace GenOnlineService.Rest
 				{
 					Id = a.ID,
 					SanctionId = a.SanctionID,
-					Player = RealtimeMembers.StaffOf(a.UserID, names),
+					Player = cards.StaffOf(a.UserID, names),
 					Status = a.Status,
 					Text = a.Text,
 					CreatedAt = a.CreatedAt,
 					DecidedAt = a.DecidedAt,
 					DecisionReason = a.DecisionReason,
-					DecidedBy = a.DecidedByID is long decider ? RealtimeMembers.StaffOf(decider, names) : null,
+					DecidedBy = a.DecidedByID is long decider ? cards.StaffOf(decider, names) : null,
 					SanctionType = s?.Type ?? "",
 					SanctionReason = String.IsNullOrEmpty(s?.Reason) ? null : s!.Reason,
 					SanctionCreatedAt = s?.CreatedAt ?? DateTime.UnixEpoch,

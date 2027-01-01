@@ -23,16 +23,16 @@ namespace GenOnlineService.Rules
 {
 	// Tells the automated rules that the text rules blocked or flagged a text, after the text is decided, with the kind and the word
 	// counts but never the text. The rules decide about the player from there, for example a mute after several blocked lines.
-	public static class RuleTextEvents
+	public sealed class RuleTextEvents(RuleEvents events)
 	{
 		public static readonly TimeSpan RecentWindow = TimeSpan.FromMinutes(10);
 
 		private const int PruneAbove = 10000;
 
 		// shortcut: counted on this copy only, so a player who moves to another copy starts again from none; a table of text events would count across copies
-		private static readonly ConcurrentDictionary<(Int64 UserID, string Kind, string Trigger), Queue<DateTime>> s_recent = new();
+		private readonly ConcurrentDictionary<(Int64 UserID, string Kind, string Trigger), Queue<DateTime>> m_recent = new();
 
-		public static void Raise(string kind, TextRuleDecision decision, TextRuleFacts facts, Int64 userID)
+		public void Raise(string kind, TextRuleDecision decision, TextRuleFacts facts, Int64 userID)
 		{
 			if (userID <= 0 || decision.Outcome == TextOutcomes.Allow)
 			{
@@ -42,25 +42,25 @@ namespace GenOnlineService.Rules
 			int recent = Count(userID, kind, trigger, DateTime.UtcNow);
 			var fields = new List<(string, object?)> { (RuleEventFields.TextKind, kind), (RuleEventFields.TextRecent, recent) };
 			fields.AddRange(TextWordClasses.All.Select(c => (RuleEventFields.TextWords(c), (object?)TextWordClasses.CountOf(facts, c))));
-			RuleRunner.Raise(RuleEvent.Of(trigger, userID, null, fields.ToArray()));
+			events.Raise(RuleEvent.Of(trigger, userID, null, fields.ToArray()));
 		}
 
-		public static int Count(Int64 userID, string kind, string trigger, DateTime now)
+		public int Count(Int64 userID, string kind, string trigger, DateTime now)
 		{
-			if (s_recent.Count > PruneAbove)
+			if (m_recent.Count > PruneAbove)
 			{
-				foreach (var entry in s_recent)
+				foreach (var entry in m_recent)
 				{
 					lock (entry.Value)
 					{
 						if (entry.Value.Count == 0 || entry.Value.Last() <= now - RecentWindow)
 						{
-							s_recent.TryRemove(entry.Key, out _);
+							m_recent.TryRemove(entry.Key, out _);
 						}
 					}
 				}
 			}
-			Queue<DateTime> times = s_recent.GetOrAdd((userID, kind, trigger), _ => new Queue<DateTime>());
+			Queue<DateTime> times = m_recent.GetOrAdd((userID, kind, trigger), _ => new Queue<DateTime>());
 			lock (times)
 			{
 				while (times.Count > 0 && times.Peek() <= now - RecentWindow)

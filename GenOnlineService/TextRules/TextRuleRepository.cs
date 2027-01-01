@@ -22,7 +22,7 @@ using System.Text.Json;
 namespace GenOnlineService.TextRules
 {
 	// The queries of the word lists, the exceptions and the decision table
-	public sealed class TextRuleRepository
+	public sealed class TextRuleRepository(AuditRepository audit)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(TextRuleRepository));
 
@@ -86,7 +86,7 @@ namespace GenOnlineService.TextRules
 				// the audit row needs the id the first save gives a new word, a failed audit write undoes the change
 				await using var transaction = await db.Database.BeginTransactionAsync();
 				await db.SaveChangesAsync();
-				await Database.Moderation.AddAuditEntry(db, actor, action, TextRuleAudit.TargetKind, null, null, details());
+				await audit.AddAuditEntry(db, actor, action, TextRuleAudit.TargetKind, null, null, details());
 				await transaction.CommitAsync();
 			}
 			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))

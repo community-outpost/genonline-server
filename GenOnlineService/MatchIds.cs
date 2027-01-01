@@ -16,8 +16,6 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Microsoft.EntityFrameworkCore;
-
 namespace GenOnlineService;
 
 // A 48 bit match id: 32 bits of seconds since the epoch, 5 bits of worker slot, 11 bits of sequence.
@@ -65,28 +63,6 @@ public interface IMatchIdWorkerStore
 	Task<MatchIdSlot?> AcquireAsync(string holder, long nowSecond, int windowSeconds, CancellationToken cancellationToken);
 
 	Task<bool> ExtendAsync(MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken);
-}
-
-public sealed class DatabaseMatchIdWorkerStore : IMatchIdWorkerStore
-{
-	private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-
-	public DatabaseMatchIdWorkerStore(IDbContextFactory<AppDbContext> dbFactory)
-	{
-		m_dbFactory = dbFactory;
-	}
-
-	public async Task<MatchIdSlot?> AcquireAsync(string holder, long nowSecond, int windowSeconds, CancellationToken cancellationToken)
-	{
-		await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-		return await Database.MatchIdWorkers.Acquire(db, holder, nowSecond, windowSeconds, cancellationToken);
-	}
-
-	public async Task<bool> ExtendAsync(MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken)
-	{
-		await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
-		return await Database.MatchIdWorkers.Extend(db, slot, reservedUntil, cancellationToken);
-	}
 }
 
 // Makes match ids without a database round trip per id. A copy holds one worker slot and writes ahead in the database the last

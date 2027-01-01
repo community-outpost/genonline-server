@@ -30,7 +30,7 @@ public class PlayerWatchlistTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await StaffRoles.Reload(db);
+			await ProbeServices.Roles.RunAsync(db);
 			// before the watch, so the feed leaves it out
 			db.PlayerReports.Add(new PlayerReport { ReporterID = witness, ReportedUserID = suspect, Category = PlayerReportCategories.Other, Evidence = "{\"messages\":[]}", Status = PlayerReportStatuses.Open, CreatedAt = now.AddDays(-1) });
 			await db.SaveChangesAsync();

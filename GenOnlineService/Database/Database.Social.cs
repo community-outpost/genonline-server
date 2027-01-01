@@ -87,29 +87,3 @@ public class UserBlockConfiguration : IEntityTypeConfiguration<UserBlock>
 		builder.Property(f => f.CreatedAt).HasColumnName("created_at");
 	}
 }
-
-namespace Database
-{
-	public static class Social
-	{
-		// shortcut: the queries live on SocialRepository; these forward to one shared instance for the callers that do not
-		// take it by constructor yet (clans, sessions, chat history, realtime blocks), deleted per caller, gone by phase 11
-		private static readonly SocialRepository s_rows = new();
-
-		public static Task<HashSet<long>> GetFriends(AppDbContext db, long userId) => s_rows.GetFriends(db, userId);
-
-		public static Task<Dictionary<long, DateTime>> GetFriendsSince(AppDbContext db, long userId) => s_rows.GetFriendsSince(db, userId);
-
-		public static Task<HashSet<long>> GetPendingFriendsRequests(AppDbContext db, long targetUserId) => s_rows.GetPendingFriendsRequests(db, targetUserId);
-
-		public static Task<HashSet<long>> GetBlocked(AppDbContext db, long sourceUserId) => s_rows.GetBlocked(db, sourceUserId);
-
-		public static Task<UserSocialContainer> SetsOf(AppDbContext db, long userID) => s_rows.SetsOf(db, userID);
-
-		public static Task<HashSet<long>> BlockersOf(AppDbContext db, long targetID, IReadOnlyCollection<long> userIDs) => s_rows.BlockersOf(db, targetID, userIDs);
-
-		public static Task<HashSet<long>> FriendsAmong(AppDbContext db, long userID, IReadOnlyCollection<long> userIDs) => s_rows.FriendsAmong(db, userID, userIDs);
-
-		public static Task<List<(long UserId, long BlockedUserId)>> BlocksAmong(AppDbContext db, IReadOnlyCollection<long> userIDs) => s_rows.BlocksAmong(db, userIDs);
-	}
-}

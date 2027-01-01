@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Api;
-using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text.Json;
 
@@ -32,25 +31,7 @@ namespace GenOnlineService.Rest
 
 	public static class ConfigSources
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(ConfigSources));
-
 		// {0} is the number of players online
-		public static async Task<string?> ReadMotdAsync(IDbContextFactory<AppDbContext> dbFactory, SessionRegistry sessions)
-		{
-			string? stored;
-			await using (AppDbContext db = await dbFactory.CreateDbContextAsync())
-			{
-				stored = await Database.Upstream.GetSetting(db, SettingKeys.Motd);
-			}
-
-			if (stored != null && !TryReadMotdSetting(stored, out _))
-			{
-				s_log.LogWarning("The motd setting is not a JSON string, no message of the day is sent");
-			}
-
-			return MotdFrom(stored, sessions.GetNumberOfUsersOnline());
-		}
-
 		public static string? MotdFrom(string? stored, int playersOnline) =>
 			TryReadMotdSetting(stored, out string? template) && template != null ? FormatMotd(template, playersOnline) : null;
 

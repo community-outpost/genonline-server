@@ -18,6 +18,7 @@
 
 using GenOnlineService.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Globalization;
 
 namespace GenOnlineService
@@ -112,13 +113,27 @@ namespace GenOnlineService
 		}
 
 		// the CLI ends stored sign-ins only; the running service sees them on its reload
-		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
+		private static readonly SessionRegistry s_sessions = new SessionRegistry(); // no player is connected to this process
+		private static readonly GameSessions s_gameSessions = new GameSessions(null);
+		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, s_gameSessions, new Realtime.RealtimeControl(s_sessions), new ClientRegistry(null));
 
+		private static readonly StaffRoleMap s_staffRoles = new StaffRoleMap();
+		private static readonly ClanDirectory s_clans = new ClanDirectory();
+		private static readonly UndercoverDirectory s_undercover = new UndercoverDirectory();
+		private static readonly PlayerCards s_cards = new PlayerCards(s_clans, s_undercover, s_staffRoles);
+		private static readonly AuditRepository s_audit = new AuditRepository();
+		private static readonly Rules.RuleEvents s_ruleEvents = new Rules.RuleEvents(new Rules.RuleEngine(new Rules.RuleRepository())); // no rule is live here
 		private static readonly GroupRepository s_groups = new GroupRepository();
+		private static readonly UserRepository s_users = new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository()));
+		private static readonly AccessControl s_access = new AccessControl(s_revocation, s_gameSessions, s_users, s_sessions);
+		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
-		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
-			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository()), new MatchRepository());
+		private static readonly ApiTokenCache s_tokenCache = new ApiTokenCache(s_staffRoles, new Rest.TokenRepository(), new Rest.IntegrationRepository());
+
+		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_clans, s_undercover, s_audit, s_users, new Names.DisplayNameRepository(),
+			new Rest.TokenService(new ConfiguredDbContextFactory(), s_staffRoles, s_audit, new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository(s_staffRoles), s_tokenCache), s_tokenCache, s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository(s_ruleEvents)),
+			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository(s_audit)), new MatchRepository(),
+			new StaffRoleReload(s_staffRoles, new RoleRepository(s_staffRoles), new Realtime.RealtimeRoleNotices(s_cards, s_sessions, new Names.LiveNames(s_sessions, new Names.DisplayNameRepository()), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository(s_ruleEvents)));
 
 		private static string CliActor()
 		{
@@ -129,7 +144,7 @@ namespace GenOnlineService
 		// The CLI has no rank: it is how an owner, whom nobody outranks, links their own Discord account
 		private static async Task<int> LinkDiscordBot(AppDbContext db, Arguments parsed)
 		{
-			if (!await Database.Users.Exists(db, parsed.UserID))
+			if (!await s_users.Exists(db, parsed.UserID))
 			{
 				throw new CliException($"No user with id {parsed.UserID}.");
 			}
@@ -137,18 +152,18 @@ namespace GenOnlineService
 			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
 			if (parsed.Clear)
 			{
-				Console.WriteLine(await Database.DiscordBotLinks.Clear(db, parsed.UserID, actor)
+				Console.WriteLine(await s_discordLinks.Clear(db, parsed.UserID, actor)
 					? $"User {parsed.UserID} has no Discord account linked for the bot any more."
 					: $"User {parsed.UserID} had no Discord account linked for the bot.");
 				return 0;
 			}
 
-			if (!Database.DiscordBotLinks.TryParse(parsed.Discord, out Int64 discordUserID))
+			if (!DiscordLinkService.TryParse(parsed.Discord, out Int64 discordUserID))
 			{
 				throw new CliException("A Discord user id is 15 to 20 digits.");
 			}
 
-			(Database.DiscordBotLinkOutcome outcome, Int64? heldBy) = await Database.DiscordBotLinks.Set(db, parsed.UserID, discordUserID, actor);
+			(Database.DiscordBotLinkOutcome outcome, Int64? heldBy) = await s_discordLinks.Set(db, parsed.UserID, discordUserID, actor);
 			if (outcome == Database.DiscordBotLinkOutcome.InUse)
 			{
 				throw new CliException($"Discord user {discordUserID} is already linked to user {heldBy}.");
@@ -177,7 +192,12 @@ namespace GenOnlineService
 				if (parsed.Command == "name-reset")
 				{
 					var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
-					Result<Empty> reset = await new Names.PlayerNames(new ConfiguredDbContextFactory(), new Names.DisplayNameRepository(), new UserRepository(), s_revocation, AccessControl.Shared).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
+					var social = new Realtime.SocialSets(s_sessions, new SocialRepository(), null);
+					var notices = new Realtime.RealtimeNameNotices(s_cards, s_sessions, social);
+					var databases = new ConfiguredDbContextFactory();
+					// a staff reset clears the name and never reads the text rules
+					var textRules = new TextRules.TextRuleService(databases, new TextRules.TextRuleRepository(s_audit), new Realtime.RealtimeBroadcastNotices(s_sessions, new Realtime.RoomMembers(s_cards, s_sessions, new Realtime.RealtimePresence(s_sessions, social))), new Rules.RuleTextEvents(s_ruleEvents));
+					Result<Empty> reset = await new Names.PlayerNames(databases, s_staffRoles, s_audit, new Names.DisplayNameRepository(), s_users, s_revocation, s_access, notices, textRules).ResetNameByStaffAsync(actor, parsed.UserID, parsed.Reason, live: false);
 					if (!reset.Ok)
 					{
 						throw new InvalidOperationException(reset.Code == ErrorCodes.NotFound ? $"No user with id {parsed.UserID}." : $"The name of user {parsed.UserID} was not reset: {reset.Code}.");

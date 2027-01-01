@@ -237,7 +237,7 @@ namespace GenOnlineService.Flags
 		}
 
 		// Fills what staff left empty and never changes a value, a description or a range that is set
-		public static FlagDefinition? Complete(FlagDefinition have, FlagDefinition want)
+		public static FlagDefinition? Complete(StaffRoleMap staffRoles, FlagDefinition have, FlagDefinition want)
 		{
 			FlagDefinition next = have;
 			if (String.IsNullOrWhiteSpace(have.Description) && !String.IsNullOrWhiteSpace(want.Description))
@@ -260,7 +260,7 @@ namespace GenOnlineService.Flags
 			{
 				next = next with { Type = FlagTypes.Choice, Choices = want.Choices };
 			}
-			return next != have && FlagRules.Check(next) == null ? next : null;
+			return next != have && FlagRules.Check(staffRoles, next) == null ? next : null;
 		}
 
 		public const string TopUpComment = "Catalog top-up";

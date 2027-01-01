@@ -92,8 +92,8 @@ public class OwnerRoleProbeTests
 		await AdminArea.Grant(probe, name.ToLowerInvariant() + "@example.org", role);
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
-			await StaffRoles.Reload(db);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
+			await ProbeServices.Roles.RunAsync(db);
 		}
 		return (browser, await browser.Csrf());
 	}
@@ -128,8 +128,8 @@ public class OwnerRoleProbeTests
 		Assert.Equal("owner", details.GetProperty("role").GetString());
 		Assert.Equal(Permissions.ServerStats, details.GetProperty("removed")[0].GetString());
 		Assert.Equal("Founder", details.GetProperty("display_name").GetString());
-		Assert.Contains(Permissions.RolesManage, StaffRoles.PermissionsFor([StaffRoles.Owner]));
-		Assert.DoesNotContain(Permissions.ServerStats, StaffRoles.PermissionsFor([StaffRoles.Owner]));
+		Assert.Contains(Permissions.RolesManage, ProbeServices.StaffRoleMap.PermissionsFor([StaffRoles.Owner]));
+		Assert.DoesNotContain(Permissions.ServerStats, ProbeServices.StaffRoleMap.PermissionsFor([StaffRoles.Owner]));
 	}
 
 	[ProbeTheory]
@@ -186,7 +186,7 @@ public class OwnerRoleProbeTests
 	private static async Task Seed(ProbeDatabase probe)
 	{
 		await using AppDbContext db = probe.Open();
-		await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+		await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
 	}
 
 	private static async Task Mutate(ProbeDatabase probe, Func<AppDbContext, Task> change)

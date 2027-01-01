@@ -26,14 +26,14 @@ public class SanctionEffectTests
 	private sealed record Scene(IDbContextFactory<AppDbContext> Factory, AppDbContext Db, long Moderator, long Player, AccessControl Access, List<(string Group, string Method, object? Event)> Sent)
 	{
 		public Task<Result<CreateSanctionResponse>> Create(CreateSanctionRequest request, Func<string, Task<Failure?>>? permissions = null, long? by = null, long? target = null) =>
-			ProbeServices.Sanctions(Factory).CreateAsync(by ?? Moderator, target ?? Player, request, permissions ?? s_all);
+			ProbeServices.Sanctions(Factory, Access).CreateAsync(by ?? Moderator, target ?? Player, request, permissions ?? s_all);
 
-		public Task<Result<Empty>> Lift(long sanctionID) => ProbeServices.Sanctions(Factory).LiftAsync(Moderator, sanctionID, "enough", s_all);
+		public Task<Result<Empty>> Lift(long sanctionID) => ProbeServices.Sanctions(Factory, Access).LiftAsync(Moderator, sanctionID, "enough", s_all);
 
-		public Task<Result<Empty>> Edit(long sanctionID, EditSanctionRequest request) => ProbeServices.Sanctions(Factory).EditAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
+		public Task<Result<Empty>> Edit(long sanctionID, EditSanctionRequest request) => ProbeServices.Sanctions(Factory, Access).EditAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
 
 		public Task<Result<CreateSanctionResponse>> Escalate(long sanctionID, EscalateSanctionRequest request) =>
-			ProbeServices.Sanctions(Factory).EscalateAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
+			ProbeServices.Sanctions(Factory, Access).EscalateAsync(SanctionActions.ApiActorOf(Moderator), sanctionID, request, s_all);
 
 		public Task<List<string>> Audited() => Db.AuditLog.AsNoTracking().OrderBy(e => e.ID).Select(e => e.Action).ToListAsync();
 
@@ -51,11 +51,9 @@ public class SanctionEffectTests
 		await using AppDbContext db = probe.Open();
 		long moderator = await LiveControlsRoomProbeTests.AddUser(db, "Warden", 3101, StaffRoles.Moderator);
 		long player = await LiveControlsRoomProbeTests.AddUser(db, "Flooder", 3102);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		List<(string, string, object?)> sent = new();
-		AccessControl before = AccessControl.Shared;
-		var access = new AccessControl(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), new SessionRegistry());
-		AccessControl.Shared = access;
+		var access = new AccessControl(new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, ProbeServices.Clients), ProbeServices.GameSessions, ProbeServices.UserRows, new SessionRegistry());
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
 		{
@@ -65,7 +63,6 @@ public class SanctionEffectTests
 		}
 		finally
 		{
-			AccessControl.Shared = before;
 			RealtimeOut.Initialize(null!);
 		}
 	}

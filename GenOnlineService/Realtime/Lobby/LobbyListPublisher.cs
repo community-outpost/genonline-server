@@ -55,7 +55,7 @@ namespace GenOnlineService.Realtime
 				List<LobbySummary> lobbies = new();
 				foreach (Lobby lobby in lobbyManager.GetLobbies())
 				{
-					if (RealtimeLobbies.IsListedFor(lobby, viewer))
+					if (RealtimeLobbies.IsListedFor(lobby, viewer, lobbyManager))
 					{
 						lobbies.Add(RealtimeLobbies.SummaryOf(lobby, viewer));
 						watcher.Visible.Add(lobby.LobbyID);
@@ -96,7 +96,7 @@ namespace GenOnlineService.Realtime
 			foreach (Watcher watcher in s_watchers.Values)
 			{
 				// a watcher ends with its connection, the hub only learns of it here
-				if (RealtimeLobbies.ConnectionOf(watcher.Session) != watcher.ConnectionID)
+				if (lobbyManager.Sessions.ConnectionOf(watcher.Session) != watcher.ConnectionID)
 				{
 					s_watchers.TryRemove(new KeyValuePair<string, Watcher>(watcher.ConnectionID, watcher));
 					continue;
@@ -125,7 +125,7 @@ namespace GenOnlineService.Realtime
 
 		private static void Publish(LobbyManager lobbyManager, Watcher watcher, IEnumerable<Int64> lobbyIDs)
 		{
-			IRealtimeClient client = RealtimeOut.Session(watcher.Session);
+			IRealtimeClient client = RealtimeOut.Session(lobbyManager.Sessions, watcher.Session);
 			lock (watcher.Lock)
 			{
 				foreach (Int64 lobbyID in lobbyIDs)
@@ -134,7 +134,7 @@ namespace GenOnlineService.Realtime
 					try
 					{
 						Lobby? lobby = lobbyManager.GetLobby(lobbyID);
-						if (lobby != null && RealtimeLobbies.IsListedFor(lobby, watcher.Session))
+						if (lobby != null && RealtimeLobbies.IsListedFor(lobby, watcher.Session, lobbyManager))
 						{
 							watcher.Visible.Add(lobbyID);
 							RealtimeOut.Fire(client.LobbyListUpsert(new LobbyListUpsertEvent { Lobby = RealtimeLobbies.SummaryOf(lobby, watcher.Session) }));

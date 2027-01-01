@@ -42,9 +42,6 @@ namespace GenOnlineService.Identity
 	// Who may not sign in, play or chat, as this copy last read it
 	public sealed class AccessControl(SessionRevocation revocation, GameSessions gameSessions, UserRepository users, SessionRegistry sessions)
 	{
-		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
-		public static AccessControl Shared { get; set; } = new(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), SessionRegistry.Shared);
-
 		private static readonly ILogger s_log = AppLog.For(typeof(AccessControl));
 
 		private volatile Dictionary<Int64, string> m_inactive = new();
@@ -108,9 +105,9 @@ namespace GenOnlineService.Identity
 
 			Dictionary<Int64, string> inactive = await users.InactiveStates(db);
 
-			List<Sanction> bans = await Database.Moderation.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
+			List<Sanction> bans = await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).ToListAsync();
 
-			m_muted = MutesOf(await Database.Moderation.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
+			m_muted = MutesOf(await SanctionRepository.ActiveSanctions(db, SanctionTypes.Mute, now).ToListAsync());
 
 			Dictionary<Int64, PlayBan> banned = bans
 				.GroupBy(b => b.UserID)
@@ -305,9 +302,6 @@ namespace GenOnlineService.Identity
 	// memory is this copy's cache, refreshed by the upgrade, so later hub and lobby checks need no database call
 	public sealed class GameSessions(IDbContextFactory<AppDbContext>? dbFactory)
 	{
-		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
-		public static GameSessions Shared { get; set; } = new(null);
-
 		private static readonly ILogger s_log = AppLog.For(typeof(GameSessions));
 		private readonly ConcurrentDictionary<(Int64, EUserSessionType), GameSessionRegistration> m_sessions = new();
 
@@ -385,15 +379,15 @@ namespace GenOnlineService.Identity
 	}
 
 	// scopes is null only outside the running service, which has no live sessions to end
-	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions)
+	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions, Realtime.RealtimeControl control, ClientRegistry clients)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionRevocation));
 
 		public const string AuthRevokedCode = "auth.revoked";
 
-		public static bool IsGameClient(string? clientID)
+		public bool IsGameClient(string? clientID)
 		{
-			RegisteredClient? client = ClientRegistry.Find(clientID);
+			RegisteredClient? client = clients.Find(clientID);
 			return client != null && client.SessionType != EUserSessionType.None;
 		}
 
@@ -405,7 +399,7 @@ namespace GenOnlineService.Identity
 			// a ban is announced before the revocation, which would otherwise close the game connections with auth.revoked first
 			if (ban != null)
 			{
-				await ModerationManager.DisconnectUser(userID, EModerationAction.Ban, ban.Reason, ban.ExpiresAt);
+				await ModerationManager.DisconnectUser(control, userID, EModerationAction.Ban, ban.Reason, ban.ExpiresAt);
 			}
 
 			try
@@ -463,9 +457,9 @@ namespace GenOnlineService.Identity
 			return revoked.Count;
 		}
 
-		public static Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
+		public Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 		{
-			return Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForUser(userID, AuthRevokedCode, allowReconnect: false, notice, onlySessionType));
+			return control.RequestClose(Realtime.CloseRequest.ForUser(userID, AuthRevokedCode, allowReconnect: false, notice, onlySessionType));
 		}
 	}
 
@@ -485,11 +479,13 @@ namespace GenOnlineService.Identity
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionTokenHandler));
 
 		private readonly AccessControl m_access;
+		private readonly ClientRegistry m_clients;
 
-		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessControl access)
+		public SessionTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, AccessControl access, ClientRegistry clients)
 			: base(options, logger, encoder)
 		{
 			m_access = access;
+			m_clients = clients;
 		}
 
 		protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -535,7 +531,7 @@ namespace GenOnlineService.Identity
 			string clientID = token.GetClaim(OpenIddictConstants.Claims.ClientId) ?? token.GetClaim(OpenIddictConstants.Claims.AuthorizedParty) ?? String.Empty;
 
 			// a disabled or removed client's tokens stop at once, before their authorizations are revoked
-			RegisteredClient? client = ClientRegistry.FindEnabled(clientID);
+			RegisteredClient? client = m_clients.FindEnabled(clientID);
 			if (client == null)
 			{
 				s_log.LogInformation("Refused access token of unregistered or disabled client {ClientId}", clientID);

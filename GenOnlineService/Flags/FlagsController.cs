@@ -306,7 +306,7 @@ namespace GenOnlineService.Flags
 			return Describe(flag, current == null ? null : JsonNode.Parse(current.Document)?["flags"] as JsonObject);
 		}
 
-		private static DraftFlagResponse Describe(DraftFlag flag, JsonObject? live)
+		private DraftFlagResponse Describe(DraftFlag flag, JsonObject? live)
 		{
 			string status;
 			JsonNode? published = live?[flag.Flag.Key];
@@ -328,7 +328,7 @@ namespace GenOnlineService.Flags
 				Flag = flag.Flag,
 				Archived = flag.Archived,
 				Version = flag.Version,
-				UsedByService = ServiceFlags.IsUsed(flag.Flag.Key),
+				UsedByService = m_flags.IsUsedByService(flag.Flag.Key),
 				Status = status,
 				UpdatedBy = flag.UpdatedBy,
 				UpdatedAt = flag.UpdatedAt

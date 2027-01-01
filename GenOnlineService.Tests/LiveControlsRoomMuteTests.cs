@@ -70,7 +70,7 @@ public class LiveControlsRoomMuteProbeTests
 		await db.SaveChangesAsync();
 		long moderator = await LiveControlsRoomProbeTests.AddUser(db, "Warden", 3001, StaffRoles.Moderator);
 		long player = await LiveControlsRoomProbeTests.AddUser(db, "Flooder", 3002);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (moderator, player);
 	}
 
@@ -96,9 +96,9 @@ public class LiveControlsRoomMuteProbeTests
 			Sanction mute = await db.Sanctions.AsNoTracking().SingleAsync(s => s.UserID == player);
 			Assert.Equal(SanctionTypes.RoomMute, mute.Type);
 			Assert.Equal(RoomID, mute.RoomID);
-			Assert.NotNull(await Database.Moderation.GetActiveRoomMute(db, player, RoomID));
-			Assert.Null(await Database.Moderation.GetActiveRoomMute(db, player, OtherRoomID));
-			Assert.Null(await Database.Moderation.GetActiveMute(db, player));
+			Assert.NotNull(await ProbeServices.SanctionRows.GetActiveRoomMute(db, player, RoomID));
+			Assert.Null(await ProbeServices.SanctionRows.GetActiveRoomMute(db, player, OtherRoomID));
+			Assert.Null(await ProbeServices.SanctionRows.GetActiveMute(db, player));
 
 			AuditLogEntry entry = await db.AuditLog.AsNoTracking().SingleAsync(e => e.TargetID == player);
 			Assert.Equal(ModerationActions.RoomMute, entry.Action);
@@ -165,7 +165,7 @@ public class LiveControlsRoomMuteProbeTests
 
 			Result<Empty> lifted = await ProbeServices.Sanctions(factory).LiftAsync(moderator, id, "calmed down", Granting(Permissions.ModerationMute));
 			Assert.True(lifted.Ok, lifted.Code);
-			Assert.Null(await Database.Moderation.GetActiveRoomMute(db, player, RoomID));
+			Assert.Null(await ProbeServices.SanctionRows.GetActiveRoomMute(db, player, RoomID));
 			Assert.Equal(new ModerationNoticeEvent { Action = ModerationAction.Unmute, ChannelId = Database.Chat.ChannelConversationKey(RoomID) }, sent[^1].Event);
 			Assert.True(await db.AuditLog.AnyAsync(e => e.Action == ModerationActions.RoomUnmute && e.TargetID == player));
 		}

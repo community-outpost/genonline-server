@@ -30,12 +30,14 @@ namespace GenOnlineService.Service
 		private readonly ILogger m_logger;
 		private readonly string m_failureMessage;
 		private readonly Func<Task> m_tick;
+		private readonly JobScope m_scope;
 		private CancellationTokenRegistration m_registration;
 		private int m_stopped;
 
-		private SelfRestartingTimer(double intervalMs, CancellationToken stopping, ILogger logger, string failureMessage, Func<Task> tick)
+		private SelfRestartingTimer(double intervalMs, JobScope scope, CancellationToken stopping, ILogger logger, string failureMessage, Func<Task> tick)
 		{
 			m_timer = new System.Timers.Timer(intervalMs) { AutoReset = false };
+			m_scope = scope;
 			m_stopping = stopping;
 			m_logger = logger;
 			m_failureMessage = failureMessage;
@@ -43,9 +45,9 @@ namespace GenOnlineService.Service
 			m_timer.Elapsed += OnElapsed;
 		}
 
-		public static SelfRestartingTimer Start(double intervalMs, CancellationToken stopping, ILogger logger, string failureMessage, Func<Task> tick)
+		public static SelfRestartingTimer Start(double intervalMs, JobScope scope, CancellationToken stopping, ILogger logger, string failureMessage, Func<Task> tick)
 		{
-			var timer = new SelfRestartingTimer(intervalMs, stopping, logger, failureMessage, tick);
+			var timer = new SelfRestartingTimer(intervalMs, scope, stopping, logger, failureMessage, tick);
 			// runs at once when the token already fired
 			timer.m_registration = stopping.Register(timer.Stop);
 			timer.Restart();
@@ -66,7 +68,10 @@ namespace GenOnlineService.Service
 
 			try
 			{
-				await m_tick();
+				if (m_scope != JobScope.LeaseHolder || Program.LeaseHolder())
+				{
+					await m_tick();
+				}
 			}
 			catch (Exception ex)
 			{

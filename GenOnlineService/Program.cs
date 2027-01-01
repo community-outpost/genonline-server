@@ -102,11 +102,6 @@ namespace GenOnlineService
 			return roles;
 		}
 
-		public static string GetClientID(ControllerBase controller)
-		{
-			return ClientRegistry.FindEnabled(controller.User.FindFirst(SessionTokenHandler.ClientIDClaim)?.Value)?.ClientID ?? String.Empty;
-		}
-
 		public static EUserSessionType GetSessionType(ControllerBase controller)
 		{
 			var first = controller.User.FindFirst("session_type");
@@ -393,7 +388,6 @@ namespace GenOnlineService
 		private const int c_LobbyTickIntervalMS = 50;
 
 		public static IConfiguration? g_Config = null;
-		public static DiscordBot? g_Discord = null;
 
 		// PostgreSQL is the only database the service runs on
 		internal static void RequirePostgres(IConfiguration config)
@@ -750,13 +744,8 @@ namespace GenOnlineService
 			string jobName,
 			ILogger logger,
 			Func<Task> operation,
-			CancellationToken stopping = default,
-			bool leaseHolderOnly = false)
+			CancellationToken stopping = default)
 		{
-			if (leaseHolderOnly && !LeaseHolder())
-			{
-				return;
-			}
 			bool succeeded = true;
 			using Activity? activity = AppMetrics.StartActivity(
 				$"background.{jobName}",
@@ -1070,16 +1059,21 @@ namespace GenOnlineService
 			bool bEnableDiscord = discordSettings.GetValue<bool>("enable_discord");
 			if (bEnableDiscord)
 			{
-				g_Discord = new DiscordBot();
+				builder.Services.AddSingleton<DiscordCommandRunner>();
+				builder.Services.AddSingleton<DiscordBot>();
 			}
 
 			builder.Services.AddHostedService<ExternalLeaderboardPublicationWorker>();
-			builder.Services.AddSingleton<ILobbyIdSource, DatabaseLobbyIdSource>();
+			builder.Services.AddSingleton<ILobbyIdSource, LobbyIdRepository>();
 			builder.Services.AddSingleton(sp => new LobbyIdAllocator(sp.GetRequiredService<ILobbyIdSource>()));
-			builder.Services.AddSingleton<IMatchIdWorkerStore, DatabaseMatchIdWorkerStore>();
+			builder.Services.AddSingleton<IMatchIdWorkerStore, MatchIdWorkerRepository>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
-			builder.Services.AddSingleton(SessionRegistry.Shared);
-			builder.Services.AddSingleton(MatchmakingQueue.Shared);
+			builder.Services.AddSingleton<SessionRegistry>();
+			GenOnlineService.Realtime.PresenceWiring.AddPresence(builder.Services);
+			builder.Services.AddSingleton<MatchmakingQueue>();
+			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
+			builder.Services.AddSingleton<LobbyRecords>();
+			builder.Services.AddSingleton<Func<IEnumerable<GenOnlineService.Rest.ILinkedAccountProvider>>>(sp => sp.GetServices<GenOnlineService.Rest.ILinkedAccountProvider>);
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
@@ -1105,11 +1099,10 @@ namespace GenOnlineService
 			GenOnlineService.TextRules.TextRuleWiring.AddTextRules(builder.Services);
 			GenOnlineService.Rooms.RoomWiring.AddRooms(builder.Services);
 			GenOnlineService.ChatWiring.AddChat(builder.Services);
-			builder.Services.AddSingleton<GenOnlineService.Flags.FlagRepository>();
-			builder.Services.AddSingleton<GenOnlineService.Flags.FlagService>();
-			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistRepository>();
-			builder.Services.AddSingleton<GenOnlineService.Playlists.PlaylistService>();
+			GenOnlineService.Catalog.CatalogWiring.AddCatalogs(builder.Services);
+			GenOnlineService.Settings.SettingWiring.AddSettings(builder.Services);
 			builder.Services.AddSingleton<LobbyMembershipConnections>();
+			builder.Services.AddSingleton<GenOnlineService.Failover.LeaseRepository>();
 			builder.Services.AddSingleton<EpicSanctionsClient>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReleaseBuilds>();
 			builder.Services.AddSingleton<GenOnlineService.Rest.ReplayGenerations>();
@@ -1161,6 +1154,7 @@ namespace GenOnlineService
 
 			builder.Services.AddSingleton<GenOnlineService.Investigation.IAddressDirectory>(_ => GenOnlineService.Investigation.MaxMindAddressDirectory.Default);
 			builder.Services.AddSingleton(_ => GenOnlineService.Investigation.OuiRegistry.Default);
+			GenOnlineService.Rules.RuleWiring.AddRules(builder.Services, builder.Configuration.GetSection("AutomatedRules"));
 
 			// bearer tokens everywhere, and the sign-in cookie on the /api/v1 routes the staff pages call, where accounts run
 			GenOnlineService.Api.ApiAuthentication.AddApiAuthentication(builder.Services, signInCookie: accountsSettings.Enabled);
@@ -1325,18 +1319,18 @@ namespace GenOnlineService
 			await InitializeDatabase(builder);
 
 			var app = builder.Build();
-			ServiceLocator.Services = app.Services;
-			GameSessions.Shared = app.Services.GetRequiredService<GameSessions>();
-			AccessControl.Shared = app.Services.GetRequiredService<AccessControl>();
-			GenOnlineService.TextRules.TextRuleService.Shared = app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>();
+			AppLog.Factory = app.Services.GetRequiredService<ILoggerFactory>();
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
-			app.Services.GetRequiredService<MatchmakingQueue>().Lobbies = lobbies;
+			MatchmakingQueue matchmaking = app.Services.GetRequiredService<MatchmakingQueue>();
+			matchmaking.Lobbies = lobbies;
+			app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistCatalog>().CancelQueued = matchmaking.CancelQueuedAsync;
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
-			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
-			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
+			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
+			await app.Services.GetRequiredService<GenOnlineService.Realtime.RealtimeControl>().StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>(),
+				app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>());
 			// Made here so a wrong Translation setting stops the start instead of the first chat line
 			app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);
@@ -1349,7 +1343,7 @@ namespace GenOnlineService
 			{
 				GenOnlineService.Failover.RealtimeConnectionDrain drain = new(app.Services.GetRequiredService<SessionRegistry>());
 				failover = new GenOnlineService.Failover.FailoverCoordinator(failoverSettings, GenOnlineService.Failover.CopyIdentity.ID,
-					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>()), drain);
+					new GenOnlineService.Failover.DatabaseLeaseStore(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), app.Services.GetRequiredService<GenOnlineService.Failover.LeaseRepository>()), drain);
 				GenOnlineService.Failover.RealtimeFailover.Install(failover);
 				if (failoverSettings.PodDeletionCost)
 				{
@@ -1389,7 +1383,7 @@ namespace GenOnlineService
 				}
 			}
 
-			// These log through AppLog, which only has a logger factory once ServiceLocator.Services is set, so they run after Build
+			// These log through AppLog, which only has a logger factory once it is built, so they run after Build
 			S3CredentialManager.Initialize();
 
 			if (!ClientFeatures.Configure(builder.Configuration))
@@ -1437,10 +1431,7 @@ namespace GenOnlineService
 			GenOnlineService.Investigation.MaxMindAddressDirectory addressDirectory = GenOnlineService.Investigation.MaxMindAddressDirectory.Default;
 			app.Logger.LogInformation("Staff enrichment: GeoIP city {HasCity}, GeoIP ASN {HasAsn}, {OuiBlocks} OUI blocks", addressDirectory.HasCity, addressDirectory.HasAsn, GenOnlineService.Investigation.OuiRegistry.Default.Count);
 
-			IConfigurationSection automatedRules = builder.Configuration.GetSection("AutomatedRules");
-			GenOnlineService.Rules.RuleRunner.DuplicateWindow = TimeSpan.FromSeconds(automatedRules.GetValue("duplicate_window_s", 600));
-			GenOnlineService.Rules.RuleRunner.BreakerLimitPerHour = automatedRules.GetValue("breaker_actions_per_hour", 20);
-			GenOnlineService.Rules.RuleRunner.Configure(new GenOnlineService.Rules.RuleEnvironment(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), addressDirectory, GenOnlineService.Investigation.OuiRegistry.Default, app.Services.GetRequiredService<SanctionService>()));
+			app.Services.GetRequiredService<GenOnlineService.Rules.RuleRunner>().Start();
 
 			if (useForwardedHeaders)
 			{
@@ -1497,9 +1488,10 @@ namespace GenOnlineService
 			GenOnlineService.Api.ApiAuthentication.UseSignInCookieRules(app);
 			app.UseRealtimeRegistrationGate();
 			bool bTrustedProxiesConfigured = (builder.Configuration.GetSection("TrustedProxies").Get<string[]>() ?? Array.Empty<string>()).Any(v => !string.IsNullOrWhiteSpace(v));
+			ApiTokenCache tokenCache = app.Services.GetRequiredService<ApiTokenCache>();
 			app.Use((context, next) =>
 			{
-				ApiTokenCache.CheckAllowListBehindProxy(context, bTrustedProxiesConfigured);
+				tokenCache.CheckAllowListBehindProxy(context, bTrustedProxiesConfigured);
 				return next(context);
 			});
 
@@ -1528,7 +1520,7 @@ namespace GenOnlineService
 			CancellationToken stopping = app.Lifetime.ApplicationStopping;
 
 			// cleanup
-			GenOnlineService.Service.SelfRestartingTimer.Start(5000, stopping, app.Logger, "Service cleanup timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(5000, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Service cleanup timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("service_cleanup", app.Logger, async () =>
 				{
@@ -1547,7 +1539,7 @@ namespace GenOnlineService
 			// snapshots/retries/window are 1s/3s/8s, probes are 30s+, and the dirty-flag coalescing only adds up to one
 			// interval of latency. 5ms made every lobby spin ~200x/s while idle.
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(c_LobbyTickIntervalMS, stopping, app.Logger, "Lobby tick timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(c_LobbyTickIntervalMS, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Lobby tick timer failed", async () =>
 				{
 					var lobbyManager = lobbies;
 					await lobbyManager.Tick();
@@ -1561,21 +1553,22 @@ namespace GenOnlineService
 
             // tick matchmaking (done at lower frequency)
             {
-				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
 					await app.Services.GetRequiredService<MatchmakingQueue>().Tick(sessions);
 				});
 			}
 
-			if (g_Discord != null)
+			DiscordBot? discord = app.Services.GetService<DiscordBot>();
+			if (discord != null)
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Discord bot lease timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Discord bot lease timer failed", async () =>
 				{
-					await RunObservedBackgroundJobAsync("discord_bot_lease", app.Logger, () => g_Discord.SetActiveAsync(BotHolder()), stopping);
+					await RunObservedBackgroundJobAsync("discord_bot_lease", app.Logger, () => discord.SetActiveAsync(BotHolder()), stopping);
 				});
 			}
 
-			if (g_Discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
+			if (discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
 			{
 				string? portalOrigin = null;
 				try
@@ -1585,10 +1578,10 @@ namespace GenOnlineService
 				catch (InvalidOperationException)
 				{
 				}
-				GenOnlineService.Service.SelfRestartingTimer.Start(StaffAlerts.Period.TotalMilliseconds, stopping, app.Logger, "Staff alert timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(StaffAlerts.Period.TotalMilliseconds, GenOnlineService.Service.JobScope.BotConnection, stopping, app.Logger, "Staff alert timer failed", async () =>
 				{
 					// a bot that is not connected leaves the watermark alone, so the alert waits for the connection
-					if (g_Discord?.IsReady() != true)
+					if (!discord.IsReady())
 					{
 						return;
 					}
@@ -1596,7 +1589,7 @@ namespace GenOnlineService
 					{
 						if (await app.Services.GetRequiredService<StaffAlertService>().CheckAsync(DateTime.UtcNow, stopping) is StaffAlert alert)
 						{
-							g_Discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
+							discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
 						}
 					}, stopping);
 				});
@@ -1604,7 +1597,7 @@ namespace GenOnlineService
 
 			var globalStats = app.Services.GetRequiredService<GlobalStatsService>();
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(60000, stopping, app.Logger, "Faction stats timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(60000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Faction stats timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("faction_stats_refresh", app.Logger, async () =>
 					{
@@ -1615,18 +1608,15 @@ namespace GenOnlineService
 
 			// The live counts are in the memory of the lease holder. Reading them every second catches the peaks; a crash loses
 			// the readings since the last write.
-			GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Activity reading timer failed", () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Activity reading timer failed", () =>
 			{
-				if (LeaseHolder())
-				{
-					globalStats.Record(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
-						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
-				}
+				globalStats.Record(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
+					app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
 				return Task.CompletedTask;
 			});
 
 			// Not only on the lease holder: a copy that handed over still writes its last readings
-			GenOnlineService.Service.SelfRestartingTimer.Start(10000, stopping, app.Logger, "Activity write timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(10000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Activity write timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("activity_write", app.Logger, async () =>
 				{
@@ -1634,21 +1624,21 @@ namespace GenOnlineService
 				}, stopping);
 			});
 
-			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, stopping, app.Logger, "Faction days timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Faction days timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("stats_history", app.Logger, async () =>
 				{
 					await globalStats.KeepHistoryAsync(DateTime.UtcNow, stopping);
-				}, stopping, leaseHolderOnly: true);
+				}, stopping);
 			});
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(30000, stopping, app.Logger, "Match file check timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(30000, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Match file check timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("match_file_check", app.Logger, async () =>
 					{
 						await app.Services.GetRequiredService<GenOnlineService.Service.MatchFileService>().CheckDueAsync(S3CredentialManager.Store, DateTime.UtcNow);
-					}, stopping, leaseHolderOnly: true);
+					}, stopping);
 				});
 
 				_ = Task.Run(async () =>
@@ -1665,7 +1655,7 @@ namespace GenOnlineService
 			}
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "Retention purge timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Retention purge timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("retention_purge", app.Logger, async () =>
 					{
@@ -1701,7 +1691,9 @@ namespace GenOnlineService
 
 						try
 						{
-							var (sanctions, auditLog) = await Database.Moderation.PurgeExpired(db, DateTime.UtcNow);
+							DateTime now = DateTime.UtcNow;
+							int sanctions = await app.Services.GetRequiredService<SanctionRepository>().PurgeExpired(db, now);
+							int auditLog = await app.Services.GetRequiredService<AuditRepository>().PurgeExpired(db, now);
 							if (sanctions > 0 || auditLog > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {SanctionCount} sanctions and {AuditLogCount} staff log rows", sanctions, auditLog);
@@ -1732,7 +1724,7 @@ namespace GenOnlineService
 							{
 								app.Logger.LogInformation("Retention purge removed {HoldCount} identifier hashes of erased accounts whose ban ended", holds);
 							}
-							int targets = await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow);
+							int targets = await app.Services.GetRequiredService<SanctionRepository>().PurgeEndedTargets(db, DateTime.UtcNow);
 							if (targets > 0)
 							{
 								app.Logger.LogInformation("Retention purge removed {TargetCount} ban targets whose ban or address block ended", targets);
@@ -1794,21 +1786,21 @@ namespace GenOnlineService
 						{
 							app.Logger.LogError(ex, "Repeated sign-in finding cleanup failed");
 						}
-					}, stopping, leaseHolderOnly: true);
+					}, stopping);
 				});
 			}
 
 			// The OAuth token prune, apart from the 5 second reload loop so a long prune never holds the reloads. Its first tick is an
 			// hour after start, out of the handover of a rollout; PruneDaily then runs it once a day.
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "OAuth prune timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "OAuth prune timer failed", async () =>
 				{
-					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping, leaseHolderOnly: true);
+					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping);
 				});
 			}
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(5000, stopping, app.Logger, "Access control reload timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(5000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Access control reload timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("access_control_reload", app.Logger, async () =>
 					{
@@ -1823,7 +1815,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await ClientRegistry.Reload(db);
+						await app.Services.GetRequiredService<ClientRegistry>().Reload(db);
 					}, stopping);
 
 					// a separate job, so a failed ban reconcile never keeps a revoked role in place
@@ -1832,7 +1824,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await StaffRoles.Reload(db);
+						await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
 					}, stopping);
 
 					// clan tags show on every member, and a clan invite past its week is told to its player
@@ -1841,8 +1833,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.ClanDirectory.Reload(db);
-						await GenOnlineService.UndercoverDirectory.Reload(db);
+						await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
 						await app.Services.GetRequiredService<GenOnlineService.ClanService>().ExpireInvitesAsync();
 					}, stopping);
 
@@ -1851,7 +1842,7 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
+						await app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>().ReloadAllAsync(db);
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("api_tokens_reload", app.Logger, async () =>
@@ -1859,9 +1850,9 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await ApiTokenCache.Reload(db);
-						await ApiTokenCache.FlushLastUsed(db);
-						await ApiTokenCache.Housekeeping(db, ApiTokenSettings.Read(builder.Configuration));
+						await tokenCache.Reload(db);
+						await tokenCache.FlushLastUsed(db);
+						await tokenCache.Housekeeping(db, ApiTokenSettings.Read(builder.Configuration));
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("text_rules_reload", app.Logger, async () =>
@@ -1887,33 +1878,36 @@ namespace GenOnlineService
 				// seeds user state and bans before any token is validated
 				await app.Services.GetRequiredService<AccessControl>().Reload(db);
 				await app.Services.GetRequiredService<AccessControl>().SweepBlockedUsers(factory);
-				await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
-				await StaffRoles.Reload(db);
-				await GenOnlineService.ClanDirectory.Reload(db);
-				await GenOnlineService.UndercoverDirectory.Reload(db);
-				await ApiTokenCache.Reload(db);
-				await ClientRegistry.Reload(db);
+				await app.Services.GetRequiredService<RoleRepository>().EnsureSeedAsync(db, DateTime.UtcNow);
+				await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
+				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
+				await tokenCache.Reload(db);
+				await app.Services.GetRequiredService<ClientRegistry>().Reload(db);
 
 				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().SeedAsync();
 				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().ReloadAsync();
 
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Flags, GenOnlineService.Flags.FlagCatalog.Reload);
-
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Rules, GenOnlineService.Rules.RuleEngine.ReloadAsync);
+				// the reload at the end fills every catalog, once all are seeded and registered
+				GenOnlineService.Catalog.CatalogSignals signals = app.Services.GetRequiredService<GenOnlineService.Catalog.CatalogSignals>();
 				GenOnlineService.Flags.FlagService flags = app.Services.GetRequiredService<GenOnlineService.Flags.FlagService>();
+				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Flags, app.Services.GetRequiredService<GenOnlineService.Flags.FlagCatalog>().Reload);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Rules, app.Services.GetRequiredService<GenOnlineService.Rules.RuleEngine>().ReloadAsync);
 				await flags.SeedAsync();
 				await flags.TopUpAsync();
-				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
 				await rooms.SeedAsync();
-				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
-				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
-				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
+				signals.Register(GenOnlineService.Catalog.CatalogResources.Playlists, app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistCatalog>().Reload);
+				await GenOnlineService.Catalog.MotdSeed.EnsureAsync(db, app.Services.GetRequiredService<GenOnlineService.Settings.ApplicationSettingRepository>());
+				await app.Services.GetRequiredService<GenOnlineService.Playlists.PlaylistRepository>().EnsureSeedAsync(db);
+				await signals.ReloadAllAsync(db);
 			}
 
 			if (accountsSettings.Enabled)
 			{
 				await AccountsSetup.SeedClients(app.Services, accountsSettings);
-				await ClientRegistry.SweepDisabledClients(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
+				await app.Services.GetRequiredService<ClientRegistry>().SweepDisabledClients(app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>());
 			}
 
 			if (failover != null)
@@ -2011,11 +2005,6 @@ namespace GenOnlineService
 
 			}
 		}
-	}
-
-	public static class ServiceLocator
-	{
-		public static IServiceProvider Services { get; set; } = default!;
 	}
 
 }

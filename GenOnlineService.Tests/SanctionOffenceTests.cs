@@ -66,7 +66,7 @@ public class OffenceSuggestionRuleTests
 	public void ALiftedSanctionDoesNotCountButAnEscalatedOneDoes()
 	{
 		Assert.Equal(0, Suggest(4, Earlier(5, lifted: Now.AddDays(-4), liftReason: "mistake")).Count);
-		Assert.Equal(1, Suggest(4, Earlier(5, lifted: Now.AddDays(-4), liftReason: Database.Moderation.EscalatedLiftReason)).Count);
+		Assert.Equal(1, Suggest(4, Earlier(5, lifted: Now.AddDays(-4), liftReason: Database.SanctionRules.EscalatedLiftReason)).Count);
 	}
 
 	[Fact]
@@ -80,7 +80,7 @@ public class OffenceSuggestionRuleTests
 	[Fact]
 	public void AnEscalatedMuteAndTheBanThatReplacesItCountOnce()
 	{
-		(Sanction mute, string?) escalated = (new Sanction { ID = 1, OffenceID = Offence, CreatedAt = Now.AddDays(-5), LiftedAt = Now.AddDays(-4), LiftReason = Database.Moderation.EscalatedLiftReason }, null);
+		(Sanction mute, string?) escalated = (new Sanction { ID = 1, OffenceID = Offence, CreatedAt = Now.AddDays(-5), LiftedAt = Now.AddDays(-4), LiftReason = Database.SanctionRules.EscalatedLiftReason }, null);
 		(Sanction ban, string?) replacing = (new Sanction { ID = 2, OffenceID = Offence, CreatedAt = Now.AddDays(-4), ReplacesID = 1 }, null);
 		(Sanction ban, string?) overturned = (replacing.ban, AppealStatuses.Lifted);
 
@@ -188,7 +188,7 @@ public class SanctionOffenceProbeTests
 		long player = await AddUser(db, "Player", 1003);
 		db.UserRoles.Add(new UserRole { UserID = admin, Role = StaffRoles.Admin, GrantedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		return (admin, player);
 	}
 
@@ -286,7 +286,7 @@ public class SanctionOffenceProbeTests
 		Func<string, Task<Failure?>> manager = Granting(Permissions.ModerationOffencesManage);
 		long offence = (await ProbeServices.Offences(factory).CreateAsync(SanctionActions.ApiActorOf(admin), ChatAbuse, manager)).Data!.Offences.Single().Id;
 		Sanction deleted = await AddEarlier(db, player, admin, offence, 10);
-		Assert.True(await Database.Moderation.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
+		Assert.True(await ProbeServices.SanctionRows.DeleteSanctionRecord(db, null, deleted.ID, "entered by mistake", SanctionActions.ApiActorOf(admin)));
 
 		Result<CreateSanctionResponse> created = await ProbeServices.Sanctions(factory).CreateAsync(SanctionActions.ApiActorOf(admin), player,
 			new CreateSanctionRequest { Type = SanctionType.Mute, DurationS = 86400, Reason = "said X", OffenceId = offence, Suggested = 0 }, Granting(Permissions.ModerationMute));

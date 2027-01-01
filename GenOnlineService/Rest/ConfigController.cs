@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,13 +26,19 @@ namespace GenOnlineService.Rest
 {
 	public sealed class ConfigController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
-		private readonly SessionRegistry m_sessions;
+		private readonly Settings.ApplicationSettingService m_settings;
+		private readonly PlayerPresence m_presence;
+		private readonly GenOnlineService.Flags.FlagCatalog m_flags;
+		private readonly StaffRoleMap m_staffRoles;
+		private readonly Identity.ClientRegistry m_clients;
 
-		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, SessionRegistry sessions) : base(authorization)
+		public ConfigController(StaffRoleMap staffRoles, Settings.ApplicationSettingService settings, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
 		{
-			m_sessions = sessions;
-			m_dbFactory = dbFactory;
+			m_staffRoles = staffRoles;
+			m_clients = clients;
+			m_flags = flags;
+			m_presence = presence;
+			m_settings = settings;
 		}
 
 		// service_config is the client.* flags of the live revision, evaluated for the caller and grouped by key
@@ -42,17 +47,17 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/config")]
 		public async Task<IActionResult> Get()
 		{
-			GenOnlineService.Flags.FlagSnapshot flags = GenOnlineService.Flags.FlagCatalog.Current;
+			GenOnlineService.Flags.FlagSnapshot flags = m_flags.Current;
 			if (flags.Revision == 0)
 			{
 				return RestResults.Fail(RestCodes.ServiceUnavailable, new { What = "config" });
 			}
 
-			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext));
+			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext, m_staffRoles, m_clients));
 			return RestResults.Ok(new ConfigResponse
 			{
 				ServiceConfig = GenOnlineService.Flags.Flagd.Element(grouped),
-				Motd = await ConfigSources.ReadMotdAsync(m_dbFactory, m_sessions)
+				Motd = await m_settings.MotdAsync(m_presence.SessionCount)
 			});
 		}
 	}

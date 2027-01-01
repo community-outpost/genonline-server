@@ -77,7 +77,7 @@ public class EmailConfirmationTests
 		});
 		await AccountsSetup.SeedClients(browser.Services, browser.Settings);
 		await using AppDbContext db = probe.Open();
-		await ClientRegistry.Reload(db);
+		await browser.Services.GetRequiredService<ClientRegistry>().Reload(db);
 		return browser;
 	}
 

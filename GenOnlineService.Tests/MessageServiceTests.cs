@@ -32,7 +32,7 @@ public class MessageServiceTests
 {
 	private readonly ChatRepository m_chat = new();
 
-	private static MessageService Service(ProbeDatabase probe) => new(new ProbeFactory(probe), new ChatRepository(), new ReportRepository(), new UserRepository(), new GroupRepository(), new MatchRepository(), new SessionRegistry());
+	private static MessageService Service(ProbeDatabase probe) => new(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new ChatRepository(), new ReportRepository(), ProbeServices.UserRows, new GroupRepository(), new MatchRepository(), new SessionRegistry(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.SocialRows);
 
 	private static Task<Failure?> Allowed(string permission) => Task.FromResult<Failure?>(null);
 
@@ -57,7 +57,7 @@ public class MessageServiceTests
 		long admin = await User(db, "Chief", 3002, StaffRoles.Admin);
 		long player = await User(db, "Raider", 3003);
 		long friend = await User(db, "Buddy", 3004);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		long inRoom = (await m_chat.InsertChannelMessage(db, 5, player, "chat", "spam")).ID;
 		long direct = (await m_chat.InsertDirectMessage(db, player, friend, "chat", "psst")).ID;
 		long fromAdmin = (await m_chat.InsertChannelMessage(db, 5, admin, "chat", "calm down")).ID;
@@ -110,7 +110,7 @@ public class MessageServiceTests
 		long suspect = await User(db, "Suspect", 3002);
 		long friend = await User(db, "Buddy", 3003);
 		long blocked = await User(db, "Blocked", 3004);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		db.Blocks.Add(new UserBlock { UserId = witness, BlockedUserId = blocked, CreatedAt = DateTime.UtcNow });
 		await db.SaveChangesAsync();
 
@@ -162,7 +162,7 @@ public class MessageServiceTests
 		long witness = await Reporter(db, 7001002);
 		long suspect = await User(db, "Suspect", 3002);
 		long friend = await User(db, "Buddy", 3003);
-		await StaffRoles.Reload(db);
+		await ProbeServices.Roles.RunAsync(db);
 		long shared = (await ProbeServices.GroupChanges.CreateGroup(db, witness, "Shared", [witness, suspect, friend])).Group.ID;
 		long other = (await ProbeServices.GroupChanges.CreateGroup(db, suspect, "Other", [suspect, friend, witness])).Group.ID;
 		await ProbeServices.GroupChanges.LeaveGroup(db, other, witness);
