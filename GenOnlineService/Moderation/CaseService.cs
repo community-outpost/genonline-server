@@ -26,7 +26,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The review of players: the queue, who holds a case and how it is decided. The caller checked which signal kinds the staff member may review
-	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
+	public sealed class CaseService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, CaseRepository caseRows, CaseMediaRepository mediaRows, ReporterRepository reporterRows, SanctionRepository sanctionRows,
 		SanctionService sanctioning, UserRepository userRows, Names.DisplayNameRepository nameRows, ChatLogRepository chatLogs, ICaseNotices notices, AppealRepository appealRows, AntiCheatRepository antiCheat, MatchRepository matchRows)
 	{
 		private const int MatchesShown = 10;
@@ -50,7 +50,7 @@ namespace GenOnlineService.Rest
 			}
 			await caseRows.Touch(db, userID, me, DateTime.UtcNow, cancellationToken);
 			CaseResponse response = await DetailAsync(db, userID, null, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
+			await audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.User, userID, null, new { signals = response.Signals.Count });
 			return Result.Success(response);
 		}
 
@@ -63,7 +63,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("case");
 			}
 			CaseResponse response = await DetailAsync(db, found.UserID, found, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.Case, caseID, null, new { user_id = found.UserID });
+			await audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.CaseView, AuditTargetKinds.Case, caseID, null, new { user_id = found.UserID });
 			return Result.Success(response);
 		}
 
@@ -220,7 +220,7 @@ namespace GenOnlineService.Rest
 			{
 				await sanctionRows.LinkReport(db, sanctionID.Value, report.Value, cancellationToken);
 			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
+			await audit.LogAction(db, actor, ModerationActions.CaseClose, AuditTargetKinds.Case, closed!.ID, note,
 				new { user_id = userID, outcome = request.Outcome, decided, sanction_id = sanctionID, signals = request.Signals!.Select(s => $"{s.Kind}:{s.Id}").ToArray() });
 			await TellReportersAsync(db, closed.ID, cancellationToken);
 			return Result.Success(new CloseCaseResponse { CaseId = closed.ID, Decided = decided, SanctionId = sanctionID });

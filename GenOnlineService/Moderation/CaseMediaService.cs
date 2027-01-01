@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record PlayerMediaPage(int Total, IReadOnlyList<PlayerMediaItem> Items);
 
 	// The videos and screenshots of cases and players. The caller checked that the staff member may work the signal kinds it passes
-	public sealed class CaseMediaService(IDbContextFactory<AppDbContext> dbFactory, CaseMediaRepository mediaRows, CaseRepository caseRows, SanctionRepository sanctionRows, UserRepository userRows,
+	public sealed class CaseMediaService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, CaseMediaRepository mediaRows, CaseRepository caseRows, SanctionRepository sanctionRows, UserRepository userRows,
 		Names.DisplayNameRepository nameRows, CaseMediaSettings? settings = null)
 	{
 		public CaseMediaSettings Settings { get; } = settings ?? CaseMediaSettings.Off;
@@ -110,7 +110,7 @@ namespace GenOnlineService.Rest
 			}
 			(int total, List<PlayerMediaItem> items) = await ItemsAsync(db, userID, kinds, kind, page.Skip, page.PerPage, cancellationToken);
 			// the list hands out the evidence, so every read is audited, as a case read is
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
+			await audit.LogAction(db, actor, ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
 			{
 				list = "media", kind, page = page.Page, per_page = page.PerPage, signal_kinds = kinds, shown = items.Count, token_id = tokenID
 			});
@@ -125,7 +125,7 @@ namespace GenOnlineService.Rest
 				return Result.NotFound("user");
 			}
 			List<CaseMediaActions.PlayerSignal> signals = await SignalsOfAsync(db, userID, kinds, cancellationToken);
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
+			await audit.LogAction(db, actor, ModerationActions.CaseMediaView, AuditTargetKinds.User, userID, null, new
 			{
 				list = "signals", signal_kinds = kinds, shown = signals.Count, token_id = tokenID
 			});
@@ -270,7 +270,7 @@ namespace GenOnlineService.Rest
 				}
 				await transaction.CommitAsync(cancellationToken);
 			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaLink, AuditTargetKinds.User, media.UserID, null, new
+			await audit.LogAction(db, actor, ModerationActions.CaseMediaLink, AuditTargetKinds.User, media.UserID, null, new
 			{
 				signal_kind = signalKind, signal_id = signalID, case_id = caseID, media_id = media.ID, kind = media.Kind, token_id = tokenID
 			});
@@ -299,7 +299,7 @@ namespace GenOnlineService.Rest
 				await DeleteFileAsync(store, media, CancellationToken.None);
 				throw;
 			}
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaAdd, AuditTargetKinds.User, media.UserID, null, new
+			await audit.LogAction(db, actor, ModerationActions.CaseMediaAdd, AuditTargetKinds.User, media.UserID, null, new
 			{
 				signal_kind = media.SignalKind, signal_id = media.SignalID, media_id = media.ID, kind = media.Kind, content_type = media.ContentType, size_bytes = media.SizeBytes,
 				match_id = media.MatchID > 0 ? media.MatchID : (long?)null, source = media.Source, external_media_id = media.ExternalMediaID, token_id = media.AddedByTokenID
@@ -311,7 +311,7 @@ namespace GenOnlineService.Rest
 		private async Task RemoveAsync(AppDbContext db, IMatchDataStore? store, CaseMedia media, Database.ModerationActor actor, long? tokenID, CancellationToken cancellationToken)
 		{
 			await mediaRows.Delete(db, media.ID, cancellationToken);
-			await Database.Moderation.LogAction(db, actor, ModerationActions.CaseMediaDelete, AuditTargetKinds.User, media.UserID, null, new
+			await audit.LogAction(db, actor, ModerationActions.CaseMediaDelete, AuditTargetKinds.User, media.UserID, null, new
 			{
 				signal_kind = media.SignalKind, signal_id = media.SignalID, media_id = media.ID, kind = media.Kind, caption = media.Caption, source = media.Source,
 				external_media_id = media.ExternalMediaID, added_by_id = media.AddedByID, token_id = tokenID

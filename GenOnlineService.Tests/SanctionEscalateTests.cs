@@ -98,7 +98,7 @@ public class SanctionEscalateProbeTests
 		Sanction lifted = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == mute.ID);
 		Assert.NotNull(lifted.LiftedAt);
 		Assert.Equal(admin, lifted.LiftedByID);
-		Assert.Equal(Database.Moderation.EscalatedLiftReason, lifted.LiftReason);
+		Assert.Equal(Database.SanctionRules.EscalatedLiftReason, lifted.LiftReason);
 		Sanction ban = await db.Sanctions.AsNoTracking().SingleAsync(s => s.ID == banID);
 		Assert.Equal(SanctionTypes.Ban, ban.Type);
 		Assert.Equal(AuthoritySources.Local, ban.Source);

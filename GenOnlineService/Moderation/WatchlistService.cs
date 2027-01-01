@@ -24,7 +24,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// The players staff keep an eye on; the caller has checked the permission
-	public sealed class WatchlistService(IDbContextFactory<AppDbContext> dbFactory, PlayerWatchRepository watches, UserRepository users, DisplayNameRepository nameRows)
+	public sealed class WatchlistService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, PlayerWatchRepository watches, UserRepository users, DisplayNameRepository nameRows)
 	{
 		public const int FeedPage = 50;
 
@@ -58,7 +58,7 @@ namespace GenOnlineService.Rest
 			List<Database.WatchFeedRow> rows = await watches.Feed(db, before, FeedPage, signIns, cancellationToken);
 			foreach (long inspected in rows.Where(r => r.Kind == Database.WatchFeedKinds.SignIn).Select(r => r.UserID).Distinct())
 			{
-				await Database.Moderation.LogInspection(db, actor, inspected, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
+				await audit.LogInspection(db, actor, inspected, DateTime.UtcNow, StaffPlayerActions.InspectionAuditWindow);
 			}
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, rows.Select(r => r.UserID).ToHashSet());
 			return new WatchFeedResponse

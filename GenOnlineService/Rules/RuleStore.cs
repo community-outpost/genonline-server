@@ -25,10 +25,12 @@ namespace GenOnlineService.Rules
 	// Each change and its audit row are one save, then every copy reloads the rules
 	public sealed class RuleStore
 	{
+		private readonly AuditRepository m_audit;
 		private readonly CatalogSignals m_signals;
 
-		public RuleStore(CatalogSignals signals)
+		public RuleStore(AuditRepository audit, CatalogSignals signals)
 		{
+			m_audit = audit;
 			m_signals = signals;
 		}
 
@@ -96,7 +98,7 @@ namespace GenOnlineService.Rules
 				db.AutomatedRuleVersions.Add(VersionOf(rule.ID, 1, document, actor, comment, now));
 				await db.SaveChangesAsync();
 				db.ChangeTracker.Clear();
-				await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.Create, RuleAudit.TargetKind, rule.ID, null, new { name = rule.Name, mode = rule.Mode, enabled = rule.Enabled, version = 1, comment });
+				await m_audit.AddAuditEntry(db, actor, RuleAudit.Create, RuleAudit.TargetKind, rule.ID, null, new { name = rule.Name, mode = rule.Mode, enabled = rule.Enabled, version = 1, comment });
 				await transaction.CommitAsync();
 			}
 			await SignalAsync(db);
@@ -136,7 +138,7 @@ namespace GenOnlineService.Rules
 				await using var transaction = await db.Database.BeginTransactionAsync();
 				await db.SaveChangesAsync();
 				db.ChangeTracker.Clear();
-				await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.Version, RuleAudit.TargetKind, id, null, new { version = number, comment });
+				await m_audit.AddAuditEntry(db, actor, RuleAudit.Version, RuleAudit.TargetKind, id, null, new { version = number, comment });
 				await transaction.CommitAsync();
 			}
 			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
@@ -216,7 +218,7 @@ namespace GenOnlineService.Rules
 				int matches = await db.AutomatedRuleMatches.Where(m => m.RuleID == id).ExecuteDeleteAsync();
 				int versions = await db.AutomatedRuleVersions.Where(v => v.RuleID == id).ExecuteDeleteAsync();
 				await db.AutomatedRules.Where(r => r.ID == id).ExecuteDeleteAsync();
-				await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.Delete, RuleAudit.TargetKind, id, null, new { name = rule.Name, mode = rule.Mode, versions, matches });
+				await m_audit.AddAuditEntry(db, actor, RuleAudit.Delete, RuleAudit.TargetKind, id, null, new { name = rule.Name, mode = rule.Mode, versions, matches });
 				await transaction.CommitAsync();
 			}
 			await SignalAsync(db);
@@ -233,7 +235,7 @@ namespace GenOnlineService.Rules
 			{
 				return false;
 			}
-			await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.Breaker, RuleAudit.TargetKind, id, "acted more than the hourly limit",
+			await m_audit.AddAuditEntry(db, actor, RuleAudit.Breaker, RuleAudit.TargetKind, id, "acted more than the hourly limit",
 				new { from = RuleModes.Enforce, to = RuleModes.Flag, actions, limit });
 			await SignalAsync(db);
 			return true;
@@ -246,7 +248,7 @@ namespace GenOnlineService.Rules
 			{
 				await db.SaveChangesAsync();
 				db.ChangeTracker.Clear();
-				await Database.Moderation.AddAuditEntry(db, actor, action, RuleAudit.TargetKind, rule.ID, null, details);
+				await m_audit.AddAuditEntry(db, actor, action, RuleAudit.TargetKind, rule.ID, null, details);
 				await transaction.CommitAsync();
 			}
 			await SignalAsync(db);

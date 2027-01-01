@@ -31,6 +31,7 @@ namespace GenOnlineService
 		private const int EvidenceCandidates = 200;
 
 		// One player report per reporter and player at a time on this copy, so the open report check holds
+		private readonly AuditRepository m_audit;
 		private readonly SemaphoreSlim[] m_reportLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -43,8 +44,9 @@ namespace GenOnlineService
 		private readonly IMessageNotices m_notices;
 		private readonly SocialRepository m_social;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
 		{
+			m_audit = audit;
 			m_social = social;
 			m_dbFactory = dbFactory;
 			m_messages = messages;
@@ -100,7 +102,7 @@ namespace GenOnlineService
 
 				// ids only, the audit row never holds the chat text
 				object details = new { kind = row.Kind, sender_id = row.SenderID, channel_id = row.ChannelID, lobby_id = row.LobbyID, match_id = row.MatchID, recipient_id = row.RecipientID, group_id = row.GroupID };
-				await Database.Moderation.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.MessageDelete, AuditTargetKinds.Message, messageID, reason, details);
+				await m_audit.LogAction(db, SanctionActions.ApiActorOf(me), ModerationActions.MessageDelete, AuditTargetKinds.Message, messageID, reason, details);
 
 				if (row.Kind == ChatMessageKinds.Group)
 				{

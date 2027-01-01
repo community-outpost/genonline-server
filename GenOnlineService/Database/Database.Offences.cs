@@ -109,7 +109,7 @@ namespace Database
 			List<Sanction> standing = history.Where(h => h.Sanction.OffenceID == offenceID
 					&& h.Sanction.CreatedAt >= since
 					&& h.Sanction.CreatedAt <= now
-					&& (h.Sanction.LiftedAt == null || h.Sanction.LiftReason == Moderation.EscalatedLiftReason)
+					&& (h.Sanction.LiftedAt == null || h.Sanction.LiftReason == SanctionRules.EscalatedLiftReason)
 					&& h.AppealStatus is not (AppealStatuses.Lifted or AppealStatuses.Shortened))
 				.Select(h => h.Sanction)
 				.ToList();

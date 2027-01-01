@@ -22,7 +22,7 @@ using System.Text.Json;
 namespace GenOnlineService.Identity
 {
 	// Starts the game session of a sign-in, and ends every session of a user for staff
-	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions,
+	public sealed class GameSessionService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions,
 		GameSessions registrations, SessionRevocation revocation, EvasionCheck evasion, AntiCheatRepository antiCheat, DeviceRepository devices)
 	{
 		// The caller has checked the sign-in, the client and the body. A ban means the session was refused and nothing was registered
@@ -81,7 +81,7 @@ namespace GenOnlineService.Identity
 
 			int revoked = await revocation.RevokeUser(userID, false, "revoke_sessions");
 
-			Database.Moderation.AddAuditRow(db, new AuditLogEntry
+			audit.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = DateTime.UtcNow,
 				ActorKind = AuditActorKinds.ServiceAccount,

@@ -25,7 +25,7 @@ using GenOnlineService.Realtime;
 namespace GenOnlineService
 {
 	// Gives, changes, lifts and deletes the sanctions of players. A change is stored first, then the access reload and the notices apply it
-	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
+	public sealed class SanctionService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, SanctionRepository repository, OffenceRepository offences, UserRepository users, InspectionRepository inspection, Rooms.RoomRepository rooms, AccessControl access, ISanctionNotices notices, RoleRepository roleRows, Identity.DeviceRepository deviceRows)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SanctionService));
 
@@ -692,7 +692,7 @@ namespace GenOnlineService
 			{
 				return Result.Success();
 			}
-			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
+			audit.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, sanction.UserID, reason, new
 			{
 				sanction_id = sanction.ID,
 				kind = target.Kind,
@@ -766,7 +766,7 @@ namespace GenOnlineService
 			return Result.Success();
 		}
 
-		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(repository, sanction, await HardwareTargetsOfAsync(db, sanction, now));
+		public async Task<HardwareUnlock> FindHardwareUnlockAsync(AppDbContext db, Sanction sanction, DateTime now) => new HardwareUnlock(repository, audit, sanction, await HardwareTargetsOfAsync(db, sanction, now));
 
 		// The device targets that stop the player from signing in once the ban ends: those on another account's active ban that match
 		// one of the player's own machine ids, volume serials or MACs (the same kind and hash, as EvasionCheck matches), with the owner
@@ -816,7 +816,7 @@ namespace GenOnlineService
 			}
 
 			DateTime now = DateTime.UtcNow;
-			if (!Database.Moderation.IsActive(sanction, now))
+			if (!Database.SanctionRules.IsActive(sanction, now))
 			{
 				return Result.Invalid("sanction_id");
 			}
@@ -839,13 +839,13 @@ namespace GenOnlineService
 
 			DateTime? fromExpires = sanction.ExpiresAt;
 			string? fromReason = sanction.Reason;
-			if (changesEnd && !Database.Moderation.TrySetExpiry(sanction, permanent ? null : request.ExpiresAt!.Value.ToUniversalTime(), now))
+			if (changesEnd && !Database.SanctionRules.TrySetExpiry(sanction, permanent ? null : request.ExpiresAt!.Value.ToUniversalTime(), now))
 			{
 				return Result.Invalid("expires_at");
 			}
 			sanction.Reason = reason;
 
-			Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
+			audit.AddEntry(db, actor, ModerationActions.SanctionEdit, AuditTargetKinds.User, sanction.UserID, changeReason,
 				new
 				{
 					sanction_id = sanction.ID,
@@ -1021,7 +1021,7 @@ namespace GenOnlineService
 	}
 
 	// The device targets a lift with remove_hardware takes away, found before the lift and removed in its transaction
-	public sealed class HardwareUnlock(SanctionRepository repository, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
+	public sealed class HardwareUnlock(SanctionRepository repository, AuditRepository audit, Sanction sanction, List<(SanctionTarget Target, Int64 Owner)> targets)
 	{
 		// a ban of a staff member is only changed by someone who outranks them, as when removing one device. That holds for the
 		// unlocked player too: an appeal decision checks no rank, and the lifted ban loses its device targets here
@@ -1043,7 +1043,7 @@ namespace GenOnlineService
 				{
 					continue;
 				}
-				Database.Moderation.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
+				audit.AddEntry(db, actor, ModerationActions.SanctionTargetRemove, AuditTargetKinds.User, ban.Key.Owner, reason, new
 				{
 					sanction_id = ban.Key.SanctionID,
 					lifted_sanction_id = sanction.ID,

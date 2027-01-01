@@ -39,7 +39,7 @@ namespace GenOnlineService
 			await using var transaction = await db.Database.BeginTransactionAsync();
 			db.PlayerNotes.Add(note);
 			await db.SaveChangesAsync();
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.PlayerNoteAdd, AuditTargetKinds.User, userID, null, new { note_id = note.ID }, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.PlayerNoteAdd, AuditTargetKinds.User, userID, null, new { note_id = note.ID }, now));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			db.ChangeTracker.Clear();
@@ -56,7 +56,7 @@ namespace GenOnlineService
 			{
 				return false;
 			}
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.PlayerNoteDelete, AuditTargetKinds.User, userID, null, new { note_id = noteID }, now));
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.PlayerNoteDelete, AuditTargetKinds.User, userID, null, new { note_id = noteID }, now));
 			await db.SaveChangesAsync();
 			await transaction.CommitAsync();
 			db.ChangeTracker.Clear();

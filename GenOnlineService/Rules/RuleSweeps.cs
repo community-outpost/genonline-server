@@ -126,7 +126,7 @@ namespace GenOnlineService.Rules
 
 		public static RuleSweepProgress? Get(Int64 ruleID) => s_sweeps.TryGetValue(ruleID, out RuleSweepProgress? progress) ? progress : null;
 
-		public static async Task<Result<RuleSweepProgress>> StartAsync(RuleEnvironment environment, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		public static async Task<Result<RuleSweepProgress>> StartAsync(RuleEnvironment environment, AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
 		{
 			if (!Serving())
 			{
@@ -142,7 +142,7 @@ namespace GenOnlineService.Rules
 				{
 					return Result.Fail(GenOnlineService.Rest.RestCodes.Conflict, new { What = "sweep" });
 				}
-				return await StartClaimedAsync(environment, db, actor, ruleID);
+				return await StartClaimedAsync(environment, audit, db, actor, ruleID);
 			}
 			finally
 			{
@@ -150,7 +150,7 @@ namespace GenOnlineService.Rules
 			}
 		}
 
-		private static async Task<Result<RuleSweepProgress>> StartClaimedAsync(RuleEnvironment environment, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		private static async Task<Result<RuleSweepProgress>> StartClaimedAsync(RuleEnvironment environment, AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
 		{
 			AutomatedRule? rule = await RuleStore.GetAsync(db, ruleID);
 			if (rule == null || rule.ArchivedAt != null)
@@ -167,13 +167,13 @@ namespace GenOnlineService.Rules
 				StartedBy = actor.Name,
 				StartedAt = DateTime.UtcNow
 			};
-			await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.SweepStart, RuleAudit.TargetKind, ruleID, null, new { version = rule.CurrentVersion, mode = rule.Mode, players = progress.Total });
+			await audit.AddAuditEntry(db, actor, RuleAudit.SweepStart, RuleAudit.TargetKind, ruleID, null, new { version = rule.CurrentVersion, mode = rule.Mode, players = progress.Total });
 			s_sweeps[ruleID] = progress;
 			_ = Task.Run(() => RunAsync(environment, compiled, progress));
 			return Result.Success(progress);
 		}
 
-		public static async Task<Result<RuleSweepProgress>> CancelAsync(AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
+		public static async Task<Result<RuleSweepProgress>> CancelAsync(AuditRepository audit, AppDbContext db, Database.ModerationActor actor, Int64 ruleID)
 		{
 			if (Get(ruleID) is not RuleSweepProgress progress)
 			{
@@ -182,7 +182,7 @@ namespace GenOnlineService.Rules
 			if (progress.State == RuleSweepStates.Running)
 			{
 				progress.Cancel.Cancel();
-				await Database.Moderation.AddAuditEntry(db, actor, RuleAudit.SweepCancel, RuleAudit.TargetKind, ruleID, null, new { scanned = progress.Scanned, matched = progress.Matched });
+				await audit.AddAuditEntry(db, actor, RuleAudit.SweepCancel, RuleAudit.TargetKind, ruleID, null, new { scanned = progress.Scanned, matched = progress.Matched });
 			}
 			return Result.Success(progress);
 		}

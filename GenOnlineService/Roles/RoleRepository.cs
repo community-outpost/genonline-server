@@ -81,7 +81,7 @@ namespace GenOnlineService
 				UpdatedBy = actor.Name
 			});
 			db.StoredRolePermissions.AddRange(role.Permissions.Select(p => new StoredRolePermission { Role = role.Name, Permission = p }));
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleCreate, AuditTargetKinds.Role, null, null,
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.RoleCreate, AuditTargetKinds.Role, null, null,
 				new { role = role.Name, display_name = role.DisplayName, color = role.Color, tag = role.Tag, position = role.Position, permissions = role.Permissions.Order(StringComparer.Ordinal).ToArray() }, now));
 			return await SaveOrConflictAsync(db, cancellationToken);
 		}
@@ -110,7 +110,7 @@ namespace GenOnlineService
 			row.UpdatedAt = now;
 			row.UpdatedBy = actor.Name;
 
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleUpdate, AuditTargetKinds.Role, null, null, new
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.RoleUpdate, AuditTargetKinds.Role, null, null, new
 			{
 				role = before.Name,
 				display_name = wanted.DisplayName != before.DisplayName ? wanted.DisplayName : null,
@@ -152,7 +152,7 @@ namespace GenOnlineService
 					row.UpdatedAt = now;
 					row.UpdatedBy = actor.Name;
 				}
-				db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleReorder, AuditTargetKinds.Role, null, null, new { order, moved }, now));
+				db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.RoleReorder, AuditTargetKinds.Role, null, null, new { order, moved }, now));
 				await db.SaveChangesAsync(cancellationToken);
 				await transaction.CommitAsync(cancellationToken);
 				return true;
@@ -174,7 +174,7 @@ namespace GenOnlineService
 			await db.UserRoles.Where(r => r.Role == role.Name).ExecuteDeleteAsync(cancellationToken);
 			await db.StoredRoles.Where(r => r.Name == role.Name).ExecuteDeleteAsync(cancellationToken);
 
-			db.AuditLog.Add(Database.Moderation.Entry(actor, ModerationActions.RoleDelete, AuditTargetKinds.Role, null, null,
+			db.AuditLog.Add(Database.AuditEntries.Of(actor, ModerationActions.RoleDelete, AuditTargetKinds.Role, null, null,
 				new { role = role.Name, members_removed = members, permissions = role.Permissions.Order(StringComparer.Ordinal).ToArray() }, now));
 			await db.SaveChangesAsync(cancellationToken);
 			await transaction.CommitAsync(cancellationToken);
@@ -256,7 +256,7 @@ namespace GenOnlineService
 
 			DateTime now = DateTime.UtcNow;
 			db.UserRoles.Add(new UserRole { UserID = userID, Role = role, Source = source, GrantedBy = actor.Name, GrantedAt = now, Reason = String.IsNullOrEmpty(reason) ? null : reason });
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, ModerationActions.RoleGrant, userID, reason, new { role, source }, now));
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, ModerationActions.RoleGrant, userID, reason, new { role, source }, now));
 
 			try
 			{
@@ -281,7 +281,7 @@ namespace GenOnlineService
 			}
 
 			db.UserRoles.Remove(existing);
-			db.AuditLog.Add(Database.Moderation.UserEntry(actor, ModerationActions.RoleRevoke, userID, reason, new { role, source }, DateTime.UtcNow));
+			db.AuditLog.Add(Database.AuditEntries.OfUser(actor, ModerationActions.RoleRevoke, userID, reason, new { role, source }, DateTime.UtcNow));
 			await db.SaveChangesAsync();
 			return true;
 		}

@@ -23,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService.Rest
 {
 	// Finds the accounts behind a device, address or country; every search is written to the staff log
-	public sealed class StaffInvestigationService(IDbContextFactory<AppDbContext> dbFactory, IdentifierRepository identifiers, InspectionRepository inspection, SanctionRepository sanctions, PlayerPresence presence)
+	public sealed class StaffInvestigationService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IdentifierRepository identifiers, InspectionRepository inspection, SanctionRepository sanctions, PlayerPresence presence)
 	{
 		// The banned accounts of the page come first and keep the search order among themselves, as do the others
 		public async Task<List<PortalInvestigationAccount>> AccountsOf(AppDbContext db, IReadOnlyList<Database.IdentifierAccount> accounts, Func<long, bool> online, DateTime now, CancellationToken cancellationToken = default)
@@ -67,7 +67,7 @@ namespace GenOnlineService.Rest
 				}
 				if (devices.Count == 0)
 				{
-					await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
+					await audit.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
 						new { kind = query.Kind, value = query.Value, page = page.Page, results = 0 });
 					return (Result.Success(new PortalInvestigation { Kind = query.Kind, Value = query.Value }), false);
 				}
@@ -81,7 +81,7 @@ namespace GenOnlineService.Rest
 				return (Result.Fail(ErrorCodes.InvalidArgument, new { Field = "value", MaximumRows = Database.IdentifierAccounts.MaximumRangeRows }), false);
 			}
 
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
+			await audit.AddAuditEntry(db, actor, ModerationActions.InvestigateSearch, AuditTargetKinds.Investigation, null, null,
 				fingerprint == null
 					? new { kind = query.Kind, value = query.Value, page = page.Page, results = found.Value.Accounts.Count }
 					: (object)new { kind = query.Kind, value = query.Value, fingerprint, page = page.Page, results = found.Value.Accounts.Count });
@@ -93,7 +93,7 @@ namespace GenOnlineService.Rest
 			{
 				byte[] hash = query.Hashes[0];
 				rawValue = await inspection.RawValueOf(db, query.Kind, hash, cancellationToken);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.Investigation, null, null,
+				await audit.AddAuditEntry(db, actor, ModerationActions.DeviceReveal, AuditTargetKinds.Investigation, null, null,
 					new { kind = query.Kind, key = query.Value, found = rawValue != null });
 			}
 

@@ -429,6 +429,7 @@ namespace GenOnlineService.Identity
 			services.TryAddSingleton<DisplayNameRepository>();
 			services.TryAddSingleton<SanctionEvidenceRepository>();
 			services.TryAddSingleton<SanctionRepository>();
+			services.TryAddSingleton<AuditRepository>();
 			services.TryAddSingleton<UserRepository>();
 			services.TryAddSingleton<AntiCheatRepository>();
 			services.TryAddSingleton<DeviceRepository>();

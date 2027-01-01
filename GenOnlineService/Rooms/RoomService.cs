@@ -32,6 +32,7 @@ namespace GenOnlineService.Rooms
 
 		private static readonly ILogger s_log = AppLog.For(typeof(RoomService));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly RoomRepository m_rooms;
 		private readonly ChatRepository m_chat;
@@ -41,8 +42,9 @@ namespace GenOnlineService.Rooms
 		private readonly CatalogSignals m_signals;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
 		{
+			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
@@ -131,7 +133,7 @@ namespace GenOnlineService.Rooms
 					List<object> before = changes.Where(c => c.Before != null).Select(c => (object)RoomResponse.Of(c.Before!)).ToList();
 					List<object> after = changes.Select(c => (object)RoomResponse.Of(c.After)).ToList();
 					await m_rooms.ApplyAsync(db, current, changes);
-					await Database.Moderation.AddAuditEntry(db, actor, action, AuditTargetKinds.Room, result.ID, null, new { before, after, promoted = result.Promoted });
+					await m_audit.AddAuditEntry(db, actor, action, AuditTargetKinds.Room, result.ID, null, new { before, after, promoted = result.Promoted });
 				}
 				await tx.CommitAsync();
 
@@ -191,7 +193,7 @@ namespace GenOnlineService.Rooms
 			List<long> shown = await m_chat.NewestChannelMessagesSince(db, roomID, RealtimeHub.HistorySize, since, allowed);
 
 			int cleared = await m_chat.TombstoneChannelMessages(db, roomID, since, allowed);
-			await Database.Moderation.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
+			await m_audit.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
 
 			await m_notices.DeletedInRoomAsync(roomID, shown);
 			return Result.Success(new RoomClearResponse { Cleared = cleared });
@@ -230,7 +232,7 @@ namespace GenOnlineService.Rooms
 					return Result.Success();
 				}
 				await db.SaveChangesAsync();
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.RoomModeration, AuditTargetKinds.Room, roomID, request.Reason,
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.RoomModeration, AuditTargetKinds.Room, roomID, request.Reason,
 					new { before, after = new { slow_mode_s = row.SlowModeS, locked = row.Locked } });
 				await tx.CommitAsync();
 			}

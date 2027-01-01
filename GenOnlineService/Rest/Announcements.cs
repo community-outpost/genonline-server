@@ -40,11 +40,13 @@ namespace GenOnlineService.Rest
 	{
 		public const int MaximumLength = 512;
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IBroadcastNotices m_notices;
 
-		public AnnouncementService(IDbContextFactory<AppDbContext> dbFactory, IBroadcastNotices notices)
+		public AnnouncementService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IBroadcastNotices notices)
 		{
+			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_notices = notices;
 		}
@@ -60,7 +62,7 @@ namespace GenOnlineService.Rest
 
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.Announcement, AuditTargetKinds.Announcement, null, null, new { message = text });
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.Announcement, AuditTargetKinds.Announcement, null, null, new { message = text });
 			}
 			return Result.Success(new AnnouncementResponse { DeliveredTo = m_notices.Announce(text) });
 		}

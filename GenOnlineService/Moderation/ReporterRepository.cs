@@ -26,7 +26,7 @@ namespace GenOnlineService
 		// The sanctions an appeal lifted, apart from a mute an escalation replaced with a ban, which was upheld even when an appeal against it is decided as lifted afterwards
 		public async Task<HashSet<long>> LiftedOnAppeal(AppDbContext db, IReadOnlyCollection<long> sanctionIDs, CancellationToken cancellationToken = default) =>
 			(await db.Appeals.AsNoTracking().Where(a => sanctionIDs.Contains(a.SanctionID) && a.Status == AppealStatuses.Lifted
-					&& !db.Sanctions.Any(s => s.ID == a.SanctionID && s.LiftReason == Database.Moderation.EscalatedLiftReason))
+					&& !db.Sanctions.Any(s => s.ID == a.SanctionID && s.LiftReason == Database.SanctionRules.EscalatedLiftReason))
 				.Select(a => a.SanctionID).ToListAsync(cancellationToken)).ToHashSet();
 
 		public async Task<Dictionary<long, Database.ReporterScore>> For(AppDbContext db, IReadOnlyCollection<long> reporterIDs, CancellationToken cancellationToken = default)

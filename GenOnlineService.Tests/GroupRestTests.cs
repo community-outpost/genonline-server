@@ -86,7 +86,7 @@ public class GroupRestTests
 		await using AppDbContext db = probe.Open();
 
 		Database.ModerationActor actor = new() { Kind = AuditActorKinds.User, UserID = 1, Name = "user:1", Source = ModerationSources.Api };
-		await GroupAudit.LogAsync(db, actor, ModerationActions.GroupRank, 42, new { user_id = 2, rank = "officer" });
+		await ProbeServices.Audit.LogGroupAction(db, actor, ModerationActions.GroupRank, 42, new { user_id = 2, rank = "officer" });
 
 		AuditLogEntry row = await db.AuditLog.AsNoTracking().SingleAsync();
 		Assert.Equal((AuditTargetKinds.Group, (long?)42, ModerationActions.GroupRank), (row.TargetKind, row.TargetID, row.Action));

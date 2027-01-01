@@ -47,6 +47,7 @@ namespace GenOnlineService.Identity
 		public const string PasswordMethod = "password";
 
 		private static readonly ILogger s_log = AppLog.For(typeof(PasswordAccounts));
+		private readonly AuditRepository m_audit;
 		private readonly AccountsSettings m_accountsSettings;
 		private readonly PasswordSignInSettings m_settings;
 		private readonly UserManager<User> m_users;
@@ -57,8 +58,9 @@ namespace GenOnlineService.Identity
 		private readonly DeviceRepository m_devices;
 		private readonly TextRules.TextRuleService m_textRules;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
+		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, UserRepository accounts, RoleRepository roles, DeviceRepository devices, TextRules.TextRuleService textRules)
 		{
+			m_audit = audit;
 			m_textRules = textRules;
 			m_devices = devices;
 			m_accountsSettings = settings;
@@ -181,7 +183,7 @@ namespace GenOnlineService.Identity
 			{
 				return false;
 			}
-			Database.Moderation.AddAuditRow(db, new AuditLogEntry
+			m_audit.AddAuditRow(db, new AuditLogEntry
 			{
 				CreatedAt = DateTime.UtcNow,
 				ActorKind = AuditActorKinds.User,

@@ -378,7 +378,7 @@ public class PlaylistStoreProbeTests
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
 		var rows = new PlaylistRepository();
-		var playlists = new PlaylistService(new ProbeFactory(probe), rows, ProbeServices.Signals);
+		var playlists = new PlaylistService(new ProbeFactory(probe), ProbeServices.Audit, rows, ProbeServices.Signals);
 
 		await rows.EnsureSeedAsync(db);
 		await rows.EnsureSeedAsync(db);

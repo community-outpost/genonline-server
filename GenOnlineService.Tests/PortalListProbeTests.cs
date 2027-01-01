@@ -116,10 +116,10 @@ public class PortalListProbeTests
 		db.ConnectionReports.Add(new ConnectionReport { ReporterID = 30, TargetUserID = 40, LobbyID = 7, CreatedAt = start, UpdatedAt = start.AddHours(1) });
 		await db.SaveChangesAsync();
 
-		(List<ConnectionReport> page, int total) = await new ConnectionReportRepository().PageByPlayer(db, 10, 2, 2);
+		(List<ConnectionReport> page, int total) = await new ConnectionReportRepository(ProbeServices.Audit).PageByPlayer(db, 10, 2, 2);
 		Assert.Equal(5, total);
 		Assert.Equal([3, 2], page.Select(r => r.Attempt));
-		(List<ConnectionReport> last, _) = await new ConnectionReportRepository().PageByPlayer(db, 10, 4, 2);
+		(List<ConnectionReport> last, _) = await new ConnectionReportRepository(ProbeServices.Audit).PageByPlayer(db, 10, 4, 2);
 		Assert.Equal([1], last.Select(r => r.Attempt));
 	}
 }

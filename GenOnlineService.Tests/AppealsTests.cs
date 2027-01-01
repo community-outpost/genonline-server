@@ -305,7 +305,7 @@ public class AppealsProbeTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		await Database.Moderation.PurgeExpired(db, now);
+		await ProbeServices.SanctionRows.PurgeExpired(db, now);
 
 		Appeal kept = Assert.Single(await db.Appeals.ToListAsync());
 		Assert.Equal(recent.ID, kept.SanctionID);

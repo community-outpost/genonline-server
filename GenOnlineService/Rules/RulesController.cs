@@ -242,12 +242,14 @@ namespace GenOnlineService.Rules
 	[RequirePermission(Permissions.RulesManage)]
 	public sealed class RulesController : ControllerBase
 	{
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
 		private readonly RuleStore m_store;
 
-		public RulesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, RuleStore store)
+		public RulesController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, RuleStore store)
 		{
+			m_audit = audit;
 			m_store = store;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
@@ -416,7 +418,7 @@ namespace GenOnlineService.Rules
 			}
 
 			RulePreviewResult result = await RulePreview.RunAsync(environment, document, cancellationToken);
-			await Database.Moderation.AddAuditEntry(db, CallerActors.Of(User), RuleAudit.Preview, RuleAudit.TargetKind, ruleID, null, new { trigger = RuleDocuments.TriggerOf(document), scanned = result.Scanned, matched = result.Matched });
+			await m_audit.AddAuditEntry(db, CallerActors.Of(User), RuleAudit.Preview, RuleAudit.TargetKind, ruleID, null, new { trigger = RuleDocuments.TriggerOf(document), scanned = result.Scanned, matched = result.Matched });
 			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, result.Players.Select(p => p.UserID));
 			return RestResults.Ok(new RulePreviewResponse
 			{
@@ -438,7 +440,7 @@ namespace GenOnlineService.Rules
 				return RestResults.Fail(RestCodes.ServiceUnavailable);
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<RuleSweepProgress> started = await RuleSweeps.StartAsync(environment, db, CallerActors.Of(User), id);
+			Result<RuleSweepProgress> started = await RuleSweeps.StartAsync(environment, m_audit, db, CallerActors.Of(User), id);
 			return started.Ok ? RestResults.Created(RuleSweepView.Of(started.Data!)) : RestResults.Fail(new Failure(started.Code!, started.Params!));
 		}
 
@@ -456,7 +458,7 @@ namespace GenOnlineService.Rules
 		public async Task<IActionResult> CancelSweep(long id)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			Result<RuleSweepProgress> cancelled = await RuleSweeps.CancelAsync(db, CallerActors.Of(User), id);
+			Result<RuleSweepProgress> cancelled = await RuleSweeps.CancelAsync(m_audit, db, CallerActors.Of(User), id);
 			return cancelled.Ok ? RestResults.Ok(RuleSweepView.Of(cancelled.Data!)) : RestResults.Fail(new Failure(cancelled.Code!, cancelled.Params!));
 		}
 

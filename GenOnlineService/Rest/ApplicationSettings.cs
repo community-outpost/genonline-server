@@ -103,11 +103,13 @@ namespace GenOnlineService.Rest
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(ApplicationSettingsController));
 
+		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly GenOnlineService.Catalog.CatalogSignals m_signals;
 
-		public ApplicationSettingsController(IDbContextFactory<AppDbContext> dbFactory, GenOnlineService.Catalog.CatalogSignals signals)
+		public ApplicationSettingsController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, GenOnlineService.Catalog.CatalogSignals signals)
 		{
+			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
 		}
@@ -145,7 +147,7 @@ namespace GenOnlineService.Rest
 					foreach ((string key, string? value) in changes)
 					{
 						await Database.Upstream.SetSetting(db, key, JsonSerializer.Serialize(value), actor.Name);
-						await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key, value });
+						await m_audit.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key, value });
 					}
 					if (changes.TryGetValue(SettingKeys.Motd, out string? motd))
 					{
@@ -178,7 +180,7 @@ namespace GenOnlineService.Rest
 			Database.ModerationActor actor = CallerActors.Of(User);
 			await using var tx = await db.Database.BeginTransactionAsync();
 			await Database.Upstream.SetSetting(db, SettingKeys.MotdDraft, JsonSerializer.Serialize(request.Motd ?? String.Empty), actor.Name);
-			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, value = request.Motd });
+			await m_audit.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, value = request.Motd });
 			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)), request.Motd);
 			await tx.CommitAsync();
 			return RestResults.Ok(await Answer(db));
@@ -195,7 +197,7 @@ namespace GenOnlineService.Rest
 			await using var tx = await db.Database.BeginTransactionAsync();
 			if (await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft))
 			{
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, discarded = true });
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.MotdDraft, discarded = true });
 			}
 			await MotdImages.PruneAsync(db, ReadString(SettingKeys.Motd, await Database.Upstream.GetSetting(db, SettingKeys.Motd)));
 			await tx.CommitAsync();
@@ -226,7 +228,7 @@ namespace GenOnlineService.Rest
 				}
 				await Database.Upstream.SetSetting(db, SettingKeys.Motd, JsonSerializer.Serialize(motd ?? String.Empty), actor.Name);
 				await Database.Upstream.DeleteSetting(db, SettingKeys.MotdDraft);
-				await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.Motd, value = motd, published_draft = true });
+				await m_audit.AddAuditEntry(db, actor, ModerationActions.SettingUpdate, AuditTargetKinds.Setting, null, null, new { key = SettingKeys.Motd, value = motd, published_draft = true });
 				await MotdImages.PruneAsync(db, motd);
 				await tx.CommitAsync();
 			}
