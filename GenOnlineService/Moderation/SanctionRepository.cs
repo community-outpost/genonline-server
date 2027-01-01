@@ -60,7 +60,7 @@ namespace GenOnlineService
 		public async Task<HashSet<long>> ActiveAmong(AppDbContext db, string type, long[] ids, DateTime now, CancellationToken cancellationToken = default) =>
 			(await ActiveSanctions(db, type, now).Where(s => ids.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 
-		public IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
+		public static IQueryable<Sanction> ActiveSanctions(AppDbContext db, string type, DateTime now)
 		{
 			return db.Sanctions.AsNoTracking().Where(s => s.Type == type && s.LiftedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now));
 		}

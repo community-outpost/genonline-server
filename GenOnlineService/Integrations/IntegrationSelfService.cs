@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
 	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The methods without a context reload the
 	// token or client cache; the others leave that to the caller
-	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin)
+	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin, Identity.UserRepository users, SanctionRepository sanctions)
 	{
 		// the field names the rule that refused, for the message the profile page shows
 		private static ApiTokenAdminException Refused(string field) => new ApiTokenAdminException(field, Result.Invalid(field));
@@ -42,8 +42,8 @@ namespace GenOnlineService.Rest
 		{
 			ServiceAccount account = await FindAsync(db, integrationID, userID) ?? throw new ApiTokenAdminException("service_account", Result.NotFound("service_account"));
 			// a ban does not end the sign-in to the profile pages, so it is checked here
-			string? state = await Database.Users.StateOf(db, userID);
-			if (state != UserStates.Active || await Database.Moderation.GetActivePlayBan(db, userID) != null)
+			string? state = await users.StateOf(db, userID);
+			if (state != UserStates.Active || await sanctions.GetActivePlayBan(db, userID) != null)
 			{
 				throw Refused("banned");
 			}

@@ -41,9 +41,11 @@ namespace GenOnlineService
 		private readonly MatchRepository m_matches;
 		private readonly SessionRegistry m_sessions;
 		private readonly IMessageNotices m_notices;
+		private readonly SocialRepository m_social;
 
-		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices)
+		public MessageService(IDbContextFactory<AppDbContext> dbFactory, ChatRepository messages, ReportRepository reports, UserRepository users, GroupRepository groups, MatchRepository matches, SessionRegistry sessions, IMessageNotices notices, SocialRepository social)
 		{
+			m_social = social;
 			m_dbFactory = dbFactory;
 			m_messages = messages;
 			m_reports = reports;
@@ -160,7 +162,7 @@ namespace GenOnlineService
 			bool received = row != null && (row.Kind == ChatMessageKinds.Group
 				? row.SenderID != me && await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me)
 				: ReceivedBy(row, me));
-			if (row == null || !received || ((await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && RealtimeHub.IsStaffConversation(me, row.SenderID))))
+			if (row == null || !received || ((await m_social.BlockedEitherWay(db, me)).Contains(row.SenderID) && !(row.Kind == ChatMessageKinds.Direct && RealtimeHub.IsStaffConversation(me, row.SenderID))))
 			{
 				return Result.NotFound("message");
 			}
@@ -236,7 +238,7 @@ namespace GenOnlineService
 		// need the reporter in the group, a block either way hides both; direct messages are those the player sent to the reporter.
 		private async Task<List<ChatMessage>> EvidenceAsync(AppDbContext db, Int64 me, Int64 player)
 		{
-			bool blocked = (await RealtimeHub.BlockedEitherWayAsync(db, me)).Contains(player);
+			bool blocked = (await m_social.BlockedEitherWay(db, me)).Contains(player);
 			HashSet<long> groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me))).Select(g => g.Group.ID).ToHashSet();
 			List<ChatMessage> recent = await m_messages.GetRecentMessagesBy(db, player, EvidenceCandidates);
 

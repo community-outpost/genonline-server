@@ -512,14 +512,5 @@ namespace Database
 		{
 			return TextSanitizer.Clean(value, maxLength);
 		}
-
-		// shortcut: the queries live on AntiCheatRepository; these forward to one shared instance for the lobbies, the hub, the sign-in
-		// devices and the match page, delete a line when its last caller takes the repository by constructor
-		private static readonly AntiCheatRepository s_antiCheat = new();
-
-		public static Task<bool> FlagAccountForReview_Modules(AppDbContext db, Int64 userId, ulong matchId, IReadOnlyList<AcModuleReport> modules) => s_antiCheat.FlagAccountForReview_Modules(db, userId, matchId, modules);
-		public static Task FlagAccountForReview_SuspectProbes(AppDbContext db, Int64 userId, ulong matchId, string reason) => s_antiCheat.FlagAccountForReview_SuspectProbes(db, userId, matchId, reason);
-		public static Task<bool> FlagAccountForReview_IllegalRequest(AppDbContext db, AnticheatIllegalRequest report) => s_antiCheat.FlagAccountForReview_IllegalRequest(db, report);
-		public static Task<bool> RecordEacEvent(AppDbContext db, EacEventReport report) => s_antiCheat.RecordEacEvent(db, report);
 	}
 }

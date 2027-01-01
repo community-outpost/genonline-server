@@ -26,17 +26,14 @@ namespace GenOnlineService
 		// The repositories of other modules may already be there, or come later in a host that has them
 		public static IServiceCollection AddModeration(this IServiceCollection services)
 		{
-			services.TryAddSingleton<UserRepository>();
+			UserWiring.AddUsers(services);
 			services.TryAddSingleton<DiscordLinkRepository>();
 			services.TryAddSingleton<Rooms.RoomRepository>();
-			services.TryAddSingleton<Names.DisplayNameRepository>();
 			services.TryAddSingleton<ChatLogRepository>();
 			services.TryAddSingleton<ISanctionNotices, Realtime.RealtimeSanctionNotices>();
 			services.TryAddSingleton<ICaseNotices, Realtime.RealtimeCaseNotices>();
 			services.AddMatches();
 			return services
-				.AddSingleton<SanctionRepository>()
-				.AddSingleton<SanctionEvidenceRepository>()
 				.AddSingleton<AntiCheatRepository>()
 				.AddSingleton<CaseMediaRepository>()
 				.AddSingleton<CaseRepository>()

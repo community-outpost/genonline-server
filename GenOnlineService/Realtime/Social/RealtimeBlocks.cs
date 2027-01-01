@@ -116,7 +116,7 @@ namespace GenOnlineService.Realtime
 				for (int attempt = 0; attempt < ReloadAttempts; attempt++)
 				{
 					long before = Sequence;
-					UserSocialContainer stored = await Database.Social.SetsOf(db, userID);
+					UserSocialContainer stored = await RealtimeBlocks.Rows.SetsOf(db, userID);
 					UserSocialContainer? container = m_of(userID);
 					if (container == null)
 					{
@@ -276,6 +276,9 @@ namespace GenOnlineService.Realtime
 
 		internal static BlockCaches Local { get; } = new BlockCaches(userID => SocialState.Of(userID) ?? LobbyHosts.Of(userID));
 
+		// shortcut: stateless, so one instance serves the static block code here and in LobbyHosts until those become services
+		internal static SocialRepository Rows { get; } = new();
+
 		public static long Sequence => Local.Sequence;
 
 		private static IDbContextFactory<AppDbContext> DbFactory => ServiceLocator.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -334,7 +337,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				return await Database.Social.BlockersOf(db, targetID, userIDs);
+				return await Rows.BlockersOf(db, targetID, userIDs);
 			}
 			catch (Exception ex)
 			{
@@ -348,7 +351,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				return await Database.Social.FriendsAmong(db, userID, userIDs);
+				return await Rows.FriendsAmong(db, userID, userIDs);
 			}
 			catch (Exception ex)
 			{
@@ -362,7 +365,7 @@ namespace GenOnlineService.Realtime
 		{
 			try
 			{
-				return await Database.Social.BlocksAmong(db, userIDs);
+				return await Rows.BlocksAmong(db, userIDs);
 			}
 			catch (Exception ex)
 			{

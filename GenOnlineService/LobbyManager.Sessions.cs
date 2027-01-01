@@ -35,7 +35,7 @@ public partial class LobbyManager
 		var previous = membershipConnections.GetSession(userID, sessionType);
 		if (!reconnect && previous != null) await DestroySessionAsync(previous);
 		if (reconnect && (previous == null || previous.IsRetired)) return null;
-		var installed = await m_sessions.InstallSession(db, sessionType, reconnect, userID, clientID,
+		var installed = await m_sessions.InstallSession(m_records, db, sessionType, reconnect, userID, clientID,
 			ipAddress, continent, country, latitude, longitude, transport, authorizationID, stats);
 		if (reconnect && previous != null) await InvalidateSessionMeshAsync(previous);
 		return installed;

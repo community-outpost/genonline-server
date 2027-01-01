@@ -257,8 +257,8 @@ namespace GenOnlineService.Rest
 			long[] pageIDs = page.Select(e => e.UserID).ToArray();
 
 			Dictionary<long, DateTime> created = await userRows.CreatedAtOf(db, pageIDs, cancellationToken);
-			HashSet<long> banned = (await sanctionRows.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
-			HashSet<long> muted = (await sanctionRows.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
+			HashSet<long> banned = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
+			HashSet<long> muted = (await SanctionRepository.ActiveSanctions(db, SanctionTypes.Mute, now).Where(s => pageIDs.Contains(s.UserID)).Select(s => s.UserID).ToListAsync(cancellationToken)).ToHashSet();
 			Dictionary<long, int> prior = await caseRows.ClosedCountsOf(db, pageIDs, cancellationToken);
 			Dictionary<long, (string Name, int Tag)> names = await nameRows.GetBulk(db, pageIDs
 				.Concat(page.SelectMany(e => claims.TryGetValue(e.UserID, out ModerationCase? c) ? new[] { c.ClaimedByID ?? 0, c.EscalatedByID ?? 0 } : [])).Where(id => id > 0).ToHashSet());

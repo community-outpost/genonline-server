@@ -182,7 +182,7 @@ namespace GenOnlineService.Rules
 			};
 
 			// a role holding a permission that needs a second factor keeps its holder out of automated sanctions
-			if (await Database.Moderation.IsExemptFromAutomationAsync(db, ev.UserID))
+			if (await environment.Roles.IsExemptFromAutomationAsync(db, ev.UserID))
 			{
 				match.Outcome = RuleOutcomes.StaffExempt;
 				return await SaveAsync(db, match);
@@ -221,7 +221,7 @@ namespace GenOnlineService.Rules
 			var taken = new List<string>();
 			RuleNode? Pick(string kind) => result.Actions.FirstOrDefault(a => a.Action == kind);
 
-			bool banned = await Database.Moderation.GetActivePlayBan(db, ev.UserID) != null;
+			bool banned = await environment.SanctionRows.GetActivePlayBan(db, ev.UserID) != null;
 			if (Pick(RuleActionKinds.Ban) is RuleNode ban && !banned)
 			{
 				if (await ApplyAsync(environment, rule, ev, SanctionType.Ban, ban))
@@ -231,7 +231,7 @@ namespace GenOnlineService.Rules
 				// another evaluation may have banned the player meanwhile, so no kick follows either way
 				banned = true;
 			}
-			if (Pick(RuleActionKinds.Mute) is RuleNode mute && await Database.Moderation.GetActiveMute(db, ev.UserID) == null)
+			if (Pick(RuleActionKinds.Mute) is RuleNode mute && await environment.SanctionRows.GetActiveMute(db, ev.UserID) == null)
 			{
 				if (await ApplyAsync(environment, rule, ev, SanctionType.Mute, mute))
 				{

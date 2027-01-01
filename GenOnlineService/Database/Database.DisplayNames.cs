@@ -91,10 +91,6 @@ namespace Database
 	// unique with the tag (ux_users_name_key_name_tag, ux_name_reservations_name_key_name_tag).
 	public static class DisplayNames
 	{
-		// shortcut: the queries live on DisplayNameRepository; these forward to one shared instance for the callers
-		// that do not take it by constructor yet, deleted per caller, gone by phase 11
-		private static readonly GenOnlineService.Names.DisplayNameRepository s_rows = new();
-
 		public const int MinTag = 1;
 		public const int MaxTag = 9999;
 
@@ -124,23 +120,5 @@ namespace Database
 
 		public static bool IsPlaceholderShaped(string name)
 			=> name.Length == 12 && name.StartsWith("Player", StringComparison.OrdinalIgnoreCase) && name.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0;
-
-		public static Task<int> FreeTag(AppDbContext db, string name, Int64? exceptUserID = null, int? alsoAvoid = null) => s_rows.FreeTag(db, name, exceptUserID, alsoAvoid);
-
-		internal static Task Reserve(AppDbContext db, Int64 userID, string name, int tag, DateTime now, bool take) => s_rows.Reserve(db, userID, name, tag, now, take);
-
-		public static Task AssignNewUser(AppDbContext db, User user, int attempt = 1) => s_rows.AssignNewUser(db, user, attempt);
-
-		internal static Task<bool> KeepImportedName(AppDbContext db, long userId) => s_rows.KeepImportedName(db, userId);
-
-		public static Task<(bool Found, NameChange? Change)> Choose(AppDbContext db, Int64 userID, string name, string changedBy) => s_rows.Choose(db, userID, name, changedBy);
-
-		public static Task<NameChange?> ResetName(AppDbContext db, Int64 userID, string changedBy) => s_rows.ResetName(db, userID, changedBy);
-
-		public static Task<(LocalRenameOutcome Outcome, NameChange? Change)> Rename(AppDbContext db, Int64 userID, string name, string changedBy) => s_rows.Rename(db, userID, name, changedBy);
-
-		public static Task<(string Name, int Tag)?> Get(AppDbContext db, Int64 userID) => s_rows.Get(db, userID);
-
-		public static Task<Dictionary<Int64, (string Name, int Tag)>> GetBulk(AppDbContext db, IReadOnlyCollection<Int64> userIDs) => s_rows.GetBulk(db, userIDs);
 	}
 }

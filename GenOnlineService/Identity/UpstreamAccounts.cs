@@ -44,9 +44,11 @@ namespace GenOnlineService.Identity
 		private readonly UserRepository m_accounts;
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly EvasionCheck m_evasion;
+		private readonly DeviceRepository m_devices;
 
-		public UpstreamAccounts(IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, Names.DisplayNameRepository names, EvasionCheck evasion)
+		public UpstreamAccounts(IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, Names.DisplayNameRepository names, EvasionCheck evasion, DeviceRepository devices)
 		{
+			m_devices = devices;
 			m_evasion = evasion;
 			m_dbFactory = dbFactory;
 			m_accounts = accounts;
@@ -165,7 +167,7 @@ namespace GenOnlineService.Identity
 			user.LastSignInAt = now;
 			await db.SaveChangesAsync();
 
-			await Database.UserDevices.RegisterBrowserFingerprint(db, user.ID, visitorId);
+			await m_devices.RegisterBrowserFingerprint(db, user.ID, visitorId);
 			await m_evasion.CheckAsync(user.ID);
 			return new UpstreamSignInResult(user, null, user.NameRequiredAt != null ? Suggestion(externName) : null);
 		}

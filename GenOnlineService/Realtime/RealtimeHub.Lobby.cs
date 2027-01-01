@@ -194,7 +194,7 @@ namespace GenOnlineService.Realtime
 			Int64 lobbyID;
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				(string Name, int Tag) owner = await global::Database.DisplayNames.Get(db, UserID) ?? (String.Empty, 0);
+				(string Name, int Tag) owner = await m_names.Get(db, UserID) ?? (String.Empty, 0);
 				LobbySettings settings = request.Settings;
 				lobbyID = await m_lobbyManager.CreateLobby(db, session, owner.Name, lobbyName, request.Map.Name, request.Map.Path, request.Map.Official, OpenSlotsFor(request.MaxPlayers, StaffRoles.PermissionsOf(UserID)),
 					(UInt16)request.PreferredPort, settings.VanillaTeams, settings.TrackStats, (UInt32)settings.StartingCash, settings.LimitSuperweapons,
@@ -356,7 +356,7 @@ namespace GenOnlineService.Realtime
 					{
 						foreach (LobbyMember human in lobby.Members.Where(m => m.IsHuman()))
 						{
-							if (await global::Database.Users.GetUserLobbyPreferences(db, human.UserID) is UserLobbyPreferences preferences)
+							if (await m_users.GetUserLobbyPreferences(db, human.UserID) is UserLobbyPreferences preferences)
 							{
 								favourites[human.UserID] = preferences;
 							}
@@ -1071,7 +1071,7 @@ namespace GenOnlineService.Realtime
 			if (modulesToFlag.Count > 0)
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				if (await global::Database.AntiCheat.FlagAccountForReview_Modules(db, UserID, mostRecentMatchID, modulesToFlag))
+				if (await m_antiCheat.FlagAccountForReview_Modules(db, UserID, mostRecentMatchID, modulesToFlag))
 				{
 					session.MarkModulesFlagged(mostRecentMatchID, modulesToFlag.Select(m => m.ModuleName));
 				}
@@ -1191,7 +1191,7 @@ namespace GenOnlineService.Realtime
 			try
 			{
 				await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-				await Database.AntiCheat.FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, userID, request, detail, DateTime.UtcNow));
+				await m_antiCheat.FlagAccountForReview_IllegalRequest(db, RealtimeLobbies.IllegalRequestOf(lobby, userID, request, detail, DateTime.UtcNow));
 			}
 			catch (Exception ex)
 			{

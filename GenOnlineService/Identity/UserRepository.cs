@@ -20,13 +20,14 @@ using GenOnlineService;
 using GenOnlineService.Names;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text;
 using System.Globalization;
 
 namespace GenOnlineService.Identity
 {
 	// The users, their identities, agreements and preferences; registered once and handed to whoever needs it
-	public sealed class UserRepository
+	public sealed class UserRepository(DisplayNameRepository names, SanctionRepository sanctions)
 	{
 		public void Add(AppDbContext db, User user) => db.Users.Add(user);
 
@@ -150,7 +151,7 @@ namespace GenOnlineService.Identity
 			return user == null ? null : (user.CreatedAt, user.LastSignInAt);
 		}
 
-		private static readonly ILogger s_log = AppLog.For(typeof(Database.Users));
+		private static readonly ILogger s_log = AppLog.For("Database.Users"); // the category the class had before it became this one
 
 		private const int FavoriteMapMaxLength = 128;
 
@@ -181,7 +182,7 @@ namespace GenOnlineService.Identity
 
 			for (int attempt = 1; ; attempt++)
 			{
-				await Database.DisplayNames.AssignNewUser(db, user, attempt);
+				await names.AssignNewUser(db, user, attempt);
 				db.Users.Add(user);
 				try
 				{
@@ -221,7 +222,7 @@ namespace GenOnlineService.Identity
 		{
 			try
 			{
-				Sanction? ban = await Database.Moderation.GetActivePlayBan(db, userId);
+				Sanction? ban = await sanctions.GetActivePlayBan(db, userId);
 				if (ban == null)
 				{
 					return new UserBanStatus { IsBanned = false };
@@ -417,6 +418,21 @@ namespace GenOnlineService.Identity
 				.Where(e => e.Action == ModerationActions.NameReset && e.TargetKind == AuditTargetKinds.User && e.TargetID == userID && e.CreatedAt >= since)
 				.OrderByDescending(e => e.ID)
 				.FirstOrDefaultAsync();
+		}
+	}
+
+	public static class UserWiring
+	{
+		// The users and their devices with the repositories those read; every module that uses them adds these
+		public static IServiceCollection AddUsers(this IServiceCollection services)
+		{
+			services.TryAddSingleton<DisplayNameRepository>();
+			services.TryAddSingleton<SanctionEvidenceRepository>();
+			services.TryAddSingleton<SanctionRepository>();
+			services.TryAddSingleton<UserRepository>();
+			services.TryAddSingleton<AntiCheatRepository>();
+			services.TryAddSingleton<DeviceRepository>();
+			return services;
 		}
 	}
 }

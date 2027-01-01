@@ -153,7 +153,7 @@ public class ClanProfilePagesProbeTests
 	{
 		await using AppDbContext db = probe.Open();
 		long? id = await db.ChatGroupMembers.AsNoTracking().Where(m => m.UserID == userID && m.ClanSlot == true).Select(m => (long?)m.GroupID).FirstOrDefaultAsync();
-		return id == null ? null : await Database.Chat.GetGroup(db, id.Value);
+		return id == null ? null : await ProbeServices.GroupRows.GetGroup(db, id.Value);
 	}
 
 	private static async Task<List<string>> AuditActions(ProbeDatabase probe, long clanID)

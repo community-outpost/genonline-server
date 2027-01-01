@@ -211,12 +211,12 @@ public class StaffGroupTests
 		Assert.Equal(1, afterLeave.Group.OwnerID);
 
 		await ProbeServices.GroupChanges.SetRoles(db, id, ["admin", "owner"]);
-		Assert.Equal(["admin", "owner"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
-		Assert.Contains("owner", (await Database.GroupStore.LoadStaffGroups(db))[id].Roles);
+		Assert.Equal(["admin", "owner"], (await ProbeServices.GroupRows.GetGroup(db, id))!.LinkedRoles);
+		Assert.Contains("owner", (await ProbeServices.GroupRows.LoadStaffGroups(db))[id].Roles);
 
 		// the seeded Staff group links owner as well
-		Assert.Equal(2, await Database.GroupStore.UnlinkRole(db, "owner"));
-		Assert.Equal(["admin"], (await Database.Chat.GetGroup(db, id))!.LinkedRoles);
+		Assert.Equal(2, await ProbeServices.GroupRows.UnlinkRole(db, "owner"));
+		Assert.Equal(["admin"], (await ProbeServices.GroupRows.GetGroup(db, id))!.LinkedRoles);
 
 		await ProbeServices.GroupChanges.Disband(db, id);
 		Assert.Empty(await db.ChatGroupRoles.Where(r => r.GroupID == id).ToListAsync());

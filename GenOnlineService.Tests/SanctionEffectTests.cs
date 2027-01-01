@@ -54,7 +54,7 @@ public class SanctionEffectTests
 		await ProbeServices.Roles.RunAsync(db);
 		List<(string, string, object?)> sent = new();
 		AccessControl before = AccessControl.Shared;
-		var access = new AccessControl(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(), new SessionRegistry());
+		var access = new AccessControl(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, ProbeServices.UserRows, new SessionRegistry());
 		AccessControl.Shared = access;
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try

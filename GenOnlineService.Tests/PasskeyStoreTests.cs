@@ -44,7 +44,7 @@ public class PasskeyStoreTests
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
-		var store = new GoUserStore(new ProbeFactory(probe), new EphemeralDataProtectionProvider(), ProbeServices.AccountSupport(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository());
+		var store = new GoUserStore(new ProbeFactory(probe), new EphemeralDataProtectionProvider(), ProbeServices.AccountSupport(probe), ProbeServices.UserRows, new GenOnlineService.Names.DisplayNameRepository());
 		User first = await AddUser(probe, "First");
 		User second = await AddUser(probe, "Second");
 

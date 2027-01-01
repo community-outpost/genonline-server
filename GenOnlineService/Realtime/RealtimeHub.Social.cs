@@ -77,7 +77,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(Context.ConnectionAborted);
-			if (!await Database.Users.SetUndercover(db, Session.m_UserID, request.Enabled))
+			if (!await m_users.SetUndercover(db, Session.m_UserID, request.Enabled))
 			{
 				return Result.Fail(GenOnlineService.Rest.RestCodes.ServiceUnavailable);
 			}

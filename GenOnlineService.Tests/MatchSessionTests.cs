@@ -40,14 +40,14 @@ public class MatchSessionTests
 	// A game client sign-in as the service writes it: machine, registration, then the session event of the connection
 	internal static async Task<long> StartSession(AppDbContext db, long userID, string authorization, string address, string guid = Guid)
 	{
-		long? machine = await UserDevices.RegisterUserDevice(db, userID, guid, Mac, Volume, address);
+		long? machine = await ProbeServices.DeviceRows.RegisterUserDevice(db, userID, guid, Mac, Volume, address);
 		db.Set<OpenIddictEntityFrameworkCoreAuthorization>().Add(new OpenIddictEntityFrameworkCoreAuthorization { Id = authorization, Subject = userID.ToString(), Status = "valid", Type = "permanent", CreationDate = DateTime.UtcNow });
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 		await GameSessionStore.Save(db, userID, EUserSessionType.GameClient, new GameSessionRegistration(authorization, "genonline_zerohour", "zh", DateTime.UtcNow, 1, 2, 3));
 		await GameSessionStore.SetMachine(db, userID, EUserSessionType.GameClient, authorization, machine);
 		db.ChangeTracker.Clear();
-		return (await Users.UpdateLastLoginData(db, userID, address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, authorization))!.Value;
+		return (await ProbeServices.UserRows.UpdateLastLoginData(db, userID, address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, authorization))!.Value;
 	}
 
 	private static async Task<long> PlayMatch(AppDbContext db, long first, long second, bool requireEasyAnticheat = false, MatchIdGenerator? ids = null)
@@ -82,9 +82,9 @@ public class MatchSessionTests
 		Assert.Equal(machine, (await db.SessionEvents.SingleAsync(e => e.ID == eventID)).MachineID);
 
 		// an event of an authorization that is not the registered one never takes its machine
-		long other = (await Users.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, "auth-other"))!.Value;
+		long other = (await ProbeServices.UserRows.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.GameClient, "auth-other"))!.Value;
 		Assert.Null((await db.SessionEvents.SingleAsync(e => e.ID == other)).MachineID);
-		long chat = (await Users.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.ChatClient, "auth-1"))!.Value;
+		long chat = (await ProbeServices.UserRows.UpdateLastLoginData(db, id, Address, "genonline_zerohour", "NL", false, EUserSessionType.ChatClient, "auth-1"))!.Value;
 		Assert.Null((await db.SessionEvents.SingleAsync(e => e.ID == chat)).MachineID);
 	}
 

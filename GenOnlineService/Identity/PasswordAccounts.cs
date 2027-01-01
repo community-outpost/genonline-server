@@ -54,9 +54,11 @@ namespace GenOnlineService.Identity
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly UserRepository m_accounts;
 		private readonly RoleRepository m_roles;
+		private readonly DeviceRepository m_devices;
 
-		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles)
+		public PasswordAccounts(AccountsSettings settings, UserManager<User> users, SignInManager<User> signIn, IDbContextFactory<AppDbContext> dbFactory, UserRepository accounts, RoleRepository roles, DeviceRepository devices)
 		{
+			m_devices = devices;
 			m_accountsSettings = settings;
 			m_settings = settings.Password;
 			m_users = users;
@@ -161,7 +163,7 @@ namespace GenOnlineService.Identity
 		public async Task RecordBrowserFingerprint(User user, string? visitorId)
 		{
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			await Database.UserDevices.RegisterBrowserFingerprint(db, user.ID, visitorId);
+			await m_devices.RegisterBrowserFingerprint(db, user.ID, visitorId);
 		}
 
 		// Written only while the stamp is still the one the link was issued against, so the link is single-use even when several requests (on several copies) redeem it at once.

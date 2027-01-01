@@ -122,7 +122,7 @@ namespace GenOnlineService.Portal
 			(string Name, int Tag)? name;
 			await using (AppDbContext db = await context.RequestServices.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync(context.RequestAborted))
 			{
-				name = await Database.DisplayNames.Get(db, me);
+				name = await context.RequestServices.GetRequiredService<Names.DisplayNameRepository>().Get(db, me);
 			}
 
 			var session = new PortalSessionInfo

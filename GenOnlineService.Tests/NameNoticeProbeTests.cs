@@ -93,9 +93,9 @@ public class NameNoticeProbeTests
 
 	private static User User(long id, string name) => new() { ID = id, Username = name, UsernameNormalized = NameNormalizer.Normalize(name), NameTag = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
 
-	private static PlayerNames Names(ProbeDatabase probe) => new(new ProbeFactory(probe), new DisplayNameRepository(), new UserRepository(), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, new RealtimeNameNotices());
+	private static PlayerNames Names(ProbeDatabase probe) => new(new ProbeFactory(probe), new DisplayNameRepository(), ProbeServices.UserRows, new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, new RealtimeNameNotices());
 
-	private static Task Reload(AppDbContext db) => new MemberDirectories(new GroupRepository(), new UserRepository(), new RealtimeNameNotices()).ReloadAsync(db);
+	private static Task Reload(AppDbContext db) => new MemberDirectories(new GroupRepository(), ProbeServices.UserRows, new RealtimeNameNotices()).ReloadAsync(db);
 
 	private static async Task Told(Func<List<(string Group, string Method, object? Event)>, Task> test)
 	{

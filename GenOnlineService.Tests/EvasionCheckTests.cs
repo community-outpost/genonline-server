@@ -443,7 +443,7 @@ public class EvasionCheckProbeTests
 		await db.SaveChangesAsync();
 		db.ChangeTracker.Clear();
 
-		Assert.Equal(3, await Database.Moderation.PurgeEndedTargets(db, DateTime.UtcNow));
+		Assert.Equal(3, await ProbeServices.SanctionRows.PurgeEndedTargets(db, DateTime.UtcNow));
 
 		Assert.Equal(2, (await TargetsOf(db, active.ID)).Count);
 		Assert.Empty(await TargetsOf(db, lifted.ID));

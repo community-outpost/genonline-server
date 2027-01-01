@@ -104,10 +104,10 @@ public class UndercoverTests
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
 		if (probe == null) return;
 		await using AppDbContext db = probe.Open();
-		Assert.True(await Database.Users.SetUndercover(db, 9_100_010, true));
-		Assert.True(await Database.Users.SetUndercover(db, 9_100_011, false));
-		Assert.Equal([9_100_010L], await Database.Users.UndercoverUsers(db));
-		Assert.True(await Database.Users.SetUndercover(db, 9_100_010, false));
-		Assert.Empty(await Database.Users.UndercoverUsers(db));
+		Assert.True(await ProbeServices.UserRows.SetUndercover(db, 9_100_010, true));
+		Assert.True(await ProbeServices.UserRows.SetUndercover(db, 9_100_011, false));
+		Assert.Equal([9_100_010L], await ProbeServices.UserRows.UndercoverUsers(db));
+		Assert.True(await ProbeServices.UserRows.SetUndercover(db, 9_100_010, false));
+		Assert.Empty(await ProbeServices.UserRows.UndercoverUsers(db));
 	}
 }
