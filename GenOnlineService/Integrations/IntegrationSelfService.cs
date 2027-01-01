@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 	// nothing; an app is always third party with the default scopes, and one staff turned off stays off; first party, scopes and
 	// permissions stay with staff. Revoking stays open throughout, as it only takes access away. The methods without a context reload the
 	// token or client cache; the others leave that to the caller
-	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin, Identity.UserRepository users, SanctionRepository sanctions, ClientRegistry registry)
+	public sealed class IntegrationSelfService(IDbContextFactory<AppDbContext> dbFactory, IntegrationRepository integrations, TokenRepository tokens, TokenService tokenService, IntegrationMemberService members, IntegrationAdminService admin, Identity.UserRepository users, SanctionRepository sanctions, ClientRegistry registry, ApiTokenCache tokenCache)
 	{
 		// the field names the rule that refused, for the message the profile page shows
 		private static ApiTokenAdminException Refused(string field) => new ApiTokenAdminException(field, Result.Invalid(field));
@@ -200,7 +200,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(_, string secret) = await MintAsync(db, settings, integrationID, userID, name, scopes, allowedIPs, expiresAt);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return secret;
 		}
 
@@ -208,7 +208,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			(_, string secret) = await RotateAsync(db, settings, integrationID, userID, tokenID, overlapMinutes);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			return secret;
 		}
 
@@ -216,7 +216,7 @@ namespace GenOnlineService.Rest
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
 			await RevokeAsync(db, integrationID, userID, tokenID);
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 		}
 
 		public async Task<(IntegrationClientInfo Client, string? Secret)> CreateAppAsync(long integrationID, long userID, string? clientID, string? name, bool bConfidential, IReadOnlyList<string> redirectUris)

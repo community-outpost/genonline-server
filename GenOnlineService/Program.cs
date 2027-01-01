@@ -1489,9 +1489,10 @@ namespace GenOnlineService
 			GenOnlineService.Api.ApiAuthentication.UseSignInCookieRules(app);
 			app.UseRealtimeRegistrationGate();
 			bool bTrustedProxiesConfigured = (builder.Configuration.GetSection("TrustedProxies").Get<string[]>() ?? Array.Empty<string>()).Any(v => !string.IsNullOrWhiteSpace(v));
+			ApiTokenCache tokenCache = app.Services.GetRequiredService<ApiTokenCache>();
 			app.Use((context, next) =>
 			{
-				ApiTokenCache.CheckAllowListBehindProxy(context, bTrustedProxiesConfigured);
+				tokenCache.CheckAllowListBehindProxy(context, bTrustedProxiesConfigured);
 				return next(context);
 			});
 
@@ -1824,9 +1825,9 @@ namespace GenOnlineService
 						using var scope = app.Services.CreateScope();
 						var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 						await using var db = await factory.CreateDbContextAsync();
-						await ApiTokenCache.Reload(db);
-						await ApiTokenCache.FlushLastUsed(db);
-						await ApiTokenCache.Housekeeping(db, ApiTokenSettings.Read(builder.Configuration));
+						await tokenCache.Reload(db);
+						await tokenCache.FlushLastUsed(db);
+						await tokenCache.Housekeeping(db, ApiTokenSettings.Read(builder.Configuration));
 					}, stopping);
 
 					await RunObservedBackgroundJobAsync("text_rules_reload", app.Logger, async () =>
@@ -1855,7 +1856,7 @@ namespace GenOnlineService
 				await app.Services.GetRequiredService<RoleRepository>().EnsureSeedAsync(db, DateTime.UtcNow);
 				await app.Services.GetRequiredService<StaffRoleReload>().RunAsync(db);
 				await app.Services.GetRequiredService<GenOnlineService.MemberDirectories>().ReloadAsync(db);
-				await ApiTokenCache.Reload(db);
+				await tokenCache.Reload(db);
 				await app.Services.GetRequiredService<ClientRegistry>().Reload(db);
 
 				await app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>().SeedAsync();

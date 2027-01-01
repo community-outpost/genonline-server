@@ -36,6 +36,10 @@ namespace GenOnlineService.Rest
 
 		public void Add(AppDbContext db, ServiceAccount account) => db.ServiceAccounts.Add(account);
 
+		public Task<List<ServiceAccount>> All(AppDbContext db) => db.ServiceAccounts.AsNoTracking().ToListAsync();
+
+		public Task<List<ServiceAccountPermission>> AllPermissions(AppDbContext db) => db.ServiceAccountPermissions.AsNoTracking().ToListAsync();
+
 		public Task<int> Count(AppDbContext db) => db.ServiceAccounts.CountAsync();
 
 		public Task<List<ServiceAccount>> PageByName(AppDbContext db, int skip, int take) =>

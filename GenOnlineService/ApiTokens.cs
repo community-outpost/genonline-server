@@ -21,7 +21,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Options;
-using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -265,204 +264,6 @@ namespace GenOnlineService
 		public const string AddressNotAllowed = "address_not_allowed";
 	}
 
-	public static class ApiTokenCache
-	{
-		private static readonly ILogger s_log = AppLog.For(typeof(ApiTokenCache));
-
-		public sealed class Entry
-		{
-			public Int64 ID { get; init; }
-			public string Name { get; init; } = String.Empty;
-			public string Last4 { get; init; } = String.Empty;
-			public string OwnerKind { get; init; } = String.Empty;
-			public Int64 OwnerID { get; init; }
-			public string OwnerLabel { get; init; } = String.Empty;
-			public IReadOnlyList<string> Scopes { get; init; } = Array.Empty<string>();
-			public IReadOnlyList<IPNetwork> AllowedIPs { get; init; } = Array.Empty<IPNetwork>();
-			public DateTime ExpiresAt { get; init; }
-			public DateTime? RevokedAt { get; init; }
-		}
-
-		private sealed class Snapshot
-		{
-			public Dictionary<string, Entry> ByHash = new(StringComparer.Ordinal);
-			public Dictionary<Int64, HashSet<string>> ServiceGrants = new();
-			public HashSet<Int64> ActiveServiceAccounts = new();
-			public HashSet<Int64> ActiveUserOwners = new();
-		}
-
-		private static volatile Snapshot s_snapshot = new();
-		private static readonly ConcurrentDictionary<Int64, (DateTime At, string IP)> s_lastUsed = new();
-		private static DateTime s_lastAllowListCheck = DateTime.MinValue;
-
-		public static IEnumerable<Entry> ActiveTokens => s_snapshot.ByHash.Values;
-
-		public static async Task Reload(AppDbContext db)
-		{
-			DateTime now = DateTime.UtcNow;
-
-			List<ApiToken> tokens = await db.ApiTokens.AsNoTracking()
-				.Where(t => t.ExpiresAt > now && (t.RevokedAt == null || t.RevokedAt > now))
-				.ToListAsync();
-			List<ServiceAccount> accounts = await db.ServiceAccounts.AsNoTracking().ToListAsync();
-			List<ServiceAccountPermission> grants = await db.ServiceAccountPermissions.AsNoTracking().ToListAsync();
-
-			List<Int64> userOwnerIDs = tokens.Where(t => t.OwnerUserID != null).Select(t => t.OwnerUserID!.Value).Distinct().ToList();
-			HashSet<Int64> activeUsers = (await db.Users.AsNoTracking()
-				.Where(u => userOwnerIDs.Contains(u.ID) && u.State == UserStates.Active)
-				.Select(u => u.ID)
-				.ToListAsync()).ToHashSet();
-			List<Int64> banned = await SanctionRepository.ActiveSanctions(db, SanctionTypes.Ban, now)
-				.Where(s => userOwnerIDs.Contains(s.UserID))
-				.Select(s => s.UserID)
-				.ToListAsync();
-			activeUsers.ExceptWith(banned);
-
-			Dictionary<Int64, string> accountNames = accounts.ToDictionary(a => a.ID, a => a.Name);
-
-			var next = new Snapshot
-			{
-				ActiveServiceAccounts = accounts.Where(a => a.DisabledAt == null).Select(a => a.ID).ToHashSet(),
-				ActiveUserOwners = activeUsers
-			};
-
-			foreach (IGrouping<Int64, ServiceAccountPermission> group in grants.GroupBy(g => g.ServiceAccountID))
-			{
-				next.ServiceGrants[group.Key] = group.Select(g => g.Permission).ToHashSet(StringComparer.Ordinal);
-			}
-
-			foreach (ApiToken token in tokens)
-			{
-				List<IPNetwork> allowed;
-				try
-				{
-					allowed = ApiTokenFormat.ParseAllowedIPs(token.AllowedIPs);
-				}
-				catch (FormatException ex)
-				{
-					// an unreadable allow-list disables the token instead of opening it
-					s_log.LogError("API token {TokenID} has an unreadable allowed_ips value and is ignored: {Error}", token.ID, ex.Message);
-					continue;
-				}
-
-				bool bService = token.OwnerServiceID != null;
-				Int64 ownerID = bService ? token.OwnerServiceID!.Value : token.OwnerUserID!.Value;
-
-				next.ByHash[Convert.ToHexString(token.TokenHash)] = new Entry
-				{
-					ID = token.ID,
-					Name = token.Name,
-					Last4 = token.TokenLast4,
-					OwnerKind = bService ? ApiTokenOwnerKinds.ServiceAccount : ApiTokenOwnerKinds.User,
-					OwnerID = ownerID,
-					OwnerLabel = bService ? "service:" + accountNames.GetValueOrDefault(ownerID, ownerID.ToString(CultureInfo.InvariantCulture)) : "user:" + ownerID,
-					Scopes = ApiTokenFormat.ParseScopes(token.Scopes),
-					AllowedIPs = allowed,
-					ExpiresAt = token.ExpiresAt,
-					RevokedAt = token.RevokedAt
-				};
-			}
-
-			s_snapshot = next;
-		}
-
-		public static Entry? Find(string token)
-		{
-			return s_snapshot.ByHash.GetValueOrDefault(Convert.ToHexString(ApiTokenFormat.Hash(token)));
-		}
-
-		public static bool IsOwnerActive(Entry entry)
-		{
-			Snapshot snapshot = s_snapshot;
-			return entry.OwnerKind == ApiTokenOwnerKinds.ServiceAccount
-				? snapshot.ActiveServiceAccounts.Contains(entry.OwnerID)
-				: snapshot.ActiveUserOwners.Contains(entry.OwnerID);
-		}
-
-		// Effective permissions are the token scopes the owner still holds right now
-		public static List<string> EffectivePermissions(Entry entry)
-		{
-			Snapshot snapshot = s_snapshot;
-			var result = new List<string>();
-
-			foreach (string scope in entry.Scopes)
-			{
-				bool bHeld = entry.OwnerKind == ApiTokenOwnerKinds.ServiceAccount
-					? snapshot.ServiceGrants.TryGetValue(entry.OwnerID, out HashSet<string>? grants) && grants.Contains(scope)
-					: !Permissions.IsMachine(scope) && StaffRoles.HasPermission(entry.OwnerID, scope);
-
-				if (bHeld)
-				{
-					result.Add(scope);
-				}
-			}
-
-			return result;
-		}
-
-		public static void RecordUse(Int64 tokenID, string ip)
-		{
-			s_lastUsed[tokenID] = (DateTime.UtcNow, ip);
-		}
-
-		public static async Task FlushLastUsed(AppDbContext db)
-		{
-			foreach (Int64 tokenID in s_lastUsed.Keys.ToList())
-			{
-				if (!s_lastUsed.TryRemove(tokenID, out (DateTime At, string IP) used))
-				{
-					continue;
-				}
-
-				string ip = used.IP.Length > 45 ? used.IP.Substring(0, 45) : used.IP;
-				await db.ApiTokens.Where(t => t.ID == tokenID)
-					.ExecuteUpdateAsync(s => s.SetProperty(t => t.LastUsedAt, used.At).SetProperty(t => t.LastUsedIP, ip));
-			}
-		}
-
-		private static DateTime s_lastHousekeeping = DateTime.MinValue;
-
-		public static async Task Housekeeping(AppDbContext db, ApiTokenSettings settings)
-		{
-			DateTime now = DateTime.UtcNow;
-			if (now - s_lastHousekeeping < TimeSpan.FromDays(1))
-			{
-				return;
-			}
-
-			s_lastHousekeeping = now;
-			DateTime cutoff = now.AddDays(-settings.RetentionDays);
-			int deleted = await db.ApiTokens.Where(t => (t.RevokedAt != null && t.RevokedAt < cutoff) || t.ExpiresAt < cutoff).ExecuteDeleteAsync();
-			if (deleted > 0)
-			{
-				s_log.LogInformation("Deleted {Count} API token rows past the {Days} day retention", deleted, settings.RetentionDays);
-			}
-
-			foreach (Entry token in ActiveTokens.Where(t => t.ExpiresAt < now.AddDays(settings.ExpiryWarningDays)).OrderBy(t => t.ExpiresAt))
-			{
-				s_log.LogWarning("API token {TokenID} {Name} of {Owner} expires {ExpiresAt:u}", token.ID, token.Name, token.OwnerLabel, token.ExpiresAt);
-			}
-		}
-
-		// Behind an unconfigured proxy every caller looks like the proxy, so an allow-list would match the proxy
-		public static void CheckAllowListBehindProxy(HttpContext context, bool bTrustedProxiesConfigured)
-		{
-			if (bTrustedProxiesConfigured || !context.Request.Headers.ContainsKey("X-Forwarded-For"))
-			{
-				return;
-			}
-
-			DateTime now = DateTime.UtcNow;
-			if (now - s_lastAllowListCheck < TimeSpan.FromHours(1) || !ActiveTokens.Any(t => t.AllowedIPs.Count > 0))
-			{
-				return;
-			}
-
-			s_lastAllowListCheck = now;
-			s_log.LogError("API tokens with allowed_ips are active, TrustedProxies is empty and requests carry X-Forwarded-For: every caller appears as the proxy address");
-		}
-	}
-
 	public sealed class ApiTokenHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 	{
 		public const string SchemeName = "gopat";
@@ -474,9 +275,12 @@ namespace GenOnlineService
 
 		private static readonly ILogger s_log = AppLog.For(typeof(ApiTokenHandler));
 
-		public ApiTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+		private readonly ApiTokenCache m_tokens;
+
+		public ApiTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, ApiTokenCache tokens)
 			: base(options, logger, encoder)
 		{
+			m_tokens = tokens;
 		}
 
 		// The scheme name is case-insensitive (RFC 9110); the token itself is not
@@ -505,7 +309,7 @@ namespace GenOnlineService
 				return Task.FromResult(Fail(ApiTokenFailureReasons.Malformed, null));
 			}
 
-			ApiTokenCache.Entry? entry = ApiTokenCache.Find(token);
+			ApiTokenCache.Entry? entry = m_tokens.Find(token);
 			if (entry == null)
 			{
 				return Task.FromResult(Fail(ApiTokenFailureReasons.Unknown, null));
@@ -517,7 +321,7 @@ namespace GenOnlineService
 				return Task.FromResult(Fail(ApiTokenFailureReasons.Expired, entry));
 			}
 
-			if (!ApiTokenCache.IsOwnerActive(entry))
+			if (!m_tokens.IsOwnerActive(entry))
 			{
 				return Task.FromResult(Fail(ApiTokenFailureReasons.OwnerInactive, entry));
 			}
@@ -542,13 +346,13 @@ namespace GenOnlineService
 				new Claim(OwnerIDClaim, entry.OwnerID.ToString(CultureInfo.InvariantCulture))
 			};
 
-			foreach (string permission in ApiTokenCache.EffectivePermissions(entry))
+			foreach (string permission in m_tokens.EffectivePermissions(entry))
 			{
 				claims.Add(new Claim(TokenPrincipal.PermissionClaim, permission));
 			}
 
 			string ip = remote?.ToString() ?? String.Empty;
-			ApiTokenCache.RecordUse(entry.ID, ip);
+			m_tokens.RecordUse(entry.ID, ip);
 			AppMetrics.RecordApiTokenRequest(entry.OwnerLabel);
 
 			var identity = new ClaimsIdentity(claims, TokenPrincipal.AuthenticationType);

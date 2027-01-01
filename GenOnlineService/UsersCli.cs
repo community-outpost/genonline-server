@@ -123,8 +123,10 @@ namespace GenOnlineService
 		private static readonly AccessControl s_access = new AccessControl(s_revocation, s_gameSessions, s_users, s_sessions);
 		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
+		private static readonly ApiTokenCache s_tokenCache = new ApiTokenCache(new Rest.TokenRepository(), new Rest.IntegrationRepository());
+
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), s_audit, s_users, new Names.DisplayNameRepository(),
-			new Rest.TokenService(new ConfiguredDbContextFactory(), s_audit, new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository()), s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository()),
+			new Rest.TokenService(new ConfiguredDbContextFactory(), s_audit, new Rest.TokenRepository(), new Rest.IntegrationRepository(), new RoleRepository(), s_tokenCache), s_tokenCache, s_revocation, s_access, new CaseMediaRepository(new AntiCheatRepository()),
 			new AccountDataDeletion(new ChatRepository(), new ReportRepository(), new FeedbackRepository(), s_groups, new GroupChanges(s_groups), new MatchEventRepository(), new ConnectionReportRepository(s_audit)), new MatchRepository(),
 			new StaffRoleReload(new RoleRepository(), new Realtime.RealtimeRoleNotices(s_sessions, new Names.LiveNames(s_sessions, new Names.DisplayNameRepository()), s_groups, new Realtime.StaffGroupLinks(), NullLogger<Realtime.RealtimeRoleNotices>.Instance), NullLogger<StaffRoleReload>.Instance), new DeviceRepository(new AntiCheatRepository()));
 

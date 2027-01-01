@@ -88,7 +88,7 @@ public class StaffRolesCookieTests
 			ExpiresAt = DateTime.UtcNow.AddDays(1)
 		});
 		await db.SaveChangesAsync();
-		await ApiTokenCache.Reload(db);
+		await ProbeServices.TokenCache.Reload(db);
 		return new Dictionary<string, string> { ["Authorization"] = "Bearer " + token };
 	}
 

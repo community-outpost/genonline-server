@@ -71,6 +71,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton<System.Diagnostics.DiagnosticSource>(diagnostics);
 		services.AddSingleton<IDbContextFactory<AppDbContext>>(new ProbeFactory(probe));
 		services.AddSingleton(configuration);
+		services.AddSingleton(ProbeServices.TokenCache);
 		services.AddIntegrations();
 		services.AddAccountSupport();
 		configure?.Invoke(services);
@@ -201,6 +202,7 @@ internal static class ProbeServices
 	public static readonly GameSessions GameSessions = new(null);
 	public static readonly ClientRegistry Clients = new(null); // knows no client
 	public static readonly AuditRepository Audit = new();
+	public static readonly ApiTokenCache TokenCache = new(new TokenRepository(), new IntegrationRepository());
 	public static readonly SanctionRepository SanctionRows = new(new SanctionEvidenceRepository());
 	public static readonly GenOnlineService.Names.DisplayNameRepository NameRows = new();
 	public static readonly SocialRepository SocialRows = new();
@@ -334,7 +336,7 @@ internal static class ProbeServices
 		return (clans, new GroupService(factory, Audit, LiveNames, rows, GroupChanges, social, textRules, clans, staffGroups, locks, notices), staffGroups);
 	}
 
-	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), Audit, new TokenRepository(), new IntegrationRepository(), RoleRows);
+	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), Audit, new TokenRepository(), new IntegrationRepository(), RoleRows, TokenCache);
 
-	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), Audit, UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, Clients), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
+	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), Audit, UserRows, new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), TokenCache, new SessionRevocation(null, ProbeServices.GameSessions, ProbeServices.Control, Clients), ProbeServices.Access, CaseMediaRows, DataDeletion, new MatchRepository(), Roles, DeviceRows);
 }

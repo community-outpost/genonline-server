@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
 	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
-	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry)
+	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -353,7 +353,7 @@ namespace GenOnlineService.Rest
 		public async Task ReloadTokensAndClients()
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
-			await ApiTokenCache.Reload(db);
+			await tokenCache.Reload(db);
 			await registry.Reload(db);
 		}
 	}
