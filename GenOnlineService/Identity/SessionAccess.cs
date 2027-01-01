@@ -42,9 +42,6 @@ namespace GenOnlineService.Identity
 	// Who may not sign in, play or chat, as this copy last read it
 	public sealed class AccessControl(SessionRevocation revocation, GameSessions gameSessions, UserRepository users, SessionRegistry sessions)
 	{
-		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
-		public static AccessControl Shared { get; set; } = new(new SessionRevocation(null, GameSessions.Shared), GameSessions.Shared, new UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository())), SessionRegistry.Shared);
-
 		private static readonly ILogger s_log = AppLog.For(typeof(AccessControl));
 
 		private volatile Dictionary<Int64, string> m_inactive = new();
@@ -305,9 +302,6 @@ namespace GenOnlineService.Identity
 	// memory is this copy's cache, refreshed by the upgrade, so later hub and lobby checks need no database call
 	public sealed class GameSessions(IDbContextFactory<AppDbContext>? dbFactory)
 	{
-		// shortcut: the running service's instance for the callers that are still static, deleted with the last of them
-		public static GameSessions Shared { get; set; } = new(null);
-
 		private static readonly ILogger s_log = AppLog.For(typeof(GameSessions));
 		private readonly ConcurrentDictionary<(Int64, EUserSessionType), GameSessionRegistration> m_sessions = new();
 
@@ -385,7 +379,7 @@ namespace GenOnlineService.Identity
 	}
 
 	// scopes is null only outside the running service, which has no live sessions to end
-	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions)
+	public sealed class SessionRevocation(IServiceScopeFactory? scopes, GameSessions gameSessions, Realtime.RealtimeControl control)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SessionRevocation));
 
@@ -405,7 +399,7 @@ namespace GenOnlineService.Identity
 			// a ban is announced before the revocation, which would otherwise close the game connections with auth.revoked first
 			if (ban != null)
 			{
-				await ModerationManager.DisconnectUser(userID, EModerationAction.Ban, ban.Reason, ban.ExpiresAt);
+				await ModerationManager.DisconnectUser(control, userID, EModerationAction.Ban, ban.Reason, ban.ExpiresAt);
 			}
 
 			try
@@ -463,9 +457,9 @@ namespace GenOnlineService.Identity
 			return revoked.Count;
 		}
 
-		public static Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
+		public Task CloseRealtime(Int64 userID, EUserSessionType? onlySessionType, GenOnlineService.Contracts.ModerationNoticeEvent? notice = null)
 		{
-			return Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForUser(userID, AuthRevokedCode, allowReconnect: false, notice, onlySessionType));
+			return control.RequestClose(Realtime.CloseRequest.ForUser(userID, AuthRevokedCode, allowReconnect: false, notice, onlySessionType));
 		}
 	}
 

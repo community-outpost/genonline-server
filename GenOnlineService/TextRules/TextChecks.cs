@@ -231,7 +231,7 @@ namespace GenOnlineService.TextRules
 		}
 	}
 
-	// The refusals of the text rules, and the current rules for callers that take no services yet
+	// The refusals of the text rules
 	public static class TextChecks
 	{
 		public const string ChatBlocked = "chat.blocked";
@@ -240,14 +240,9 @@ namespace GenOnlineService.TextRules
 
 		public const string SeedVersionKey = "text_rules.seed_version";
 
-		// shortcut: the clan and name rules are still static, their services take TextRuleService in phase 9
-		public static TextRuleSet Current => TextRuleService.Shared?.Current ?? TextRuleService.Defaults;
-
 		public static TextTermInfo Info(TextRuleTerm t) => new TextTermInfo(t.ID, t.Term, t.Language, t.Category, t.Severity, t.Match, false, t.Level ?? TextLevels.OfCategory(t.Category), t.Source);
 
 		public static TextTermInfo Info(TextRuleException e) => new TextTermInfo(e.ID, e.Term, e.Language, String.Empty, String.Empty, TextMatchModes.Anywhere, true);
-
-		public static Failure? NameRefusal(string name, Int64 userID = 0) => Current.NameRefusal(name, userID);
 
 		public const string OtherCategory = "other";
 		public const string ExtremeCategory = "extreme";

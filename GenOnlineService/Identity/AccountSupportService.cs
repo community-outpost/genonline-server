@@ -324,11 +324,13 @@ namespace GenOnlineService.Identity
 				.AddSessionAccess();
 		}
 
-		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three
+		// Token authentication and the OpenIddict core add these too, and a host may have only one of the three.
+		// The session registry comes from the host
 		public static IServiceCollection AddSessionAccess(this IServiceCollection services)
 		{
 			UserWiring.AddUsers(services);
 			services.TryAddSingleton<GameSessions>();
+			services.TryAddSingleton<Realtime.RealtimeControl>();
 			services.TryAddSingleton<SessionRevocation>();
 			services.TryAddSingleton<SignInRevocation>();
 			services.TryAddSingleton<AccessControl>();

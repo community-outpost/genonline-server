@@ -62,7 +62,7 @@ public class AgreementGateTests
 
 	internal static IDisposable Connected(long userID, string name, SessionRegistry? registry = null)
 	{
-		registry ??= SessionRegistry.Shared;
+		registry ??= ProbeServices.Sessions;
 		var shared = (ConcurrentDictionary<long, SharedUserData>)typeof(SessionRegistry).GetField("m_dictSharedUserData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(registry)!;
 		var social = new UserSocialContainer { Friends = new HashSet<long>(), PendingRequests = new HashSet<long>(), Blocked = new HashSet<long>() };
 		shared[userID] = new SharedUserData(userID, social, name, 1, new PlayerStats(userID, 1500, 0, 1500));

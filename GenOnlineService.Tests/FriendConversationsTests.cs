@@ -24,5 +24,14 @@ namespace GenOnlineService.Tests
 			Assert.Equal(Since.AddDays(1), entry.Info.Since);
 			Assert.Equal(3, entry.Info.Peer!.Id);
 		}
+
+		[Fact]
+		public void TheAuthorOfTheNewestDirectMessageIsLookedUpToo()
+		{
+			const long me = 1;
+			Database.DirectConversation[] direct = [new(2, 0, new ChatMessage { SenderID = me }), new(3, 1, new ChatMessage { SenderID = 3 })];
+
+			Assert.Equal([me, 2, 3], RealtimeHub.PeopleOf(direct).Distinct().Order());
+		}
 	}
 }

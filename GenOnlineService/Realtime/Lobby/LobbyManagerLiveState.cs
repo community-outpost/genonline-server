@@ -32,13 +32,11 @@ namespace GenOnlineService
 		private readonly LobbyRecords m_records;
 		internal LobbyRecords Records => m_records;
 
-		private Lobby(SessionRegistry sessions, ILobbyClients clients, LobbyRecords? records = null)
+		private Lobby(SessionRegistry sessions, ILobbyClients clients, LobbyRecords records)
 		{
 			m_sessions = sessions;
 			m_clients = clients;
-			// shortcut: a lobby that never writes (seats of another copy, the tests) gets no database, drop the default when they pass theirs
-			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository())), new Names.DisplayNameRepository(), new SocialRepository(), new SocialSets(sessions, new SocialRepository(), null), null!,
-				new Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()));
+			m_records = records;
 			GameClientOf = ClientOf;
 		}
 

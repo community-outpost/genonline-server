@@ -20,7 +20,7 @@ public class UndercoverTests
 			Assert.Empty(RealtimeMembers.Of(9_100_001, "A", null, 1).Badges);
 			Assert.Null(RealtimeMembers.DisplayTagsOf(9_100_001).Clan);
 			// Ready sends the own member through the same builder
-			Assert.Null(RealtimeMembers.Of(9_100_001).Clan);
+			Assert.Null(RealtimeMembers.Of(ProbeServices.Sessions, 9_100_001).Clan);
 		}
 		finally
 		{

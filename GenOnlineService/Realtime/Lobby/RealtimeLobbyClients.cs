@@ -31,7 +31,7 @@ namespace GenOnlineService.Realtime
 			m_presence = presence;
 		}
 
-		public IRealtimeClient Of(UserSession? session) => RealtimeOut.Session(session);
+		public IRealtimeClient Of(UserSession? session) => RealtimeOut.Session(m_sessions, session);
 
 		public IRealtimeClient Game(long userID) => RealtimeOut.UserGame(userID);
 

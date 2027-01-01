@@ -239,8 +239,8 @@ public class AccountSupportTests
 		(AdminBrowser game, User player) = await GamePlayerAsync(probe, "Runner");
 		(string access, string refresh) = await SignedInGame(game);
 		// the lobby cleanup still finds its manager on the process-wide registry; this collection runs alone
-		LobbyManager previousLobbies = SessionRegistry.Shared.Lobbies;
-		SessionRegistry.Shared.Lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		LobbyManager previousLobbies = ProbeServices.Sessions.Lobbies;
+		ProbeServices.Sessions.Lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		try
 		{
 			Assert.Equal(200, await RegisterSession(game, access));
@@ -263,7 +263,7 @@ public class AccountSupportTests
 		}
 		finally
 		{
-			SessionRegistry.Shared.Lobbies = previousLobbies;
+			ProbeServices.Sessions.Lobbies = previousLobbies;
 		}
 	}
 

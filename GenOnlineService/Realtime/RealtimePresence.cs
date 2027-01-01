@@ -133,6 +133,8 @@ namespace GenOnlineService.Realtime
 			services.TryAddSingleton<SocialSets>();
 			services.TryAddSingleton<RealtimePresence>();
 			services.TryAddSingleton<RoomMembers>();
+			services.TryAddSingleton<Names.DisplayNameRepository>();
+			services.TryAddSingleton<Names.LiveNames>();
 			services.TryAddSingleton<Names.INameNotices, RealtimeNameNotices>();
 			return services;
 		}

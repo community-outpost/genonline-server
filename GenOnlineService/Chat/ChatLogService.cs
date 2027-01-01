@@ -30,6 +30,7 @@ namespace GenOnlineService.Rest
 	public sealed class ChatLogService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly ChatLogRepository m_logs;
 		private readonly ChatRepository m_messages;
 		private readonly ReportRepository m_reports;
@@ -39,9 +40,10 @@ namespace GenOnlineService.Rest
 		private readonly LobbyManager? m_lobbies;
 
 		// without a lobby manager a recent lobby is listed without its name
-		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, MatchRepository matches, ChatTranslation translation, LobbyManager? lobbies = null)
+		public ChatLogService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, ChatLogRepository logs, ChatRepository messages, ReportRepository reports, RoomRepository rooms, MatchRepository matches, ChatTranslation translation, LobbyManager? lobbies = null)
 		{
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_logs = logs;
 			m_messages = messages;
 			m_reports = reports;
@@ -98,7 +100,7 @@ namespace GenOnlineService.Rest
 				{
 					// shortcut: more than LiveBatch lines inside LiveLookBack can hide newer lines until the window passes, page the poll if chat grows that busy
 					rows = (await m_logs.GetLogAfter(db, filter.Kind, filter.ConversationID, filter.UserID, start, first ? null : now - StaffChatLogs.LiveLookBack, StaffChatLogs.LiveBatch, cancellationToken)).Where(r => !sent.ContainsKey(r.ID)).ToList();
-					names = rows.Count == 0 ? [] : await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
+					names = rows.Count == 0 ? [] : await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 				}
 				first = false;
 				foreach (ChatMessage row in rows)
@@ -130,7 +132,7 @@ namespace GenOnlineService.Rest
 			List<ChatMessage> rows = await m_logs.GetLog(db, filter.Kind, filter.ConversationID, filter.UserID, filter.From, filter.To, filter.BeforeID, filter.Limit, cancellationToken);
 			await Database.Moderation.AddAuditEntry(db, actor, ModerationActions.ChatLogView, AuditTargetKinds.Investigation, null, null, StaffChatLogs.AuditDetails(filter));
 
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.SenderID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 			return new PortalChatLogPage { Messages = rows.Select(r => StaffChatLogs.LineOf(r, names)).ToList() };
 		}
 
@@ -177,7 +179,7 @@ namespace GenOnlineService.Rest
 				}
 			}
 
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, [row.SenderID]);
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, [row.SenderID]);
 			return (StaffChatLogs.LineOf(row, names), null);
 		}
 
@@ -210,7 +212,7 @@ namespace GenOnlineService.Rest
 			List<(string Name, string Map, long? Host)> about = recent.Select(c => c.Kind == ChatMessageKinds.Match
 				? matches.GetValueOrDefault(c.ID, ("", "", null))
 				: m_lobbies?.GetLobby(c.ID) is Lobby lobby ? (lobby.Name, lobby.MapName, (long?)lobby.Owner) : ("", "", null)).ToList();
-			Dictionary<long, (string Name, int Tag)> hosts = await RealtimeHub.NamesAsync(db, about.Where(a => a.Host > 0).Select(a => a.Host!.Value));
+			Dictionary<long, (string Name, int Tag)> hosts = await m_liveNames.OfAsync(db, about.Where(a => a.Host > 0).Select(a => a.Host!.Value));
 
 			string? Detail((string Name, string Map, long? Host) a)
 			{

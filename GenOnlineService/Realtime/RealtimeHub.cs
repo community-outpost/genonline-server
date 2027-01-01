@@ -40,6 +40,7 @@ namespace GenOnlineService.Realtime
 		internal const string ConnectionItem = "realtime.connection";
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly LobbyManager m_lobbyManager;
 		private readonly IAuthorizationService m_authorization;
 		private readonly IOpenIddictAuthorizationManager m_signIns;
@@ -66,7 +67,7 @@ namespace GenOnlineService.Realtime
 		private readonly RoomMembers m_members;
 		private readonly Names.INameNotices m_nameNotices;
 
-		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices)
+		public RealtimeHub(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, LobbyManager lobbyManager, IAuthorizationService authorization, IOpenIddictAuthorizationManager signIns, ILogger<RealtimeHub> log, EpicSanctionsClient sanctions, SessionRegistry sessions, MatchmakingQueue matchmaking, GameSessions gameSessions, SignInRevocation endedSignIns, SocialService social, TextRules.TextRuleService textRules, ChatSending sending, Rooms.RoomService rooms, ChatRepository chat, GroupRepository groups, GroupService groupRules, SanctionService playerSanctions, SanctionRepository sanctionRows, Identity.UserRepository users, Names.DisplayNameRepository names, SocialRepository socialRows, AntiCheatRepository antiCheat, RealtimePresence presence, RoomMembers members, Names.INameNotices nameNotices)
 		{
 			m_presence = presence;
 			m_members = members;
@@ -90,6 +91,7 @@ namespace GenOnlineService.Realtime
 			m_sessions = sessions;
 			m_matchmaking = matchmaking;
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_lobbyManager = lobbyManager;
 			m_authorization = authorization;
 			m_signIns = signIns;
@@ -245,7 +247,7 @@ namespace GenOnlineService.Realtime
 			{
 				ProtocolVersion = ProtocolVersion,
 				SessionType = RealtimeMembers.ClientOf(session.GetSessionType()),
-				User = RealtimeMembers.Of(userID),
+				User = RealtimeMembers.Of(m_sessions, userID),
 				Undercover = UndercoverDirectory.Is(userID),
 				Permissions = ReadyPermissions(userID),
 				Features = ReadyFeatures(userID),

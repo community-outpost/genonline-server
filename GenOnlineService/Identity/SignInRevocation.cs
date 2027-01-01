@@ -26,7 +26,7 @@ using OpenIddict.EntityFrameworkCore.Models;
 
 namespace GenOnlineService.Identity
 {
-	public sealed class SignInRevocation(GameSessions gameSessions)
+	public sealed class SignInRevocation(GameSessions gameSessions, RealtimeControl control)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(SignInRevocation));
 
@@ -70,7 +70,7 @@ namespace GenOnlineService.Identity
 			try
 			{
 				await gameSessions.RemoveSignInAsync(authorizationID);
-				await Realtime.RealtimeControl.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, CloseCodes.AuthRevoked));
+				await control.RequestClose(Realtime.CloseRequest.ForSignIn(authorizationID, CloseCodes.AuthRevoked));
 			}
 			catch (Exception ex)
 			{

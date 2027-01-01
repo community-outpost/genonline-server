@@ -58,10 +58,12 @@ namespace GenOnlineService.Rules
 	public sealed class RuleMatchesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 
-		public RuleMatchesController(IDbContextFactory<AppDbContext> dbFactory)
+		public RuleMatchesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames)
 		{
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 		}
 
 		[EndpointSummary("Lists the matches of the automated rules, newest first, filtered by review state, rule, player, trigger and outcome.")]
@@ -112,11 +114,11 @@ namespace GenOnlineService.Rules
 			return RestResults.Ok(new RuleMatchListResponse { Matches = await ViewsOf(db, rows) });
 		}
 
-		private static async Task<List<RuleMatchView>> ViewsOf(AppDbContext db, List<AutomatedRuleMatch> rows)
+		private async Task<List<RuleMatchView>> ViewsOf(AppDbContext db, List<AutomatedRuleMatch> rows)
 		{
 			List<long> ruleIDs = rows.Select(r => r.RuleID).Distinct().ToList();
 			Dictionary<long, string> rules = await RuleStore.NamesOf(db, ruleIDs);
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, rows.Select(r => r.UserID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, rows.Select(r => r.UserID));
 			return rows.Select(m => new RuleMatchView
 			{
 				Id = m.ID,

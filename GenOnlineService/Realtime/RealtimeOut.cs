@@ -48,13 +48,9 @@ namespace GenOnlineService.Realtime
 		private static readonly IRealtimeClient s_nullClient = NullRealtimeClient.Create();
 		private static IHubContext<RealtimeHub, IRealtimeClient>? s_hub;
 
-		// The sessions of this copy, for the static code that has no constructor to take them by; the host passes the container's registry at start
-		public static SessionRegistry Sessions { get; private set; } = SessionRegistry.Shared;
-
-		public static void Initialize(IHubContext<RealtimeHub, IRealtimeClient> hub, SessionRegistry? sessions = null)
+		public static void Initialize(IHubContext<RealtimeHub, IRealtimeClient> hub)
 		{
 			s_hub = hub;
-			Sessions = sessions ?? Sessions;
 		}
 
 		public static IRealtimeClient All => s_hub?.Clients.All ?? s_nullClient;
@@ -84,10 +80,10 @@ namespace GenOnlineService.Realtime
 			send.ContinueWith(t => s_log.LogWarning(t.Exception, "Realtime send failed"), TaskContinuationOptions.OnlyOnFaulted);
 		}
 
-		public static IRealtimeClient Session(UserSession? session)
+		public static IRealtimeClient Session(SessionRegistry sessions, UserSession? session)
 		{
 			// the lookup only decides whether the session still owns a connection, delivery goes through the group
-			if (session == null || Sessions.GetWebSocketForSession(session) == null)
+			if (session == null || sessions.GetWebSocketForSession(session) == null)
 			{
 				return s_nullClient;
 			}

@@ -123,14 +123,14 @@ namespace GenOnlineService.Rules
 		public static long? UserIDOf(string? actor) =>
 			actor != null && actor.StartsWith(UserPrefix, StringComparison.Ordinal) && Int64.TryParse(actor.AsSpan(UserPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id) ? id : null;
 
-		public static async Task<Dictionary<string, Member>> OfAsync(AppDbContext db, IEnumerable<string?> actors)
+		public static async Task<Dictionary<string, Member>> OfAsync(AppDbContext db, Names.LiveNames liveNames, IEnumerable<string?> actors)
 		{
 			Dictionary<string, long> ids = actors.Distinct().Select(a => (Actor: a, ID: UserIDOf(a))).Where(a => a.ID != null).ToDictionary(a => a.Actor!, a => a.ID!.Value, StringComparer.Ordinal);
 			if (ids.Count == 0)
 			{
 				return new Dictionary<string, Member>(StringComparer.Ordinal);
 			}
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, ids.Values.Distinct());
+			Dictionary<long, (string Name, int Tag)> names = await liveNames.OfAsync(db, ids.Values.Distinct());
 			return ids.Where(a => names.ContainsKey(a.Value)).ToDictionary(a => a.Key, a => RealtimeMembers.StaffOf(a.Value, names), StringComparer.Ordinal);
 		}
 	}
@@ -243,10 +243,12 @@ namespace GenOnlineService.Rules
 	public sealed class RulesController : ControllerBase
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 
-		public RulesController(IDbContextFactory<AppDbContext> dbFactory)
+		public RulesController(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames)
 		{
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 		}
 
 		[EndpointSummary("Lists the automated rules, or the archived ones.")]
@@ -258,7 +260,7 @@ namespace GenOnlineService.Rules
 			List<AutomatedRule> rules = await RuleStore.ListAsync(db, archived);
 			Dictionary<long, string> triggers = await TriggersOf(db, rules);
 			Dictionary<long, DateTime> lastMatches = await LastMatchesOf(db, rules.Select(r => r.ID).ToList());
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, rules.SelectMany(r => new[] { r.CreatedBy, r.UpdatedBy }));
+			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, m_liveNames, rules.SelectMany(r => new[] { r.CreatedBy, r.UpdatedBy }));
 			return RestResults.Ok(new RuleListResponse { Rules = rules.Select(r => RuleView.Of(r, triggers.GetValueOrDefault(r.ID, ""), lastMatches.TryGetValue(r.ID, out DateTime last) ? last : null, players)).ToList() });
 		}
 
@@ -282,7 +284,7 @@ namespace GenOnlineService.Rules
 			{
 				return RestResults.NotFound("version");
 			}
-			return RestResults.Ok(RuleVersionView.Of(version, document: true, await RuleActorPlayers.OfAsync(db, [version.CreatedBy])));
+			return RestResults.Ok(RuleVersionView.Of(version, document: true, await RuleActorPlayers.OfAsync(db, m_liveNames, [version.CreatedBy])));
 		}
 
 		[EndpointSummary("Creates a rule with its first version after the document validates.")]
@@ -413,7 +415,7 @@ namespace GenOnlineService.Rules
 
 			RulePreviewResult result = await RulePreview.RunAsync(environment, document, cancellationToken);
 			await Database.Moderation.AddAuditEntry(db, CallerActors.Of(User), RuleAudit.Preview, RuleAudit.TargetKind, ruleID, null, new { trigger = RuleDocuments.TriggerOf(document), scanned = result.Scanned, matched = result.Matched });
-			Dictionary<long, (string Name, int Tag)> names = await RealtimeHub.NamesAsync(db, result.Players.Select(p => p.UserID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, result.Players.Select(p => p.UserID));
 			return RestResults.Ok(new RulePreviewResponse
 			{
 				Scanned = result.Scanned,
@@ -456,14 +458,14 @@ namespace GenOnlineService.Rules
 			return cancelled.Ok ? RestResults.Ok(RuleSweepView.Of(cancelled.Data!)) : RestResults.Fail(new Failure(cancelled.Code!, cancelled.Params!));
 		}
 
-		private static async Task<IActionResult> ViewResultAsync(AppDbContext db, Result<AutomatedRule> result)
+		private async Task<IActionResult> ViewResultAsync(AppDbContext db, Result<AutomatedRule> result)
 		{
 			if (!result.Ok)
 			{
 				return RestResults.Fail(new Failure(result.Code!, result.Params!));
 			}
 			Dictionary<long, DateTime> lastMatches = await LastMatchesOf(db, [result.Data!.ID]);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, [result.Data!.CreatedBy, result.Data!.UpdatedBy]);
+			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, m_liveNames, [result.Data!.CreatedBy, result.Data!.UpdatedBy]);
 			return RestResults.Ok(RuleView.Of(result.Data!, TriggerOfVersion(db, result.Data!), lastMatches.TryGetValue(result.Data!.ID, out DateTime last) ? last : null, players));
 		}
 
@@ -490,7 +492,7 @@ namespace GenOnlineService.Rules
 			return documents.ToDictionary(d => d.RuleID, d => RuleDocuments.TriggerOf(RuleDocuments.Deserialize(d.Document)));
 		}
 
-		private static async Task<RuleDetailResponse?> DetailAsync(AppDbContext db, long id)
+		private async Task<RuleDetailResponse?> DetailAsync(AppDbContext db, long id)
 		{
 			AutomatedRule? rule = await RuleStore.GetAsync(db, id);
 			if (rule == null)
@@ -500,7 +502,7 @@ namespace GenOnlineService.Rules
 			AutomatedRuleVersion current = (await RuleStore.GetVersionAsync(db, id, rule.CurrentVersion))!;
 			RuleDocument document = RuleDocuments.Deserialize(current.Document);
 			List<AutomatedRuleVersion> versions = await RuleStore.VersionsAsync(db, id);
-			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, versions.Select(v => v.CreatedBy).Append(rule.CreatedBy).Append(rule.UpdatedBy));
+			Dictionary<string, Member> players = await RuleActorPlayers.OfAsync(db, m_liveNames, versions.Select(v => v.CreatedBy).Append(rule.CreatedBy).Append(rule.UpdatedBy));
 			return new RuleDetailResponse
 			{
 				Rule = RuleView.Of(rule, RuleDocuments.TriggerOf(document), (await LastMatchesOf(db, [id])).TryGetValue(id, out DateTime last) ? last : null, players),

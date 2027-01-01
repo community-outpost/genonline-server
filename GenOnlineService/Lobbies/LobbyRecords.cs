@@ -31,7 +31,8 @@ namespace GenOnlineService
 		private readonly AntiCheatRepository m_antiCheat;
 		private readonly MatchIdGenerator m_matchIds;
 
-		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files)
+		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files, AccessControl access,
+			Func<IEnumerable<Rest.ILinkedAccountProvider>> linkedAccounts)
 		{
 			m_dbFactory = dbFactory;
 			m_matches = matches;
@@ -42,6 +43,8 @@ namespace GenOnlineService
 			Social = social;
 			Sets = sets;
 			Files = files;
+			Access = access;
+			LinkedAccounts = linkedAccounts;
 		}
 
 		internal UserRepository Users { get; }
@@ -49,6 +52,10 @@ namespace GenOnlineService
 		internal SocialRepository Social { get; }
 		internal SocialSets Sets { get; }
 		internal Service.MatchFileService Files { get; }
+		internal AccessControl Access { get; }
+
+		// Asked for on use, because a provider needs the lobby manager, which needs these records
+		internal Func<IEnumerable<Rest.ILinkedAccountProvider>> LinkedAccounts { get; }
 
 		// Gives the lobby the id of the stored match, a failed write is logged and leaves it as it was
 		internal async Task StartMatchAsync(Lobby lobby)

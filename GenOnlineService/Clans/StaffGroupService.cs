@@ -27,15 +27,17 @@ namespace GenOnlineService
 	public sealed class StaffGroupService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
 		private readonly GroupChanges m_changes;
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
+		public StaffGroupService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, Names.DisplayNameRepository names, GroupLocks locks, IGroupNotices notices)
 		{
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_groups = groups;
 			m_changes = changes;
 			m_names = names;
@@ -76,7 +78,7 @@ namespace GenOnlineService
 
 				group = await m_changes.CreateStaffGroup(db, caller.Me, request.Name, roles, userIds);
 				m_notices.RolesLinked(group.Group.ID, roles);
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupCreate, group.Group.ID, new { kind = "staff", name = request.Name, roles, user_ids = userIds });
 			}
 
@@ -124,7 +126,7 @@ namespace GenOnlineService
 				await m_changes.SetRoles(db, groupID, roles);
 				m_notices.RolesLinked(groupID, roles);
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { roles = new { before = before.LinkedRoles, after = group.LinkedRoles } });
 			}
 			finally
@@ -186,7 +188,7 @@ namespace GenOnlineService
 				before = current;
 				await m_groups.AddGroupMembers(db, groupID, added);
 				group = (await m_groups.GetGroup(db, groupID))!;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupMemberAdd, groupID, new { user_ids = added, via = "staff" });
 			}
 			finally

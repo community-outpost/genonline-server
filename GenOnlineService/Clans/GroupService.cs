@@ -38,6 +38,7 @@ namespace GenOnlineService
 	public sealed class GroupService
 	{
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Names.LiveNames m_liveNames;
 		private readonly GroupRepository m_groups;
 		private readonly GroupChanges m_changes;
 		private readonly SocialRepository m_social;
@@ -47,9 +48,10 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public GroupService(IDbContextFactory<AppDbContext> dbFactory, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
+		public GroupService(IDbContextFactory<AppDbContext> dbFactory, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
 		{
 			m_dbFactory = dbFactory;
+			m_liveNames = liveNames;
 			m_groups = groups;
 			m_changes = changes;
 			m_social = social;
@@ -97,7 +99,7 @@ namespace GenOnlineService
 				}
 
 				group = await m_changes.CreateGroup(db, me, request.Name, invited);
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 			}
 
 			await m_notices.CreatedAsync(group.MemberIDs, group, names);
@@ -160,7 +162,7 @@ namespace GenOnlineService
 
 				await m_groups.AddGroupMembers(db, groupID, added);
 				group = await m_groups.GetGroup(db, groupID) ?? current;
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 			}
 			finally
 			{
@@ -208,7 +210,7 @@ namespace GenOnlineService
 					invitees = await m_groups.InviteTargets(db, groupID);
 				}
 				remaining = (await m_changes.LeaveGroup(db, groupID, userID)).Remaining;
-				names = remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await RealtimeHub.NamesAsync(db, remaining.MemberIDs);
+				names = remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await m_liveNames.OfAsync(db, remaining.MemberIDs);
 
 				if (kind != GroupKind.Chat)
 				{
@@ -316,7 +318,7 @@ namespace GenOnlineService
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
-				names = await RealtimeHub.NamesAsync(db, group.MemberIDs);
+				names = await m_liveNames.OfAsync(db, group.MemberIDs);
 				if (group.Group.Kind != GroupKind.Chat)
 				{
 					await GroupAudit.LogAsync(db, caller.Actor, ModerationActions.GroupUpdate, groupID, new { name = request.Name.Value });
@@ -356,7 +358,7 @@ namespace GenOnlineService
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
-				names = result.Remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await RealtimeHub.NamesAsync(db, result.Remaining.MemberIDs);
+				names = result.Remaining == null ? new Dictionary<long, (string Name, int Tag)>() : await m_liveNames.OfAsync(db, result.Remaining.MemberIDs);
 
 				if (kind != GroupKind.Chat)
 				{

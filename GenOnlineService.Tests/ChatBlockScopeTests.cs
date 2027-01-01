@@ -29,7 +29,7 @@ public class ChatBlockScopeTests
 	[InlineData("kkk", "slur")]
 	public void DisplayNameRefusalsKeepTheirCategory(string name, string category)
 	{
-		Failure refusal = TextChecks.NameRefusal(name)!.Value;
+		Failure refusal = TextRuleService.Defaults.NameRefusal(name)!.Value;
 		Assert.Equal(ErrorCodes.NameReserved, refusal.Code);
 		Assert.Equal("{\"category\":\"" + category + "\"}", Json(refusal.Params));
 	}
@@ -40,7 +40,7 @@ public class ChatBlockScopeTests
 	[InlineData("kkk lobby", "slur")]
 	public void LobbyNameRefusalsKeepTheirCategory(string name, string category)
 	{
-		Failure refusal = TextChecks.Current.LobbyNameRefusal(name)!.Value;
+		Failure refusal = TextRuleService.Defaults.LobbyNameRefusal(name)!.Value;
 		Assert.Equal(ErrorCodes.NameReserved, refusal.Code);
 		Assert.Equal("{\"category\":\"" + category + "\"}", Json(refusal.Params));
 	}
@@ -48,8 +48,8 @@ public class ChatBlockScopeTests
 	[Fact]
 	public void FlagWordsStillRefuseDisplayNamesAndNotLobbyNames()
 	{
-		Assert.NotNull(TextChecks.NameRefusal("shitlord"));
-		Assert.Null(TextChecks.Current.LobbyNameRefusal("shit lobby"));
+		Assert.NotNull(TextRuleService.Defaults.NameRefusal("shitlord"));
+		Assert.Null(TextRuleService.Defaults.LobbyNameRefusal("shit lobby"));
 	}
 
 	// Chat
@@ -60,13 +60,13 @@ public class ChatBlockScopeTests
 	[InlineData("cunt")]
 	public void SexualAndProfanityBlockWordsNoLongerRefuseChat(string text)
 	{
-		Assert.Null(TextChecks.Current.ChatRefusal(text));
+		Assert.Null(TextRuleService.Defaults.ChatRefusal(text));
 	}
 
 	[Fact]
 	public void AnExtremeBlockWordRefusesChatWithTheExtremeCategory()
 	{
-		Failure refusal = TextChecks.Current.ChatRefusal("join the kkk")!.Value;
+		Failure refusal = TextRuleService.Defaults.ChatRefusal("join the kkk")!.Value;
 		Assert.Equal(TextChecks.ChatBlocked, refusal.Code);
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
 	}
@@ -74,23 +74,23 @@ public class ChatBlockScopeTests
 	[Fact]
 	public void AnExtremeFlagWordRefusesChatToo()
 	{
-		Failure refusal = TextChecks.Current.ChatRefusal("nazi") ?? throw new Xunit.Sdk.XunitException("nazi was not refused");
+		Failure refusal = TextRuleService.Defaults.ChatRefusal("nazi") ?? throw new Xunit.Sdk.XunitException("nazi was not refused");
 		Assert.Equal(TextChecks.ChatBlocked, refusal.Code);
 		Assert.Equal("{\"category\":\"extreme\"}", Json(refusal.Params));
-		Assert.Null(TextChecks.Current.ChatRefusal("the nazis lost"));
+		Assert.Null(TextRuleService.Defaults.ChatRefusal("the nazis lost"));
 	}
 
 	[Fact]
 	public void AnExtremeFlagWordStaysInTheFilterList()
 	{
-		Assert.Contains(ChatFilterList.Of(TextChecks.Current).Terms, t => t.Text == "nazi" && t.Level == TextLevels.Extreme);
+		Assert.Contains(ChatFilterList.Of(TextRuleService.Defaults).Terms, t => t.Text == "nazi" && t.Level == TextLevels.Extreme);
 	}
 
 	[Fact]
 	public void TheRussianSlurMatchesOnlyTheWholeWord()
 	{
-		Assert.NotNull(TextChecks.Current.ChatRefusal("хохол"));
-		Assert.Null(TextChecks.Current.ChatRefusal("хохолок"));
+		Assert.NotNull(TextRuleService.Defaults.ChatRefusal("хохол"));
+		Assert.Null(TextRuleService.Defaults.ChatRefusal("хохолок"));
 	}
 
 	[Fact]

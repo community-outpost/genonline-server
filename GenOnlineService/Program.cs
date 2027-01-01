@@ -1073,11 +1073,12 @@ namespace GenOnlineService
 			builder.Services.AddSingleton(sp => new LobbyIdAllocator(sp.GetRequiredService<ILobbyIdSource>()));
 			builder.Services.AddSingleton<IMatchIdWorkerStore, MatchIdWorkerRepository>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
-			builder.Services.AddSingleton(SessionRegistry.Shared);
+			builder.Services.AddSingleton<SessionRegistry>();
 			GenOnlineService.Realtime.PresenceWiring.AddPresence(builder.Services);
 			builder.Services.AddSingleton<MatchmakingQueue>();
 			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
 			builder.Services.AddSingleton<LobbyRecords>();
+			builder.Services.AddSingleton<Func<IEnumerable<GenOnlineService.Rest.ILinkedAccountProvider>>>(sp => sp.GetServices<GenOnlineService.Rest.ILinkedAccountProvider>);
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
@@ -1324,9 +1325,6 @@ namespace GenOnlineService
 
 			var app = builder.Build();
 			ServiceLocator.Services = app.Services;
-			GameSessions.Shared = app.Services.GetRequiredService<GameSessions>();
-			AccessControl.Shared = app.Services.GetRequiredService<AccessControl>();
-			GenOnlineService.TextRules.TextRuleService.Shared = app.Services.GetRequiredService<GenOnlineService.TextRules.TextRuleService>();
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
@@ -1335,8 +1333,8 @@ namespace GenOnlineService
 			GenOnlineService.Playlists.PlaylistCatalog.CancelQueued = matchmaking.CancelQueuedAsync;
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
-			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
-			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>());
+			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>());
+			await app.Services.GetRequiredService<GenOnlineService.Realtime.RealtimeControl>().StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>());
 			// Made here so a wrong Translation setting stops the start instead of the first chat line
 			app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);

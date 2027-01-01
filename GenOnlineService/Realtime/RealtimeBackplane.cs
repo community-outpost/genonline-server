@@ -145,22 +145,22 @@ namespace GenOnlineService.Realtime
 	}
 
 	// Runs close requests on this copy and, with the Redis backplane, publishes them so every other copy closes its own matching sessions
-	public static class RealtimeControl
+	public sealed class RealtimeControl(SessionRegistry sessions)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(RealtimeControl));
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
 		private static readonly string s_copyID = GenOnlineService.Failover.CopyIdentity.ID;
 		private static readonly RedisChannel s_closeChannel = RedisChannel.Literal("realtime.close");
 		private static readonly RedisChannel s_ackChannel = RedisChannel.Literal("realtime.close.ack");
-		private static readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> s_pendingAcks = new(StringComparer.Ordinal);
+		private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> m_pendingAcks = new(StringComparer.Ordinal);
 
 		private static readonly TimeSpan s_ackTimeout = TimeSpan.FromSeconds(2);
 
-		private static ISubscriber? s_subscriber;
+		private ISubscriber? m_subscriber;
 
-		public static bool IsShared => Volatile.Read(ref s_subscriber) != null;
+		public bool IsShared => Volatile.Read(ref m_subscriber) != null;
 
-		public static async Task StartAsync(RealtimeBackplaneSettings settings, SocialSets sets)
+		public async Task StartAsync(RealtimeBackplaneSettings settings, SocialSets sets)
 		{
 			if (!settings.UsesRedis)
 			{
@@ -182,7 +182,7 @@ namespace GenOnlineService.Realtime
 			requests.OnMessage(message => HandleRequestAsync(message.Message));
 			await subscriber.SubscribeAsync(s_ackChannel, (_, value) =>
 			{
-				if (s_pendingAcks.TryRemove(value.ToString(), out TaskCompletionSource<bool>? pending))
+				if (m_pendingAcks.TryRemove(value.ToString(), out TaskCompletionSource<bool>? pending))
 				{
 					pending.TrySetResult(true);
 				}
@@ -192,16 +192,16 @@ namespace GenOnlineService.Realtime
 			await sets.StartAsync(subscriber);
 			await GenOnlineService.Catalog.CatalogSignals.StartAsync(subscriber);
 
-			Volatile.Write(ref s_subscriber, subscriber);
+			Volatile.Write(ref m_subscriber, subscriber);
 			s_log.LogInformation("Realtime backplane redis started on copy {CopyId}", s_copyID);
 		}
 
 		// Closes the matching sessions here first, keeping the single copy order, then on every other copy; true when a copy had one
-		public static async Task<bool> RequestClose(CloseRequest request, bool confirmRemote = false)
+		public async Task<bool> RequestClose(CloseRequest request, bool confirmRemote = false)
 		{
 			bool closedHere = await CloseLocalAsync(request) > 0;
 
-			ISubscriber? subscriber = Volatile.Read(ref s_subscriber);
+			ISubscriber? subscriber = Volatile.Read(ref m_subscriber);
 			if (subscriber == null)
 			{
 				return closedHere;
@@ -214,7 +214,7 @@ namespace GenOnlineService.Realtime
 			if (wait)
 			{
 				ack = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-				s_pendingAcks[published.Id] = ack;
+				m_pendingAcks[published.Id] = ack;
 			}
 
 			try
@@ -235,19 +235,19 @@ namespace GenOnlineService.Realtime
 			}
 			finally
 			{
-				s_pendingAcks.TryRemove(published.Id, out _);
+				m_pendingAcks.TryRemove(published.Id, out _);
 			}
 		}
 
-		private static Task<int> CloseLocalAsync(CloseRequest request)
+		private Task<int> CloseLocalAsync(CloseRequest request)
 		{
 			return request.AuthorizationId != null
-				? RealtimeOut.Sessions.DisconnectSignIn(request.AuthorizationId, request.Code)
-				: RealtimeOut.Sessions.DisconnectUser(request.UserId, request.Code, request.AllowReconnect, request.Notice, request.SessionType);
+				? sessions.DisconnectSignIn(request.AuthorizationId, request.Code)
+				: sessions.DisconnectUser(request.UserId, request.Code, request.AllowReconnect, request.Notice, request.SessionType);
 		}
 
 		// Requests arrive in publish order and run one at a time
-		private static async Task HandleRequestAsync(RedisValue payload)
+		private async Task HandleRequestAsync(RedisValue payload)
 		{
 			try
 			{
@@ -258,7 +258,7 @@ namespace GenOnlineService.Realtime
 				}
 
 				int closed = await CloseLocalAsync(request);
-				ISubscriber? subscriber = Volatile.Read(ref s_subscriber);
+				ISubscriber? subscriber = Volatile.Read(ref m_subscriber);
 				if (closed > 0 && request.WantsAck && subscriber != null)
 				{
 					await subscriber.PublishAsync(s_ackChannel, request.Id);

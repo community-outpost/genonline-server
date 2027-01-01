@@ -114,7 +114,7 @@ namespace GenOnlineService.Realtime
 				page = await m_chat.GetDirectHistory(db, me, targetID, before, request.Limit);
 			}
 
-			Dictionary<long, (string Name, int Tag)> names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
+			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, page.Messages.Select(m => m.SenderID));
 			await SendStoredTranslationsAsync(request.ChannelId, page.Messages);
 			return Result.Success(new HistoryData { Messages = page.Messages.Select(m => ToWire(m, me, names)).ToArray(), HasMore = page.HasMore });
 		}
@@ -160,7 +160,7 @@ namespace GenOnlineService.Realtime
 			{
 				HashSet<long> blocked = await m_socialRows.BlockedEitherWay(db, me);
 				page = await m_chat.GetChannelHistory(db, channelID, null, HistorySize, blocked);
-				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
+				names = await m_liveNames.OfAsync(db, page.Messages.Select(m => m.SenderID));
 			}
 
 			await SendHistoryEventsAsync(Database.Chat.ChannelConversationKey(channelID), page, names);
@@ -175,7 +175,7 @@ namespace GenOnlineService.Realtime
 			{
 				HashSet<long> blocked = await m_socialRows.BlockedEitherWay(db, me);
 				page = await m_chat.GetLobbyHistory(db, lobby.LobbyID, lobby.TimeCreated, null, LobbyHistorySize, blocked);
-				names = await NamesAsync(db, page.Messages.Select(m => m.SenderID));
+				names = await m_liveNames.OfAsync(db, page.Messages.Select(m => m.SenderID));
 			}
 
 			await SendHistoryEventsAsync(RealtimeGroups.Lobby(lobby.LobbyID), page, names);
@@ -251,12 +251,12 @@ namespace GenOnlineService.Realtime
 				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
 				invites = await m_groups.GetInvitesOf(db, me, DateTime.UtcNow);
 
-				IEnumerable<long> people = direct.Select(c => c.OtherUserID)
+				IEnumerable<long> people = PeopleOf(direct)
 					.Concat(friendsSince.Keys)
 					.Concat(groups.SelectMany(g => g.MemberIDs))
 					.Concat(invites.Select(i => i.Invite.InvitedBy))
 					.Concat(groupConversations.Where(c => c.Last != null).Select(c => c.Last!.SenderID));
-				names = await NamesAsync(db, people);
+				names = await m_liveNames.OfAsync(db, people);
 			}
 
 			// users without a row no longer exist and are left out
@@ -285,6 +285,9 @@ namespace GenOnlineService.Realtime
 				await Clients.Caller.Conversations(part);
 			}
 		}
+
+		// The newest message may be my own, and its author needs a name too
+		internal static IEnumerable<long> PeopleOf(IEnumerable<Database.DirectConversation> direct) => direct.SelectMany(c => new[] { c.OtherUserID, c.Last.SenderID });
 
 		// A friend without a listed conversation gets an empty one dated by the start of the friendship, so every friend appears in Conversations
 		internal static IEnumerable<(DateTime Activity, ConversationInfo Info)> EmptyFriendConversations(IReadOnlyDictionary<long, DateTime> friendsSince, IReadOnlySet<long> listed, IReadOnlySet<long> blocked, IReadOnlyDictionary<long, (string Name, int Tag)> names)
@@ -340,37 +343,6 @@ namespace GenOnlineService.Realtime
 			InvitedBy = RealtimeMembers.Of(invite.InvitedBy, names),
 			ExpiresAt = invite.ExpiresAt
 		};
-
-		// shortcut: one stateless repository for NamesAsync, which is static for its callers and reads the live sessions; both go once those callers take a service
-		private static readonly Names.DisplayNameRepository s_nameRows = new();
-
-		// Live names of online users, stored names of the others
-		internal static async Task<Dictionary<long, (string Name, int Tag)>> NamesAsync(AppDbContext db, IEnumerable<long> userIDs)
-		{
-			Dictionary<long, (string Name, int Tag)> names = new();
-			List<long> offline = new();
-			foreach (long userID in userIDs.Distinct())
-			{
-				SharedUserData? live = RealtimeOut.Sessions.GetSharedDataForUser(userID);
-				if (live != null)
-				{
-					names[userID] = (live.m_strDisplayName, live.m_NameTag);
-				}
-				else
-				{
-					offline.Add(userID);
-				}
-			}
-
-			if (offline.Count > 0)
-			{
-				foreach ((long userID, (string Name, int Tag) name) in await s_nameRows.GetBulk(db, offline))
-				{
-					names[userID] = name;
-				}
-			}
-			return names;
-		}
 
 		// A stored row as the viewer sees it, a deleted row becomes a tombstone without author and content
 		internal static Message ToWire(ChatMessage row, Int64 viewer, IReadOnlyDictionary<long, (string Name, int Tag)> names)

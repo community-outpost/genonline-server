@@ -263,9 +263,9 @@ public class SanctionWarningProbeTests
 		Assert.Null(await ProbeServices.SanctionRows.GetActivePlayBan(db, player));
 		Assert.Null(await ProbeServices.SanctionRows.GetActiveMute(db, player));
 		Assert.Empty(await ProbeServices.SanctionRows.GetSanctions(db, player, activeOnly: true));
-		await AccessControl.Shared.Reload(db);
-		Assert.Null(AccessControl.Shared.GetMute(player));
-		Assert.Null(AccessControl.Shared.GetPlayBan(player));
+		await ProbeServices.Access.Reload(db);
+		Assert.Null(ProbeServices.Access.GetMute(player));
+		Assert.Null(ProbeServices.Access.GetPlayBan(player));
 
 		// a later mute is not refused as already active
 		Result<CreateSanctionResponse> mute = await ProbeServices.Sanctions(new OneContextFactory(probe)).ApplyAsync(SanctionActions.ApiActorOf(moderator), player, SanctionType.Mute, 3600, "spam");

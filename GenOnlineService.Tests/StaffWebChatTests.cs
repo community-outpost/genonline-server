@@ -393,11 +393,11 @@ public class PortalWebChatFeedTests
 	public void SuspectedPhrasesAreWholeWordsAndTheirMarksFitTheText()
 	{
 		string text = "I  will   kill you, idiot";
-		IReadOnlyList<PortalWebChatHit> hits = StaffChatHits.Of(text);
+		IReadOnlyList<PortalWebChatHit> hits = StaffChatHits.Of(text, GenOnlineService.TextRules.TextRuleService.Defaults);
 		Assert.Contains(hits, h => h.Kind == PortalWebChatHit.Suspected && h.Category == "threat" && text[h.Start..h.End] == "I  will   kill you");
 		Assert.Contains(hits, h => text[h.Start..h.End] == "idiot");
-		Assert.DoesNotContain(StaffChatHits.Of("a spicy flag, skys above"), h => h.Kind == PortalWebChatHit.Suspected);
-		Assert.Empty(StaffChatHits.Of(null));
+		Assert.DoesNotContain(StaffChatHits.Of("a spicy flag, skys above", GenOnlineService.TextRules.TextRuleService.Defaults), h => h.Kind == PortalWebChatHit.Suspected);
+		Assert.Empty(StaffChatHits.Of(null, GenOnlineService.TextRules.TextRuleService.Defaults));
 	}
 }
 
@@ -992,7 +992,7 @@ public class StaffWebChatTests
 		(_, long plain) = await Person(probe, "Plain");
 		await ProbeServices.Roles.RunAsync(db);
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		Assert.True(lobbies.AdoptRestoredLobby(ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 97120,
@@ -1045,7 +1045,7 @@ public class StaffWebChatTests
 		await s_messages.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "in the lobby");
 		DateTime started = DateTime.UtcNow;
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(SessionRegistry.Shared), null!, NullLogger<LobbyManager>.Instance, SessionRegistry.Shared, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
 		LobbyLive Live(ELobbyState state) => new LobbyLive
 		{
 			Id = 97110,

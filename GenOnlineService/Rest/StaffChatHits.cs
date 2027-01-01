@@ -53,13 +53,12 @@ namespace GenOnlineService.Rest
 		};
 
 		// In order and never overlapping, so a page can cut the text at them. A filter word wins over a suspected phrase
-		public static IReadOnlyList<PortalWebChatHit> Of(string? text, TextRuleSet? rules = null)
+		public static IReadOnlyList<PortalWebChatHit> Of(string? text, TextRuleSet rules)
 		{
 			if (String.IsNullOrEmpty(text))
 			{
 				return [];
 			}
-			rules ??= TextChecks.Current;
 			List<PortalWebChatHit> found = [];
 			if (rules.Table.Filtering)
 			{

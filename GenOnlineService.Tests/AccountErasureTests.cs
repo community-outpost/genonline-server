@@ -173,7 +173,7 @@ public class AccountErasureTests
 				UserId = index == 0 ? erased : index == 1 ? other : -1,
 				DisplayName = index == 0 ? "Hunter" : "Friend"
 			}).ToList()
-		}, sessions, ProbeServices.LobbyClients);
+		}, sessions, ProbeServices.LobbyClients, ProbeServices.NoRecords);
 
 		using var failure = new CancellationTokenSource();
 		async Task EraseIt()
@@ -241,6 +241,6 @@ public class AccountErasureTests
 	[Fact]
 	public void ATombstoneShapedNameIsReserved()
 	{
-		Assert.Equal(GenOnlineService.ErrorCodes.NameReserved, GenOnlineService.ProfileActions.ReservedNameRefusal(AccountErasure.TombstoneName())!.Value.Code);
+		Assert.Equal(GenOnlineService.ErrorCodes.NameReserved, GenOnlineService.ProfileActions.ReservedNameRefusal(GenOnlineService.TextRules.TextRuleService.Defaults, AccountErasure.TombstoneName())!.Value.Code);
 	}
 }

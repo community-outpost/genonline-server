@@ -56,7 +56,7 @@ namespace GenOnlineService.Realtime
 				{
 					if (m_sessions.ConnectionOf(session) != null)
 					{
-						RealtimeOut.Fire(RealtimeOut.Session(session).MotdUpdate(update));
+						RealtimeOut.Fire(RealtimeOut.Session(m_sessions, session).MotdUpdate(update));
 					}
 				}
 			}
@@ -72,7 +72,7 @@ namespace GenOnlineService.Realtime
 			{
 				foreach (UserSession session in m_sessions.AllSessions())
 				{
-					RealtimeOut.Fire(RealtimeOut.Session(session).ChatFilterUpdate(new ChatFilterUpdateEvent { Revision = revision }));
+					RealtimeOut.Fire(RealtimeOut.Session(m_sessions, session).ChatFilterUpdate(new ChatFilterUpdateEvent { Revision = revision }));
 				}
 			}
 			catch (Exception ex)
