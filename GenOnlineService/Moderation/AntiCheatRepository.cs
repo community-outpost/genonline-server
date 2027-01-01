@@ -187,10 +187,57 @@ namespace GenOnlineService
 			}
 		}
 
+		// Rows wait from before the allow list covered their module, so staff never decide them one by one. The rows of a player with
+		// an open case stay, because a case without waiting signals leaves the queue and cannot be closed.
+		// Each player is locked like a claim does, so a case that is being opened is seen.
+		public async Task<int> CloseAllowedModules(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
+		{
+			DateTime now = TruncateToMicroseconds(utcNow);
+			var waiting = await db.AnticheatModuleReports.AsNoTracking().Where(r => r.ReviewedAt == null)
+				.Select(r => new { r.ReportId, r.UserId, r.ModuleName, r.ModulePath }).ToListAsync(cancellationToken);
+
+			int closed = 0;
+			foreach (var player in waiting.Where(r => AntiCheatModuleAllowList.IsAllowed(r.ModuleName, r.ModulePath)).GroupBy(r => r.UserId, r => r.ReportId))
+			{
+				long[] ids = player.ToArray();
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				await CaseRepository.LockPlayer(db, player.Key, cancellationToken);
+				closed += await db.AnticheatModuleReports
+					.Where(r => ids.Contains(r.ReportId) && r.ReviewedAt == null && !db.ModerationCases.Any(c => c.UserID == r.UserId && c.Status == ModerationCaseStatuses.Open))
+					.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewedAt, now), cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
+			}
+			return closed;
+		}
+
+		// Keeps the oldest waiting sign-in finding per player and reason
+		public Task<int> CloseRepeatedDeviceFindings(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
+		{
+			DateTime now = TruncateToMicroseconds(utcNow);
+			return db.AnticheatProbeReports
+				.Where(r => r.MatchId == 0 && r.ReviewedAt == null
+					&& db.AnticheatProbeReports.Any(o => o.MatchId == 0 && o.ReviewedAt == null && o.UserId == r.UserId && o.Reason == r.Reason && o.ReportId < r.ReportId))
+				.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewedAt, now), cancellationToken);
+		}
+
+		// A sign-in finding (match 0) that still waits gets no second row, but the automated rules see every one.
+		// The player is locked from the check to the insert, so two sign-ins at once leave one row.
 		public async Task FlagAccountForReview_SuspectProbes(AppDbContext db, Int64 userId, ulong matchId, string reason)
 		{
 			try
 			{
+				await using var transaction = matchId == 0 ? await db.Database.BeginTransactionAsync() : null;
+				if (transaction != null)
+				{
+					await CaseRepository.LockPlayer(db, userId, default);
+					if (await HasOpenDeviceFinding(db, userId, reason))
+					{
+						await transaction.CommitAsync();
+						RaiseReport(userId, 0, AntiCheatReviewKinds.Devices);
+						return;
+					}
+				}
+
 				db.AnticheatProbeReports.Add(new AnticheatProbeReport
 				{
 					UserId = userId,
@@ -200,6 +247,10 @@ namespace GenOnlineService
 				});
 
 				await db.SaveChangesAsync();
+				if (transaction != null)
+				{
+					await transaction.CommitAsync();
+				}
 				AppMetrics.RecordSecurityAction("anticheat_probe_review", "success");
 				RaiseReport(userId, (long)matchId, matchId == 0 ? AntiCheatReviewKinds.Devices : AntiCheatReviewKinds.Probes);
 			}

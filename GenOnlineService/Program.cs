@@ -739,7 +739,7 @@ namespace GenOnlineService
 		internal static Func<bool> BotHolder { get; set; } = () => GenOnlineService.Failover.RealtimeFailover.Current is not { } copy || (copy.Role == GenOnlineService.Failover.FailoverRole.Active && copy.IsReady);
 
 		// An UpstreamUnavailableException is an expected outage: one Warning line without the stack trace, the next run retries.
-		// An ObjectDisposedException once stopping fired is the service shutting down under the job, logged at Debug.
+		// An ObjectDisposedException or a cancellation once stopping fired is the service shutting down under the job, logged at Debug.
 		internal static async Task RunObservedBackgroundJobAsync(
 			string jobName,
 			ILogger logger,
@@ -1759,6 +1759,32 @@ namespace GenOnlineService
 						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
 						{
 							app.Logger.LogError(ex, "Case media retention purge failed");
+						}
+
+						try
+						{
+							int modules = await app.Services.GetRequiredService<AntiCheatRepository>().CloseAllowedModules(db, DateTime.UtcNow, stopping);
+							if (modules > 0)
+							{
+								app.Logger.LogInformation("Anti-cheat queue cleanup closed {ModuleCount} allowed module rows", modules);
+							}
+						}
+						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
+						{
+							app.Logger.LogError(ex, "Allowed module cleanup failed");
+						}
+
+						try
+						{
+							int repeats = await app.Services.GetRequiredService<AntiCheatRepository>().CloseRepeatedDeviceFindings(db, DateTime.UtcNow, stopping);
+							if (repeats > 0)
+							{
+								app.Logger.LogInformation("Anti-cheat queue cleanup closed {RepeatCount} repeated sign-in findings", repeats);
+							}
+						}
+						catch (Exception ex) when (!GenOnlineService.Service.SelfRestartingTimer.IsShutdownFault(ex, stopping))
+						{
+							app.Logger.LogError(ex, "Repeated sign-in finding cleanup failed");
 						}
 					}, stopping);
 				});
