@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenIddict.Abstractions;
@@ -19,9 +20,23 @@ namespace GenOnlineService.Tests;
 
 // A sign-out that runs after a connection was admitted and before its session exists finds nothing to close,
 // so the connection has to notice on its own that its sign-in ended
-public class SignOutRaceProbeTests
+[Collection(AdminAreaCollection.Name)]
+public sealed class SignOutRaceProbeTests : IDisposable
 {
 	private const string ClientID = "race_test";
+
+	private readonly IConfiguration? m_previousConfig = Program.g_Config;
+
+	// A release build reads the TURN settings when a session ends. They are process-wide, so this class runs alone
+	public SignOutRaceProbeTests()
+	{
+		Program.g_Config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			["TURN:key"] = "test", ["TURN:token"] = "test"
+		}).Build();
+	}
+
+	public void Dispose() => Program.g_Config = m_previousConfig;
 
 	private sealed class Caller(string connectionID, ClaimsPrincipal user) : HubCallerContext
 	{
