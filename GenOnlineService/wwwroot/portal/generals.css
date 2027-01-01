@@ -2735,7 +2735,7 @@ table a:hover {
 .gp :focus-visible, .gp input:focus, .gp select:focus { outline: 2px solid var(--go-color-accent-hover); outline-offset: 3px; }
 .gp bdi { unicode-bidi: isolate; }
 
-.gp-skip { position: absolute; inset-inline-start: var(--go-space-4); top: -100px; z-index: 20; padding: var(--go-space-2) var(--go-space-4); background: var(--go-color-bg-raised); border-radius: var(--go-radius-md); }
+.gp-skip { position: absolute; inset-inline-start: var(--go-space-4); top: -100px; z-index: 50; padding: var(--go-space-2) var(--go-space-4); background: var(--go-color-bg-raised); border-radius: var(--go-radius-md); }
 .gp-skip:focus { top: var(--go-space-2); }
 
 .gp-page { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; overflow: hidden; }
