@@ -168,17 +168,17 @@ public class StaffAreaAccessTests
 		try
 		{
 			await Give(probe);
-			Assert.Equal(1500, StaffRoles.Rank(holder.ID));
-			Assert.False(StaffRoles.CanModerate(moderator.ID, holder.ID));
+			Assert.Equal(1500, ProbeServices.StaffRoleMap.Rank(holder.ID));
+			Assert.False(ProbeServices.StaffRoleMap.CanModerate(moderator.ID, holder.ID));
 
 			await using (AppDbContext db = probe.Open())
 			{
 				await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 900));
 			}
 			await Give(probe, Permissions.FeedbackRead);
-			Assert.Equal(900, StaffRoles.Rank(holder.ID));
-			Assert.True(StaffRoles.CanModerate(moderator.ID, holder.ID));
-			Assert.False(StaffRoles.CanModerate(holder.ID, moderator.ID));
+			Assert.Equal(900, ProbeServices.StaffRoleMap.Rank(holder.ID));
+			Assert.True(ProbeServices.StaffRoleMap.CanModerate(moderator.ID, holder.ID));
+			Assert.False(ProbeServices.StaffRoleMap.CanModerate(holder.ID, moderator.ID));
 		}
 		finally
 		{
@@ -237,7 +237,7 @@ public class StaffAreaAccessTests
 
 			Dictionary<string, int> positions = await Positions();
 			Assert.Equal((3000, 2000, 1000, 750, 500), (positions["owner"], positions["admin"], positions["moderator"], positions[Role], positions["caster"]));
-			Assert.Equal(750, StaffRoles.RankOf([Role]));
+			Assert.Equal(750, ProbeServices.StaffRoleMap.RankOf([Role]));
 
 			AuditLogEntry audit = Assert.Single(await Reorders());
 			JsonElement moved = Assert.Single(JsonDocument.Parse(audit.Details!).RootElement.GetProperty("moved").EnumerateArray());

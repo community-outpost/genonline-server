@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GenOnlineService
 {
 	// The rows of the role definitions and of who holds them
-	public sealed class RoleRepository
+	public sealed class RoleRepository(StaffRoleMap staffRoles)
 	{
 		private static readonly ILogger s_log = AppLog.For(typeof(RoleRepository));
 
@@ -42,7 +42,7 @@ namespace GenOnlineService
 		}
 
 		// The roles in the database decide, so a role granted on another copy counts at once
-		public async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => StaffRoles.ExemptFromAutomation(await DistinctNamesOf(db, userID));
+		public async Task<bool> IsExemptFromAutomationAsync(AppDbContext db, Int64 userID) => staffRoles.ExemptFromAutomation(await DistinctNamesOf(db, userID));
 
 		// The roles as the checks read them, the built-in defaults while the tables are empty
 		public async Task<RoleCatalog> LoadCatalogAsync(AppDbContext db, CancellationToken cancellationToken = default)

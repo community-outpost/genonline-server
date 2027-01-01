@@ -28,6 +28,7 @@ namespace GenOnlineService.Rooms
 	// The chat rooms this copy serves and the staff changes to them. Every change is audited and reaches every copy through the catalog signal.
 	public sealed class RoomService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const int MaximumSlowModeS = 3600;
 
 		private static readonly ILogger s_log = AppLog.For(typeof(RoomService));
@@ -42,8 +43,9 @@ namespace GenOnlineService.Rooms
 		private readonly CatalogSignals m_signals;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts, PlayerPresence online, CatalogSignals signals)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_signals = signals;
 			m_dbFactory = dbFactory;
@@ -189,7 +191,7 @@ namespace GenOnlineService.Rooms
 			}
 			DateTime since = DateTime.UtcNow.AddSeconds(-sinceS);
 			List<long> senders = await m_chat.ChannelSendersSince(db, roomID, since);
-			long[] allowed = senders.Where(sender => sender == me || StaffRoles.CanModerate(me, sender)).ToArray();
+			long[] allowed = senders.Where(sender => sender == me || m_staffRoles.CanModerate(me, sender)).ToArray();
 			List<long> shown = await m_chat.NewestChannelMessagesSince(db, roomID, RealtimeHub.HistorySize, since, allowed);
 
 			int cleared = await m_chat.TombstoneChannelMessages(db, roomID, since, allowed);

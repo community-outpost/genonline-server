@@ -96,11 +96,11 @@ namespace GenOnlineService.Tests
 		[Fact]
 		public async Task TheControlsNeedAReasonATargetAndALobbyOnThisCopy()
 		{
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest })).Code);
-			Assert.Equal(ErrorCodes.ModerationReasonTooLong, (await StaffLobbyControls.KickAsync(null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest, Reason = new string('x', ModerationManager.MaximumReasonLength + 1) })).Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Staff, Reason = "spam" })).Code);
-			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.CloseAsync(null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = " " })).Code);
-			Assert.Equal(ErrorCodes.NotFound, (await StaffLobbyControls.CloseAsync(null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = "spam" })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest })).Code);
+			Assert.Equal(ErrorCodes.ModerationReasonTooLong, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Guest, Reason = new string('x', ModerationManager.MaximumReasonLength + 1) })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.KickAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyKickRequest { UserId = Staff, Reason = "spam" })).Code);
+			Assert.Equal(ErrorCodes.InvalidArgument, (await StaffLobbyControls.CloseAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = " " })).Code);
+			Assert.Equal(ErrorCodes.NotFound, (await StaffLobbyControls.CloseAsync(ProbeServices.StaffRoleMap, null!, null!, null, s_staff, 10, new StaffLobbyCloseRequest { Reason = "spam" })).Code);
 		}
 
 		[Fact]

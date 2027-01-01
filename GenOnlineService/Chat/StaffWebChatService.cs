@@ -31,6 +31,7 @@ namespace GenOnlineService.Rest
 	// and with chat.logs also every lobby and match. Lines go out under the rules of the hub (ChatSending), without a realtime session, so an open chat client or game stays connected
 	public sealed class StaffWebChatService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
@@ -48,8 +49,9 @@ namespace GenOnlineService.Rest
 		private readonly TextRules.TextRuleService m_textRules;
 
 		// without a lobby manager no lobby or match is live
-		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
+		public StaffWebChatService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, ChatRepository messages, ChatLogRepository logs, SocialRepository social, GroupRepository groups, Rooms.RoomService rooms, ChatLogService chatLogs, ChatSending sending, SessionRegistry sessions, IMessageNotices notices, SanctionRepository sanctions, TextRules.TextRuleService textRules, LobbyManager? lobbies = null)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_textRules = textRules;
 			m_sanctions = sanctions;
@@ -98,9 +100,9 @@ namespace GenOnlineService.Rest
 		// The permissions of the live lobby list, GET /api/v1/admin/lobbies
 		private static readonly IReadOnlyList<string> s_lobbyReaders = PermissionGroups.Expand([PermissionGroups.Moderate, Permissions.ServerStats]);
 
-		private static bool SeesPlaces(long me) => StaffRoles.PermissionsOf(me).Any(s_lobbyReaders.Contains);
+		private bool SeesPlaces(long me) => m_staffRoles.PermissionsOf(me).Any(s_lobbyReaders.Contains);
 
-		private static bool ReadsLogs(long me) => StaffRoles.HasPermission(me, Permissions.ChatLogs);
+		private bool ReadsLogs(long me) => m_staffRoles.HasPermission(me, Permissions.ChatLogs);
 
 		public static bool IsPublic(ChatMessage row) => row.Kind is ChatMessageKinds.Channel or ChatMessageKinds.Lobby or ChatMessageKinds.Match;
 
@@ -116,11 +118,11 @@ namespace GenOnlineService.Rest
 			row.Kind == ChatMessageKinds.Group && row.SenderID != me && Matches().Any(l => row.CreatedAt >= l.TimeStarted && l.InStartedMatchWith(me, row.SenderID));
 
 		// What the history shows of a line the caller has access to: nothing a blocked player wrote, and a direct conversation with a blocked player only when staff are in it
-		private static bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
+		private bool Visible(ChatMessage row, long me, bool logs, HashSet<long> blocked) => row.Kind switch
 		{
 			ChatMessageKinds.Channel => logs || !blocked.Contains(row.SenderID),
 			ChatMessageKinds.Lobby or ChatMessageKinds.Match => logs,
-			ChatMessageKinds.Direct => (row.SenderID == me ? row.RecipientID ?? 0 : row.SenderID) is long other && (!blocked.Contains(other) || RealtimeHub.IsStaffConversation(me, other)),
+			ChatMessageKinds.Direct => (row.SenderID == me ? row.RecipientID ?? 0 : row.SenderID) is long other && (!blocked.Contains(other) || m_staffRoles.IsStaffConversation(me, other)),
 			_ => !blocked.Contains(row.SenderID)
 		};
 
@@ -153,14 +155,14 @@ namespace GenOnlineService.Rest
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync(cancellationToken);
 			HashSet<long> blocked = await m_social.BlockedEitherWay(db, me);
 
-			List<Database.GroupInfo> groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken);
+			List<Database.GroupInfo> groups = await m_groups.GetGroupsOf(db, me, m_staffRoles.RolesOf(me), cancellationToken);
 			Dictionary<long, Database.GroupConversation> activity = (await m_messages.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked, cancellationToken)).ToDictionary(c => c.GroupID);
 			rooms.AddRange(groups.Select(g => new PortalWebChatRoom
 			{
 				Conversation = Database.Chat.GroupConversationKey(g.Group.ID),
 				Kind = g.Group.Kind switch { GroupKind.Staff => PortalWebChatKinds.Staff, GroupKind.Clan => PortalWebChatKinds.Clan, _ => PortalWebChatKinds.Group },
 				Name = String.IsNullOrEmpty(g.Group.Name) ? "Group " + g.Group.ID.ToString(CultureInfo.InvariantCulture) : g.Group.Name,
-				Detail = GroupAudience.Of(g) is { Count: var people } ? people == 1 ? "1 member" : people.ToString(CultureInfo.InvariantCulture) + " members" : null,
+				Detail = GroupAudience.Of(m_staffRoles, g) is { Count: var people } ? people == 1 ? "1 member" : people.ToString(CultureInfo.InvariantCulture) + " members" : null,
 				Unread = activity[g.Group.ID].Unread,
 				LastAt = Utc(activity[g.Group.ID].Last?.CreatedAt),
 				CanPost = true
@@ -168,7 +170,7 @@ namespace GenOnlineService.Rest
 
 			rooms.AddRange(m_rooms.Current.Rooms.Where(HoldsPlayers).Select(r => new PortalWebChatRoom { Conversation = Database.Chat.ChannelConversationKey(r.ID), Kind = PortalWebChatKinds.Channel, Name = r.Name, Detail = r.Locked ? "locked" : null, CanPost = true }));
 
-			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(m_messages, m_social, db, me, blocked);
+			List<Database.DirectConversation> direct = await RealtimeHub.ListedDirectConversationsAsync(m_staffRoles, m_messages, m_social, db, me, blocked);
 			Dictionary<long, (string Name, int Tag)> names = await m_liveNames.OfAsync(db, direct.Select(d => d.OtherUserID));
 			rooms.AddRange(direct.Where(d => names.ContainsKey(d.OtherUserID)).Select(d => new PortalWebChatRoom
 			{
@@ -196,12 +198,12 @@ namespace GenOnlineService.Rest
 		{
 			// every open portal page asks this every few seconds, so it only counts: no group members, no last lines, no names
 			HashSet<long> blocked = await m_social.BlockedEitherWay(db, me);
-			long[] staff = await m_messages.GetStaffGroupIdsOf(db, me, StaffRoles.RolesOf(me), cancellationToken);
+			long[] staff = await m_messages.GetStaffGroupIdsOf(db, me, m_staffRoles.RolesOf(me), cancellationToken);
 			Dictionary<long, int> direct = await m_messages.GetUnreadDirect(db, me, null, cancellationToken);
 			// as the list of conversations: with staff, or with a friend who is not blocked
-			HashSet<long> friends = direct.Keys.All(other => RealtimeHub.IsStaffConversation(me, other)) ? [] : await m_social.GetFriends(db, me);
+			HashSet<long> friends = direct.Keys.All(other => m_staffRoles.IsStaffConversation(me, other)) ? [] : await m_social.GetFriends(db, me);
 			return (await m_messages.GetUnreadGroups(db, me, staff, blocked, cancellationToken)).Values.Sum()
-				+ direct.Where(d => RealtimeHub.IsStaffConversation(me, d.Key) || (friends.Contains(d.Key) && !blocked.Contains(d.Key))).Sum(d => d.Value);
+				+ direct.Where(d => m_staffRoles.IsStaffConversation(me, d.Key) || (friends.Contains(d.Key) && !blocked.Contains(d.Key))).Sum(d => d.Value);
 		}
 
 		// The live lobbies of this copy, with the people in them only for those who may open the live lobby list, then the lobbies and matches that chatted lately
@@ -291,7 +293,7 @@ namespace GenOnlineService.Rest
 				}
 				else if (kind == "group")
 				{
-					if (!await GroupAudience.IsAudienceAsync(m_groups, db, id, me))
+					if (!await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, id, me))
 					{
 						return (null, Result.Fail(ErrorCodes.GroupNotMember));
 					}
@@ -299,7 +301,7 @@ namespace GenOnlineService.Rest
 				}
 				else
 				{
-					page = blocked.Contains(id) && !RealtimeHub.IsStaffConversation(me, id) ? new Database.ChatPage([], false) : await m_messages.GetDirectHistory(db, me, id, filter.BeforeID, limit, cancellationToken);
+					page = blocked.Contains(id) && !m_staffRoles.IsStaffConversation(me, id) ? new Database.ChatPage([], false) : await m_messages.GetDirectHistory(db, me, id, filter.BeforeID, limit, cancellationToken);
 				}
 				rows = page.Messages.OrderByDescending(m => m.ID).ToList();
 				more = page.HasMore;
@@ -341,7 +343,7 @@ namespace GenOnlineService.Rest
 			else if (kind == "dm")
 			{
 				(route, failure) = await m_sending.DirectAsync(target, me, ChatMessageTypes.Chat, content, lobby,
-					permission => Task.FromResult<Failure?>(StaffRoles.HasPermission(me, permission) ? null : Result.Forbidden(permission)));
+					permission => Task.FromResult<Failure?>(m_staffRoles.HasPermission(me, permission) ? null : Result.Forbidden(permission)));
 			}
 			else
 			{
@@ -372,7 +374,7 @@ namespace GenOnlineService.Rest
 			}
 			string key = kind == "dm" ? Database.Chat.DirectConversationKey(target) : Database.Chat.GroupConversationKey(target);
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_groups, db, target, me))
+			if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, target, me))
 			{
 				return Result.Fail(ErrorCodes.GroupNotMember);
 			}
@@ -397,7 +399,7 @@ namespace GenOnlineService.Rest
 			ChatMessage? row = await m_messages.GetMessage(db, messageID);
 			bool readable = row != null && row.DeletedAt == null && !HeldInMatch(row, me) && Visible(row, me, logs, await m_social.BlockedEitherWay(db, me)) && row.Kind switch
 			{
-				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(m_groups, db, row.GroupID ?? -1, me),
+				ChatMessageKinds.Group => await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, row.GroupID ?? -1, me),
 				ChatMessageKinds.Direct => row.SenderID == me || row.RecipientID == me,
 				_ => true
 			};
@@ -552,7 +554,7 @@ namespace GenOnlineService.Rest
 			while (!cancellationToken.IsCancellationRequested && time.GetUtcNow().UtcDateTime < end)
 			{
 				// a role taken away closes the stream at once, and the reconnect is refused. A copy that handed over no longer knows the running matches, and the reconnect reaches the one that does
-				if (!Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || !Failover.RealtimeFailover.Serving)
+				if (!Permissions.OpensPortalArea(m_staffRoles.PermissionsOf(me)) || !Failover.RealtimeFailover.Serving)
 				{
 					return;
 				}
@@ -571,7 +573,7 @@ namespace GenOnlineService.Rest
 					}
 					async Task ReloadAsync()
 					{
-						groups = (await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
+						groups = (await m_groups.GetGroupsOf(db, me, m_staffRoles.RolesOf(me), cancellationToken)).Select(g => g.Group.ID).ToArray();
 						blocked = await m_social.BlockedEitherWay(db, me);
 						groupsAt = now;
 					}
@@ -588,7 +590,7 @@ namespace GenOnlineService.Rest
 						Dictionary<long, (string Name, int Tag)> names = rows.Count == 0 ? [] : await m_liveNames.OfAsync(db, rows.Select(r => r.SenderID));
 						foreach (ChatMessage row in rows)
 						{
-							if (time.GetUtcNow().UtcDateTime >= end || !Permissions.OpensPortalArea(StaffRoles.PermissionsOf(me)) || (logs && !ReadsLogs(me)) || !Failover.RealtimeFailover.Serving)
+							if (time.GetUtcNow().UtcDateTime >= end || !Permissions.OpensPortalArea(m_staffRoles.PermissionsOf(me)) || (logs && !ReadsLogs(me)) || !Failover.RealtimeFailover.Serving)
 							{
 								return false;
 							}

@@ -33,7 +33,7 @@ public class RoleChangeProbeTests
 			Assert.Equal(200, granted.Status);
 			Assert.Equal("admin", JsonDocument.Parse(granted.Body).RootElement.GetProperty("roles")[0].GetString());
 			Assert.Equal([nameof(IRealtimeClient.FeaturesUpdate), nameof(IRealtimeClient.PermissionsUpdate), nameof(IRealtimeClient.GroupCreate)], Mine(sent, player));
-			Assert.True(StaffRoles.HasPermission(player, Permissions.RolesManage));
+			Assert.True(ProbeServices.StaffRoleMap.HasPermission(player, Permissions.RolesManage));
 
 			sent.Clear();
 			Assert.Equal(200, (await owner.SendJson("PUT", $"/api/v1/players/{player}/roles/admin", new { }, csrf)).Status);
@@ -41,7 +41,7 @@ public class RoleChangeProbeTests
 
 			Assert.Equal(204, (await owner.SendJson("DELETE", $"/api/v1/players/{player}/roles/admin", new { }, csrf)).Status);
 			Assert.Equal([nameof(IRealtimeClient.FeaturesUpdate), nameof(IRealtimeClient.PermissionsUpdate), nameof(IRealtimeClient.GroupRemoved)], Mine(sent, player));
-			Assert.False(StaffRoles.HasPermission(player, Permissions.RolesManage));
+			Assert.False(ProbeServices.StaffRoleMap.HasPermission(player, Permissions.RolesManage));
 		}, player);
 
 		await using AppDbContext db = probe.Open();

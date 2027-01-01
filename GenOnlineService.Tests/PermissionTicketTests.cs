@@ -44,7 +44,7 @@ public class PermissionTicketTests
 		claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
 		DefaultHttpContext http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
 		// a chat client has no game registration, so the database is never read
-		return new MeProfileController(null!, tickets, null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = http } };
+		return new MeProfileController(null!, ProbeServices.StaffRoleMap, tickets, null!, null!, null!) { ControllerContext = new ControllerContext { HttpContext = http } };
 	}
 
 	[Fact]
@@ -73,8 +73,8 @@ public class PermissionTicketTests
 		Assert.Equal(72 * 3600, exp - iat);
 		Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(exp).UtcDateTime, response.ExpiresAt);
 		Assert.Equal(DateTimeKind.Utc, response.ExpiresAt.Kind);
-		Assert.Equal(RealtimeHub.ReadyPermissions(Player), root.GetProperty("permissions").EnumerateArray().Select(e => e.GetString()));
-		Assert.Equal(RealtimeHub.ReadyFeatures(Player), root.GetProperty("features").EnumerateArray().Select(e => e.GetString()));
+		Assert.Equal(RealtimeHub.ReadyPermissions(ProbeServices.StaffRoleMap, Player), root.GetProperty("permissions").EnumerateArray().Select(e => e.GetString()));
+		Assert.Equal(RealtimeHub.ReadyFeatures(ProbeServices.StaffRoleMap, Player), root.GetProperty("features").EnumerateArray().Select(e => e.GetString()));
 
 		// a signature from another key, or changed bytes, does not verify
 		Assert.False(PermissionTickets.Verify(PermissionTicketKey.Generate().PublicKey, payload, Base64Url.DecodeFromChars(parts[1])));

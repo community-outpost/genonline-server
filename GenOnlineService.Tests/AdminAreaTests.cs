@@ -310,7 +310,7 @@ internal sealed class AdminBrowser
 			}
 			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
 			List<string> roles = await db.UserRoles.Where(r => r.UserID == userID).Select(r => r.Role).ToListAsync();
-			HashSet<string> held = StaffRoles.PermissionsFor(roles);
+			HashSet<string> held = ProbeServices.StaffRoleMap.PermissionsFor(roles);
 			if (requirement.AnyOf.Any(held.Contains))
 			{
 				context.Succeed(requirement);

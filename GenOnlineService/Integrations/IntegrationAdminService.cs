@@ -28,7 +28,7 @@ namespace GenOnlineService.Rest
 	public sealed record IntegrationDeleteSummary(string Name, int Permissions, int ApiTokens, int Clients, int Authorizations, int OAuthTokens);
 
 	// The staff pages side of the OAuth clients of an integration and of deleting an integration, with the checks of the clients CLI
-	public sealed class IntegrationAdminService(IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry, ApiTokenCache tokenCache)
+	public sealed class IntegrationAdminService(StaffRoleMap staffRoles, IServiceScopeFactory scopeFactory, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IntegrationRepository integrations, TokenRepository tokens, Identity.UserRepository users, ClientRegistry registry, ApiTokenCache tokenCache)
 	{
 		private static ApiTokenAdminException Refused(string field, string message) => new ApiTokenAdminException(message, Result.Fail(ErrorCodes.InvalidArgument, new { Field = field, Message = message }));
 
@@ -82,9 +82,9 @@ namespace GenOnlineService.Rest
 
 		// A first-party app skips the consent page and its tokens act with the signed-in user's staff permissions, so making an integration's
 		// app first-party is an admin's call, as its permissions are; the CLI on the host is not bound by this
-		private static void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
+		private void RequireFirstPartyManager(ApiTokenActor actor, bool bFirstParty, bool bWasFirstParty)
 		{
-			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(userID)))
+			if (bFirstParty && !bWasFirstParty && actor.Kind == AuditActorKinds.User && (actor.UserID is not Int64 userID || !ApiTokenAdmin.MayManageGrants(staffRoles, userID)))
 			{
 				throw new ApiTokenAdminException("Only an admin makes an integration's app first party.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
 			}

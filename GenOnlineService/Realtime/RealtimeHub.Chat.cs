@@ -200,9 +200,9 @@ namespace GenOnlineService.Realtime
 		internal static bool ChannelVisibleTo(Int64 viewerID, Int64 memberID, PresenceStatus status) => memberID == viewerID || status != PresenceStatus.Invisible;
 
 		// Staff run a locked or slow room, so its rules hold for players only. A slow room answers like the channel rate limit.
-		internal static Failure? RoomRefusal(RoomCatalogEntry? room, Int64 author, object limitKey, long now)
+		internal static Failure? RoomRefusal(StaffRoleMap staffRoles, RoomCatalogEntry? room, Int64 author, object limitKey, long now)
 		{
-			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(author)))
+			if (room == null || (!room.Locked && room.SlowModeS == 0) || Permissions.AnyNeedsTwoFactor(staffRoles.PermissionsOf(author)))
 			{
 				return null;
 			}

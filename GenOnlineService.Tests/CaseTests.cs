@@ -175,7 +175,7 @@ public class CaseTests
 		await new AdminBrowser(probe).SignUp("Suspect", "suspect@example.org");
 		User witness = (await PasswordPagesTests.UserByEmail(probe, "witness@example.org"))!;
 		User suspect = (await PasswordPagesTests.UserByEmail(probe, "suspect@example.org"))!;
-		var messages = new MessageService(new ProbeFactory(probe), ProbeServices.Audit, new ChatRepository(), new ReportRepository(), ProbeServices.UserRows, new GroupRepository(), new MatchRepository(), new SessionRegistry(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.SocialRows);
+		var messages = new MessageService(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new ChatRepository(), new ReportRepository(), ProbeServices.UserRows, new GroupRepository(), new MatchRepository(), new SessionRegistry(), new GenOnlineService.Realtime.RealtimeMessageNotices(), ProbeServices.SocialRows);
 
 		Result<Api.CreateReportResponse> unknown = await messages.ReportAsync(witness.ID, new Api.CreateReportRequest { UserId = suspect.ID, Category = "spam" });
 		Assert.Equal(ErrorCodes.InvalidArgument, unknown.Code);

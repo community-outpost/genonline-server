@@ -35,6 +35,7 @@ namespace GenOnlineService
 	// Friends, friend requests and blocks. The lists of a connected player are read from the realtime side, which stays static until the hub is converted
 	public sealed class SocialService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const int FriendsLimit = 200;
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
@@ -46,8 +47,9 @@ namespace GenOnlineService
 		private readonly RealtimePresence m_presence;
 		private readonly ISocialNotices m_notices;
 
-		public SocialService(IDbContextFactory<AppDbContext> dbFactory, SocialRepository social, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions, SocialSets sets, RealtimePresence presence, ISocialNotices notices)
+		public SocialService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, SocialRepository social, UserRepository users, Names.DisplayNameRepository names, SessionRegistry sessions, SocialSets sets, RealtimePresence presence, ISocialNotices notices)
 		{
+			m_staffRoles = staffRoles;
 			m_dbFactory = dbFactory;
 			m_social = social;
 			m_users = users;
@@ -252,7 +254,7 @@ namespace GenOnlineService
 			}
 
 			// staff holding social.unblockable cannot be blocked
-			if (StaffRoles.HasPermission(target, Permissions.SocialUnblockable))
+			if (m_staffRoles.HasPermission(target, Permissions.SocialUnblockable))
 			{
 				return Result.Forbidden(Permissions.SocialUnblockable);
 			}

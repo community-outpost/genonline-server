@@ -130,7 +130,7 @@ namespace GenOnlineService.Rest
 
 		private static Failure? Refusal(Lobby? lobby) => lobby == null ? Result.NotFound("lobby") : RealtimeHub.MovingRefusal(lobby);
 
-		public static async Task<Result<Empty>> KickAsync(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyKickRequest request)
+		public static async Task<Result<Empty>> KickAsync(StaffRoleMap staffRoles, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyKickRequest request)
 		{
 			long me = actor.UserID!.Value;
 			if (CheckReason(request.Reason) is Failure bad)
@@ -141,7 +141,7 @@ namespace GenOnlineService.Rest
 			{
 				return Result.Invalid("user_id");
 			}
-			if (!StaffRoles.CanModerate(me, request.UserId))
+			if (!staffRoles.CanModerate(me, request.UserId))
 			{
 				return Result.Fail(ErrorCodes.ModerationTargetOutranks);
 			}
@@ -166,7 +166,7 @@ namespace GenOnlineService.Rest
 		}
 
 		// A lobby holding staff who outrank the caller stays open, as a kick of each of them would be refused
-		public static async Task<Result<Empty>> CloseAsync(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyCloseRequest request)
+		public static async Task<Result<Empty>> CloseAsync(StaffRoleMap staffRoles, IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, LobbyManager? lobbies, Database.ModerationActor actor, long lobbyID, StaffLobbyCloseRequest request)
 		{
 			long me = actor.UserID!.Value;
 			if (CheckReason(request.Reason) is Failure bad)
@@ -178,7 +178,7 @@ namespace GenOnlineService.Rest
 				return refused;
 			}
 
-			(LobbyMembershipStatus status, long[] members) = await lobbies!.CloseAsync(lobbyID, member => member == me || StaffRoles.CanModerate(me, member));
+			(LobbyMembershipStatus status, long[] members) = await lobbies!.CloseAsync(lobbyID, member => member == me || staffRoles.CanModerate(me, member));
 			if (status == LobbyMembershipStatus.NotInSetup)
 			{
 				return Result.Fail(ErrorCodes.LobbyNotInSetup);
@@ -289,6 +289,7 @@ namespace GenOnlineService.Rest
 	[Authorize]
 	public sealed class StaffLiveController : ControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly IAuthorizationService m_authorization;
@@ -299,8 +300,9 @@ namespace GenOnlineService.Rest
 		private readonly Names.DisplayNameRepository m_names;
 		private readonly Failover.LeaseRepository m_leases;
 
-		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names, Failover.LeaseRepository leases)
+		public StaffLiveController(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, IAuthorizationService authorization, PlayerPresence presence, MatchmakingQueue matchmaking, ConnectionReportRepository reports, Identity.UserRepository users, Names.DisplayNameRepository names, Failover.LeaseRepository leases)
 		{
+			m_staffRoles = staffRoles;
 			m_leases = leases;
 			m_audit = audit;
 			m_names = names;
@@ -342,7 +344,7 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/kick")]
 		public async Task<IActionResult> KickFromLobby(long lobbyID, [FromBody] StaffLobbyKickRequest? body)
 		{
-			return ApiResults.NoContent(await StaffLobbyControls.KickAsync(m_dbFactory, m_audit, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyKickRequest()));
+			return ApiResults.NoContent(await StaffLobbyControls.KickAsync(m_staffRoles, m_dbFactory, m_audit, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyKickRequest()));
 		}
 
 		[AllowSignInCookie]
@@ -352,7 +354,7 @@ namespace GenOnlineService.Rest
 		[HttpPost("~/api/v1/admin/lobbies/{lobbyID:long}/close")]
 		public async Task<IActionResult> CloseLobby(long lobbyID, [FromBody] StaffLobbyCloseRequest? body)
 		{
-			return ApiResults.NoContent(await StaffLobbyControls.CloseAsync(m_dbFactory, m_audit, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyCloseRequest()));
+			return ApiResults.NoContent(await StaffLobbyControls.CloseAsync(m_staffRoles, m_dbFactory, m_audit, LiveLobbies, CallerActors.Of(User), lobbyID, body ?? new StaffLobbyCloseRequest()));
 		}
 
 		[AllowSignInCookie]

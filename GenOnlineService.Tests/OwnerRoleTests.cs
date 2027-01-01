@@ -128,8 +128,8 @@ public class OwnerRoleProbeTests
 		Assert.Equal("owner", details.GetProperty("role").GetString());
 		Assert.Equal(Permissions.ServerStats, details.GetProperty("removed")[0].GetString());
 		Assert.Equal("Founder", details.GetProperty("display_name").GetString());
-		Assert.Contains(Permissions.RolesManage, StaffRoles.PermissionsFor([StaffRoles.Owner]));
-		Assert.DoesNotContain(Permissions.ServerStats, StaffRoles.PermissionsFor([StaffRoles.Owner]));
+		Assert.Contains(Permissions.RolesManage, ProbeServices.StaffRoleMap.PermissionsFor([StaffRoles.Owner]));
+		Assert.DoesNotContain(Permissions.ServerStats, ProbeServices.StaffRoleMap.PermissionsFor([StaffRoles.Owner]));
 	}
 
 	[ProbeTheory]

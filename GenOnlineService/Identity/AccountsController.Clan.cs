@@ -397,7 +397,7 @@ namespace GenOnlineService.Identity
 
 		private void AppendClanCreate(StringBuilder body, User user, ClanForm? typed)
 		{
-			if (!StaffRoles.HasPermission(user.ID, Permissions.ClansCreate))
+			if (!m_staffRoles.HasPermission(user.ID, Permissions.ClansCreate))
 			{
 				body.Append(PortalLook.Card(T("Clan.Create.Title"), T("Clan.Create.Description", GroupRules.ClanMinAccountAgeDays),
 					PortalLook.Empty("shield", T("Clan.Create.ClosedTitle"), T("Clan.Create.ClosedBody"), small: true)));

@@ -29,14 +29,16 @@ namespace GenOnlineService.Api
 	// Takes over accounts, so only the staff sign-in cookie reaches it: no game session, no token
 	public sealed class AccountSupportController : ApiControllerBase
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		public const string NoPassword = AccountSupportService.NoPassword;
 		public const string NoTwoFactor = AccountSupportService.NoTwoFactor;
 
 		private readonly AccountSupportService m_support;
 		private readonly AccountsSettings m_accounts;
 
-		public AccountSupportController(AccountSupportService support, IAuthorizationService authorization, AccountsSettings accounts) : base(authorization)
+		public AccountSupportController(StaffRoleMap staffRoles, AccountSupportService support, IAuthorizationService authorization, AccountsSettings accounts) : base(authorization)
 		{
+			m_staffRoles = staffRoles;
 			m_support = support;
 			m_accounts = accounts;
 		}
@@ -100,7 +102,7 @@ namespace GenOnlineService.Api
 				return (null, Result.Invalid("reason"));
 			}
 
-			return (reason, PlayerNames.CheckStaff(Me, StaffRoles.Rank(Me), userID, StaffRoles.Rank(userID), reason));
+			return (reason, PlayerNames.CheckStaff(Me, m_staffRoles.Rank(Me), userID, m_staffRoles.Rank(userID), reason));
 		}
 	}
 }

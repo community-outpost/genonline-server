@@ -29,10 +29,12 @@ namespace GenOnlineService.Rest
 		private readonly Settings.ApplicationSettingService m_settings;
 		private readonly PlayerPresence m_presence;
 		private readonly GenOnlineService.Flags.FlagCatalog m_flags;
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public ConfigController(Settings.ApplicationSettingService settings, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
+		public ConfigController(StaffRoleMap staffRoles, Settings.ApplicationSettingService settings, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
 		{
+			m_staffRoles = staffRoles;
 			m_clients = clients;
 			m_flags = flags;
 			m_presence = presence;
@@ -51,7 +53,7 @@ namespace GenOnlineService.Rest
 				return RestResults.Fail(RestCodes.ServiceUnavailable, new { What = "config" });
 			}
 
-			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext, m_clients));
+			JsonObject grouped = flags.ServiceConfigFor(GenOnlineService.Flags.OfrepController.ContextOf(HttpContext, m_staffRoles, m_clients));
 			return RestResults.Ok(new ConfigResponse
 			{
 				ServiceConfig = GenOnlineService.Flags.Flagd.Element(grouped),

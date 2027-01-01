@@ -191,11 +191,11 @@ namespace GenOnlineService.Rest
 
 		// What an integration's tokens may do is an admin's call: an integration's token acts with its permissions, and its people mint tokens.
 		// The owner ranks above admin, so the owner may too; the CLI on the host is not bound by this
-		public static bool MayManageGrants(Int64 userID) => StaffRoles.Rank(userID) >= StaffRoles.AdminRank;
+		public static bool MayManageGrants(StaffRoleMap staffRoles, Int64 userID) => staffRoles.Rank(userID) >= StaffRoles.AdminRank;
 
-		public static void RequireGrantManager(Int64 userID)
+		public static void RequireGrantManager(StaffRoleMap staffRoles, Int64 userID)
 		{
-			if (!MayManageGrants(userID))
+			if (!MayManageGrants(staffRoles, userID))
 			{
 				throw new ApiTokenAdminException("Only an admin changes the permissions of a service account.", Result.Fail(ErrorCodes.Forbidden, new { Role = StaffRoles.Admin }));
 			}

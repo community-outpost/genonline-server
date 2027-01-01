@@ -37,6 +37,7 @@ namespace GenOnlineService
 	// Groups of every kind; what only clans or only staff groups do goes to their services
 	public sealed class GroupService
 	{
+		private readonly StaffRoleMap m_staffRoles;
 		private readonly AuditRepository m_audit;
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly Names.LiveNames m_liveNames;
@@ -49,8 +50,9 @@ namespace GenOnlineService
 		private readonly GroupLocks m_locks;
 		private readonly IGroupNotices m_notices;
 
-		public GroupService(IDbContextFactory<AppDbContext> dbFactory, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
+		public GroupService(IDbContextFactory<AppDbContext> dbFactory, StaffRoleMap staffRoles, AuditRepository audit, Names.LiveNames liveNames, GroupRepository groups, GroupChanges changes, SocialRepository social, TextRules.TextRuleService textRules, ClanService clans, StaffGroupService staffGroups, GroupLocks locks, IGroupNotices notices)
 		{
+			m_staffRoles = staffRoles;
 			m_audit = audit;
 			m_dbFactory = dbFactory;
 			m_liveNames = liveNames;
@@ -331,7 +333,7 @@ namespace GenOnlineService
 				gate.Release();
 			}
 
-			await m_notices.UpdatedAsync(GroupAudience.Of(group), group, names);
+			await m_notices.UpdatedAsync(GroupAudience.Of(m_staffRoles, group), group, names);
 			return Result.Success();
 		}
 
@@ -391,7 +393,7 @@ namespace GenOnlineService
 		// The one who went hears GroupRemoved unless a linked role still keeps them in a staff group, everyone left hears the update
 		private async Task AnnounceDepartureAsync(Int64 groupID, Int64 userID, GroupRemovedReason reason, Database.GroupInfo? remaining, IReadOnlyDictionary<long, (string Name, int Tag)> names)
 		{
-			IReadOnlyList<long> audience = remaining == null ? [] : GroupAudience.Of(remaining);
+			IReadOnlyList<long> audience = remaining == null ? [] : GroupAudience.Of(m_staffRoles, remaining);
 			if (!audience.Contains(userID))
 			{
 				await m_notices.RemovedAsync([userID], groupID, reason);

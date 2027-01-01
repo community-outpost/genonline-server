@@ -272,8 +272,7 @@ namespace GenOnlineService
 		public bool NeedsTwoFactor { get; init; }
 	}
 
-	// The in-memory copy every check reads, swapped by StaffRoleReload only.
-	// shortcut: static for its readers across the service, injected when a second environment in one process needs its own roles
+	// The built-in role names and ranks
 	public static class StaffRoles
 	{
 		public const string Moderator = RoleCatalog.Moderator;
@@ -292,79 +291,8 @@ namespace GenOnlineService
 		public const int AdminRank = RoleCatalog.AdminPosition;
 		public const int OwnerRank = RoleCatalog.OwnerPosition;
 
-		private static volatile RoleCatalog s_catalog = RoleCatalog.Defaults;
-		private static volatile Dictionary<Int64, HashSet<string>> s_permissionsByUser = new();
-		private static volatile Dictionary<Int64, HashSet<string>> s_rolesByUser = new();
-
-		public static RoleCatalog Catalog => s_catalog;
-
-		public static IReadOnlyCollection<string> All => s_catalog.Assignable.Select(r => r.Name).ToList();
-
-		public static bool IsKnown(string role) => s_catalog.IsKnown(role);
-
-		public static bool NeedsTwoFactor(string role) => s_catalog.NeedsTwoFactor(role);
-
-		public static bool ExemptFromAutomation(IEnumerable<string> roles) => s_catalog.ExemptFromAutomation(roles);
-
-		public static bool HasPermission(Int64 userID, string permission)
-		{
-			return s_permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions)
-				? permissions.Contains(permission)
-				: s_catalog.EveryoneRole.Permissions.Contains(permission);
-		}
-
-		// Only users with a role row, so a permission of the everyone role lists nobody
-		public static IEnumerable<Int64> HoldersOf(string permission) => s_permissionsByUser.Where(p => p.Value.Contains(permission)).Select(p => p.Key);
-
-		public static IReadOnlyCollection<string> PermissionsOf(Int64 userID)
-		{
-			return s_permissionsByUser.TryGetValue(userID, out HashSet<string>? permissions) ? permissions : s_catalog.EveryoneRole.Permissions;
-		}
-
-		public static int Rank(Int64 userID) => RankOf(RolesOf(userID));
-
-		public static int RankOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
-
-		public static int PositionOf(IEnumerable<string> roles) => s_catalog.PositionOf(roles);
-
-		// Only a strictly higher rank may act on a user, so nobody acts on their peers or seniors
-		public static bool Outranks(int actorRank, Int64 targetID) => actorRank > Rank(targetID);
-
-		public static bool CanModerate(Int64 actorID, Int64 targetID) => actorID != targetID && Outranks(Rank(actorID), targetID);
-
-		// The roles of every user who holds one, as the last reload read them
-		public static IReadOnlyDictionary<Int64, HashSet<string>> RolesByUser => s_rolesByUser;
-
-		public static IReadOnlyCollection<string> RolesOf(Int64 userID)
-		{
-			return s_rolesByUser.TryGetValue(userID, out HashSet<string>? roles) ? roles : Array.Empty<string>();
-		}
-
-		// A role the service does not know grants nothing, so a typo in the database never widens access. Every player also
-		// holds the everyone role.
-		public static HashSet<string> PermissionsFor(IEnumerable<string> roles) => s_catalog.PermissionsFor(roles);
-
-		// Swaps in what the database holds and answers what was there before, so the callers told of the change see both sides
-		internal static RolesChange Apply(RoleCatalog catalog, IReadOnlyCollection<UserRole> rows)
-		{
-			// the definitions go first, so the user maps below are built with the roles as they are now
-			RoleCatalog previousCatalog = s_catalog;
-			s_catalog = catalog;
-			Dictionary<Int64, HashSet<string>> next = rows
-				.GroupBy(r => r.UserID)
-				.ToDictionary(g => g.Key, g => PermissionsFor(g.Select(r => r.Role)));
-
-			Dictionary<Int64, HashSet<string>> previousRoles = s_rolesByUser;
-			Dictionary<Int64, HashSet<string>> previousPermissions = s_permissionsByUser;
-			// ranks go first, so a new permission holder is never moderatable as a player while the swap runs
-			Dictionary<Int64, HashSet<string>> roles = rows
-				.Where(r => IsKnown(r.Role))
-				.GroupBy(r => r.UserID)
-				.ToDictionary(g => g.Key, g => new HashSet<string>(g.Select(r => r.Role), StringComparer.Ordinal));
-			s_rolesByUser = roles;
-			s_permissionsByUser = next;
-			return new RolesChange(previousCatalog, previousRoles, previousPermissions, catalog, roles, next);
-		}
+		// shortcut: the map of this process, for the badges, whose readers do not take it by constructor yet, and the command line tools
+		public static readonly StaffRoleMap Shared = new();
 	}
 
 	// The audit actor of an HTTP caller: a session or a user's token acts as that user, a service account token as that account
@@ -484,7 +412,7 @@ namespace GenOnlineService
 		}
 	}
 
-	public sealed class PermissionHandler : AuthorizationHandler<PermissionRequirement>
+	public sealed class PermissionHandler(StaffRoleMap staffRoles) : AuthorizationHandler<PermissionRequirement>
 	{
 		protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
 		{
@@ -509,7 +437,7 @@ namespace GenOnlineService
 			}
 
 			string? subject = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => StaffRoles.HasPermission(userID, permission)))
+			if (Int64.TryParse(subject, out Int64 userID) && userID > 0 && requirement.AnyOf.Any(permission => staffRoles.HasPermission(userID, permission)))
 			{
 				context.Succeed(requirement);
 			}

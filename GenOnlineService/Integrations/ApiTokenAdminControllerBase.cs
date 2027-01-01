@@ -29,12 +29,15 @@ namespace GenOnlineService.Rest
 	[Authorize]
 	public abstract class ApiTokenAdminControllerBase : ControllerBase
 	{
-		protected ApiTokenAdminControllerBase(TokenService tokens, IConfiguration configuration, ClientRegistry clients)
+		protected ApiTokenAdminControllerBase(StaffRoleMap staffRoles, TokenService tokens, IConfiguration configuration, ClientRegistry clients)
 		{
+			Roles = staffRoles;
 			Clients = clients;
 			Tokens = tokens;
 			Settings = ApiTokenSettings.Read(configuration);
 		}
+
+		protected StaffRoleMap Roles { get; }
 
 		protected TokenService Tokens { get; }
 
@@ -59,7 +62,7 @@ namespace GenOnlineService.Rest
 				return denied;
 			}
 
-			return Permissions.AnyNeedsTwoFactor(StaffRoles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
+			return Permissions.AnyNeedsTwoFactor(Roles.PermissionsOf(Me)) ? null : RestResults.Fail(ErrorCodes.Forbidden);
 		}
 
 		protected static async Task<IActionResult> Answer(Func<Task<IActionResult>> action)

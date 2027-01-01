@@ -559,7 +559,7 @@ public class IntegrationAppSignInTests
 		{
 			var requirement = new PermissionRequirement(permission);
 			var context = new AuthorizationHandlerContext([requirement], user, null);
-			await new PermissionHandler().HandleAsync(context);
+			await new PermissionHandler(ProbeServices.StaffRoleMap).HandleAsync(context);
 			return context.HasSucceeded;
 		}
 

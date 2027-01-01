@@ -120,7 +120,7 @@ public class FlagSeedTests
 			Assert.True((s_serviceDefaults.GetValueOrDefault(key) ?? clientDefault) == flag.Value.GetRawText(), key + " default");
 			Assert.True(min == flag.Min && max == flag.Max, key + " range");
 			Assert.False(String.IsNullOrWhiteSpace(flag.Description), key + " description");
-			Assert.Null(FlagRules.Check(flag));
+			Assert.Null(FlagRules.Check(ProbeServices.StaffRoleMap, flag));
 		}
 	}
 
@@ -134,11 +134,11 @@ public class FlagSeedTests
 	{
 		foreach (FlagDefinition want in Catalog())
 		{
-			FlagDefinition? filled = FlagSeed.Complete(Bare(want), want);
+			FlagDefinition? filled = FlagSeed.Complete(ProbeServices.StaffRoleMap, Bare(want), want);
 			Assert.True(filled != null, want.Key);
 			Assert.True(want.Description == filled!.Description && want.Min == filled.Min && want.Max == filled.Max && want.Type == filled.Type, want.Key);
 			Assert.Equal(want.Value.GetRawText(), filled.Value.GetRawText());
-			Assert.Null(FlagSeed.Complete(filled, want));
+			Assert.Null(FlagSeed.Complete(ProbeServices.StaffRoleMap, filled, want));
 		}
 	}
 
@@ -147,13 +147,13 @@ public class FlagSeedTests
 	{
 		FlagDefinition want = Catalog().Single(f => f.Key == "client.send.frames_per_packet");
 		FlagDefinition edited = Bare(want) with { Description = "Staff words", Min = 2, Max = 4, Unit = "ticks", Value = JsonDocument.Parse("3").RootElement.Clone() };
-		Assert.Null(FlagSeed.Complete(edited, want));
+		Assert.Null(FlagSeed.Complete(ProbeServices.StaffRoleMap, edited, want));
 
 		FlagDefinition mode = Catalog().Single(f => f.Key == "client.send.mode");
 		FlagDefinition staffMode = Bare(mode) with { Value = JsonDocument.Parse("\"reliable\"").RootElement.Clone() };
-		Assert.Equal("reliable", FlagSeed.Complete(staffMode, mode)!.Value.GetString());
+		Assert.Equal("reliable", FlagSeed.Complete(ProbeServices.StaffRoleMap, staffMode, mode)!.Value.GetString());
 		FlagDefinition other = Bare(mode) with { Value = JsonDocument.Parse("\"custom\"").RootElement.Clone() };
-		Assert.Equal(FlagTypes.String, FlagSeed.Complete(other, mode)!.Type);
+		Assert.Equal(FlagTypes.String, FlagSeed.Complete(ProbeServices.StaffRoleMap, other, mode)!.Type);
 	}
 
 	[Fact]
@@ -177,7 +177,7 @@ public class FlagSeedTests
 		List<FlagDefinition> old = Catalog().Where(f => !added.Contains(f.Key)).Select(Bare).ToList();
 		string cleared = old[1].Key, broken = old[3].Key;
 		string drafted = old.First(f => f.Value.ValueKind == JsonValueKind.Number && f.Key != cleared && f.Key != broken).Key;
-		var flags = new FlagService(new ProbeFactory(probe), ProbeServices.Audit, new FlagRepository(), ProbeServices.Signals);
+		var flags = new FlagService(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Audit, new FlagRepository(), ProbeServices.Signals);
 		await flags.Import(Flagd.ToDocument(old), system);
 		await flags.Publish(null, null, system);
 		// staff change the draft after the publish and clear a description

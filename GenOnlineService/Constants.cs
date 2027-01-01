@@ -641,8 +641,6 @@ namespace GenOnlineService
 
 		public UserSocialContainer GetSocialContainer() { return m_socialContainer; }
 
-		public bool HasPermission(string permission) { return StaffRoles.HasPermission(m_UserID, permission); }
-
 		public bool TryConsumeChatMessage()
 		{
 			const int maxMessages = 3;

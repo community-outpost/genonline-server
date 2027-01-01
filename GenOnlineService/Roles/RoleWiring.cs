@@ -31,6 +31,7 @@ namespace GenOnlineService
 			services.TryAddSingleton<RoleRepository>();
 			services.TryAddSingleton<Realtime.StaffGroupLinks>();
 			services.TryAddSingleton<IRoleNotices, Realtime.RealtimeRoleNotices>();
+			services.TryAddSingleton(StaffRoles.Shared);
 			services.TryAddSingleton<StaffRoleReload>();
 			services.TryAddSingleton<Rest.RoleService>();
 			return services;

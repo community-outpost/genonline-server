@@ -74,7 +74,7 @@ namespace GenOnlineService
 					errors.Add($"{ConfigSection}:{role.Key} lists unknown feature \"{name}\", known features are {String.Join(", ", Known.Order())}");
 				}
 
-				if (!StaffRoles.IsKnown(role.Key))
+				if (!RoleCatalog.Defaults.IsKnown(role.Key))
 				{
 					warnings.Add($"{ConfigSection} names unknown role \"{role.Key}\", it is ignored");
 					continue;
@@ -122,9 +122,7 @@ namespace GenOnlineService
 				.ToArray();
 		}
 
-		public static IReadOnlyList<string> Of(Int64 userID) => For(s_featuresByRole, StaffRoles.Catalog, StaffRoles.RolesOf(userID));
-
-		public static bool Has(Int64 userID, string feature) => Of(userID).Contains(feature, StringComparer.Ordinal);
+		public static IReadOnlyList<string> Of(StaffRoleMap staffRoles, Int64 userID) => For(s_featuresByRole, staffRoles.Catalog, staffRoles.RolesOf(userID));
 
 		public static IReadOnlyList<(Int64 UserID, IReadOnlyList<string> Features)> Changes(RolesChange change) =>
 			Changes(s_featuresByRole, change.PreviousCatalog, change.PreviousRoles, change.Catalog, change.Roles);

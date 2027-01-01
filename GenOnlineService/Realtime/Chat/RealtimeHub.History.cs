@@ -91,7 +91,7 @@ namespace GenOnlineService.Realtime
 			}
 			else if (kind == "group")
 			{
-				if (!await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
+				if (!await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -107,7 +107,7 @@ namespace GenOnlineService.Realtime
 				}
 
 				// a removed friend stays readable, a block hides the whole conversation like SendMessage refuses it, except with staff
-				if (blocked.Contains(targetID) && !IsStaffConversation(me, targetID))
+				if (blocked.Contains(targetID) && !m_staffRoles.IsStaffConversation(me, targetID))
 				{
 					return Result.Success(new HistoryData());
 				}
@@ -135,7 +135,7 @@ namespace GenOnlineService.Realtime
 
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
-				if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_groups, db, targetID, me))
+				if (kind == "group" && !await GroupAudience.IsAudienceAsync(m_staffRoles, m_groups, db, targetID, me))
 				{
 					return Result.Fail(ErrorCodes.GroupNotMember);
 				}
@@ -208,7 +208,7 @@ namespace GenOnlineService.Realtime
 		// Staff who may read the chat logs get the saved English text of replayed lines, as they got it for live ones
 		private async Task SendStoredTranslationsAsync(string channel, IEnumerable<ChatMessage> rows)
 		{
-			if (!StaffRoles.HasPermission(UserID, Permissions.ChatLogs))
+			if (!m_staffRoles.HasPermission(UserID, Permissions.ChatLogs))
 			{
 				return;
 			}
@@ -245,9 +245,9 @@ namespace GenOnlineService.Realtime
 			await using (AppDbContext db = await m_dbFactory.CreateDbContextAsync())
 			{
 				blocked = await m_socialRows.BlockedEitherWay(db, me);
-				direct = await ListedDirectConversationsAsync(m_chat, m_socialRows, db, me, blocked);
+				direct = await ListedDirectConversationsAsync(m_staffRoles, m_chat, m_socialRows, db, me, blocked);
 				friendsSince = await m_socialRows.GetFriendsSince(db, me);
-				groups = await m_groups.GetGroupsOf(db, me, StaffRoles.RolesOf(me));
+				groups = await m_groups.GetGroupsOf(db, me, m_staffRoles.RolesOf(me));
 				groupConversations = await m_chat.GetGroupConversations(db, me, groups.Select(g => g.Group.ID).ToArray(), blocked);
 				invites = await m_groups.GetInvitesOf(db, me, DateTime.UtcNow);
 
@@ -304,16 +304,10 @@ namespace GenOnlineService.Realtime
 
 		// blocked: users blocked either way with me. Lists conversations with friends and no block either way, plus staff conversations whatever the friendship or block.
 		// A former friend's conversation stays stored but is not listed and its unread messages no longer count.
-		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(ChatRepository chat, SocialRepository social, AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
+		internal static async Task<List<Database.DirectConversation>> ListedDirectConversationsAsync(StaffRoleMap staffRoles, ChatRepository chat, SocialRepository social, AppDbContext db, Int64 me, IReadOnlySet<long> blocked)
 		{
 			HashSet<long> friends = await social.GetFriends(db, me);
-			return await chat.GetDirectConversations(db, me, DirectConversationsMax, other => IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
-		}
-
-		// True when either user holds chat.message_anyone, a block then does not hide their direct conversation
-		internal static bool IsStaffConversation(Int64 userA, Int64 userB)
-		{
-			return StaffRoles.HasPermission(userA, Permissions.ChatMessageAnyone) || StaffRoles.HasPermission(userB, Permissions.ChatMessageAnyone);
+			return await chat.GetDirectConversations(db, me, DirectConversationsMax, other => staffRoles.IsStaffConversation(me, other) || (friends.Contains(other) && !blocked.Contains(other)));
 		}
 
 		internal static Group ToWireGroup(Database.GroupInfo group, IReadOnlyDictionary<long, (string Name, int Tag)> names)

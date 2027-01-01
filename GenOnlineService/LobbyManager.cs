@@ -1294,7 +1294,7 @@ namespace GenOnlineService
 
 		internal const int BotSide = 13;
 
-		internal bool IsBotRunner(Int64 userID) => IsBotOpponent && StaffRoles.HasPermission(userID, Permissions.BotsRun);
+		internal bool IsBotRunner(Int64 userID) => IsBotOpponent && Records.StaffRoles.HasPermission(userID, Permissions.BotsRun);
 
 		internal void SetQuickMatchPlaylist(int playlistID, bool allowArmySelection, bool botOpponent)
 		{
