@@ -63,21 +63,30 @@ internal static class AntiCheatModuleAllowList
 		("graphics-hook32.dll", "/obs-studio/"),
 	];
 
+	// The launcher installs to <root>/<game>/live, test, versions and replays. The root is genonline unless the player moved the
+	// client to a folder of their own, and inside the retail folder it is genonline/live without the game.
+	private static readonly string[] s_clientFolders =
+	[
+		"/genonline/",
+		"/zerohour/live/", "/zerohour/test/", "/zerohour/versions/", "/zerohour/replays/",
+		"/generals/live/", "/generals/test/", "/generals/versions/", "/generals/replays/",
+	];
+
 	// Files of the game and of Steam, each only from the folder it is installed to. A name listed here is never allowed by
 	// allowed_modules alone. steam_api.dll is missing because it lies in the game folder, which players put anywhere.
 	// shortcut: a player can write to these folders, so a renamed cheat inside one still passes; compare file hashes if that is abused
-	public static readonly IReadOnlyDictionary<string, string> GameFolders = new Dictionary<string, string>(StringComparer.Ordinal)
+	public static readonly IReadOnlyDictionary<string, string[]> GameFolders = new Dictionary<string, string[]>(StringComparer.Ordinal)
 	{
-		["genonline_zerohour.exe"] = "/genonline/",
-		["genonline_generals.exe"] = "/genonline/",
-		["discord-rpc.dll"] = "/genonline/",
-		["genonline_eos.dll"] = "/genonline/",
-		["eossdk-win32-shipping.dll"] = "/genonline/",
-		["steamclient.dll"] = "/steam/",
-		["steam.dll"] = "/steam/",
-		["tier0_s.dll"] = "/steam/",
-		["vstdlib_s.dll"] = "/steam/",
-		["cserhelper.dll"] = "/steam/",
+		["genonline_zerohour.exe"] = s_clientFolders,
+		["genonline_generals.exe"] = s_clientFolders,
+		["discord-rpc.dll"] = s_clientFolders,
+		["genonline_eos.dll"] = s_clientFolders,
+		["eossdk-win32-shipping.dll"] = s_clientFolders,
+		["steamclient.dll"] = ["/steam/"],
+		["steam.dll"] = ["/steam/"],
+		["tier0_s.dll"] = ["/steam/"],
+		["vstdlib_s.dll"] = ["/steam/"],
+		["cserhelper.dll"] = ["/steam/"],
 	};
 
 	internal sealed class Snapshot
@@ -169,9 +178,9 @@ internal static class AntiCheatModuleAllowList
 		{
 			return true;
 		}
-		if (GameFolders.TryGetValue(module, out string? folder))
+		if (GameFolders.TryGetValue(module, out string[]? folders))
 		{
-			return (directory + "/").Contains(folder, StringComparison.Ordinal);
+			return folders.Any(f => (directory + "/").Contains(f, StringComparison.Ordinal));
 		}
 		return snapshot != null && Array.IndexOf(snapshot.Modules, module) >= 0;
 	}

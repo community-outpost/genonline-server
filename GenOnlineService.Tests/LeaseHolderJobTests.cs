@@ -35,6 +35,18 @@ public sealed class LeaseHolderJobTests
 		}
 	}
 
+	[Fact]
+	public void ACancellationIsAShutdownFaultOnlyOnceTheServiceStops()
+	{
+		using CancellationTokenSource stopping = new();
+		Assert.False(SelfRestartingTimer.IsShutdownFault(new TaskCanceledException(), stopping.Token));
+
+		stopping.Cancel();
+		Assert.True(SelfRestartingTimer.IsShutdownFault(new TaskCanceledException(), stopping.Token));
+		Assert.True(SelfRestartingTimer.IsShutdownFault(new ObjectDisposedException("db"), stopping.Token));
+		Assert.False(SelfRestartingTimer.IsShutdownFault(new InvalidOperationException(), stopping.Token));
+	}
+
 	private static async Task Until(Func<bool> done)
 	{
 		DateTime end = DateTime.UtcNow.AddSeconds(30);

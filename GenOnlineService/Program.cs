@@ -739,7 +739,7 @@ namespace GenOnlineService
 		internal static Func<bool> BotHolder { get; set; } = () => GenOnlineService.Failover.RealtimeFailover.Current is not { } copy || (copy.Role == GenOnlineService.Failover.FailoverRole.Active && copy.IsReady);
 
 		// An UpstreamUnavailableException is an expected outage: one Warning line without the stack trace, the next run retries.
-		// An ObjectDisposedException once stopping fired is the service shutting down under the job, logged at Debug.
+		// An ObjectDisposedException or a cancellation once stopping fired is the service shutting down under the job, logged at Debug.
 		internal static async Task RunObservedBackgroundJobAsync(
 			string jobName,
 			ILogger logger,

@@ -56,8 +56,8 @@ namespace GenOnlineService.Service
 
 		public bool IsStopped => Volatile.Read(ref m_stopped) != 0;
 
-		// An ObjectDisposedException after the service began stopping is the expected end of a tick, not a failure
-		public static bool IsShutdownFault(Exception ex, CancellationToken stopping) => ex is ObjectDisposedException && stopping.IsCancellationRequested;
+		// An ObjectDisposedException or a cancellation after the service began stopping is the expected end of a tick, not a failure
+		public static bool IsShutdownFault(Exception ex, CancellationToken stopping) => ex is ObjectDisposedException or OperationCanceledException && stopping.IsCancellationRequested;
 
 		private async void OnElapsed(object? sender, ElapsedEventArgs e)
 		{
