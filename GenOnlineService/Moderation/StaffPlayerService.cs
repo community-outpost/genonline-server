@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
 	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
-		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, RatingRepository ratingRows)
+		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
 		{
@@ -46,7 +46,7 @@ namespace GenOnlineService.Rest
 
 		public async Task<(Database.StaffPlayerList List, StaffPlayerListResponse Response)> ListAsync(StaffPlayerListArgs args, bool antiCheat, DateTime utcNow, int skip, int take, CancellationToken cancellationToken = default)
 		{
-			IReadOnlySet<long> onlineIDs = OnlineIDs();
+			IReadOnlySet<long> onlineIDs = presence.OnlineIDs();
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
 			Database.StaffPlayerList list = await lists.ListAsync(db, new Database.StaffPlayerQuery
 			{
@@ -85,22 +85,6 @@ namespace GenOnlineService.Rest
 					};
 				}).ToArray()
 			});
-		}
-
-		private IReadOnlySet<long> OnlineIDs()
-		{
-			var online = new HashSet<long>();
-			foreach (var byUser in registry.GetUserDataCache().Values)
-			{
-				foreach (long userID in byUser.Keys)
-				{
-					if (registry.GetSharedDataForUser(userID) != null)
-					{
-						online.Add(userID);
-					}
-				}
-			}
-			return online;
 		}
 
 		// The account with its sessions, ratings and sanctions, nothing here is personal data beyond the public profile
@@ -162,7 +146,7 @@ namespace GenOnlineService.Rest
 				CreatedAt = user.CreatedAt,
 				LastSignInAt = user.LastSignInAt,
 				Roles = StaffRoles.RolesOf(userID).Order(StringComparer.Ordinal).ToList(),
-				Online = registry.GetSharedDataForUser(userID) != null,
+				Online = presence.IsOnline(userID),
 				Agreements = (agreements?.Settings.Required ?? Enumerable.Empty<AgreementDocument>()).Select(d => new PortalAgreement
 				{
 					Document = d.Name,

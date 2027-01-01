@@ -99,14 +99,14 @@ namespace GenOnlineService.Rest
 	public sealed class GlobalStatsController : ControllerBase
 	{
 		private readonly LobbyManager m_lobbyManager;
-		private readonly SessionRegistry m_sessions;
+		private readonly PlayerPresence m_presence;
 		private readonly MatchmakingQueue m_matchmaking;
 		private readonly GlobalStatsService m_stats;
 
-		public GlobalStatsController(LobbyManager lobbyManager, SessionRegistry sessions, MatchmakingQueue matchmaking, GlobalStatsService stats)
+		public GlobalStatsController(LobbyManager lobbyManager, PlayerPresence presence, MatchmakingQueue matchmaking, GlobalStatsService stats)
 		{
 			m_stats = stats;
-			m_sessions = sessions;
+			m_presence = presence;
 			m_matchmaking = matchmaking;
 			m_lobbyManager = lobbyManager;
 		}
@@ -127,7 +127,7 @@ namespace GenOnlineService.Rest
 
 			return RestResults.Ok(new GlobalStatsResponse
 			{
-				Players = m_sessions.GetNumberOfUsersOnline(),
+				Players = m_presence.SessionCount,
 				Lobbies = m_lobbyManager.GetNumLobbies(),
 				Factions = GlobalStats.FactionsOf(m_stats.Current(game!)),
 				PlayersInMatch = GlobalStats.PlayersInMatch(m_lobbyManager.GetLobbies(), game!),

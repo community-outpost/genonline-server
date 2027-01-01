@@ -581,6 +581,7 @@ public class PlayerListTests
 			services.AddApiAuthentication(signInCookie: false);
 			services.AddRouting();
 			services.AddSingleton(SessionRegistry.Shared);
+			services.AddSingleton<PlayerPresence>();
 			services.AddSingleton(MatchmakingQueue.Shared);
 			services.AddControllers().AddApplicationPart(typeof(PlayerListController).Assembly);
 			services.AddAuthorization(AuthPolicies.Register);

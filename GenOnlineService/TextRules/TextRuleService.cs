@@ -36,13 +36,15 @@ namespace GenOnlineService.TextRules
 
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly TextRuleRepository m_rules;
+		private readonly IBroadcastNotices m_notices;
 		private readonly SemaphoreSlim m_reload = new(1, 1);
 		private volatile TextRuleSet? m_current;
 
-		public TextRuleService(IDbContextFactory<AppDbContext> dbFactory, TextRuleRepository rules)
+		public TextRuleService(IDbContextFactory<AppDbContext> dbFactory, TextRuleRepository rules, IBroadcastNotices notices)
 		{
 			m_dbFactory = dbFactory;
 			m_rules = rules;
+			m_notices = notices;
 		}
 
 		// The seeded words with the default table, until the database is read and where there is none
@@ -89,7 +91,7 @@ namespace GenOnlineService.TextRules
 				m_current = new TextRuleSet(terms.Select(TextChecks.Info), exceptions.Select(TextChecks.Info), revision, table);
 				if (m_current.ChatFilter.Revision != filterBefore)
 				{
-					ChatFilterList.Publish(m_current.ChatFilter.Revision);
+					m_notices.ChatFilterChanged(m_current.ChatFilter.Revision);
 				}
 			}
 			finally
@@ -285,7 +287,7 @@ namespace GenOnlineService.TextRules
 
 	public static class TextRuleWiring
 	{
-		public static IServiceCollection AddTextRules(this IServiceCollection services) => services
+		public static IServiceCollection AddTextRules(this IServiceCollection services) => services.AddBroadcasts()
 			.AddSingleton<TextRuleRepository>()
 			.AddSingleton<TextRuleService>();
 	}

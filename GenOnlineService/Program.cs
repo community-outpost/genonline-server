@@ -1079,6 +1079,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<IMatchIdWorkerStore, DatabaseMatchIdWorkerStore>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
 			builder.Services.AddSingleton(SessionRegistry.Shared);
+			builder.Services.AddSingleton<PlayerPresence>();
 			builder.Services.AddSingleton(MatchmakingQueue.Shared);
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
@@ -1880,6 +1881,7 @@ namespace GenOnlineService
 				GenOnlineService.Rooms.RoomService rooms = app.Services.GetRequiredService<GenOnlineService.Rooms.RoomService>();
 				await rooms.SeedAsync();
 				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Channels, rooms.ReloadAsync);
+				GenOnlineService.Catalog.CatalogSignals.Register(GenOnlineService.Catalog.CatalogResources.Motd, app.Services.GetRequiredService<GenOnlineService.Catalog.MotdUpdates>().ReloadAsync);
 				await GenOnlineService.Catalog.CatalogStartup.RunAsync(db);
 				await GenOnlineService.Catalog.CatalogSignals.ReloadAllAsync(db);
 			}

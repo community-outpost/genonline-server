@@ -78,6 +78,7 @@ internal sealed class AccountsBrowser
 		services.AddGenOnlineIdentity(accounts, development: true);
 		services.AddRouting();
 		services.AddSingleton(SessionRegistry.Shared);
+		services.AddSingleton<PlayerPresence>();
 		services.AddSingleton(MatchmakingQueue.Shared);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		m_services = services.BuildServiceProvider();
@@ -206,21 +207,24 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.StaffWebChatService WebChat(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> factory, LobbyManager? lobbies = null, GenOnlineService.Rooms.RoomService? rooms = null, ChatTranslator? translator = null, GenOnlineService.Rest.ChatLogService? logs = null)
 	{
-		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository());
-		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository()),
+		rooms ??= new(factory, new GenOnlineService.Rooms.RoomRepository(), new ChatRepository(), new GenOnlineService.Realtime.RealtimeMessageNotices(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
+		var sending = new GenOnlineService.Realtime.ChatSending(factory, new ChatRepository(), new SocialRepository(), new GroupRepository(), rooms, new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared)),
 			new ChatTranslation(translator), Microsoft.Extensions.Logging.Abstractions.NullLogger<GenOnlineService.Realtime.ChatSending>.Instance);
-		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, lobbies);
+		return new(factory, new ChatRepository(), new ChatLogRepository(), new SocialRepository(), new GroupRepository(), rooms, logs ?? ChatLogs(factory, translator, lobbies), sending, SessionRegistry.Shared, new GenOnlineService.Realtime.RealtimeMessageNotices(), lobbies);
 	}
 
 	public static SanctionService Sanctions(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new InspectionRepository(), new GenOnlineService.Rooms.RoomRepository(), AccessControl.Shared, new GenOnlineService.Realtime.RealtimeSanctionNotices(factory));
 
-	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory) =>
+	public static GenOnlineService.Rest.StaffLookupService StaffLookup(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
+		new(factory, new StaffPlayerRepository(), new StaffMatchRepository(new GenOnlineService.Names.DisplayNameRepository()), new PlayerPresence(registry ?? SessionRegistry.Shared));
+
+	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
 		new(factory, new StaffPlayerRepository(), new InspectionRepository(), Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(),
-			new GameSessions(null), SessionRegistry.Shared, RatingRows);
+			new GameSessions(null), registry ?? SessionRegistry.Shared, new PlayerPresence(registry ?? SessionRegistry.Shared), RatingRows);
 
 	public static GenOnlineService.Rest.StaffInvestigationService Investigation(IDbContextFactory<AppDbContext> factory) =>
-		new(factory, new IdentifierRepository(), new InspectionRepository(), new SanctionRepository(new SanctionEvidenceRepository()), SessionRegistry.Shared);
+		new(factory, new IdentifierRepository(), new InspectionRepository(), new SanctionRepository(new SanctionEvidenceRepository()), new PlayerPresence(SessionRegistry.Shared));
 
 	public static OffenceService Offences(IDbContextFactory<AppDbContext> factory) => new(factory, new OffenceRepository(), new UserRepository());
 
@@ -279,7 +283,7 @@ internal static class ProbeServices
 		var rows = new GroupRepository();
 		var social = new SocialRepository();
 		var names = new GenOnlineService.Names.DisplayNameRepository();
-		var textRules = new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository());
+		var textRules = new GenOnlineService.TextRules.TextRuleService(factory, new GenOnlineService.TextRules.TextRuleRepository(), new GenOnlineService.Realtime.RealtimeBroadcastNotices(SessionRegistry.Shared));
 		var locks = new GroupLocks();
 		var notices = new GenOnlineService.Realtime.RealtimeGroupNotices();
 		var clans = new ClanService(factory, rows, GroupChanges, new UserRepository(), names, social, textRules, locks, notices);

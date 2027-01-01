@@ -32,6 +32,7 @@ namespace GenOnlineService
 			services.TryAddSingleton<SocialRepository>();
 			services.TryAddSingleton<TextRules.TextRuleRepository>();
 			services.TryAddSingleton<TextRules.TextRuleService>();
+			services.AddBroadcasts();
 			services.TryAddSingleton<IGroupNotices, Realtime.RealtimeGroupNotices>();
 			return services
 				.AddSingleton<GroupLocks>()

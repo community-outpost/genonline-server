@@ -42,7 +42,7 @@ namespace GenOnlineService.Identity
 		private static readonly ILogger s_log = AppLog.For(typeof(AccountsController));
 
 		private readonly AccountsSettings m_settings;
-		private readonly SessionRegistry m_sessions;
+		private readonly PlayerPresence m_presence;
 		private readonly SignInManager<User> m_signIn;
 		private readonly UserManager<User> m_users;
 		private readonly UpstreamAccounts m_upstream;
@@ -73,14 +73,14 @@ namespace GenOnlineService.Identity
 
 		public AccountsController(AccountsSettings settings, SignInManager<User> signIn, UserManager<User> users, UpstreamAccounts upstream,
 			PasswordAccounts passwords, Names.PlayerNames names, AgreementService agreements, IOpenIddictApplicationManager applications, IOpenIddictAuthorizationManager authorizations,
-			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, SessionRegistry sessions,
+			AccountMail mail, AccountMailLimiter mailLimiter, AccountSocialLimiter socialLimiter, SignUpCaptcha captcha, SignUpLimiter signUpLimiter, PlayerPresence presence,
 			SessionRevocation revocation, AccessControl access, IAntiforgery antiforgery, IDataProtectionProvider protection, IConfiguration configuration,
 			IntegrationSelfService integrations, IntegrationMemberService integrationMembers, IntegrationAdminService integrationClients, SocialService social, ClanService clans, GroupService groups, EvasionCheck evasion, Rest.ReporterService reporters, Rest.AppealService appeals)
 		{
 			m_evasion = evasion;
 			m_reporters = reporters;
 			m_settings = settings;
-			m_sessions = sessions;
+			m_presence = presence;
 			m_signIn = signIn;
 			m_users = users;
 			m_upstream = upstream;
@@ -923,8 +923,6 @@ namespace GenOnlineService.Identity
 		private Task<IReadOnlyList<AgreementDocument>> OwedAgreements(Int64 userID)
 			=> m_agreements.OwedAsync(userID, HttpContext.RequestAborted);
 
-		private bool HasLiveGameConnection(Int64 userID) => m_sessions.GetSharedDataForUser(userID) != null;
-
 		private string AuthorizeAgain()
 		{
 			string query = QueryString.Create((Request.HasFormContentType ? Request.Form.ToList() : Request.Query.ToList()).Where(p => p.Key != Parameters.Prompt).ToList()).ToString();
@@ -1077,9 +1075,9 @@ namespace GenOnlineService.Identity
 				return Forbid(Error(Errors.InvalidGrant, "The player must choose a new name."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 			}
 
-			// game client refresh is refused while an agreement is owed only when the player has no live game connection on this copy;
+			// game client refresh is refused while an agreement is owed only when the player is not online;
 			// invalid_grant makes the client open the browser, where authorize sends it through the agreements. A refresh while connected passes.
-			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !HasLiveGameConnection(user.ID)
+			if (request.IsRefreshTokenGrantType() && SessionRevocation.IsGameClient(request.ClientId) && !m_presence.IsOnline(user.ID)
 				&& (await OwedAgreements(user.ID)).Count > 0)
 			{
 				return Forbid(Error(Errors.InvalidGrant, "The player must accept the current agreements first."), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

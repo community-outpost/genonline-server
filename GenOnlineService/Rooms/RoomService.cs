@@ -21,7 +21,6 @@ using GenOnlineService.Contracts;
 using GenOnlineService.Realtime;
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 using System.Text.Json;
 
 namespace GenOnlineService.Rooms
@@ -36,13 +35,17 @@ namespace GenOnlineService.Rooms
 		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
 		private readonly RoomRepository m_rooms;
 		private readonly ChatRepository m_chat;
+		private readonly IMessageNotices m_notices;
+		private readonly IBroadcastNotices m_broadcasts;
 		private RoomCatalogData? m_current;
 
-		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat)
+		public RoomService(IDbContextFactory<AppDbContext> dbFactory, RoomRepository rooms, ChatRepository chat, IMessageNotices notices, IBroadcastNotices broadcasts)
 		{
 			m_dbFactory = dbFactory;
 			m_rooms = rooms;
 			m_chat = chat;
+			m_notices = notices;
+			m_broadcasts = broadcasts;
 		}
 
 		internal RoomCatalogData Current => Volatile.Read(ref m_current)
@@ -84,7 +87,7 @@ namespace GenOnlineService.Rooms
 			RoomCatalogData? previous = Interlocked.Exchange(ref m_current, next);
 			if (previous != null && !previous.Channels().SequenceEqual(next.Channels()))
 			{
-				await RealtimeHub.PublishChannelsAsync(next);
+				await m_broadcasts.RoomsChangedAsync(next);
 			}
 		}
 
@@ -186,11 +189,7 @@ namespace GenOnlineService.Rooms
 			int cleared = await m_chat.TombstoneChannelMessages(db, roomID, since, allowed);
 			await Database.Moderation.LogAction(db, actor, ModerationActions.RoomClear, AuditTargetKinds.Room, roomID, request.Reason, new { since_s = sinceS, count = cleared });
 
-			string channel = Database.Chat.ChannelConversationKey(roomID);
-			foreach (long id in shown)
-			{
-				await RealtimeOut.Group(RealtimeGroups.Channel(roomID)).MessageDelete(new MessageRefEvent { ChannelId = channel, MessageId = id.ToString(CultureInfo.InvariantCulture) });
-			}
+			await m_notices.DeletedInRoomAsync(roomID, shown);
 			return Result.Success(new RoomClearResponse { Cleared = cleared });
 		}
 
@@ -239,7 +238,7 @@ namespace GenOnlineService.Rooms
 
 	public static class RoomWiring
 	{
-		public static IServiceCollection AddRooms(this IServiceCollection services) => services
+		public static IServiceCollection AddRooms(this IServiceCollection services) => services.AddBroadcasts()
 			.AddSingleton<RoomRepository>()
 			.AddSingleton<RoomService>();
 	}

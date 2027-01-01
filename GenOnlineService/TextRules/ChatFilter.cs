@@ -38,7 +38,6 @@ namespace GenOnlineService.TextRules
 	// player data and the retail clients carry word lists of their own
 	public sealed record ChatFilterList(string Revision, ChatFilterFold Fold, IReadOnlyList<ChatFilterTerm> Terms, IReadOnlyList<ChatFilterException> Exceptions)
 	{
-		private static readonly ILogger s_log = AppLog.For(typeof(ChatFilterList));
 		private static readonly JsonSerializerOptions s_json = RealtimeJson.Create();
 
 		public string Etag => "\"" + Revision + "\"";
@@ -89,22 +88,6 @@ namespace GenOnlineService.TextRules
 		public static bool EtagMatches(IEnumerable<string?> ifNoneMatch, string etag)
 		{
 			return ifNoneMatch.Any(value => value != null && value.Split(',').Any(tag => tag.Trim() == "*" || (tag.Trim().StartsWith("W/", StringComparison.Ordinal) ? tag.Trim()[2..] : tag.Trim()) == etag));
-		}
-
-		// Each copy reloads the rules itself, so each tells only the connections it holds
-		public static void Publish(string revision)
-		{
-			try
-			{
-				foreach (UserSession session in RealtimeAudience.AllSessions())
-				{
-					RealtimeOut.Fire(RealtimeOut.Session(session).ChatFilterUpdate(new ChatFilterUpdateEvent { Revision = revision }));
-				}
-			}
-			catch (Exception ex)
-			{
-				s_log.LogWarning(ex, "ChatFilterUpdate failed");
-			}
 		}
 	}
 }
