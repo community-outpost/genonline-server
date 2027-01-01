@@ -85,7 +85,7 @@ namespace GenOnlineService
 			public AppDbContext CreateDbContext() => Program.OpenConfiguredDbContext();
 		}
 
-		private static readonly TokenService s_tokens = new TokenService(new ConfiguredDbContextFactory(), new TokenRepository(), new IntegrationRepository());
+		private static readonly TokenService s_tokens = new TokenService(new ConfiguredDbContextFactory(), new TokenRepository(), new IntegrationRepository(), new RoleRepository());
 
 		private static async Task<int> Run(Func<Task<int>> command)
 		{

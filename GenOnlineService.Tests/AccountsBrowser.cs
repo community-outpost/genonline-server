@@ -225,7 +225,7 @@ internal static class ProbeServices
 
 	public static GenOnlineService.Rest.StaffPlayerService StaffPlayers(IDbContextFactory<AppDbContext> factory, SessionRegistry? registry = null) =>
 		new(factory, new StaffPlayerRepository(), new InspectionRepository(), Sanctions(factory), new SanctionRepository(new SanctionEvidenceRepository()), new OffenceRepository(), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(),
-			new GameSessions(null), registry ?? SessionRegistry.Shared, new PlayerPresence(registry ?? SessionRegistry.Shared), RatingRows, new DiscordLinkRepository());
+			new GameSessions(null), registry ?? SessionRegistry.Shared, new PlayerPresence(registry ?? SessionRegistry.Shared), RatingRows, new DiscordLinkRepository(), RoleRows);
 
 	public static GenOnlineService.Rest.StaffInvestigationService Investigation(IDbContextFactory<AppDbContext> factory) =>
 		new(factory, new IdentifierRepository(), new InspectionRepository(), new SanctionRepository(new SanctionEvidenceRepository()), new PlayerPresence(SessionRegistry.Shared));
@@ -281,6 +281,7 @@ internal static class ProbeServices
 	public static MatchmakingQueue NewQueue() => new(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared), null!, new LeaderboardRepository());
 	public static readonly MatchmakingQueue Queue = NewQueue();
 
+	public static readonly RoleRepository RoleRows = new();
 	public static readonly GroupRepository GroupRows = new();
 	public static readonly GroupChanges GroupChanges = new(GroupRows);
 
@@ -299,7 +300,7 @@ internal static class ProbeServices
 		return (clans, new GroupService(factory, rows, GroupChanges, social, textRules, clans, staffGroups, locks, notices), staffGroups);
 	}
 
-	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository());
+	public static TokenService Tokens(ProbeDatabase probe) => new TokenService(new ProbeFactory(probe), new TokenRepository(), new IntegrationRepository(), RoleRows);
 
 	public static AccountSupportService AccountSupport(ProbeDatabase probe) => new AccountSupportService(new ProbeFactory(probe), new UserRepository(), new GenOnlineService.Names.DisplayNameRepository(), Tokens(probe), new SessionRevocation(null, GameSessions.Shared), AccessControl.Shared, CaseMediaRows, DataDeletion, new MatchRepository());
 }

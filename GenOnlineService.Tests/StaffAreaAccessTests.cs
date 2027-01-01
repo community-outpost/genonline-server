@@ -44,7 +44,7 @@ public class StaffAreaAccessTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, now);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, now);
 			db.StoredRoles.Add(new StoredRole { Name = Role, DisplayName = "Solo", Position = 1500, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
 			await db.SaveChangesAsync();
 		}
@@ -272,13 +272,13 @@ public class StaffAreaAccessTests
 			(Dictionary<string, int> positions, Failure? failure) = RoleDefinitionRules.PlanOrder(planned, 2000, order);
 			Assert.Null(failure);
 			Assert.Equal(750, positions[Role]);
-			return await Database.StoredRoles.ReorderAsync(db, planned, order, positions, actor, DateTime.UtcNow);
+			return await ProbeServices.RoleRows.ReorderAsync(db, planned, order, positions, actor, DateTime.UtcNow);
 		}
 
 		try
 		{
 			await using AppDbContext db = probe.Open();
-			RoleCatalog planned = await Database.StoredRoles.LoadCatalogAsync(db);
+			RoleCatalog planned = await ProbeServices.RoleRows.LoadCatalogAsync(db);
 
 			await db.StoredRoles.Where(r => r.Name == Role).ExecuteUpdateAsync(set => set.SetProperty(r => r.Position, 1700));
 			Assert.False(await Write(planned));

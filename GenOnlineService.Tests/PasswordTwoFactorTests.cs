@@ -181,7 +181,7 @@ public class PasswordTwoFactorTests
 		DateTime now = DateTime.UtcNow;
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, now);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, now);
 			db.StoredRoles.Add(new StoredRole { Name = "vip", DisplayName = "VIP", Position = 1900, CreatedAt = now, UpdatedAt = now, UpdatedBy = "test" });
 			db.StoredRolePermissions.Add(new StoredRolePermission { Role = "vip", Permission = Permissions.ChatObserverEveryone });
 			await db.SaveChangesAsync();

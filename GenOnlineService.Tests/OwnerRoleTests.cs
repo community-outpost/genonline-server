@@ -92,7 +92,7 @@ public class OwnerRoleProbeTests
 		await AdminArea.Grant(probe, name.ToLowerInvariant() + "@example.org", role);
 		await using (AppDbContext db = probe.Open())
 		{
-			await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+			await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
 			await StaffRoles.Reload(db);
 		}
 		return (browser, await browser.Csrf());
@@ -186,7 +186,7 @@ public class OwnerRoleProbeTests
 	private static async Task Seed(ProbeDatabase probe)
 	{
 		await using AppDbContext db = probe.Open();
-		await Database.StoredRoles.EnsureSeedAsync(db, DateTime.UtcNow);
+		await ProbeServices.RoleRows.EnsureSeedAsync(db, DateTime.UtcNow);
 	}
 
 	private static async Task Mutate(ProbeDatabase probe, Func<AppDbContext, Task> change)

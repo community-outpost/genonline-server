@@ -29,7 +29,7 @@ namespace GenOnlineService.Rest
 {
 	// The accounts as staff see them; the caller has checked the permission
 	public sealed class StaffPlayerService(IDbContextFactory<AppDbContext> dbFactory, StaffPlayerRepository lists, InspectionRepository inspection, SanctionService sanctionService, SanctionRepository sanctionRows, OffenceRepository offenceRows,
-		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks)
+		UserRepository users, DisplayNameRepository nameRows, GameSessions gameSessions, SessionRegistry registry, PlayerPresence presence, RatingRepository ratingRows, DiscordLinkRepository discordLinks, RoleRepository roles)
 	{
 		private static readonly Dictionary<string, string> s_profileUrls = new(StringComparer.Ordinal)
 		{
@@ -108,7 +108,7 @@ namespace GenOnlineService.Rest
 					return Result.NotFound("user");
 				}
 				ratings = await ratingRows.GetGames(db, userID);
-				roleRows = await Database.Moderation.GetRoles(db, userID);
+				roleRows = await roles.Of(db, userID);
 
 				lifts = (await sanctionRows.LiftedOf(db, userID, cancellationToken))
 					.ToDictionary(s => s.ID, s => (s.LiftedByKind, s.LiftedByID, String.IsNullOrEmpty(s.LiftReason) ? null : s.LiftReason));
@@ -360,8 +360,8 @@ namespace GenOnlineService.Rest
 		public async Task<PortalPlayer> WithRoleActionsAsync(PortalPlayer player, Database.ModerationActor actor, CancellationToken cancellationToken)
 		{
 			await using AppDbContext db = await dbFactory.CreateDbContextAsync(cancellationToken);
-			int callerRank = await RoleRules.CallerRankAsync(db, actor);
-			int targetRank = await RoleRules.RankAsync(db, player.Id);
+			int callerRank = await RoleRules.CallerRankAsync(roles, db, actor);
+			int targetRank = await RoleRules.RankAsync(roles, db, player.Id);
 			Int64? discordBotUser = await discordLinks.Get(db, player.Id);
 			return player with
 			{
