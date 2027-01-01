@@ -36,7 +36,7 @@ public class AnticheatModuleReport
 	public DateTime? ReviewedAt { get; set; }
 	public Int64? ReviewedBy { get; set; }
 
-	// null while waiting and for rows reviewed before cases existed
+	// null while waiting, for rows reviewed before cases existed and, with ReviewedBy also null, for rows CloseAllowedModules closed
 	public Int64? CaseID { get; set; }
 }
 
@@ -63,7 +63,24 @@ internal static class AntiCheatModuleAllowList
 		("graphics-hook32.dll", "/obs-studio/"),
 	];
 
-	private sealed class Snapshot
+	// Files of the game and of Steam, each only from the folder it is installed to. A name listed here is never allowed by
+	// allowed_modules alone. steam_api.dll is missing because it lies in the game folder, which players put anywhere.
+	// shortcut: a player can write to these folders, so a renamed cheat inside one still passes; compare file hashes if that is abused
+	public static readonly IReadOnlyDictionary<string, string> GameFolders = new Dictionary<string, string>(StringComparer.Ordinal)
+	{
+		["genonline_zerohour.exe"] = "/genonline/",
+		["genonline_generals.exe"] = "/genonline/",
+		["discord-rpc.dll"] = "/genonline/",
+		["genonline_eos.dll"] = "/genonline/",
+		["eossdk-win32-shipping.dll"] = "/genonline/",
+		["steamclient.dll"] = "/steam/",
+		["steam.dll"] = "/steam/",
+		["tier0_s.dll"] = "/steam/",
+		["vstdlib_s.dll"] = "/steam/",
+		["cserhelper.dll"] = "/steam/",
+	};
+
+	internal sealed class Snapshot
 	{
 		public string[] Modules = Array.Empty<string>();
 		public string[] Paths = Array.Empty<string>();
@@ -106,16 +123,17 @@ internal static class AntiCheatModuleAllowList
 			return null;
 		}
 
-		IConfiguration acSettings = config.GetSection("AC");
-		Snapshot snapshot = new Snapshot
-		{
-			Modules = acSettings.GetSection("allowed_modules").Get<List<string>>()?.Select(m => m.ToLowerInvariant()).ToArray() ?? Array.Empty<string>(),
-			Paths = acSettings.GetSection("allowed_module_paths").Get<List<string>>()?.Select(DirectoryOf).ToArray() ?? Array.Empty<string>()
-		};
-
+		Snapshot snapshot = Read(config.GetSection("AC"));
 		s_snapshot = snapshot;
 		return snapshot;
 	}
+
+	internal static Snapshot Read(IConfiguration acSettings) => new()
+	{
+		Modules = acSettings.GetSection("allowed_modules").Get<List<string>>()?.Select(m => m.ToLowerInvariant()).ToArray() ?? Array.Empty<string>(),
+		// an empty entry or a bare drive would cover every path
+		Paths = acSettings.GetSection("allowed_module_paths").Get<List<string>>()?.Select(DirectoryOf).Where(d => d.Length > 0).ToArray() ?? Array.Empty<string>()
+	};
 
 	// c:/windows/system32 and d:/windows/system32 both become /windows/system32
 	private static string DirectoryOf(string path)
@@ -135,7 +153,7 @@ internal static class AntiCheatModuleAllowList
 
 	public static bool IsAllowed(string moduleFilename, string modulePath) => IsAllowed(moduleFilename, modulePath, GetSnapshot());
 
-	private static bool IsAllowed(string moduleFilename, string modulePath, Snapshot? snapshot)
+	internal static bool IsAllowed(string moduleFilename, string modulePath, Snapshot? snapshot)
 	{
 		string module = moduleFilename.ToLowerInvariant();
 		string directory = DirectoryOf(modulePath);
@@ -147,11 +165,15 @@ internal static class AntiCheatModuleAllowList
 		{
 			return true;
 		}
-		if (snapshot == null)
+		if (snapshot != null && snapshot.Paths.Any(d => IsIn(directory, d)))
 		{
-			return false;
+			return true;
 		}
-		return Array.IndexOf(snapshot.Modules, module) >= 0 || snapshot.Paths.Any(d => IsIn(directory, d));
+		if (GameFolders.TryGetValue(module, out string? folder))
+		{
+			return (directory + "/").Contains(folder, StringComparison.Ordinal);
+		}
+		return snapshot != null && Array.IndexOf(snapshot.Modules, module) >= 0;
 	}
 
 	internal static bool IsAllowedByDefault(string moduleFilename, string modulePath) => IsAllowed(moduleFilename, modulePath, null);
