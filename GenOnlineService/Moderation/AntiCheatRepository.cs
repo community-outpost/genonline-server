@@ -189,18 +189,23 @@ namespace GenOnlineService
 
 		// Rows wait from before the allow list covered their module, so staff never decide them one by one. The rows of a player with
 		// an open case stay, because a case without waiting signals leaves the queue and cannot be closed.
+		// Each player is locked like a claim does, so a case that is being opened is seen.
 		public async Task<int> CloseAllowedModules(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
 		{
 			DateTime now = TruncateToMicroseconds(utcNow);
 			var waiting = await db.AnticheatModuleReports.AsNoTracking().Where(r => r.ReviewedAt == null)
-				.Select(r => new { r.ReportId, r.ModuleName, r.ModulePath }).ToListAsync(cancellationToken);
+				.Select(r => new { r.ReportId, r.UserId, r.ModuleName, r.ModulePath }).ToListAsync(cancellationToken);
 
 			int closed = 0;
-			foreach (long[] ids in waiting.Where(r => AntiCheatModuleAllowList.IsAllowed(r.ModuleName, r.ModulePath)).Select(r => r.ReportId).Chunk(1000))
+			foreach (var player in waiting.Where(r => AntiCheatModuleAllowList.IsAllowed(r.ModuleName, r.ModulePath)).GroupBy(r => r.UserId, r => r.ReportId))
 			{
+				long[] ids = player.ToArray();
+				await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+				await CaseRepository.LockPlayer(db, player.Key, cancellationToken);
 				closed += await db.AnticheatModuleReports
 					.Where(r => ids.Contains(r.ReportId) && r.ReviewedAt == null && !db.ModerationCases.Any(c => c.UserID == r.UserId && c.Status == ModerationCaseStatuses.Open))
 					.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReviewedAt, now), cancellationToken);
+				await transaction.CommitAsync(cancellationToken);
 			}
 			return closed;
 		}

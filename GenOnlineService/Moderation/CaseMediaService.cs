@@ -252,7 +252,7 @@ namespace GenOnlineService.Rest
 		// that comes later waits and then finds the media row. Runs inside the caller's transaction.
 		private async Task<long?> LockedCaseOfAsync(AppDbContext db, long userID, string signalKind, long signalID, CancellationToken cancellationToken)
 		{
-			await caseRows.LockPlayer(db, userID, cancellationToken);
+			await CaseRepository.LockPlayer(db, userID, cancellationToken);
 			return (await mediaRows.SignalStatesAsync(db, signalKind, [signalID], cancellationToken)).GetValueOrDefault(signalID)?.CaseID;
 		}
 

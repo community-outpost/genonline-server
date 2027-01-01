@@ -95,6 +95,40 @@ public class AntiCheatQueueTests
 
 	[ProbeTheory]
 	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
+	public async Task TheSweepWaitsForACaseThatIsBeingOpened(string provider)
+	{
+		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);
+		if (probe == null) return;
+		await using AppDbContext staff = probe.Open();
+		DateTime now = new(2026, 12, 27, 0, 0, 0, DateTimeKind.Utc);
+		var player = new User { Username = "Player", UsernameNormalized = "player", NameTag = 1 };
+		staff.Users.Add(player);
+		await staff.SaveChangesAsync();
+		staff.AnticheatModuleReports.Add(new AnticheatModuleReport { UserId = player.ID, MatchId = 1, ModuleName = "kernel32.dll", ModulePath = "c:/windows/system32" });
+		await staff.SaveChangesAsync();
+
+		// a claim locks the player, reads the waiting findings and only then commits its case
+		await using var claim = await staff.Database.BeginTransactionAsync();
+		await CaseRepository.LockPlayer(staff, player.ID, default);
+		staff.ModerationCases.Add(new ModerationCase { UserID = player.ID, Status = ModerationCaseStatuses.Open, OpenedAt = now });
+		await staff.SaveChangesAsync();
+
+		await using AppDbContext sweeper = probe.Open();
+		Task<int> sweep = Queue.CloseAllowedModules(sweeper, now);
+		await using AppDbContext watcher = probe.Open();
+		for (int i = 0; i < 200 && !sweep.IsCompleted; i++)
+		{
+			if (await watcher.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() > 0) break;
+			await Task.Delay(50);
+		}
+		await claim.CommitAsync();
+
+		Assert.Equal(0, await sweep);
+		Assert.Equal(1, await watcher.AnticheatModuleReports.CountAsync(r => r.ReviewedAt == null));
+	}
+
+	[ProbeTheory]
+	[MemberData(nameof(ProbeDatabase.Providers), MemberType = typeof(ProbeDatabase))]
 	public async Task TheSweepKeepsTheOldestOfRepeatedSignInFindings(string provider)
 	{
 		await using ProbeDatabase? probe = await ProbeDatabase.Create(provider);

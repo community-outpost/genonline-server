@@ -395,7 +395,7 @@ namespace GenOnlineService
 
 		// The same lock the sanctions take (SanctionActions), so two decisions about one player run one after the other. Adding or
 		// linking a case media takes it too while it reads the case of its signal, so a close never misses a media on its way in.
-		public Task LockPlayer(AppDbContext db, long userID, CancellationToken cancellationToken) =>
+		public static Task LockPlayer(AppDbContext db, long userID, CancellationToken cancellationToken) =>
 			db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {userID} FOR UPDATE", cancellationToken);
 	}
 }
