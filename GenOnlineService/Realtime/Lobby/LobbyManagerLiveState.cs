@@ -37,7 +37,8 @@ namespace GenOnlineService
 			m_sessions = sessions;
 			m_clients = clients;
 			// shortcut: a lobby that never writes (seats of another copy, the tests) gets no database, drop the default when they pass theirs
-			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), null!);
+			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), null!,
+				new Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()));
 			GameClientOf = ClientOf;
 		}
 

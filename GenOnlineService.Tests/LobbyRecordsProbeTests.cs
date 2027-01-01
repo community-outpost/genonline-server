@@ -43,7 +43,8 @@ public class LobbyRecordsProbeTests
 		db.Users.AddRange(host, guest);
 		await db.SaveChangesAsync();
 		var matchIds = new MatchIdGenerator(new StubWorkerStore(), TimeProvider.System, "test");
-		var records = new LobbyRecords(new ProbeFactory(probe), new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), matchIds);
+		var records = new LobbyRecords(new ProbeFactory(probe), new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), matchIds,
+			new Service.MatchFileService(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository()));
 		Lobby lobby = LobbyOf(host.ID, guest.ID, records);
 
 		await lobby.UpdateState(ELobbyState.INGAME);

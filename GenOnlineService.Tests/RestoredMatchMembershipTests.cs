@@ -67,11 +67,10 @@ namespace GenOnlineService.Tests
 			}
 		}
 
-		private static Lobby Match(ELobbyState state = ELobbyState.INGAME)
-		{
-			Lobby lobby = Lobby.FromLive(new LobbyLive
+		private static LobbyLive Stored(ELobbyState state = ELobbyState.INGAME, long id = LobbyID, long guest = Guest) =>
+			new LobbyLive
 			{
-				Id = LobbyID,
+				Id = id,
 				Owner = Host,
 				State = (int)state,
 				Type = (int)ELobbyType.CustomGame,
@@ -81,14 +80,18 @@ namespace GenOnlineService.Tests
 				{
 					SlotIndex = index,
 					SlotState = (int)(index < 2 ? EPlayerType.SLOT_PLAYER : EPlayerType.SLOT_CLOSED),
-					UserId = index == 0 ? Host : index == 1 ? Guest : -1,
+					UserId = index == 0 ? Host : index == 1 ? guest : -1,
 					Side = 10 + index,
 					Color = index,
 					Team = index,
 					StartPosition = index,
 					JoinSequence = index < 2 ? index + 1 : 0
 				}).ToList()
-			});
+			};
+
+		private static Lobby Match(ELobbyState state = ELobbyState.INGAME)
+		{
+			Lobby lobby = Lobby.FromLive(Stored(state));
 			lobby.GameClientOf = _ => InGameDepartureTests.Recorder.For(0, new List<(long, string)>());
 			return lobby;
 		}
@@ -289,6 +292,64 @@ namespace GenOnlineService.Tests
 
 			Assert.False(host.IsRegisteredForMatchmaking);
 			Assert.True(ProbeServices.Queue.HasRestoredTicket(Host));
+		}
+
+		[Fact]
+		public async Task ATakeoverRestoresWhatItCanReadAndKeepsTheNewerSeat()
+		{
+			const long newer = LobbyID + 10;
+			const long finished = LobbyID + 11;
+			const long third = LobbyID + 12;
+			static string Envelope(string key, object data) => LiveJson.Envelope(key, "old-copy", 1, 1, LiveJson.Data(data));
+			Dictionary<string, string> mirror = new() { [LiveKeys.Lobby(LobbyID)] = Envelope(LiveKeys.Lobby(LobbyID), Stored()) };
+			await Task.Delay(5);
+			mirror[LiveKeys.Lobby(newer)] = Envelope(LiveKeys.Lobby(newer), Stored(id: newer, guest: third));
+			mirror[LiveKeys.Lobby(finished)] = Envelope(LiveKeys.Lobby(finished), Stored(ELobbyState.COMPLETE, finished));
+			mirror[LiveKeys.Lobby(LobbyID + 13)] = "not json";
+			mirror[LiveKeys.Queue] = Envelope(LiveKeys.Queue, new QueueLive());
+
+			HashSet<string> restored = new();
+			LiveRestoreResult result = LiveStateTakeover.Restore(mirror, m_lobbies, graceMs: 60000, restored);
+
+			Assert.Equal(new LiveRestoreResult(Restored: 2, Lost: 1, Skipped: 1, Tickets: 0), result);
+			Assert.Equal([LiveKeys.Lobby(LobbyID), LiveKeys.Lobby(newer), LiveKeys.Queue], restored.Order(StringComparer.Ordinal));
+			Assert.Null(m_lobbies.GetLobby(LobbyID)!.GetMemberFromUserID(Host));
+			Assert.NotNull(m_lobbies.GetLobby(LobbyID)!.GetMemberFromUserID(Guest));
+			Assert.NotNull(m_lobbies.GetLobby(newer)!.GetMemberFromUserID(Host));
+			Assert.Null(m_lobbies.GetLobby(finished));
+		}
+
+		[Fact]
+		public async Task ACopyThatLostTheLeaseDropsItsLobbiesUnfinished()
+		{
+			Lobby lobby = Match();
+			Assert.True(m_lobbies.AdoptRestoredLobby(lobby, graceMs: 60000));
+
+			m_lobbies.DropAllLocal();
+
+			Assert.Empty(m_lobbies.GetLobbies());
+			Assert.Equal(ELobbyState.INGAME, lobby.State);
+			UserSession host = Connect(Host);
+			await m_lobbies.AttachRestoredAsync(host);
+			Assert.Equal(-1, host.currentLobbyID);
+		}
+
+		[Fact]
+		public async Task APlayerWhoLeavesTheQueueIsNoLongerQueued()
+		{
+			UserSession host = Queued(Host, joined: true);
+			UserSession guest = Queued(Guest, joined: true);
+			RestoreTicket(Host, graceMs: 60000);
+			await m_lobbies.AttachRestoredAsync(host);
+			RestoreTicket(Guest, graceMs: 60000);
+			await m_lobbies.AttachRestoredAsync(guest);
+			Assert.Superset(new HashSet<UserSession> { host, guest }, ProbeServices.Queue.QueuedSessions());
+
+			await m_lobbies.CancelMatchmakingAsync(host);
+
+			Assert.False(host.IsRegisteredForMatchmaking);
+			Assert.DoesNotContain(host, ProbeServices.Queue.QueuedSessions());
+			Assert.Contains(guest, ProbeServices.Queue.QueuedSessions());
 		}
 
 		// Records the group joins and the events sent to each group

@@ -26,7 +26,7 @@ namespace GenOnlineService.Tests
 		// A measured count, not a target: the mentions of ServiceLocator.Services left in the service, in static classes and
 		// in lobbies, which the container does not build. New code takes what it needs by its constructor; lower the number
 		// as callers move.
-		private const int LocatorUsesLeft = 18;
+		private const int LocatorUsesLeft = 12;
 
 		[Fact]
 		public void NoNewCodeReadsTheServiceLocator()

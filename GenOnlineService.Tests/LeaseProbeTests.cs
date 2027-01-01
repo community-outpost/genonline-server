@@ -231,9 +231,11 @@ public class LeaseProbeTests
 		Assert.True(await Renew(probe, "a", 2, 60_000));
 		Assert.False(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
 
-		await Announce(probe, "b", 100);
+		await Announce(probe, "b", 60_000);
 		Assert.Equal("b", await Begin(probe, "a", 2));
 		Assert.True(await With(probe, db => Database.Lease.ConfirmHandover(db, "b")));
+		// the target goes away only now, so a slow machine cannot expire it before the handover began
+		await Announce(probe, "b", 100);
 		await Task.Delay(300);
 		Assert.False(await With(probe, db => Database.Lease.TargetAlive(db, "a", 2, "b")));
 		Assert.Null(await With(probe, db => Database.Lease.CompleteHandover(db, "a", 2, 60_000)));

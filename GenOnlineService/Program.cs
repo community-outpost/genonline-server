@@ -393,7 +393,6 @@ namespace GenOnlineService
 		private const int c_LobbyTickIntervalMS = 50;
 
 		public static IConfiguration? g_Config = null;
-		public static DiscordBot? g_Discord = null;
 
 		// PostgreSQL is the only database the service runs on
 		internal static void RequirePostgres(IConfiguration config)
@@ -750,13 +749,8 @@ namespace GenOnlineService
 			string jobName,
 			ILogger logger,
 			Func<Task> operation,
-			CancellationToken stopping = default,
-			bool leaseHolderOnly = false)
+			CancellationToken stopping = default)
 		{
-			if (leaseHolderOnly && !LeaseHolder())
-			{
-				return;
-			}
 			bool succeeded = true;
 			using Activity? activity = AppMetrics.StartActivity(
 				$"background.{jobName}",
@@ -1070,7 +1064,8 @@ namespace GenOnlineService
 			bool bEnableDiscord = discordSettings.GetValue<bool>("enable_discord");
 			if (bEnableDiscord)
 			{
-				g_Discord = new DiscordBot();
+				builder.Services.AddSingleton<DiscordCommandRunner>();
+				builder.Services.AddSingleton<DiscordBot>();
 			}
 
 			builder.Services.AddHostedService<ExternalLeaderboardPublicationWorker>();
@@ -1533,7 +1528,7 @@ namespace GenOnlineService
 			CancellationToken stopping = app.Lifetime.ApplicationStopping;
 
 			// cleanup
-			GenOnlineService.Service.SelfRestartingTimer.Start(5000, stopping, app.Logger, "Service cleanup timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(5000, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Service cleanup timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("service_cleanup", app.Logger, async () =>
 				{
@@ -1552,7 +1547,7 @@ namespace GenOnlineService
 			// snapshots/retries/window are 1s/3s/8s, probes are 30s+, and the dirty-flag coalescing only adds up to one
 			// interval of latency. 5ms made every lobby spin ~200x/s while idle.
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(c_LobbyTickIntervalMS, stopping, app.Logger, "Lobby tick timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(c_LobbyTickIntervalMS, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Lobby tick timer failed", async () =>
 				{
 					var lobbyManager = lobbies;
 					await lobbyManager.Tick();
@@ -1566,21 +1561,22 @@ namespace GenOnlineService
 
             // tick matchmaking (done at lower frequency)
             {
-				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.OwnedState, stopping, app.Logger, "Matchmaking tick timer failed", async () =>
 				{
 					await app.Services.GetRequiredService<MatchmakingQueue>().Tick(sessions);
 				});
 			}
 
-			if (g_Discord != null)
+			DiscordBot? discord = app.Services.GetService<DiscordBot>();
+			if (discord != null)
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Discord bot lease timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Discord bot lease timer failed", async () =>
 				{
-					await RunObservedBackgroundJobAsync("discord_bot_lease", app.Logger, () => g_Discord.SetActiveAsync(BotHolder()), stopping);
+					await RunObservedBackgroundJobAsync("discord_bot_lease", app.Logger, () => discord.SetActiveAsync(BotHolder()), stopping);
 				});
 			}
 
-			if (g_Discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
+			if (discord != null && DiscordBot.StaffAlertsChannel(Program.g_Config.GetSection("Discord")) != null)
 			{
 				string? portalOrigin = null;
 				try
@@ -1590,10 +1586,10 @@ namespace GenOnlineService
 				catch (InvalidOperationException)
 				{
 				}
-				GenOnlineService.Service.SelfRestartingTimer.Start(StaffAlerts.Period.TotalMilliseconds, stopping, app.Logger, "Staff alert timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(StaffAlerts.Period.TotalMilliseconds, GenOnlineService.Service.JobScope.BotConnection, stopping, app.Logger, "Staff alert timer failed", async () =>
 				{
 					// a bot that is not connected leaves the watermark alone, so the alert waits for the connection
-					if (g_Discord?.IsReady() != true)
+					if (!discord.IsReady())
 					{
 						return;
 					}
@@ -1601,7 +1597,7 @@ namespace GenOnlineService
 					{
 						if (await app.Services.GetRequiredService<StaffAlertService>().CheckAsync(DateTime.UtcNow, stopping) is StaffAlert alert)
 						{
-							g_Discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
+							discord.PushChannelMessage(EDiscordChannelIDs.StaffAlerts, StaffAlerts.MessageOf(alert, portalOrigin));
 						}
 					}, stopping);
 				});
@@ -1609,7 +1605,7 @@ namespace GenOnlineService
 
 			var globalStats = app.Services.GetRequiredService<GlobalStatsService>();
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(60000, stopping, app.Logger, "Faction stats timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(60000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Faction stats timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("faction_stats_refresh", app.Logger, async () =>
 					{
@@ -1620,18 +1616,15 @@ namespace GenOnlineService
 
 			// The live counts are in the memory of the lease holder. Reading them every second catches the peaks; a crash loses
 			// the readings since the last write.
-			GenOnlineService.Service.SelfRestartingTimer.Start(1000, stopping, app.Logger, "Activity reading timer failed", () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(1000, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Activity reading timer failed", () =>
 			{
-				if (LeaseHolder())
-				{
-					globalStats.Record(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
-						app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
-				}
+				globalStats.Record(DateTime.UtcNow, GenOnlineService.Rest.GlobalStats.ReadingsOf(sessions.GetNumberOfUsersOnline(),
+					app.Services.GetRequiredService<LobbyManager>().GetLobbies().ToList(), app.Services.GetRequiredService<MatchmakingQueue>().QueuedSessions()));
 				return Task.CompletedTask;
 			});
 
 			// Not only on the lease holder: a copy that handed over still writes its last readings
-			GenOnlineService.Service.SelfRestartingTimer.Start(10000, stopping, app.Logger, "Activity write timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(10000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Activity write timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("activity_write", app.Logger, async () =>
 				{
@@ -1639,21 +1632,21 @@ namespace GenOnlineService
 				}, stopping);
 			});
 
-			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, stopping, app.Logger, "Faction days timer failed", async () =>
+			GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromMinutes(10).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Faction days timer failed", async () =>
 			{
 				await RunObservedBackgroundJobAsync("stats_history", app.Logger, async () =>
 				{
 					await globalStats.KeepHistoryAsync(DateTime.UtcNow, stopping);
-				}, stopping, leaseHolderOnly: true);
+				}, stopping);
 			});
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(30000, stopping, app.Logger, "Match file check timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(30000, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Match file check timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("match_file_check", app.Logger, async () =>
 					{
 						await app.Services.GetRequiredService<GenOnlineService.Service.MatchFileService>().CheckDueAsync(S3CredentialManager.Store, DateTime.UtcNow);
-					}, stopping, leaseHolderOnly: true);
+					}, stopping);
 				});
 
 				_ = Task.Run(async () =>
@@ -1670,7 +1663,7 @@ namespace GenOnlineService
 			}
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "Retention purge timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "Retention purge timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("retention_purge", app.Logger, async () =>
 					{
@@ -1773,21 +1766,21 @@ namespace GenOnlineService
 						{
 							app.Logger.LogError(ex, "Case media retention purge failed");
 						}
-					}, stopping, leaseHolderOnly: true);
+					}, stopping);
 				});
 			}
 
 			// The OAuth token prune, apart from the 5 second reload loop so a long prune never holds the reloads. Its first tick is an
 			// hour after start, out of the handover of a rollout; PruneDaily then runs it once a day.
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, stopping, app.Logger, "OAuth prune timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(TimeSpan.FromHours(1).TotalMilliseconds, GenOnlineService.Service.JobScope.LeaseHolder, stopping, app.Logger, "OAuth prune timer failed", async () =>
 				{
-					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping, leaseHolderOnly: true);
+					await RunObservedBackgroundJobAsync("oauth_prune", app.Logger, () => OAuthMaintenance.PruneDaily(app.Services), stopping);
 				});
 			}
 
 			{
-				GenOnlineService.Service.SelfRestartingTimer.Start(5000, stopping, app.Logger, "Access control reload timer failed", async () =>
+				GenOnlineService.Service.SelfRestartingTimer.Start(5000, GenOnlineService.Service.JobScope.EveryCopy, stopping, app.Logger, "Access control reload timer failed", async () =>
 				{
 					await RunObservedBackgroundJobAsync("access_control_reload", app.Logger, async () =>
 					{

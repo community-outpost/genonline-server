@@ -115,6 +115,7 @@ namespace GenOnlineService
 		private static readonly SessionRevocation s_revocation = new SessionRevocation(null, GameSessions.Shared);
 
 		private static readonly GroupRepository s_groups = new GroupRepository();
+		private static readonly DiscordLinkRepository s_discordLinks = new DiscordLinkRepository();
 
 		private static readonly AccountSupportService s_support = new AccountSupportService(new ConfiguredDbContextFactory(), new UserRepository(), new Names.DisplayNameRepository(),
 			new Rest.TokenService(new ConfiguredDbContextFactory(), new Rest.TokenRepository(), new Rest.IntegrationRepository()), s_revocation, AccessControl.Shared, new CaseMediaRepository(new AntiCheatRepository()),
@@ -137,18 +138,18 @@ namespace GenOnlineService
 			var actor = new Database.ModerationActor { Kind = AuditActorKinds.Cli, Name = CliActor(), Source = ModerationSources.Cli };
 			if (parsed.Clear)
 			{
-				Console.WriteLine(await Database.DiscordBotLinks.Clear(db, parsed.UserID, actor)
+				Console.WriteLine(await s_discordLinks.Clear(db, parsed.UserID, actor)
 					? $"User {parsed.UserID} has no Discord account linked for the bot any more."
 					: $"User {parsed.UserID} had no Discord account linked for the bot.");
 				return 0;
 			}
 
-			if (!Database.DiscordBotLinks.TryParse(parsed.Discord, out Int64 discordUserID))
+			if (!DiscordLinkService.TryParse(parsed.Discord, out Int64 discordUserID))
 			{
 				throw new CliException("A Discord user id is 15 to 20 digits.");
 			}
 
-			(Database.DiscordBotLinkOutcome outcome, Int64? heldBy) = await Database.DiscordBotLinks.Set(db, parsed.UserID, discordUserID, actor);
+			(Database.DiscordBotLinkOutcome outcome, Int64? heldBy) = await s_discordLinks.Set(db, parsed.UserID, discordUserID, actor);
 			if (outcome == Database.DiscordBotLinkOutcome.InUse)
 			{
 				throw new CliException($"Discord user {discordUserID} is already linked to user {heldBy}.");

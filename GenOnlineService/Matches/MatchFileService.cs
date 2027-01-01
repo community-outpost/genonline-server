@@ -18,12 +18,35 @@
 
 using GenOnlineService.Rest;
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
 
 namespace GenOnlineService.Service
 {
 	// The uploads of a match against the storage: the report of the player, the check after the URL expired and the recovery after a restart
 	public sealed class MatchFileService(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, MatchFileRepository files)
 	{
+		// The files whose URL is out and that nobody has reported yet, each with the time its check is due
+		private readonly ConcurrentDictionary<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> m_pending = new();
+
+		// A place in the storage for one file of a match, or nothing while uploads are off
+		public async Task<UploadTarget?> IssueAsync(EMetadataFileType fileType, EScreenshotType screenshotType, ulong matchID, long userID, int slot, DateTime matchStartTime, string? modeSetting = "upload_mode")
+		{
+			if (await S3CredentialManager.SignAsync(fileType, screenshotType, matchID, userID, matchStartTime, modeSetting) is not { } signed)
+			{
+				return null;
+			}
+			await RecordAsync(fileType, matchID, slot, signed);
+			return signed.Target;
+		}
+
+		// Every URL handed out leaves a waiting file on the slot and a check after it expired
+		internal async Task RecordAsync(EMetadataFileType fileType, ulong matchID, int slot, SignedUpload signed)
+		{
+			await using AppDbContext db = await dbFactory.CreateDbContextAsync();
+			await files.AttachMatchHistoryMetadata(db, matchID, slot, signed.FileName, signed.ObjectKey, fileType, signed.ExpiresAt);
+			m_pending[((long)matchID, slot, signed.ObjectKey)] = (signed.ExpiresAt + MatchFileUploads.CheckGrace, 0);
+		}
+
 		// A load screen in the storage counts as uploaded even when the report of the player has not arrived, so no second copy is asked for
 		public async Task<bool> VerifyLoadScreenAsync(IMatchDataStore? store, long matchID, int slot, DateTime now)
 		{
@@ -105,7 +128,7 @@ namespace GenOnlineService.Service
 			}
 
 			int settled = 0;
-			foreach (KeyValuePair<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> item in MatchFileUploads.Pending.Where(p => p.Value.Due <= now).ToList())
+			foreach (KeyValuePair<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> item in m_pending.Where(p => p.Value.Due <= now).ToList())
 			{
 				try
 				{
@@ -119,17 +142,17 @@ namespace GenOnlineService.Service
 						await MatchFileUploads.PublishIfVerifiedAsync(store, item.Key.Key, file.Value.file_status, updated.file_status);
 						settled++;
 					}
-					MatchFileUploads.Pending.TryRemove(item.Key, out _);
+					m_pending.TryRemove(item.Key, out _);
 				}
 				catch (Exception)
 				{
 					if (item.Value.Attempts + 1 >= MatchFileUploads.MaxCheckAttempts)
 					{
-						MatchFileUploads.Pending.TryRemove(item.Key, out _);
+						m_pending.TryRemove(item.Key, out _);
 					}
 					else
 					{
-						MatchFileUploads.Pending[item.Key] = (now + TimeSpan.FromMinutes(1), item.Value.Attempts + 1);
+						m_pending[item.Key] = (now + TimeSpan.FromMinutes(1), item.Value.Attempts + 1);
 					}
 				}
 			}
@@ -144,7 +167,7 @@ namespace GenOnlineService.Service
 			{
 				if (file.file_key != null)
 				{
-					MatchFileUploads.Pending.TryAdd((matchID, slot, file.file_key), ((file.file_expires_at ?? now) + MatchFileUploads.CheckGrace, 0));
+					m_pending.TryAdd((matchID, slot, file.file_key), ((file.file_expires_at ?? now) + MatchFileUploads.CheckGrace, 0));
 				}
 			}
 		}

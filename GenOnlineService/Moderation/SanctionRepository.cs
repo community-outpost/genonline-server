@@ -80,6 +80,14 @@ namespace GenOnlineService
 				.OrderByDescending(s => s.ExpiresAt)
 				.FirstOrDefaultAsync();
 
+		// The one a lift without an id means: the newest running sanction this service gave
+		public Task<long?> NewestActive(AppDbContext db, string type, Int64 userID) =>
+			ActiveSanctions(db, type, DateTime.UtcNow)
+				.Where(s => s.UserID == userID && s.Source == AuthoritySources.Local)
+				.OrderByDescending(s => s.ID)
+				.Select(s => (long?)s.ID)
+				.FirstOrDefaultAsync();
+
 		private async Task<Sanction?> LongestActive(AppDbContext db, string type, Int64 userID)
 		{
 			return await ActiveSanctions(db, type, DateTime.UtcNow)

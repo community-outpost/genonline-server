@@ -17,9 +17,9 @@
 */
 
 using GenOnlineService.Api;
+using GenOnlineService.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 
 namespace GenOnlineService.Rest
@@ -41,11 +41,11 @@ namespace GenOnlineService.Rest
 	[RequirePermission(Permissions.RolesManage)]
 	public sealed class DiscordBotLinksController : ControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly DiscordLinkService m_links;
 
-		public DiscordBotLinksController(IDbContextFactory<AppDbContext> dbFactory)
+		public DiscordBotLinksController(DiscordLinkService links)
 		{
-			m_dbFactory = dbFactory;
+			m_links = links;
 		}
 
 		[AllowSignInCookie]
@@ -54,12 +54,7 @@ namespace GenOnlineService.Rest
 		[HttpGet("~/api/v1/players/{id:long}/discord_bot_link")]
 		public async Task<IActionResult> Get(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (!await Database.Users.Exists(db, id))
-			{
-				return RestResults.NotFound("user");
-			}
-			return RestResults.Ok(new DiscordBotLinkResponse { DiscordUserId = (await Database.DiscordBotLinks.Get(db, id))?.ToString() });
+			return Answer(await m_links.GetAsync(id));
 		}
 
 		[AllowSignInCookie]
@@ -68,23 +63,7 @@ namespace GenOnlineService.Rest
 		[HttpPut("~/api/v1/players/{id:long}/discord_bot_link")]
 		public async Task<IActionResult> Put(long id, [FromBody] DiscordBotLinkRequest? body)
 		{
-			if (!Database.DiscordBotLinks.TryParse(body?.DiscordUserId, out long discordUserID))
-			{
-				return RestResults.Invalid("discord_user_id");
-			}
-
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (await CheckAsync(db, id) is IActionResult refused)
-			{
-				return refused;
-			}
-
-			(Database.DiscordBotLinkOutcome outcome, long? heldBy) = await Database.DiscordBotLinks.Set(db, id, discordUserID, CallerActors.Of(User));
-			if (outcome == Database.DiscordBotLinkOutcome.InUse)
-			{
-				return RestResults.Fail(RestCodes.DiscordBotInUse, new { UserId = heldBy });
-			}
-			return RestResults.Ok(new DiscordBotLinkResponse { DiscordUserId = discordUserID.ToString() });
+			return Answer(await m_links.SetAsync(CallerActors.Of(User), id, body?.DiscordUserId));
 		}
 
 		[AllowSignInCookie]
@@ -93,26 +72,10 @@ namespace GenOnlineService.Rest
 		[HttpDelete("~/api/v1/players/{id:long}/discord_bot_link")]
 		public async Task<IActionResult> Delete(long id)
 		{
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			if (await CheckAsync(db, id) is IActionResult refused)
-			{
-				return refused;
-			}
-
-			return await Database.DiscordBotLinks.Clear(db, id, CallerActors.Of(User)) ? new NoContentResult() : RestResults.NotFound("discord_bot_link");
+			Result<Empty> cleared = await m_links.ClearAsync(CallerActors.Of(User), id);
+			return cleared.Ok ? new NoContentResult() : RestResults.Fail(cleared.Code!, cleared.Params);
 		}
 
-		// The rank rule of roles with no role changed: the caller outranks the player, so never links themself or a peer
-		private async Task<IActionResult?> CheckAsync(AppDbContext db, long id)
-		{
-			if (!await Database.Users.Exists(db, id))
-			{
-				return RestResults.NotFound("user");
-			}
-
-			Database.ModerationActor actor = CallerActors.Of(User);
-			Failure? failure = RoleRules.Check(actor, await RoleRules.CallerRankAsync(db, actor), id, await RoleRules.RankAsync(db, id), []);
-			return failure != null ? RestResults.Fail(failure.Value) : null;
-		}
+		private static IActionResult Answer(Result<DiscordBotLinkResponse> result) => result.Ok ? RestResults.Ok(result.Data!) : RestResults.Fail(result.Code!, result.Params);
 	}
 }

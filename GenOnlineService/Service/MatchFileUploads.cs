@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Rest;
-using System.Collections.Concurrent;
 using System.Text;
 
 namespace GenOnlineService.Service
@@ -53,16 +52,6 @@ namespace GenOnlineService.Service
 		// The check waits this long after the expiry so a late upload that started in time can finish
 		public static readonly TimeSpan CheckGrace = TimeSpan.FromMinutes(1);
 		internal const int MaxCheckAttempts = 5;
-
-		// shortcut: static because the static upload signer adds to it, moves into MatchFileService when the signer is injected
-		internal static readonly ConcurrentDictionary<(long MatchID, int Slot, string Key), (DateTime Due, int Attempts)> Pending = new();
-
-		public static int PendingCount => Pending.Count;
-
-		public static void Track(long matchID, int slot, string key, DateTime expiresAt)
-		{
-			Pending[(matchID, slot, key)] = (expiresAt + CheckGrace, 0);
-		}
 
 		public static Failure? Validate(MatchFileReportRequest request)
 		{

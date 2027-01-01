@@ -27,6 +27,7 @@ namespace GenOnlineService
 		public static IServiceCollection AddModeration(this IServiceCollection services)
 		{
 			services.TryAddSingleton<UserRepository>();
+			services.TryAddSingleton<DiscordLinkRepository>();
 			services.TryAddSingleton<Rooms.RoomRepository>();
 			services.TryAddSingleton<Names.DisplayNameRepository>();
 			services.TryAddSingleton<ChatLogRepository>();

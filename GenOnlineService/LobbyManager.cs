@@ -558,7 +558,7 @@ namespace GenOnlineService
 			{
 				if (lobbyMember.IsHuman())
 				{
-					string? screenshotURL = await S3CredentialManager.GetPresignedURL(EMetadataFileType.FILE_TYPE_SCREENSHOT, EScreenshotType.SCREENSHOT_TYPE_LOADSCREEN, MatchID, lobbyMember.UserID, lobbyMember.SlotIndex, TimeCreated);
+					string? screenshotURL = (await m_records.Files.IssueAsync(EMetadataFileType.FILE_TYPE_SCREENSHOT, EScreenshotType.SCREENSHOT_TYPE_LOADSCREEN, MatchID, lobbyMember.UserID, lobbyMember.SlotIndex, TimeCreated, null))?.Url;
 					screenshotURLs[lobbyMember.UserID] = String.IsNullOrEmpty(screenshotURL) ? null : screenshotURL;
 				}
 			}
@@ -1772,7 +1772,7 @@ public async Task FinalizeACChecks()
 
 					IRealtimeClient client = m_clients.Of(session);
 
-					GenOnlineService.Service.UploadTarget? probeTarget = await S3CredentialManager.GetUploadTarget(EMetadataFileType.FILE_TYPE_SCREENSHOT, EScreenshotType.SCREENSHOT_TYPE_GAMEPLAY, MatchID, memberEntry.UserID, memberEntry.SlotIndex, TimeCreated, "probe_upload_mode");
+					GenOnlineService.Service.UploadTarget? probeTarget = await m_records.Files.IssueAsync(EMetadataFileType.FILE_TYPE_SCREENSHOT, EScreenshotType.SCREENSHOT_TYPE_GAMEPLAY, MatchID, memberEntry.UserID, memberEntry.SlotIndex, TimeCreated, "probe_upload_mode");
 					if (probeTarget != null)
 					{
 						string probeID = NextProbeID("p");
