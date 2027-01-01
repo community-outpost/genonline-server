@@ -131,7 +131,7 @@ public class BroadcastNoticeProbeTests
 		return (sent.Data?.DeliveredTo ?? 0, sent.Code);
 	}
 
-	private static Func<AppDbContext, Task> Motd() => new MotdUpdates(ProbeServices.Broadcasts).ReloadAsync;
+	private static Func<AppDbContext, Task> Motd() => new MotdUpdates(ProbeServices.Broadcasts, ProbeServices.SettingRows).ReloadAsync;
 
 	private static TextRuleService Rules(ProbeDatabase probe) => new(new ProbeFactory(probe), new TextRuleRepository(ProbeServices.Audit), ProbeServices.Broadcasts, new GenOnlineService.Rules.RuleTextEvents(ProbeServices.RuleEvents));
 

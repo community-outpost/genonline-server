@@ -24,9 +24,11 @@ namespace GenOnlineService.Failover
 	public sealed class DatabaseLeaseStore : ILeaseStore
 	{
 		private readonly IDbContextFactory<AppDbContext> m_factory;
+		private readonly LeaseRepository m_leases;
 
-		public DatabaseLeaseStore(IDbContextFactory<AppDbContext> factory)
+		public DatabaseLeaseStore(IDbContextFactory<AppDbContext> factory, LeaseRepository leases)
 		{
+			m_leases = leases;
 			m_factory = factory;
 		}
 
@@ -37,40 +39,40 @@ namespace GenOnlineService.Failover
 		}
 
 		public Task<RealtimeLease?> ReadAsync(CancellationToken cancellationToken) =>
-			With(db => Database.Lease.Read(db, cancellationToken), cancellationToken);
+			With(db => m_leases.Read(db, cancellationToken), cancellationToken);
 
 		public Task<long?> TryTakeAsync(string copyID, int leaseMs, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.TryTake(db, copyID, leaseMs, cancellationToken), cancellationToken);
+			With(db => m_leases.TryTake(db, copyID, leaseMs, cancellationToken), cancellationToken);
 
 		public Task<bool> RenewAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.Renew(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
+			With(db => m_leases.Renew(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
 
 		public Task AnnounceStandbyAsync(string copyID, DateTime startedAt, int leaseMs, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.AnnounceStandby(db, copyID, startedAt, leaseMs, cancellationToken), cancellationToken);
+			With(db => m_leases.AnnounceStandby(db, copyID, startedAt, leaseMs, cancellationToken), cancellationToken);
 
 		public Task<DateTime> DatabaseNowAsync(CancellationToken cancellationToken) =>
-			With(db => Database.Lease.DatabaseNow(db, cancellationToken), cancellationToken);
+			With(db => m_leases.DatabaseNow(db, cancellationToken), cancellationToken);
 
 		public Task<string?> BeginHandoverAsync(string copyID, long epoch, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.BeginHandover(db, copyID, epoch, cancellationToken), cancellationToken);
+			With(db => m_leases.BeginHandover(db, copyID, epoch, cancellationToken), cancellationToken);
 
 		public Task<bool> ConfirmHandoverAsync(string copyID, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.ConfirmHandover(db, copyID, cancellationToken), cancellationToken);
+			With(db => m_leases.ConfirmHandover(db, copyID, cancellationToken), cancellationToken);
 
 		public Task<bool> TargetAliveAsync(string copyID, long epoch, string target, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.TargetAlive(db, copyID, epoch, target, cancellationToken), cancellationToken);
+			With(db => m_leases.TargetAlive(db, copyID, epoch, target, cancellationToken), cancellationToken);
 
 		public Task<long?> CancelHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.CancelHandover(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
+			With(db => m_leases.CancelHandover(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
 
-		public Task<Database.Lease.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.CompleteHandover(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
+		public Task<LeaseRepository.Handover?> CompleteHandoverAsync(string copyID, long epoch, int leaseMs, CancellationToken cancellationToken) =>
+			With(db => m_leases.CompleteHandover(db, copyID, epoch, leaseMs, cancellationToken), cancellationToken);
 
 		public Task ReleaseAsync(string copyID, long epoch, CancellationToken cancellationToken) =>
-			With(db => Database.Lease.Release(db, copyID, epoch, cancellationToken), cancellationToken);
+			With(db => m_leases.Release(db, copyID, epoch, cancellationToken), cancellationToken);
 
 		public Task ClearHandoverRequestAsync(string copyID, long epoch, CancellationToken cancellationToken) =>
-			With(async db => { await Database.Lease.ClearHandoverRequest(db, copyID, epoch, cancellationToken); return true; }, cancellationToken);
+			With(async db => { await m_leases.ClearHandoverRequest(db, copyID, epoch, cancellationToken); return true; }, cancellationToken);
 	}
 
 	public sealed class RealtimeConnectionDrain(SessionRegistry registry) : IConnectionDrain, ISessionSwitcher

@@ -83,6 +83,7 @@ internal sealed class AccountsBrowser
 		services.AddSingleton(ProbeServices.Sessions);
 		services.AddSingleton<PlayerPresence>();
 		services.AddSingleton(ProbeServices.Queue);
+		GenOnlineService.Settings.SettingWiring.AddSettings(services);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		m_services = services.BuildServiceProvider();
 
@@ -323,6 +324,10 @@ internal static class ProbeServices
 	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), UserRows, NameRows, SocialRows, SocialSets, null!, new GenOnlineService.Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()), Access, () => [], Clients);
 
 	public static readonly GenOnlineService.Catalog.CatalogSignals Signals = new(null!);
+
+	public static readonly GenOnlineService.Settings.ApplicationSettingRepository SettingRows = new();
+
+	public static GenOnlineService.Settings.MotdImageService MotdImages(IDbContextFactory<AppDbContext> factory) => new(factory, SettingRows);
 	public static readonly GenOnlineService.Playlists.PlaylistCatalog Playlists = new(new GenOnlineService.Playlists.PlaylistRepository());
 
 	// A queue that forms no match, so it needs no database

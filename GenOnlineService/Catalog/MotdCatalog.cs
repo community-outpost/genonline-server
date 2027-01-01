@@ -17,7 +17,6 @@
 */
 
 using GenOnlineService.Rest;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using GenOnlineService.Contracts;
 
@@ -30,9 +29,9 @@ namespace GenOnlineService.Catalog
 		public static string StoredValue(string fileText) => JsonSerializer.Serialize(fileText);
 
 		// data/motd.txt is only the import source of the first start, nothing reads it afterwards
-		public static async Task EnsureAsync(AppDbContext db)
+		public static async Task EnsureAsync(AppDbContext db, Settings.ApplicationSettingRepository settings)
 		{
-			if (await Database.Upstream.GetSetting(db, SettingKeys.Motd) != null)
+			if (await settings.GetAsync(db, SettingKeys.Motd) != null)
 			{
 				return;
 			}
@@ -43,16 +42,8 @@ namespace GenOnlineService.Catalog
 				return;
 			}
 
-			db.ApplicationSettings.Add(new ApplicationSetting { Key = SettingKeys.Motd, Value = StoredValue(await File.ReadAllTextAsync(path)), UpdatedBy = Actor, UpdatedAt = DateTime.UtcNow });
-			try
-			{
-				await db.SaveChangesAsync();
-			}
-			catch (DbUpdateException ex) when (DbHelpers.IsUniqueViolation(ex))
-			{
-				// another copy imported at the same moment
-				db.ChangeTracker.Clear();
-			}
+			// another copy may import at the same moment, its row then stays
+			await settings.TryAddAsync(db, SettingKeys.Motd, StoredValue(await File.ReadAllTextAsync(path)), Actor);
 		}
 	}
 
@@ -60,12 +51,14 @@ namespace GenOnlineService.Catalog
 	public sealed class MotdUpdates
 	{
 		private readonly IBroadcastNotices m_notices;
+		private readonly Settings.ApplicationSettingRepository m_settings;
 		private readonly object m_lock = new();
 		private bool m_loaded;
 		private string? m_template;
 
-		public MotdUpdates(IBroadcastNotices notices)
+		public MotdUpdates(IBroadcastNotices notices, Settings.ApplicationSettingRepository settings)
 		{
+			m_settings = settings;
 			m_notices = notices;
 		}
 
@@ -75,7 +68,7 @@ namespace GenOnlineService.Catalog
 		// Every copy reloads on the catalog signal and sends only to its own connections
 		public async Task ReloadAsync(AppDbContext db)
 		{
-			ConfigSources.TryReadMotdSetting(await Database.Upstream.GetSetting(db, SettingKeys.Motd), out string? template);
+			ConfigSources.TryReadMotdSetting(await m_settings.GetAsync(db, SettingKeys.Motd), out string? template);
 
 			bool changed;
 			lock (m_lock)

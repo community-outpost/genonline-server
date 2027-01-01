@@ -93,15 +93,11 @@ public class MotdDraftTests
 		}
 		Dictionary<string, string> csrf = await admin.Csrf();
 
-		MotdImageResponse image;
-		await using (AppDbContext db = probe.Open())
-		{
-			image = (await MotdImages.StoreAsync(db, MotdImageHeaderTests.Png(300, 120), "test")).Image!;
-		}
+		MotdImageResponse image = (await ProbeServices.MotdImages(new ProbeFactory(probe)).StoreAsync(MotdImageHeaderTests.Png(300, 120), "test")).Image!;
 		async Task<bool> Stored()
 		{
 			await using AppDbContext db = probe.Open();
-			return await Database.Upstream.GetSetting(db, MotdImages.KeyOf(image.Id)) != null;
+			return await ProbeServices.SettingRows.GetAsync(db, MotdImages.KeyOf(image.Id)) != null;
 		}
 
 		Of(await admin.SendJson("PUT", "/api/v1/application/settings/motd_draft", new { motd = "[img=" + image.Id + "]" }, csrf));
@@ -109,10 +105,7 @@ public class MotdDraftTests
 		Of(await admin.SendJson("PUT", "/api/v1/application/settings/motd_draft", new { motd = "No image" }, csrf));
 		Assert.False(await Stored());
 
-		await using (AppDbContext db = probe.Open())
-		{
-			image = (await MotdImages.StoreAsync(db, MotdImageHeaderTests.Png(300, 120), "test")).Image!;
-		}
+		image = (await ProbeServices.MotdImages(new ProbeFactory(probe)).StoreAsync(MotdImageHeaderTests.Png(300, 120), "test")).Image!;
 		Of(await admin.SendJson("PUT", "/api/v1/application/settings/motd_draft", new { motd = "[img=" + image.Id + "]" }, csrf));
 		Of(await admin.SendJson("DELETE", "/api/v1/application/settings/motd_draft", new { }, csrf));
 		Assert.False(await Stored());

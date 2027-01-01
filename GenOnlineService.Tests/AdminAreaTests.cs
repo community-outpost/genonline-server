@@ -96,6 +96,7 @@ internal sealed class AdminBrowser
 		services.AddSingleton(ProbeServices.Sessions);
 		services.AddSingleton<PlayerPresence>();
 		services.AddSingleton(ProbeServices.Queue);
+		GenOnlineService.Settings.SettingWiring.AddSettings(services);
 		services.AddControllers().AddApplicationPart(typeof(AccountsController).Assembly);
 		// the perm:<name> policies of the host; the handler maps the probe database's roles with the real role table,
 		// as the process-wide role cache (StaffRoles) would mix up the user ids of parallel probe databases

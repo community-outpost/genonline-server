@@ -19,10 +19,8 @@
 using GenOnlineService.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace GenOnlineService.Rest
@@ -174,76 +172,15 @@ namespace GenOnlineService.Rest
 			height = (int)h;
 			return null;
 		}
-
-		// Stores the image under its id; the same bytes again answer the same id and write nothing
-		public static async Task<(MotdImageResponse? Image, string? Error)> StoreAsync(AppDbContext db, byte[] data, string updatedBy)
-		{
-			string? error = Check(data, out string type, out int width, out int height);
-			if (error != null)
-			{
-				return (null, error);
-			}
-
-			string id = IdOf(data);
-			var image = new MotdImageResponse { Id = id, Width = width, Height = height };
-			if (await Database.Upstream.GetSetting(db, KeyOf(id)) != null)
-			{
-				return (image, null);
-			}
-			if (await db.ApplicationSettings.CountAsync(s => s.Key.StartsWith(KeyPrefix)) >= MaximumStored)
-			{
-				return (null, $"{MaximumStored} images are stored already. Save the message without the ones it no longer shows first.");
-			}
-
-			string json = JsonSerializer.Serialize(new Dictionary<string, object> { ["type"] = type, ["width"] = width, ["height"] = height, ["data"] = Convert.ToBase64String(data) });
-			try
-			{
-				await Database.Upstream.SetSetting(db, KeyOf(id), json, updatedBy);
-			}
-			catch (DbUpdateException)
-			{
-				// An identical upload that lands first stores the same row, so only a missing row is a failure
-				if (await Database.Upstream.GetSetting(db, KeyOf(id)) == null)
-				{
-					throw;
-				}
-			}
-			return (image, null);
-		}
-
-		// Deletes the image rows the message no longer shows
-		// The staged draft keeps its images too
-		public static async Task PruneAsync(AppDbContext db, string? motd, string? draft = null)
-		{
-			HashSet<string> keep = ReferencedIds(motd).Concat(ReferencedIds(draft)).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
-			foreach (string key in await db.ApplicationSettings.AsNoTracking().Where(s => s.Key.StartsWith(KeyPrefix)).Select(s => s.Key).ToListAsync())
-			{
-				if (!keep.Contains(key))
-				{
-					await Database.Upstream.DeleteSetting(db, key);
-				}
-			}
-		}
-
-		public static async Task<(byte[] Data, string Type)?> LoadAsync(AppDbContext db, string id)
-		{
-			string? json = await Database.Upstream.GetSetting(db, KeyOf(id));
-			if (json == null)
-			{
-				return null;
-			}
-			using JsonDocument row = JsonDocument.Parse(json);
-			return (Convert.FromBase64String(row.RootElement.GetProperty("data").GetString()!), row.RootElement.GetProperty("type").GetString()!);
-		}
 	}
 
 	public sealed class MotdImagesController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Settings.MotdImageService m_images;
 
-		public MotdImagesController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization) : base(authorization)
+		public MotdImagesController(Settings.MotdImageService images, IAuthorizationService authorization) : base(authorization)
 		{
-			m_dbFactory = dbFactory;
+			m_images = images;
 		}
 
 		[AllowSignInCookie]
@@ -261,8 +198,7 @@ namespace GenOnlineService.Rest
 				buffer.Write(chunk, 0, read);
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(MotdImageResponse? image, string? error) = await MotdImages.StoreAsync(db, buffer.ToArray(), CallerActors.Of(User).Name);
+			(MotdImageResponse? image, string? error) = await m_images.StoreAsync(buffer.ToArray(), CallerActors.Of(User).Name);
 			if (image == null)
 			{
 				return new JsonResult(new { error }, ApiResults.Json) { StatusCode = StatusCodes.Status400BadRequest };
@@ -285,8 +221,7 @@ namespace GenOnlineService.Rest
 				return RestResults.NotFound("motd_image");
 			}
 
-			await using AppDbContext db = await m_dbFactory.CreateDbContextAsync();
-			(byte[] Data, string Type)? image = await MotdImages.LoadAsync(db, id);
+			(byte[] Data, string Type)? image = await m_images.LoadAsync(id);
 			if (image == null)
 			{
 				return RestResults.NotFound("motd_image");

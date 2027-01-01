@@ -19,7 +19,6 @@
 using GenOnlineService.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,17 +26,17 @@ namespace GenOnlineService.Rest
 {
 	public sealed class ConfigController : ApiControllerBase
 	{
-		private readonly IDbContextFactory<AppDbContext> m_dbFactory;
+		private readonly Settings.ApplicationSettingService m_settings;
 		private readonly PlayerPresence m_presence;
 		private readonly GenOnlineService.Flags.FlagCatalog m_flags;
 		private readonly Identity.ClientRegistry m_clients;
 
-		public ConfigController(IDbContextFactory<AppDbContext> dbFactory, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
+		public ConfigController(Settings.ApplicationSettingService settings, IAuthorizationService authorization, PlayerPresence presence, GenOnlineService.Flags.FlagCatalog flags, Identity.ClientRegistry clients) : base(authorization)
 		{
 			m_clients = clients;
 			m_flags = flags;
 			m_presence = presence;
-			m_dbFactory = dbFactory;
+			m_settings = settings;
 		}
 
 		// service_config is the client.* flags of the live revision, evaluated for the caller and grouped by key
@@ -56,7 +55,7 @@ namespace GenOnlineService.Rest
 			return RestResults.Ok(new ConfigResponse
 			{
 				ServiceConfig = GenOnlineService.Flags.Flagd.Element(grouped),
-				Motd = await ConfigSources.ReadMotdAsync(m_dbFactory, m_presence)
+				Motd = await m_settings.MotdAsync(m_presence.SessionCount)
 			});
 		}
 	}
