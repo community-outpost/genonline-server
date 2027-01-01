@@ -29,10 +29,15 @@ namespace GenOnlineService
 
 		private readonly ILobbyClients m_clients;
 
-		private Lobby(SessionRegistry sessions, ILobbyClients clients)
+		private readonly LobbyRecords m_records;
+		internal LobbyRecords Records => m_records;
+
+		private Lobby(SessionRegistry sessions, ILobbyClients clients, LobbyRecords? records = null)
 		{
 			m_sessions = sessions;
 			m_clients = clients;
+			// shortcut: a lobby that never writes (seats of another copy, the tests) gets no database, drop the default when they pass theirs
+			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(), new Names.DisplayNameRepository(), null!);
 			GameClientOf = ClientOf;
 		}
 
@@ -58,7 +63,7 @@ namespace GenOnlineService
 		internal bool HasRestoredMembers => !m_restoredMembers.IsEmpty;
 
 		// false when a lobby with that id is already here
-		internal Lobby LobbyFromLive(Failover.LobbyLive live) => Lobby.FromLive(live, m_sessions, m_clients);
+		internal Lobby LobbyFromLive(Failover.LobbyLive live) => Lobby.FromLive(live, m_sessions, m_clients, m_records);
 
 		internal bool AdoptRestoredLobby(Lobby lobby, long graceMs)
 		{

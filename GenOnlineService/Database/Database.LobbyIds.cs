@@ -49,33 +49,5 @@ namespace Database
 
 		// Lobby ids stay JSON safe integers
 		public const long MaximumID = (1L << 53) - 1;
-
-		// An UPDATE inside a transaction row locks the counter, so the following read sees only this caller's bump
-		public static async Task<long> ReserveBlock(AppDbContext db, int size, CancellationToken cancellationToken = default)
-		{
-			if (size < 1)
-			{
-				throw new ArgumentOutOfRangeException(nameof(size));
-			}
-
-			await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
-			int updated = await db.LobbyIdCounters
-				.Where(c => c.ID == CounterRowID)
-				.ExecuteUpdateAsync(s => s.SetProperty(c => c.NextID, c => c.NextID + size), cancellationToken);
-			if (updated != 1)
-			{
-				throw new InvalidOperationException("lobby_ids has no counter row");
-			}
-
-			long next = await db.LobbyIdCounters
-				.Where(c => c.ID == CounterRowID)
-				.Select(c => c.NextID)
-				.SingleAsync(cancellationToken);
-
-			await transaction.CommitAsync(cancellationToken);
-
-			return next - size;
-		}
 	}
 }

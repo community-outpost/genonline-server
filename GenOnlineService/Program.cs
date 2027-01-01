@@ -1074,14 +1074,15 @@ namespace GenOnlineService
 			}
 
 			builder.Services.AddHostedService<ExternalLeaderboardPublicationWorker>();
-			builder.Services.AddSingleton<ILobbyIdSource, DatabaseLobbyIdSource>();
+			builder.Services.AddSingleton<ILobbyIdSource, LobbyIdRepository>();
 			builder.Services.AddSingleton(sp => new LobbyIdAllocator(sp.GetRequiredService<ILobbyIdSource>()));
-			builder.Services.AddSingleton<IMatchIdWorkerStore, DatabaseMatchIdWorkerStore>();
+			builder.Services.AddSingleton<IMatchIdWorkerStore, MatchIdWorkerRepository>();
 			builder.Services.AddSingleton(sp => new MatchIdGenerator(sp.GetRequiredService<IMatchIdWorkerStore>(), TimeProvider.System, MatchIdGenerator.DefaultHolder()));
 			builder.Services.AddSingleton(SessionRegistry.Shared);
 			builder.Services.AddSingleton<PlayerPresence>();
-			builder.Services.AddSingleton(MatchmakingQueue.Shared);
+			builder.Services.AddSingleton<MatchmakingQueue>();
 			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
+			builder.Services.AddSingleton<LobbyRecords>();
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);
 			GenOnlineService.Identity.AccountWiring.AddAccountSupport(builder.Services);
@@ -1334,7 +1335,9 @@ namespace GenOnlineService
 			SessionRegistry sessions = app.Services.GetRequiredService<SessionRegistry>();
 			LobbyManager lobbies = app.Services.GetRequiredService<LobbyManager>();
 			sessions.Lobbies = lobbies;
-			app.Services.GetRequiredService<MatchmakingQueue>().Lobbies = lobbies;
+			MatchmakingQueue matchmaking = app.Services.GetRequiredService<MatchmakingQueue>();
+			matchmaking.Lobbies = lobbies;
+			GenOnlineService.Playlists.PlaylistCatalog.CancelQueued = matchmaking.CancelQueuedAsync;
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);

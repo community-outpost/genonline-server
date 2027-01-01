@@ -87,8 +87,8 @@ public partial class LobbyManager
 		if (session == null || session.IsRetired) return new(LobbyMembershipStatus.SessionUnavailable);
 
 		await using var db = await membershipDbFactory.CreateDbContextAsync();
-		var name = await DisplayNames.Get(db, command.UserID) ?? (String.Empty, 0);
-		var preferences = await Users.GetUserLobbyPreferences(db, command.UserID);
+		var name = await m_records.Names.Get(db, command.UserID) ?? (String.Empty, 0);
+		var preferences = await m_records.Users.GetUserLobbyPreferences(db, command.UserID);
 		if (preferences == null) return new(LobbyMembershipStatus.PreferencesUnavailable);
 		var sources = m_dictLobbies.Values.Where(source => source.GetMemberFromUserID(command.UserID) != null).ToArray();
 		// the stored blocks and friendships of the members decide with the cache, so a change made through another copy counts at once

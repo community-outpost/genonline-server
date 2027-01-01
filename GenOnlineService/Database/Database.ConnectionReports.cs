@@ -113,83 +113,6 @@ namespace Database
 			}
 		}
 
-		// created_at stays from the first report
-		public static async Task Upsert(AppDbContext db, ConnectionReport report, CancellationToken cancellationToken = default)
-		{
-			DateTime now = TruncateToMicroseconds(DateTime.UtcNow);
-
-			for (int attempt = 0; attempt < 2; attempt++)
-			{
-				int updated = await db.ConnectionReports
-					.Where(r => r.ReporterID == report.ReporterID && r.LobbyID == report.LobbyID && r.TargetUserID == report.TargetUserID && r.Attempt == report.Attempt)
-					.ExecuteUpdateAsync(s => s
-						.SetProperty(r => r.Outcome, report.Outcome)
-						.SetProperty(r => r.Transport, report.Transport)
-						.SetProperty(r => r.IpVersion, report.IpVersion)
-						.SetProperty(r => r.Events, report.Events)
-						.SetProperty(r => r.UpdatedAt, now), cancellationToken);
-
-				if (updated > 0)
-				{
-					return;
-				}
-
-				db.ConnectionReports.Add(new ConnectionReport
-				{
-					ReporterID = report.ReporterID,
-					LobbyID = report.LobbyID,
-					TargetUserID = report.TargetUserID,
-					Attempt = report.Attempt,
-					Outcome = report.Outcome,
-					Transport = report.Transport,
-					IpVersion = report.IpVersion,
-					Events = report.Events,
-					CreatedAt = now,
-					UpdatedAt = now
-				});
-
-				try
-				{
-					await db.SaveChangesAsync(cancellationToken);
-					return;
-				}
-				catch (DbUpdateException ex) when (attempt == 0 && DbHelpers.IsUniqueViolation(ex))
-				{
-					// Another request created the row first, the update path runs again
-				}
-				finally
-				{
-					db.ChangeTracker.Clear();
-				}
-			}
-		}
-
-		public static async Task<List<ConnectionReport>> GetByPlayer(AppDbContext db, long userId, int limit = ListLimit, CancellationToken cancellationToken = default)
-		{
-			return await db.ConnectionReports.AsNoTracking()
-				.Where(r => r.ReporterID == userId || r.TargetUserID == userId)
-				.OrderByDescending(r => r.UpdatedAt).ThenByDescending(r => r.ID)
-				.Take(limit)
-				.ToListAsync(cancellationToken);
-		}
-
-		public static async Task<(List<ConnectionReport> Rows, int Total)> PageByPlayer(AppDbContext db, long userId, int skip, int take, CancellationToken cancellationToken = default)
-		{
-			IQueryable<ConnectionReport> rows = db.ConnectionReports.AsNoTracking().Where(r => r.ReporterID == userId || r.TargetUserID == userId);
-			int total = await rows.CountAsync(cancellationToken);
-			List<ConnectionReport> page = await rows.OrderByDescending(r => r.UpdatedAt).ThenByDescending(r => r.ID).Skip(skip).Take(take).ToListAsync(cancellationToken);
-			return (page, total);
-		}
-
-		public static async Task<List<ConnectionReport>> GetByLobby(AppDbContext db, long lobbyId, int limit = ListLimit, CancellationToken cancellationToken = default)
-		{
-			return await db.ConnectionReports.AsNoTracking()
-				.Where(r => r.LobbyID == lobbyId)
-				.OrderBy(r => r.ID)
-				.Take(limit)
-				.ToListAsync(cancellationToken);
-		}
-
 		public sealed record Pair(long Low, long High, IReadOnlyList<ConnectionReport> Reports);
 
 		// Pair by pair, lower user id first: a to b, then b to a, attempt by attempt.
@@ -200,38 +123,6 @@ namespace Database
 				.OrderBy(g => g.Key.Low).ThenBy(g => g.Key.High)
 				.Select(g => new Pair(g.Key.Low, g.Key.High, g.OrderBy(r => r.Attempt).ThenBy(r => r.ReporterID == g.Key.Low ? 0 : 1).ToList()))
 				.ToList();
-		}
-
-		// written before the reports are read; true when a row was written
-		public static async Task<bool> LogLookup(AppDbContext db, ModerationActor actor, string targetKind, long target, string by, DateTime now, TimeSpan window)
-		{
-			DateTime since = now - window;
-			bool logged = await db.AuditLog.AsNoTracking().AnyAsync(e => e.TargetKind == targetKind && e.TargetID == target
-				&& e.Action == ModerationActions.ConnectionLookup && e.ActorKind == actor.Kind && e.ActorID == actor.UserID && e.CreatedAt > since);
-			if (logged)
-			{
-				return false;
-			}
-
-			await Moderation.AddAuditEntry(db, actor, ModerationActions.ConnectionLookup, targetKind, target, null, new { by });
-			return true;
-		}
-
-		public static async Task<int> PurgeExpired(AppDbContext db, DateTime utcNow, CancellationToken cancellationToken = default)
-		{
-			DateTime cutoff = utcNow - Retention;
-			return await db.ConnectionReports.Where(r => r.UpdatedAt < cutoff).ExecuteDeleteAsync(cancellationToken);
-		}
-
-		public static async Task<int> DeleteUserData(AppDbContext db, long userId, CancellationToken cancellationToken = default)
-		{
-			return await db.ConnectionReports.Where(r => r.ReporterID == userId || r.TargetUserID == userId).ExecuteDeleteAsync(cancellationToken);
-		}
-
-		// PostgreSQL stores microseconds, so the stored row matches what a later read returns
-		private static DateTime TruncateToMicroseconds(DateTime value)
-		{
-			return new DateTime(value.Ticks - (value.Ticks % 10), DateTimeKind.Utc);
 		}
 	}
 }

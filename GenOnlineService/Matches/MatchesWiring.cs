@@ -27,6 +27,7 @@ namespace GenOnlineService
 		{
 			services.AddStats();
 			services.TryAddSingleton<MatchRepository>();
+			services.TryAddSingleton<ConnectionReportRepository>();
 			services.TryAddSingleton<MatchFileRepository>();
 			services.TryAddSingleton<MatchPublicationRepository>();
 			services.TryAddSingleton<MatchEventRepository>();

@@ -53,69 +53,8 @@ public class MatchIdWorkerConfiguration : IEntityTypeConfiguration<MatchIdWorker
 
 namespace Database
 {
-	// Each change is one UPDATE conditioned on the generation the caller read, so the statements need no database clock
 	public static class MatchIdWorkers
 	{
 		public const int HolderMaxLength = 128;
-
-		// Takes a slot whose reservation ended before nowSecond, null when every slot is still reserved.
-		// The ids of the slot start after the previous holder's last second, whatever the clocks of the two copies say.
-		public static async Task<MatchIdSlot?> Acquire(AppDbContext db, string holder, long nowSecond, int windowSeconds, CancellationToken cancellationToken = default)
-		{
-			if (windowSeconds < 1)
-			{
-				throw new ArgumentOutOfRangeException(nameof(windowSeconds));
-			}
-
-			List<MatchIdWorker> free = await db.MatchIdWorkers.AsNoTracking()
-				.Where(w => w.ReservedUntil < nowSecond)
-				.OrderBy(w => w.ReservedUntil)
-				.ThenBy(w => w.WorkerID)
-				.ToListAsync(cancellationToken);
-
-			foreach (MatchIdWorker candidate in free)
-			{
-				MatchIdSlot? slot = await TryTake(db, candidate, holder, nowSecond, windowSeconds, cancellationToken);
-				if (slot != null)
-				{
-					return slot;
-				}
-				// another copy took this slot, or its holder extended it, between the read and the update: try the next one
-			}
-
-			return null;
-		}
-
-		// Takes the slot read as candidate, null when the row changed since that read. The holder's Extend keeps the generation and
-		// moves reserved_until, so both are compared: a take read before an extension must not win against it
-		public static async Task<MatchIdSlot?> TryTake(AppDbContext db, MatchIdWorker candidate, string holder, long nowSecond, int windowSeconds, CancellationToken cancellationToken = default)
-		{
-			if (candidate.ReservedUntil >= nowSecond)
-			{
-				return null;
-			}
-
-			string name = holder.Length > HolderMaxLength ? holder[..HolderMaxLength] : holder;
-			long first = Math.Max(nowSecond, candidate.ReservedUntil + 1);
-			long until = first + windowSeconds;
-			long generation = candidate.Generation + 1;
-			long readUntil = candidate.ReservedUntil;
-
-			int updated = await db.MatchIdWorkers
-				.Where(w => w.WorkerID == candidate.WorkerID && w.Generation == candidate.Generation && w.ReservedUntil == readUntil)
-				.ExecuteUpdateAsync(s => s
-					.SetProperty(w => w.Holder, name)
-					.SetProperty(w => w.Generation, generation)
-					.SetProperty(w => w.ReservedUntil, until), cancellationToken);
-			return updated == 1 ? new MatchIdSlot(candidate.WorkerID, generation, first, until) : null;
-		}
-
-		public static async Task<bool> Extend(AppDbContext db, MatchIdSlot slot, long reservedUntil, CancellationToken cancellationToken = default)
-		{
-			int updated = await db.MatchIdWorkers
-				.Where(w => w.WorkerID == slot.WorkerID && w.Generation == slot.Generation && w.ReservedUntil <= reservedUntil)
-				.ExecuteUpdateAsync(s => s.SetProperty(w => w.ReservedUntil, reservedUntil), cancellationToken);
-			return updated == 1;
-		}
 	}
 }
