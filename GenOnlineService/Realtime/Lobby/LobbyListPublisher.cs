@@ -55,7 +55,7 @@ namespace GenOnlineService.Realtime
 				List<LobbySummary> lobbies = new();
 				foreach (Lobby lobby in lobbyManager.GetLobbies())
 				{
-					if (RealtimeLobbies.IsListedFor(lobby, viewer))
+					if (RealtimeLobbies.IsListedFor(lobby, viewer, lobbyManager))
 					{
 						lobbies.Add(RealtimeLobbies.SummaryOf(lobby, viewer));
 						watcher.Visible.Add(lobby.LobbyID);
@@ -134,7 +134,7 @@ namespace GenOnlineService.Realtime
 					try
 					{
 						Lobby? lobby = lobbyManager.GetLobby(lobbyID);
-						if (lobby != null && RealtimeLobbies.IsListedFor(lobby, watcher.Session))
+						if (lobby != null && RealtimeLobbies.IsListedFor(lobby, watcher.Session, lobbyManager))
 						{
 							watcher.Visible.Add(lobbyID);
 							RealtimeOut.Fire(client.LobbyListUpsert(new LobbyListUpsertEvent { Lobby = RealtimeLobbies.SummaryOf(lobby, watcher.Session) }));

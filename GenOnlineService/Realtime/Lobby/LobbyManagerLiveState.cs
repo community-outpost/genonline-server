@@ -37,7 +37,7 @@ namespace GenOnlineService
 			m_sessions = sessions;
 			m_clients = clients;
 			// shortcut: a lobby that never writes (seats of another copy, the tests) gets no database, drop the default when they pass theirs
-			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository())), new Names.DisplayNameRepository(), new SocialRepository(), null!,
+			m_records = records ?? new LobbyRecords(null!, new MatchRepository(), new AntiCheatRepository(), new Identity.UserRepository(new Names.DisplayNameRepository(), new SanctionRepository(new SanctionEvidenceRepository())), new Names.DisplayNameRepository(), new SocialRepository(), new SocialSets(sessions, new SocialRepository(), null), null!,
 				new Service.MatchFileService(null!, new MatchRepository(), new MatchFileRepository()));
 			GameClientOf = ClientOf;
 		}
@@ -109,7 +109,7 @@ namespace GenOnlineService
 			Interlocked.Exchange(ref m_restoredDeadline, Environment.TickCount64 + graceMs);
 
 			// the host of a restored or moved lobby has no session here yet, the list filter reads the sets kept for the lobby
-			LobbyHosts.Prefetch(lobby.Owner, lobby.LobbyID);
+			m_records.Sets.PrefetchHost(lobby.Owner, lobby.LobbyID, this);
 			_ = Task.Run(() => SeatConnectedMembersAsync(lobby));
 			return true;
 		}

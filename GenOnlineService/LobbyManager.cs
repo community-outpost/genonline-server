@@ -1890,17 +1890,17 @@ public async Task FinalizeACChecks()
 			if (LobbyType == ELobbyType.CustomGame && playerSession.m_UserID != Owner)
 			{
 				// the stored blocks read before the gate count with the cache, so a change another copy made and this one missed opens no hole
-				bool cached = RealtimeBlocks.Local.HasBlocked(Owner, playerSession.m_UserID);
+				bool cached = m_records.Sets.Local.HasBlocked(Owner, playerSession.m_UserID);
 				bool stored = blockers?.Contains(Owner) == true;
-				if (blockers != null && cached != stored) RealtimeBlocks.Resync(Owner);
+				if (blockers != null && cached != stored) m_records.Sets.Resync(Owner);
 				if (cached || stored) return (LobbyMembershipStatus.BlockedByOwner, null);
 
 				// the stored friendship decides when it was read and the cache only when the read failed, so an unfriend another copy made counts at once
 				if (LobbyJoinability == ELobbyJoinability.FriendsOnly)
 				{
-					bool? cachedFriend = RealtimeBlocks.Local.HasFriend(Owner, playerSession.m_UserID);
+					bool? cachedFriend = m_records.Sets.Local.HasFriend(Owner, playerSession.m_UserID);
 					bool? storedFriend = friends == null ? null : friends.Contains(Owner);
-					if (storedFriend != null && cachedFriend != null && storedFriend != cachedFriend) RealtimeBlocks.Resync(Owner);
+					if (storedFriend != null && cachedFriend != null && storedFriend != cachedFriend) m_records.Sets.Resync(Owner);
 					if ((storedFriend ?? cachedFriend) != true) return (LobbyMembershipStatus.FriendshipRequired, null);
 				}
 			}
@@ -2790,6 +2790,7 @@ public async Task FinalizeACChecks()
 		private readonly PlayerRatingService m_ratings;
 		private readonly ILobbyClients m_clients;
 		internal MatchmakingQueue Matchmaking => m_matchmaking;
+		internal SocialSets Sets => m_records.Sets;
 
 		private readonly LobbyRecords m_records;
 		private readonly ILogger<LobbyManager> _logger;

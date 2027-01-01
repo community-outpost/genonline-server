@@ -18,6 +18,7 @@
 
 using GenOnlineService.Identity;
 using GenOnlineService.Names;
+using GenOnlineService.Realtime;
 using Microsoft.EntityFrameworkCore;
 
 namespace GenOnlineService
@@ -30,7 +31,7 @@ namespace GenOnlineService
 		private readonly AntiCheatRepository m_antiCheat;
 		private readonly MatchIdGenerator m_matchIds;
 
-		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, MatchIdGenerator matchIds, Service.MatchFileService files)
+		public LobbyRecords(IDbContextFactory<AppDbContext> dbFactory, MatchRepository matches, AntiCheatRepository antiCheat, UserRepository users, DisplayNameRepository names, SocialRepository social, SocialSets sets, MatchIdGenerator matchIds, Service.MatchFileService files)
 		{
 			m_dbFactory = dbFactory;
 			m_matches = matches;
@@ -39,12 +40,14 @@ namespace GenOnlineService
 			Users = users;
 			Names = names;
 			Social = social;
+			Sets = sets;
 			Files = files;
 		}
 
 		internal UserRepository Users { get; }
 		internal DisplayNameRepository Names { get; }
 		internal SocialRepository Social { get; }
+		internal SocialSets Sets { get; }
 		internal Service.MatchFileService Files { get; }
 
 		// Gives the lobby the id of the stored match, a failed write is logged and leaves it as it was

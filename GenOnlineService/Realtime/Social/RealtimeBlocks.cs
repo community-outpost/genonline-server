@@ -44,11 +44,13 @@ namespace GenOnlineService.Realtime
 		private const int ReloadAttempts = 3;
 
 		private readonly Func<long, UserSocialContainer?> m_of;
+		private readonly SocialRepository m_rows;
 		private long m_sequence;
 
-		public BlockCaches(Func<long, UserSocialContainer?> of)
+		public BlockCaches(Func<long, UserSocialContainer?> of, SocialRepository rows)
 		{
 			m_of = of;
+			m_rows = rows;
 		}
 
 		// Counts every change this copy applied, a read of the database that saw it move reads again
@@ -116,7 +118,7 @@ namespace GenOnlineService.Realtime
 				for (int attempt = 0; attempt < ReloadAttempts; attempt++)
 				{
 					long before = Sequence;
-					UserSocialContainer stored = await RealtimeBlocks.Rows.SetsOf(db, userID);
+					UserSocialContainer stored = await m_rows.SetsOf(db, userID);
 					UserSocialContainer? container = m_of(userID);
 					if (container == null)
 					{
@@ -262,126 +264,6 @@ namespace GenOnlineService.Realtime
 			{
 				s_log.LogError(ex, "Applying a social change from another copy failed");
 			}
-		}
-	}
-
-	// Block decisions that stay current across copies: cached lists for the lobby list and matchmaking pairing, the database for joins and formed matches
-	public static class RealtimeBlocks
-	{
-		private static readonly ILogger s_log = AppLog.For(typeof(RealtimeBlocks));
-		private static readonly RedisChannel s_channel = RedisChannel.Literal("realtime.blocks");
-		private static readonly RedisChannel s_socialChannel = RedisChannel.Literal("realtime.social");
-		private static BlockFanout? s_fanout;
-		private static SocialFanout? s_socialFanout;
-
-		internal static BlockCaches Local { get; } = new BlockCaches(userID => SocialState.Of(userID) ?? LobbyHosts.Of(userID));
-
-		// shortcut: stateless, so one instance serves the static block code here and in LobbyHosts until those become services
-		internal static SocialRepository Rows { get; } = new();
-
-		public static long Sequence => Local.Sequence;
-
-		private static IDbContextFactory<AppDbContext> DbFactory => ServiceLocator.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-
-		internal static async Task StartAsync(ISubscriber subscriber)
-		{
-			BlockFanout fanout = await BlockFanout.StartAsync(subscriber, s_channel, Local, DbFactory);
-			SocialFanout social = await SocialFanout.StartAsync(subscriber, s_socialChannel, Local, DbFactory);
-			Volatile.Write(ref s_fanout, fanout);
-			Volatile.Write(ref s_socialFanout, social);
-		}
-
-		// with the Redis backplane every copy reads both users' sets again
-		public static async Task SocialChangedAsync(long userID, long otherID)
-		{
-			SocialFanout? fanout = Volatile.Read(ref s_socialFanout);
-			if (fanout == null)
-			{
-				return;
-			}
-			try
-			{
-				await fanout.PublishAsync(new SocialChange { UserIds = new[] { userID, otherID } });
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Publishing a social change of user {UserId} failed, other copies correct it at the next decision that reads the database", userID);
-			}
-		}
-
-		public static async Task ChangedAsync(long userID, long otherID, bool blocked)
-		{
-			BlockChange change = new BlockChange { UserId = userID, OtherId = otherID, Blocked = blocked };
-			Local.Apply(change);
-
-			BlockFanout? fanout = Volatile.Read(ref s_fanout);
-			if (fanout == null)
-			{
-				return;
-			}
-			try
-			{
-				await fanout.PublishAsync(change);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Publishing a block change of user {UserId} failed, other copies correct it at the next lobby join or match that reads the database", userID);
-			}
-		}
-
-		// Nothing to read before the service started, as in tests
-		public static Task ReloadAsync(long userID) => ServiceLocator.Services == null ? Task.CompletedTask : Local.ReloadAsync(DbFactory, userID);
-
-		// null when the read failed and the caches decide alone
-		public static async Task<HashSet<long>?> BlockersAsync(AppDbContext db, long targetID, IReadOnlyCollection<long> userIDs)
-		{
-			try
-			{
-				return await Rows.BlockersOf(db, targetID, userIDs);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Reading the blockers of user {UserId} failed, the cached block lists decide", targetID);
-				return null;
-			}
-		}
-
-		// null when the read failed and the caches decide alone
-		public static async Task<HashSet<long>?> FriendsAmongAsync(AppDbContext db, long userID, IReadOnlyCollection<long> userIDs)
-		{
-			try
-			{
-				return await Rows.FriendsAmong(db, userID, userIDs);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Reading the friends of user {UserId} failed, the cached friend lists decide", userID);
-				return null;
-			}
-		}
-
-		// null when the read failed and the caches decide alone
-		public static async Task<List<(long UserId, long BlockedUserId)>?> BlocksAmongAsync(AppDbContext db, IReadOnlyCollection<long> userIDs)
-		{
-			try
-			{
-				return await Rows.BlocksAmong(db, userIDs);
-			}
-			catch (Exception ex)
-			{
-				s_log.LogError(ex, "Reading the blocks among {Count} matched players failed, the cached block lists decide", userIDs.Count);
-				return null;
-			}
-		}
-
-		// A cached answer the database contradicts was missed or raced, the reload makes the cache agree again
-		public static void Resync(long userID)
-		{
-			if (Local.Of(userID) == null)
-			{
-				return;
-			}
-			RealtimeOut.Fire(ReloadAsync(userID));
 		}
 	}
 }

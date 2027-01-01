@@ -101,7 +101,7 @@ public class NameNoticeProbeTests
 	{
 		List<(string Group, string Method, object? Event)> sent = new();
 		using IDisposable player = AgreementGateTests.Connected(Player, "Oldname");
-		SocialState.Update(Player, c => c.Friends.Add(Friend));
+		ProbeServices.SocialSets.Update(Player, c => c.Friends.Add(Friend));
 		RealtimeOut.Initialize(new LiveControlsRoomProbeTests.RecordingHub(sent));
 		try
 		{

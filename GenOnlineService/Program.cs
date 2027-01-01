@@ -1336,7 +1336,7 @@ namespace GenOnlineService
 			ExternalLeaderboardsClient.InitializeAtStartup();
 			PingBeacons.Load(app.Configuration, AppLog.For(typeof(PingBeacons)));
 			GenOnlineService.Realtime.RealtimeOut.Initialize(app.Services.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<GenOnlineService.Realtime.RealtimeHub, GenOnlineService.Realtime.IRealtimeClient>>(), sessions);
-			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane);
+			await GenOnlineService.Realtime.RealtimeControl.StartAsync(realtimeBackplane, app.Services.GetRequiredService<GenOnlineService.Realtime.SocialSets>());
 			// Made here so a wrong Translation setting stops the start instead of the first chat line
 			app.Services.GetRequiredService<GenOnlineService.ChatTranslation>();
 			app.Logger.LogInformation("Service copy {CopyId} starting", GenOnlineService.Failover.CopyIdentity.ID);

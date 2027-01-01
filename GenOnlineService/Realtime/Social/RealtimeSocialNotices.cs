@@ -20,32 +20,32 @@ using GenOnlineService.Contracts;
 
 namespace GenOnlineService.Realtime
 {
-	public sealed class RealtimeSocialNotices : ISocialNotices
+	public sealed class RealtimeSocialNotices(SocialSets sets) : ISocialNotices
 	{
 		public async Task RequestSentAsync(long from, long to)
 		{
-			SocialState.Update(to, c => c.PendingRequests.Add(from));
-			await RealtimeBlocks.SocialChangedAsync(from, to);
+			sets.Update(to, c => c.PendingRequests.Add(from));
+			await sets.SocialChangedAsync(from, to);
 			await RealtimeOut.User(to).FriendRequestReceived(new FriendRequestReceivedEvent { From = RealtimeMembers.Of(from) });
 		}
 
 		public Task RequestRemovedAsync(long from, long to)
 		{
-			SocialState.Update(to, c => c.PendingRequests.Remove(from));
-			return RealtimeBlocks.SocialChangedAsync(from, to);
+			sets.Update(to, c => c.PendingRequests.Remove(from));
+			return sets.SocialChangedAsync(from, to);
 		}
 
 		public void RequestsDropped(long userID, long otherID)
 		{
-			SocialState.Update(userID, c => c.PendingRequests.Remove(otherID));
-			SocialState.Update(otherID, c => c.PendingRequests.Remove(userID));
+			sets.Update(userID, c => c.PendingRequests.Remove(otherID));
+			sets.Update(otherID, c => c.PendingRequests.Remove(userID));
 		}
 
 		public async Task FriendsAsync(long acceptedBy, long askedBy)
 		{
-			SocialState.Update(acceptedBy, c => { c.PendingRequests.Remove(askedBy); c.Friends.Add(askedBy); });
-			SocialState.Update(askedBy, c => { c.PendingRequests.Remove(acceptedBy); c.Friends.Add(acceptedBy); });
-			await RealtimeBlocks.SocialChangedAsync(acceptedBy, askedBy);
+			sets.Update(acceptedBy, c => { c.PendingRequests.Remove(askedBy); c.Friends.Add(askedBy); });
+			sets.Update(askedBy, c => { c.PendingRequests.Remove(acceptedBy); c.Friends.Add(acceptedBy); });
+			await sets.SocialChangedAsync(acceptedBy, askedBy);
 
 			await RealtimeOut.User(askedBy).FriendRequestAccepted(new FriendRequestAcceptedEvent { By = RealtimeMembers.Of(acceptedBy) });
 			await RealtimeOut.User(askedBy).FriendPresence(RealtimePresence.Of(acceptedBy));
@@ -54,14 +54,14 @@ namespace GenOnlineService.Realtime
 
 		public async Task FriendRemovedAsync(long userID, long otherID)
 		{
-			SocialState.Update(userID, c => c.Friends.Remove(otherID));
-			SocialState.Update(otherID, c => c.Friends.Remove(userID));
-			await RealtimeBlocks.SocialChangedAsync(userID, otherID);
+			sets.Update(userID, c => c.Friends.Remove(otherID));
+			sets.Update(otherID, c => c.Friends.Remove(userID));
+			await sets.SocialChangedAsync(userID, otherID);
 
 			await RealtimeOut.User(userID).FriendRemoved(new UserIdEvent { UserId = otherID });
 			await RealtimeOut.User(otherID).FriendRemoved(new UserIdEvent { UserId = userID });
 		}
 
-		public Task BlockChangedAsync(long userID, long otherID, bool blocked) => RealtimeBlocks.ChangedAsync(userID, otherID, blocked);
+		public Task BlockChangedAsync(long userID, long otherID, bool blocked) => sets.ChangedAsync(userID, otherID, blocked);
 	}
 }

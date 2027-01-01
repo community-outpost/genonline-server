@@ -93,8 +93,8 @@ public partial class LobbyManager
 		var sources = m_dictLobbies.Values.Where(source => source.GetMemberFromUserID(command.UserID) != null).ToArray();
 		// the stored blocks and friendships of the members decide with the cache, so a change made through another copy counts at once
 		long[] members = lobby.Members.Where(member => member.IsHuman()).Select(member => member.UserID).Append(lobby.Owner).Distinct().ToArray();
-		var blockers = await RealtimeBlocks.BlockersAsync(db, command.UserID, members);
-		var friends = lobby.LobbyJoinability == ELobbyJoinability.FriendsOnly ? await RealtimeBlocks.FriendsAmongAsync(db, command.UserID, members) : null;
+		var blockers = await m_records.Sets.BlockersAsync(db, command.UserID, members);
+		var friends = lobby.LobbyJoinability == ELobbyJoinability.FriendsOnly ? await m_records.Sets.FriendsAmongAsync(db, command.UserID, members) : null;
 		var status = await Lobby.TransferMemberAsync(lobby, sources, command, session, name.Name, name.Tag, preferences, blockers, friends);
 		if (status != LobbyMembershipStatus.Success) return new(status);
 		m_clients.PresenceChanged(command.UserID);

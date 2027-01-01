@@ -278,7 +278,7 @@ namespace GenOnlineService.Realtime
 		}
 
 		// joins of another build are refused at join
-		public static bool IsListedFor(Lobby lobby, UserSession viewer)
+		public static bool IsListedFor(Lobby lobby, UserSession viewer, LobbyManager lobbies)
 		{
 			Int64 viewerID = viewer.m_UserID;
 			if (lobby.LobbyType != ELobbyType.CustomGame || (lobby.State != ELobbyState.GAME_SETUP && lobby.State != ELobbyState.COUNTDOWN) || lobby.GetNumberOfHumans() == 0)
@@ -292,7 +292,7 @@ namespace GenOnlineService.Realtime
 			}
 
 			// a host without a session here has its sets loaded for the lobby, the lobby stays out until they are read and is listed again then
-			UserSocialContainer? social = LobbyHosts.For(lobby);
+			UserSocialContainer? social = lobbies.Sets.OfHost(lobby, lobbies);
 			if (social == null)
 			{
 				return false;

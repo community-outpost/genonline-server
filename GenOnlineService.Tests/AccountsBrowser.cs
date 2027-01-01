@@ -200,6 +200,7 @@ internal static class ProbeServices
 	public static readonly SanctionRepository SanctionRows = new(new SanctionEvidenceRepository());
 	public static readonly GenOnlineService.Names.DisplayNameRepository NameRows = new();
 	public static readonly SocialRepository SocialRows = new();
+	public static readonly GenOnlineService.Realtime.SocialSets SocialSets = new(SessionRegistry.Shared, SocialRows, null);
 	public static readonly UserRepository UserRows = new(NameRows, SanctionRows);
 	public static readonly DeviceRepository DeviceRows = new(new AntiCheatRepository());
 
@@ -284,10 +285,10 @@ internal static class ProbeServices
 		new(factory, CaseMediaRows, CaseRows, SanctionRows, UserRows, new GenOnlineService.Names.DisplayNameRepository());
 
 	// The records of lobbies that write nothing
-	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(), UserRows, NameRows, SocialRows, null!, null!);
+	public static readonly LobbyRecords NoRecords = new(null!, new MatchRepository(), new AntiCheatRepository(), UserRows, NameRows, SocialRows, SocialSets, null!, null!);
 
 	// A queue that forms no match, so it needs no database
-	public static MatchmakingQueue NewQueue() => new(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared), null!, new LeaderboardRepository());
+	public static MatchmakingQueue NewQueue() => new(new GenOnlineService.Realtime.RealtimeLobbyClients(SessionRegistry.Shared), null!, new LeaderboardRepository(), SocialSets);
 	public static readonly MatchmakingQueue Queue = NewQueue();
 
 	public static readonly RoleRepository RoleRows = new();

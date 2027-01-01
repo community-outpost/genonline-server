@@ -50,7 +50,7 @@ public class ChatDeliveryProbeTests
 				await sending.SendAsync(await sending.ChannelAsync(RoomID, Author, ChatMessageTypes.Chat, content), Author, "Writer", 1, MessageType.Chat, content, new object());
 
 			// the block list in the database counts for staff, who have none in memory; a connected player's is read from memory
-			SocialState.Update(Author, c => c.Blocked.Add(Blocked));
+			ProbeServices.SocialSets.Update(Author, c => c.Blocked.Add(Blocked));
 			Result<SendMessageData> line = await Send("hello @Visitor#0001 and @Nuisance#0001 and @Rival");
 			Assert.True(line.Ok, line.Code);
 			Assert.Equal([($"{RealtimeGroups.Channel(RoomID)} but {Blocked}", "MessageCreate"), (RealtimeGroups.User(Outside), "MentionCreate")], sent.Select(s => (s.Group, s.Method)));

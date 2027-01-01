@@ -57,24 +57,6 @@ namespace GenOnlineService.Realtime
 			}
 		}
 
-		// Also updates the sets kept for the user as a lobby host, and moves the sequence so a database read that raced the change reads again
-		public static void Update(Int64 userID, Action<UserSocialContainer> update)
-		{
-			RealtimeBlocks.Local.Touch();
-			foreach (UserSocialContainer? container in new[] { Of(userID), LobbyHosts.Of(userID) })
-			{
-				if (container == null)
-				{
-					continue;
-				}
-
-				lock (container)
-				{
-					update(container);
-				}
-			}
-		}
-
 		public static long[] Snapshot(Int64 userID, Func<UserSocialContainer, HashSet<Int64>> set)
 		{
 			UserSocialContainer? container = Of(userID);
