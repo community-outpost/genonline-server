@@ -141,6 +141,7 @@ namespace GenOnlineService
 				Password = Password,
 				AllowObservers = AllowObservers,
 				TwelveSlots = TwelveSlots,
+				SideCount = SideCount,
 				AllowArmySelection = AllowArmySelection,
 				BotOpponent = IsBotOpponent,
 				PlaylistId = PlaylistID,
@@ -261,6 +262,7 @@ namespace GenOnlineService
 			lobby.Password = live.Password ?? String.Empty;
 			lobby.AllowObservers = live.AllowObservers;
 			lobby.TwelveSlots = live.TwelveSlots;
+			lobby.SideCount = live.SideCount;
 			lobby.AllowArmySelection = live.AllowArmySelection;
 			lobby.IsBotOpponent = live.BotOpponent;
 			lobby.PlaylistID = live.PlaylistId;

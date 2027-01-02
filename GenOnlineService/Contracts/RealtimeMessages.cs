@@ -378,6 +378,9 @@ namespace GenOnlineService.Contracts
 		public int PreferredPort { get; init; }
 		public LobbySettings Settings { get; init; } = new LobbySettings();
 		public bool RequireAnticheat { get; init; }
+
+		// How many player templates the host's game has, civilian and observer included. An older client leaves it out.
+		public int? SideCount { get; init; }
 	}
 
 	public sealed record JoinLobbyRequest

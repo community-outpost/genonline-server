@@ -179,6 +179,7 @@ namespace GenOnlineService.Realtime
 			if (request.Settings == null) return Result.Invalid("settings");
 			if (request.Settings.StartingCash < 0) return Result.Invalid("settings.starting_cash");
 			if (CameraHeightFailure(request.Settings.MaxCameraHeight) is Failure badHeight) return badHeight;
+			if (request.SideCount is int sent && !Lobby.IsValidSideCount(sent)) return Result.Invalid("side_count");
 
 			GameSessionRegistration? build = m_gameSessions.Get(UserID, EUserSessionType.GameClient);
 			if (build == null)
@@ -201,7 +202,7 @@ namespace GenOnlineService.Realtime
 					request.Password != null, request.Password ?? String.Empty, session.networkRoomID, settings.AllowObservers, (UInt16)settings.MaxCameraHeight,
 					GameBuild.Of(build), ELobbyType.CustomGame,
 					request.Visibility == LobbyVisibility.Friends ? ELobbyJoinability.FriendsOnly : ELobbyJoinability.Public, owner.Tag, request.RequireAnticheat,
-					m_staffRoles.PermissionsOf(UserID).Contains(Permissions.LobbyTwelveSlots));
+					m_staffRoles.PermissionsOf(UserID).Contains(Permissions.LobbyTwelveSlots), request.SideCount);
 			}
 
 			if (lobbyID < 0)
@@ -424,7 +425,7 @@ namespace GenOnlineService.Realtime
 			{
 				return Task.FromResult<Result<Empty>>(moving);
 			}
-			if (SlotFieldFailure(request.Side, request.Color, request.Team, request.StartPosition, "", SlotCountNow()) is Failure badSlot) return Task.FromResult<Result<Empty>>(badSlot);
+			if (SlotFieldFailure(request.Side, request.Color, request.Team, request.StartPosition, "", SlotCountNow(), CurrentLobby()?.SideCount) is Failure badSlot) return Task.FromResult<Result<Empty>>(badSlot);
 
 			bool changes = request.Side != null || request.Color != null || request.StartPosition != null || request.Team.HasValue;
 			string detail = RealtimeLobbies.DescribeEdit(request);
@@ -588,7 +589,7 @@ namespace GenOnlineService.Realtime
 			foreach (SlotPatch patch in request.Slots)
 			{
 				if (patch == null || patch.Index < 0 || patch.Index >= SlotCountNow()) return Invalid("slots.index");
-				if (SlotFieldFailure(patch.Side, patch.Color, patch.Team, patch.StartPosition, "slots.", SlotCountNow()) is Failure badSlot) return Task.FromResult<Result<Empty>>(badSlot);
+				if (SlotFieldFailure(patch.Side, patch.Color, patch.Team, patch.StartPosition, "slots.", SlotCountNow(), CurrentLobby()?.SideCount) is Failure badSlot) return Task.FromResult<Result<Empty>>(badSlot);
 			}
 
 			string detail = RealtimeLobbies.DescribeEdit(request);
@@ -1217,9 +1218,10 @@ namespace GenOnlineService.Realtime
 
 		// side, color and start position are game ids, -1 means random
 		// Slot fields outside the game's own ranges are refused, the client indexes arrays with them; a null team clears it
-		internal static Failure? SlotFieldFailure(int? side, int? color, Optional<int?> team, int? startPosition, string fieldPrefix, int slotCount = Lobby.DefaultSlotCount)
+		internal static Failure? SlotFieldFailure(int? side, int? color, Optional<int?> team, int? startPosition, string fieldPrefix, int slotCount = Lobby.DefaultSlotCount,
+			int? sideCount = null)
 		{
-			if (side is int s && !Lobby.IsValidSide(s)) return Result.Invalid(fieldPrefix + "side");
+			if (side is int s && !Lobby.IsValidSide(s, sideCount)) return Result.Invalid(fieldPrefix + "side");
 			if (color is int c && !Lobby.IsValidColor(c)) return Result.Invalid(fieldPrefix + "color");
 			if (team.HasValue && team.Value is int t && (t < 0 || !Lobby.IsValidTeam(t, slotCount))) return Result.Invalid(fieldPrefix + "team");
 			if (startPosition is int p && !Lobby.IsValidStartPosition(p, slotCount)) return Result.Invalid(fieldPrefix + "start_position");
