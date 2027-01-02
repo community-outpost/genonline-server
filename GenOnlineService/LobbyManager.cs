@@ -1284,6 +1284,10 @@ namespace GenOnlineService
 		public bool TwelveSlots { get; private set; } = false;
 		public void SetTwelveSlots(bool twelveSlots) => TwelveSlots = twelveSlots;
 
+		// kept for the life of the lobby, so every player runs the same rules
+		public JsonElement? GameplayFixes { get; private set; }
+		public void SetGameplayFixes(JsonElement? gameplayFixes) => GameplayFixes = gameplayFixes;
+
 		// false for a quick match lobby whose playlist has allow_army_selection off: every side stays random
 		public bool AllowArmySelection { get; private set; } = true;
 
@@ -2797,10 +2801,12 @@ public async Task FinalizeACChecks()
 
 		private readonly LobbyRecords m_records;
 		private readonly ILogger<LobbyManager> _logger;
+		private readonly LobbyGameplayFixes m_gameplayFixes;
 
-		public LobbyManager(LobbyRecords records, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings, ILobbyClients clients)
+		public LobbyManager(LobbyRecords records, IDbContextFactory<AppDbContext> membershipDbFactory, LobbyMembershipConnections membershipConnections, LobbyIdAllocator lobbyIds, ILogger<LobbyManager> logger, SessionRegistry sessions, MatchmakingQueue matchmaking, MatchResultService results, PlayerRatingService ratings, ILobbyClients clients, LobbyGameplayFixes gameplayFixes)
 		{
 			m_records = records;
+			m_gameplayFixes = gameplayFixes;
 			_logger = logger;
 			this.membershipDbFactory = membershipDbFactory;
 			this.membershipConnections = membershipConnections;
@@ -2914,6 +2920,7 @@ public async Task FinalizeACChecks()
 			Lobby newLobby = new Lobby(m_sessions, m_clients, m_records, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
 			newLobby.SetTwelveSlots(twelveSlots);
+			newLobby.SetGameplayFixes(m_gameplayFixes.For(owningSession));
 			m_dictLobbies[newLobbyID] = newLobby;
 
 			newLobby.OnLobbyNeedsDestroyed += HandleLobbyNeedsDestroyed;

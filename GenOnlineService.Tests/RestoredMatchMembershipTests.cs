@@ -32,7 +32,7 @@ namespace GenOnlineService.Tests
 
 		private readonly ConcurrentDictionary<long, UserSession> m_sessions = ProbeServices.Sessions.GetUserDataCache().GetOrAdd(EUserSessionType.GameClient, _ => new ConcurrentDictionary<long, UserSession>());
 		private readonly ConcurrentDictionary<long, RealtimeConnection> m_sockets = ((ConcurrentDictionary<EUserSessionType, ConcurrentDictionary<long, RealtimeConnection>>)s_Sockets.GetValue(ProbeServices.Sessions)!)[EUserSessionType.GameClient];
-		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		private readonly LobbyManager m_lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!);
 		private readonly LobbyManager m_previousSessionLobbies = ProbeServices.Sessions.Lobbies;
 		private readonly LobbyManager m_previousQueueLobbies = ProbeServices.Queue.Lobbies;
 		private readonly object? m_previousHub = s_Hub.GetValue(null);

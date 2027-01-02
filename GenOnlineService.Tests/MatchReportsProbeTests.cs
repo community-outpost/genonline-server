@@ -39,7 +39,7 @@ public class MatchReportsProbeTests
 	private static MatchFileService Files(ProbeDatabase probe) => new(new ProbeFactory(probe), new MatchRepository(), new MatchFileRepository());
 
 	private static MatchReportService Reports(ProbeDatabase probe) => new(new ProbeFactory(probe),
-		new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients),
+		new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!),
 		ProbeServices.Sessions, new MatchRepository(), new MatchFileRepository(), new MatchEventRepository(), Files(probe), new GenOnlineService.Flags.FlagCatalog(new GenOnlineService.Flags.FlagRepository()), ProbeServices.RuleEvents);
 
 	private static Task<Result<MatchResultResponse>> Submit(ProbeDatabase probe, long me, MatchResultRequest request) =>

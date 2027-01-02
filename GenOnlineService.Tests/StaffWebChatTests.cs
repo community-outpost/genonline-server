@@ -992,7 +992,7 @@ public class StaffWebChatTests
 		(_, long plain) = await Person(probe, "Plain");
 		await ProbeServices.Roles.RunAsync(db);
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!);
 		Assert.True(lobbies.AdoptRestoredLobby(ProbeServices.LobbyOf(new LobbyLive
 		{
 			Id = 97120,
@@ -1045,7 +1045,7 @@ public class StaffWebChatTests
 		await s_messages.InsertGroupMessage(db, group, rival, ChatMessageTypes.Chat, "in the lobby");
 		DateTime started = DateTime.UtcNow;
 
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!);
 		LobbyLive Live(ELobbyState state) => new LobbyLive
 		{
 			Id = 97110,

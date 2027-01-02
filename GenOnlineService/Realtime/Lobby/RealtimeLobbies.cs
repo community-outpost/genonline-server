@@ -195,6 +195,7 @@ namespace GenOnlineService.Realtime
 				Visibility = VisibilityOf(lobby),
 				HasPassword = lobby.IsPassworded,
 				TwelveSlots = lobby.TwelveSlots,
+				GameplayFixes = lobby.GameplayFixes,
 				Map = new MapRef { Name = lobby.MapName, Path = lobby.MapPathWire, Official = lobby.IsMapOfficial },
 				Region = lobby.Region,
 				Anticheat = AnticheatOf(lobby.AnticheatID),

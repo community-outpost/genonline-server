@@ -1073,6 +1073,7 @@ namespace GenOnlineService
 			builder.Services.AddSingleton<MatchmakingQueue>();
 			builder.Services.AddSingleton<ILobbyClients, GenOnlineService.Realtime.RealtimeLobbyClients>();
 			builder.Services.AddSingleton<LobbyRecords>();
+			builder.Services.AddSingleton<LobbyGameplayFixes>();
 			builder.Services.AddSingleton<Func<IEnumerable<GenOnlineService.Rest.ILinkedAccountProvider>>>(sp => sp.GetServices<GenOnlineService.Rest.ILinkedAccountProvider>);
 			builder.Services.AddSingleton<LobbyManager>();
 			GenOnlineService.Rest.IntegrationWiring.AddIntegrations(builder.Services);

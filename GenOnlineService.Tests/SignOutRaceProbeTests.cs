@@ -170,7 +170,7 @@ public sealed class SignOutRaceProbeTests : IDisposable
 		var sets = new SocialSets(sessions, ProbeServices.SocialRows, factory);
 		var presence = new RealtimePresence(sessions, sets);
 		var records = new LobbyRecords(factory, ProbeServices.StaffRoleMap, ProbeServices.Cards, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, sets, null!, null!, ProbeServices.Access, () => [], clients);
-		return new LobbyManager(records, factory, new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(ProbeServices.Cards, sessions, presence), presence));
+		return new LobbyManager(records, factory, new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(ProbeServices.Cards, sessions, presence), presence), null!);
 	}
 
 	// Only what the connect path up to the sign-in check uses; a connection that gets past it fails on a missing service
