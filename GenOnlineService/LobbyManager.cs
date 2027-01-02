@@ -1284,6 +1284,11 @@ namespace GenOnlineService
 		public bool TwelveSlots { get; private set; } = false;
 		public void SetTwelveSlots(bool twelveSlots) => TwelveSlots = twelveSlots;
 
+		// sent by the host, every member runs the same INI files and so has as many sides; null means the twelve armies of the original game
+		[JsonIgnore]
+		public int? SideCount { get; private set; }
+		public void SetSideCount(int? sideCount) => SideCount = sideCount;
+
 		// false for a quick match lobby whose playlist has allow_army_selection off: every side stays random
 		public bool AllowArmySelection { get; private set; } = true;
 
@@ -1376,11 +1381,14 @@ namespace GenOnlineService
 		public static int ColorForJoiner(int favorite, IEnumerable<int> otherColors) => IsValidColor(favorite) && favorite < DefaultSlotCount && !IsColorTaken(favorite, otherColors) ? favorite : -1;
 		public static bool IsValidStartPosition(int startPosition, int slotCount = DefaultSlotCount) => startPosition >= -1 && startPosition < slotCount;
 		public static bool IsValidTeam(int team, int slotCount = DefaultSlotCount) => team >= -1 && team < slotCount / 2;
-		// random, the observer seat or one of the twelve playable factions (the Boss General is not offered)
-		public static bool IsValidSide(int side) => side == -1 || side == ClientFeatures.ObserverSide
-			|| (side >= FactionStatsRepository.FirstSide && side < FactionStatsRepository.FirstSide + FactionStatsStructure.numSides);
+		// random, the observer seat or a side of the host's game, without their number one of the twelve playable factions (the Boss General is not offered)
+		public static bool IsValidSide(int side, int? sideCount = null) => side == -1 || side == ClientFeatures.ObserverSide
+			|| (side >= FactionStatsRepository.FirstSide && side < (sideCount ?? FactionStatsRepository.FirstSide + FactionStatsStructure.numSides));
+		// the largest mods have under thirty sides
+		public const int SideCountLimit = 64;
+		public static bool IsValidSideCount(int sideCount) => sideCount > FactionStatsRepository.FirstSide && sideCount <= SideCountLimit;
 		// the observer seat needs observers allowed, and limited armies leave random, the observer seat and the three base armies
-		public bool IsAllowedSide(int side) => IsValidSide(side) && (side != ClientFeatures.ObserverSide || AllowObservers)
+		public bool IsAllowedSide(int side) => IsValidSide(side, SideCount) && (side != ClientFeatures.ObserverSide || AllowObservers)
 			&& (!IsVanillaTeamsOnly || side < FactionStatsRepository.FirstSide + BaseArmyCount);
 		public const int BaseArmyCount = 3;
 
@@ -1914,7 +1922,7 @@ public async Task FinalizeACChecks()
 
 				// if vanilla teams, dont apply favorite
 				int sideToUse = lobbyPrefs.favorite_side;
-				if (IsVanillaTeamsOnly || !IsValidSide(sideToUse))
+				if (IsVanillaTeamsOnly || !IsValidSide(sideToUse, SideCount))
 				{
 					sideToUse = -1;
 				}
@@ -2711,8 +2719,8 @@ public async Task FinalizeACChecks()
 		{
 			Side = newSide;
 
-			// the favourite stays an army, so a closed observer seat can send its players back to it
-			if (newSide != ClientFeatures.ObserverSide)
+			// the favourite stays an army of the original game, so a closed observer seat can send its players back to it and a mod does not replace it
+			if (newSide != ClientFeatures.ObserverSide && Lobby.IsValidSide(newSide))
 			{
 				await m_records.Users.SetFavorite_Side(_db, UserID, newSide);
 			}
@@ -2894,7 +2902,7 @@ public async Task FinalizeACChecks()
 
 		public async Task<Int64> CreateLobby(AppDbContext _db, UserSession owningSession, string strOwnerDisplayName, string strName, string strMapName, string strMapPath, bool bMapOfficial, int maxPlayers,
 			UInt16 hostPreferredPort, bool bVanillaTeams, bool bTrackStats, UInt32 starting_cash, bool bLimitSuperweapons, bool bPassworded, String strPassword, Int16 parentNetworkRoom, bool bAllowObservers,
-			UInt16 maxCamHeight, GameBuild build, ELobbyType lobbyType, ELobbyJoinability joinability = ELobbyJoinability.Public, int ownerNameTag = 0, bool requireEasyAnticheat = false, bool twelveSlots = false)
+			UInt16 maxCamHeight, GameBuild build, ELobbyType lobbyType, ELobbyJoinability joinability = ELobbyJoinability.Public, int ownerNameTag = 0, bool requireEasyAnticheat = false, bool twelveSlots = false, int? sideCount = null)
 		{
 			// the id is taken before the membership gate so a block refill never holds it, a database failure throws before anything changes
 			Int64 newLobbyID = await m_lobbyIds.NextAsync();
@@ -2914,6 +2922,7 @@ public async Task FinalizeACChecks()
 			Lobby newLobby = new Lobby(m_sessions, m_clients, m_records, newLobbyID, owningSession, strName, ELobbyState.GAME_SETUP, strMapName, strMapPath, bVanillaTeams, starting_cash, bLimitSuperweapons, bTrackStats, bPassworded, strPassword, bMapOfficial, rng_seed, parentNetworkRoom, bAllowObservers, maxCamHeight, build, maxPlayers, lobbyType, requireEasyAnticheat);
 			newLobby.UpdateJoinability(joinability);
 			newLobby.SetTwelveSlots(twelveSlots);
+			newLobby.SetSideCount(sideCount);
 			m_dictLobbies[newLobbyID] = newLobby;
 
 			newLobby.OnLobbyNeedsDestroyed += HandleLobbyNeedsDestroyed;

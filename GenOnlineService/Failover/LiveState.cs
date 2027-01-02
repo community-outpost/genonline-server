@@ -203,6 +203,9 @@ namespace GenOnlineService.Failover
 		// absent in a capture of an older copy, which did not record it
 		public bool TwelveSlots { get; init; }
 
+		// absent in a capture of an older copy and when the client of the host did not send it
+		public int? SideCount { get; init; }
+
 		// absent in a capture of an older copy, which never limited the side
 		public bool AllowArmySelection { get; init; } = true;
 		public bool BotOpponent { get; init; }
