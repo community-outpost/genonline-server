@@ -27,7 +27,7 @@ public class SocialSetsProbeTests
 		var sets = new SocialSets(sessions, ProbeServices.SocialRows, new ProbeFactory(probe));
 		var presence = new RealtimePresence(sessions, sets);
 		var records = new LobbyRecords(new ProbeFactory(probe), ProbeServices.StaffRoleMap, ProbeServices.Cards, new MatchRepository(), new AntiCheatRepository(ProbeServices.RuleEvents), ProbeServices.UserRows, ProbeServices.NameRows, ProbeServices.SocialRows, sets, null!, null!, ProbeServices.Access, () => [], ProbeServices.Clients);
-		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(ProbeServices.Cards, sessions, presence), presence));
+		var lobbies = new LobbyManager(records, new ProbeFactory(probe), new LobbyMembershipConnections(sessions), null!, NullLogger<LobbyManager>.Instance, sessions, ProbeServices.NewQueue(), null!, ProbeServices.Ratings, new RealtimeLobbyClients(sessions, new RoomMembers(ProbeServices.Cards, sessions, presence), presence), null!);
 		Lobby lobby = lobbies.LobbyFromLive(new LobbyLive
 		{
 			Id = 97_500,

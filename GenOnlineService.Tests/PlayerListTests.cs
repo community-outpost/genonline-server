@@ -560,7 +560,7 @@ public class PlayerListTests
 		public Host(params Lobby[] lobbies)
 		{
 			IConfiguration configuration = new ConfigurationBuilder().Build();
-			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+			LobbyManager lobbyManager = new LobbyManager(ProbeServices.NoRecords, null!, null!, null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!);
 			var held = (ConcurrentDictionary<long, Lobby>)typeof(LobbyManager).GetField("m_dictLobbies", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobbyManager)!;
 			foreach (Lobby lobby in lobbies)
 			{

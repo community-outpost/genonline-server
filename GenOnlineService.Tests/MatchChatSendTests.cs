@@ -31,7 +31,7 @@ public class MatchChatSendTests
 		await db.SaveChangesAsync();
 
 		var factory = new ProbeFactory(probe);
-		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients);
+		var lobbies = new LobbyManager(ProbeServices.NoRecords, null!, new LobbyMembershipConnections(ProbeServices.Sessions), null!, NullLogger<LobbyManager>.Instance, ProbeServices.Sessions, ProbeServices.Queue, null!, ProbeServices.Ratings, ProbeServices.LobbyClients, null!);
 		var translator = new ChatTranslator(new ChatTranslator.Settings(new Uri("http://libretranslate:5000/"), null), new HttpClient(new ChatTranslationTests.FakeLibreTranslate(ChatTranslationTests.French)),
 			factory, new ChatRepository(), _ => DispatchProxy.Create<IRealtimeClient, ChatTranslationTests.Recorder>(), () => [], TimeProvider.System);
 		Task<Result<SendMatchChatResponse>> Send(long me, long match = MatchID, AgreementsSettings? required = null, long? to = null)

@@ -16,6 +16,7 @@
 **    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using GenOnlineService.Contracts;
 
@@ -225,6 +226,9 @@ namespace GenOnlineService.Contracts
 		public bool HasPassword { get; init; }
 		// Whether the user who made the lobby held lobby.twelve_slots, so every client shows or hides the slots above eight alike
 		public bool TwelveSlots { get; init; }
+		// The gameplay_fixes group of the creator's service_config when the lobby was made
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public JsonElement? GameplayFixes { get; init; }
 		public MapRef Map { get; init; } = new MapRef();
 		public string Region { get; init; } = "";
 		public AnticheatKind Anticheat { get; init; }
